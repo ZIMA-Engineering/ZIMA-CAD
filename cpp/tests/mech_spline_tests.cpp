@@ -6,6 +6,7 @@
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/workspace/history_deletion.hpp>
 #include <zima/workspace/history_operations.hpp>
+#include <zima/workspace/body_operations.hpp>
 #include <zima/workspace/operation_input.hpp>
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/document/placement_orientation.hpp>
@@ -432,9 +433,11 @@ void compound_datum_preview() {
 }
 
 #include "mech_spline_runout_contract.inc"
+#include "mech_spline_history_contract.inc"
 
 int main()try {
     std::filesystem::create_directories("build/bend-delete-20261129");
+    if(const auto* fixture=std::getenv("ZIMA_VERIFY_SPLINE_HISTORY_FILE")){spline_history_cursor(fixture);return 0;}
     if(std::getenv("ZIMA_VERIFY_SPLINE_RUNOUT_ONLY")){rotary_boundary_contract();return 0;}
     if(std::getenv("ZIMA_VERIFY_SPLINE_PREVIEW_ONLY")){compound_datum_preview();return 0;}
     if(std::getenv("ZIMA_VERIFY_SPLINE_LIFECYCLE_ONLY")){compound_lifecycle();return 0;}
@@ -442,6 +445,10 @@ int main()try {
     for(bool internal:{false,true})for(bool rotary:{false,true})for(double radius:{0.,.2})
         modeling_case(internal,rotary,radius);
     for(bool internal:{false,true})for(bool rotary:{false,true})compound_case(internal,rotary);
+    for(const auto* name:{"compound-shaft-straight.prtz","compound-shaft-rotary.prtz",
+            "compound-hub-straight.prtz","compound-hub-rotary.prtz"})
+        spline_history_cursor(std::filesystem::path("build/shaft-tool-20261129/spline")/name);
+    spline_unresolved_history_cursor("build/shaft-tool-20261129/spline/compound-shaft-rotary.prtz");
     compound_limits_and_branches();
     modeling_case(false,true,.2,true);compound_lifecycle();compound_datum_preview();
     rotary_boundary_contract();

@@ -11,7 +11,8 @@ struct MechSplineDraft {
 [[nodiscard]] MechSplineDraft resolve_mech_spline_draft(document::HistoryContainer,
     const kernel::ViewerReferenceGeometry&,document::HistoryContainer cut={},document::HistoryContainer pattern={});
 [[nodiscard]] std::vector<kernel::ViewerEdge> mech_spline_preview_edges(
-    const MechSplineDraft&,const document::PartDocument* reference_document=nullptr);
+    const MechSplineDraft&,const document::PartDocument* reference_document=nullptr,
+    const kernel::ViewerMesh& input_mesh={});
 [[nodiscard]] std::vector<kernel::ViewerEdge> pattern_mech_spline_preview_edges(
     const MechSplineDraft&,const std::vector<kernel::ViewerEdge>& tool_wire);
 [[nodiscard]] document::PartDocument prepare_mech_spline(const document::PartDocument&,

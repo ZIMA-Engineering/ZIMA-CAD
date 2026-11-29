@@ -151,12 +151,16 @@ HistoryCursorChange set_body_history_cursor(Workspace& workspace,
             const auto& row=body->entries[entry];
             if(row.kind!=document::PartHistoryKind::Feature)continue;
             const auto* feature=next.find_container(row.id);
-            if(feature&&feature->feature_kind!=
-                    document::FeatureKind::Sketch)
+            if(feature&&feature->feature_kind!=document::FeatureKind::Sketch&&
+                    feature->feature_kind!=document::FeatureKind::SheetProfile&&
+                    !document::is_mechanics_compound(feature->feature_kind))
                 ++body_operation_count;
         }
     }
-    if(operation_count&&operation_count<=calculated.size())
+    // A later Body's empty input has no local material boundary, even when
+    // preceding Bodies contribute to the global operation count.
+    if(operation_count&&operation_count<=calculated.size()&&
+            (body_id.empty()||body_operation_count))
         materialized=complete_part_history_boundary(
             kernel,next,calculated,operation_count,
             body_id,body_operation_count);

@@ -148,20 +148,20 @@ MechSplineDraft resolve_mech_spline_draft(document::HistoryContainer parent,cons
 #include "mech_spline_preview.inc"
 
 std::vector<kernel::ViewerEdge> mech_spline_preview_edges(const MechSplineDraft& draft,
-        const document::PartDocument* reference_document) {
+        const document::PartDocument* reference_document,const kernel::ViewerMesh& input_mesh) {
     document::PartDocument carrier;carrier.sketches.push_back(draft.section);
     if(draft.parent.mech_spline.trim_runout)for(std::size_t side=0;side<2;++side)
         if(draft.cut.feature.effective_side(side).operation==document::FeatureSideOperation::Revolution) {
             auto straight=draft.cut,rotary=draft.cut;
             straight.feature.sides[side].operation=document::FeatureSideOperation::None;
             rotary.feature.sides[1-side].operation=document::FeatureSideOperation::None;
-            auto wire=carrier.feature_preview_edges(straight,{},reference_document);
-            auto rounded=bounded_runout_wire(draft,carrier.feature_preview_edges(rotary,{},reference_document));
+            auto wire=carrier.feature_preview_edges(straight,input_mesh,reference_document);
+            auto rounded=bounded_runout_wire(draft,carrier.feature_preview_edges(rotary,input_mesh,reference_document));
             wire.insert(wire.end(),rounded.begin(),rounded.end());
             return pattern_mech_spline_preview_edges(draft,wire);
         }
     return pattern_mech_spline_preview_edges(draft,
-        carrier.feature_preview_edges(draft.cut,{},reference_document));
+        carrier.feature_preview_edges(draft.cut,input_mesh,reference_document));
 }
 std::vector<kernel::ViewerEdge> pattern_mech_spline_preview_edges(
         const MechSplineDraft& draft,const std::vector<kernel::ViewerEdge>& edges) {

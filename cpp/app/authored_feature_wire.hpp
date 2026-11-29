@@ -119,8 +119,12 @@ inline std::vector<kernel::ViewerEdge> authored_feature_wire(
         }
         const auto sketch=std::ranges::find(doc.sketches,draft.cut.feature.sketch_id,&sketcher::Sketch::id);
         if(sketch!=doc.sketches.end()&&draft.pattern.derived_copy.pattern) {
-            draft.section=*sketch;wire.edges=workspace::pattern_mech_spline_preview_edges(
-                draft,authored_feature_wire(session,draft.cut.id,false));
+            draft.section=*sketch;
+            if(document::feature_uses_extended_up_to(draft.cut.feature)||
+                    document::feature_up_to_requires_exact_preview(draft.cut.feature))
+                wire.edges=workspace::pattern_mech_spline_preview_edges(draft,
+                    authored_feature_wire(session,draft.cut.id,false));
+            else wire.edges=workspace::mech_spline_preview_edges(draft,&doc,input_mesh);
         }
         return place(std::move(wire));
     }

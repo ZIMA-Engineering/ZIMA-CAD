@@ -1,4 +1,8 @@
+#include "mech_spline_history_ui_verification.inc"
+
 int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceWindow& window,const std::filesystem::path& directory) {
+    if(const auto* fixture=std::getenv("ZIMA_VERIFY_SPLINE_HISTORY_FILE"))
+        return verify_mech_spline_history_ui(application,window,directory,std::filesystem::u8path(fixture));
     const auto check=[](bool okay,const char* message){if(!okay)throw std::runtime_error(message);};
     const auto same_placement=[](const document::Placement& a,const document::Placement& b) {
         const auto same_rotation=[](kernel::Vec3 first,kernel::Vec3 second) {
@@ -134,6 +138,10 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         const auto rotary_axis=[&](const auto& axis){return axis.reference.owner_id==parent_id+":cut"&&axis.reference.semantic_key=="axis:primary";};
         check(std::ranges::none_of(view->mesh().axes,rotary_axis),"Hidden runout axis is still displayed");
         check(std::ranges::any_of(view->mesh().original_references.axes,rotary_axis),"Hiding the runout axis removed its reference");
+        check(std::ranges::none_of(view->mesh().edges,[&](const auto& edge) {
+            return edge.reference.owner_id==section->id&&
+                edge.reference.semantic_key=="segment:"+parent->feature.axis_segment_id;
+        }),"Hidden runout axis is still visible as a Sketch construction line");
         calls=kernel::body_calculation_count.load();
         window.show_tree_item_properties(row());flush();
         auto* show_axis=editor()->findChild<QCheckBox*>("featureRotationAxis");
@@ -162,6 +170,15 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         QApplication::sendEvent(tree->viewport(),&twice);flush();
         check(std::ranges::any_of(view->mesh().dimensions,[&](const auto& d){return d.reference.owner_id==parent_id&&d.reference.semantic_key=="parameter:side0_length";}),"Spline double click omitted dimensions");
         check(kernel::body_calculation_count.load()==calls,"Spline inspection calculated material");
+        const auto& selected_wire=view->container_inspection_wire();
+        check(selected_wire.size()==committed_wire.size(),"Spline inspection differs from its clipped creation preview");
+        for(std::size_t i=0;i<committed_wire.size();++i) {
+            check(selected_wire[i].points.size()==committed_wire[i].points.size(),"Spline inspection retained untrimmed points");
+            for(std::size_t j=0;j<committed_wire[i].points.size();++j) {
+                const auto a=selected_wire[i].points[j],b=committed_wire[i].points[j];
+                check(std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)<1.e-8,"Spline inspection changed the clipped creation wire");
+            }
+        }
         for(double offset:{3.,1.,0.}) {
             const auto& dimensions=view->mesh().dimensions;
             const auto d=std::ranges::find_if(dimensions,[&](const auto& d){return d.reference.owner_id==parent_id&&d.reference.semantic_key=="parameter:spline_offset";});

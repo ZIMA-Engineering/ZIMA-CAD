@@ -7154,7 +7154,8 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
     }
     for(const auto& sketch:sketches) {
         const auto* owner=find_container(sketch.owner_container_id);
-        if(sketch.suppressed||!owner||owner->suppressed||owner->feature_kind==FeatureKind::Sketch)continue;
+        if(sketch.suppressed||!owner||owner->suppressed||excluded_features.contains(owner->id)||
+           owner->feature_kind==FeatureKind::Sketch)continue;
         if(owner->feature_kind==FeatureKind::Feature && owner->feature.sketch_only())continue;
         const auto visible_construction=[](const auto& values) {
             return std::ranges::any_of(values,[](const auto& value){return value.centerline&&value.visible_in_3d;});
@@ -7163,7 +7164,18 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
            !visible_construction(sketch.circles)&&!visible_construction(sketch.arcs)&&
            !visible_construction(sketch.ellipses)&&!visible_construction(sketch.elliptical_arcs)&&
            !visible_construction(sketch.bsplines))continue;
-        auto reference_wire=sketch.viewer_mesh();sketch.filter_hidden_3d_geometry(reference_wire,true);
+        // A hidden rotation axis remains an authored Sketch support, but must
+        // not reappear through the separate construction-wire presentation.
+        std::optional<sketcher::Sketch> display_sketch;
+        if(owner->feature_kind==FeatureKind::Feature&&!owner->feature.rotation_axis_visible&&
+           std::ranges::any_of(sketch.segments,[&](const auto& segment) {
+               return segment.id==owner->feature.axis_segment_id;
+           })) {
+            display_sketch=sketch;
+            display_sketch->set_geometry_visible_in_3d(owner->feature.axis_segment_id,false);
+        }
+        const auto& displayed=display_sketch?*display_sketch:sketch;
+        auto reference_wire=displayed.viewer_mesh();displayed.filter_hidden_3d_geometry(reference_wire,true);
         reference_wire.axes.clear();reference_wire.dimensions.clear();reference_wire.constraint_markers.clear();
         reference_wire.original_references={};
         for(auto& edge:reference_wire.edges)edge.display_owner_id=owner->id;
