@@ -51,6 +51,14 @@ separately; shared source alone is not evidence of execution on both platforms.
 
 ## Current evidence
 
+The 2026-11-29 Bend/Sheet Revolution conversion adds two required gates:
+`zima_cpp_sheet_transform_tests` and `zima_cpp_sheet_transform_ui_contract`.
+They exercise conversion in both directions in a Bend–Flat–Bend chain,
+changed rotation axes, stable feature/Sketch identities, dependent placements,
+cold calculation, native reopening, context-menu dismissal and Undo/Redo.
+The native fixture is an explicit CTest prerequisite for the GUI gate. Both
+packagers build the fixture test and reject missing or failing gates.
+
 The boundary-first conversion candidate adds
 `zima_cpp_sheet_boundary_skeleton_contract` as the thirteenth required gate.
 It creates rectangular, trapezoidal, chamfered-corner, drafted,

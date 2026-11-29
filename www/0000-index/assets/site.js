@@ -59,9 +59,7 @@
       let paused = motion.matches;
       let hover = false;
       let timer;
-      const last = Number(read('zima-site-slide') ?? -1);
-      const candidates = slides.map((_, i) => i).filter(i => i !== last);
-      let current = candidates[Math.floor(Math.random() * candidates.length)];
+      let current = 0;
       const pause = showcase.querySelector('.slide-pause');
       const schedule = () => {
         clearTimeout(timer);
@@ -78,7 +76,6 @@
           }
         });
         dots.forEach((dot, i) => dot.setAttribute('aria-pressed', String(i === current)));
-        write('zima-site-slide', String(current));
         schedule();
       };
       const updatePause = () => {

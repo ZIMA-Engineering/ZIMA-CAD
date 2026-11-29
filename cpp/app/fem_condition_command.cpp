@@ -93,7 +93,7 @@ void AssemblyWorkspaceWindow::show_fem_condition_properties(document::FemConditi
     document::FemCondition initial;
     if(!id.empty()){const auto* found=active_fem_condition(id);if(!found)return;initial=*found;}
     else {
-        initial.id=kernel::make_stable_id();initial.kind=kind;initial.region=(kind==document::FemConditionKind::Pressure||kind==document::FemConditionKind::HeatSource)?document::FemRegionKind::Surface:document::FemRegionKind::Point;
+        initial.id=kernel::make_stable_id();initial.kind=kind;initial.region=(kind==document::FemConditionKind::Pressure||kind==document::FemConditionKind::HeatSource||kind==document::FemConditionKind::Moment)?document::FemRegionKind::Surface:document::FemRegionKind::Point;
         for(unsigned n=1;;++n){initial.name=fem_condition_name(kind).toStdString()+" "+std::to_string(n);
             if(std::ranges::none_of(body->fem->conditions,[&](const auto& c){return c.name==initial.name;}))break;}
     }
@@ -126,6 +126,8 @@ void AssemblyWorkspaceWindow::show_fem_condition_properties(document::FemConditi
         dialog->set_translation_constraint_state(constraint,{p.x,p.y,p.z});
         dialog->set_rotation_constraint_state(document::orientation_constraint_state(p.references,geometry,true,{p.x,p.y,p.z}));
         dialog->set_orientation_base_rotation(base,oriented);dialog->set_resolved_rotation({p.rotation_x,p.rotation_y,p.rotation_z},valid);
+        document::refresh_fem_cylindrical_region(value,source->mesh);
+        dialog->set_cylindrical_support_available(document::fem_cylindrical_support(value,source->mesh).has_value());
         fem_condition_preview_=value;auto preview=document::fem_condition_presentation(value,source->mesh,10,true);
         if(value.projected_sketch) {
             // Use the same native Plane wire as Feature Properties, at the
@@ -191,7 +193,15 @@ void AssemblyWorkspaceWindow::show_fem_condition_properties(document::FemConditi
             if(region==document::FemRegionKind::Curve)for(const auto& edge:mesh.edges)if(!edge.points.empty())available.emplace(edge.reference.owner_id,edge.reference.semantic_key);
             if(region==document::FemRegionKind::Surface)for(const auto& face:mesh.triangle_references)available.emplace(face.owner_id,face.semantic_key);
         };
-        collect(source->mesh);collect(source->mesh.original_references);
+        collect(source->mesh);
+        if(!value.cylindrical_region&&!value.radial_support)collect(source->mesh.original_references);
+        else for(auto it=available.begin();it!=available.end();) {
+            auto candidate=value;
+            if(row<candidate.references.size())candidate.references.erase(candidate.references.begin()+row);
+            candidate.references.push_back({it->first,it->second,{}});
+            if(!document::fem_cylindrical_support(candidate,source->mesh))it=available.erase(it);
+            else ++it;
+        }
         const auto path=workspace_.active_occurrence_path();
         const auto allowed=[available=std::move(available),region,path](const viewer::ViewerCandidate& c){
             const auto kind=region==document::FemRegionKind::Point?viewer::CandidateKind::Vertex:region==document::FemRegionKind::Curve?viewer::CandidateKind::Edge:viewer::CandidateKind::Face;

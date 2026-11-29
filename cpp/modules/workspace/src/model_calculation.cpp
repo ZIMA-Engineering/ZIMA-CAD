@@ -246,6 +246,20 @@ static kernel::HistoryOutputPolicy history_output_policy(
                 break;
             }
     }
+    // Bound Profile children now expose their own extent editor. Retain the
+    // exact input during calculation, just as for other input-body consumers;
+    // entering an unchanged child editor must not replay compact history.
+    for(std::size_t index=0;index<operations.size();++index) {
+        const auto* feature=document.find_container(operations[index].owner_id);
+        if(!feature||feature->suppressed||
+                feature->sheet_profile_binding.parent_id.empty())continue;
+        result.input_boundary_consumers.insert(feature->id);
+        for(std::size_t previous=index;previous>0;--previous)
+            if(operations[previous-1].body.id==operations[index].body.id) {
+                result.retained_output_owners.insert(operations[previous-1].owner_id);
+                break;
+            }
+    }
     // A subtraction consumes the complete Body immediately before its tool.
     // Keep that exact input as a native continuation checkpoint. Without it,
     // reopening a Part whose sheet was assembled by a direct additive block
@@ -1230,8 +1244,10 @@ calculate_part_reference_state(
                 const auto source=calculated.back().body_outputs.find(body.fem->source_id);
                 const kernel::ViewerMesh empty;
                 const auto& mesh=source==calculated.back().body_outputs.end()?empty:source->second->mesh;
-                for(auto& condition:body.fem->conditions)if(condition.placement.reference_valid)
-                    document::refresh_fem_condition_sketch(condition,document.document_id,mesh);
+                for(auto& condition:body.fem->conditions) {
+                    if(condition.placement.reference_valid)document::refresh_fem_condition_sketch(condition,document.document_id,mesh);
+                    document::refresh_fem_cylindrical_region(condition,mesh);
+                }
                 if(body!=original)document.body_history.update_body(std::move(body));
             }
             if(has_mech_keyways){
@@ -1655,8 +1671,11 @@ bool complete_history_geometry(const kernel::BodyResult& value,
             operation.sheet_operation!=kernel::SheetOperation::None||
             operation.sheet_material.has_value()||
             !operation.sheet_regions.empty();
-        return !sheet_boundary||
-            !value.mesh.original_references.edges.empty();
+        // Sheet attachment consumes the current boundary edges (see
+        // sheet_attachment_reference_geometry), not historical originals.
+        // A complete retained first Flat can legitimately have no original
+        // edge packet while publishing its exact current material boundary.
+        return !sheet_boundary||!value.mesh.edges.empty();
     }
     return datum && !value.has_solid() && value.kernel_shape.empty();
 }

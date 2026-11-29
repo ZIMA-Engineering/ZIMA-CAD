@@ -32,6 +32,8 @@ void validate_mech_groove(const MechGrooveParameters&);
 
 // Consumes native analytic surfaces and the ordinary solved placement. No OCCT,
 // fitting of display triangles, or new placement equations.
+[[nodiscard]] kernel::FaceReference mech_groove_support(const HistoryContainer&,
+    const kernel::ViewerReferenceGeometry&);
 [[nodiscard]] HistoryContainer resolve_mech_groove_draft(HistoryContainer,
     const kernel::ViewerReferenceGeometry&);
 [[nodiscard]] sketcher::Sketch groove_section(const std::string& owner,

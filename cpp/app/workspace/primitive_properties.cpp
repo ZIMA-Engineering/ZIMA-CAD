@@ -1444,6 +1444,17 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                     viewer_->set_transient_edges(document::mech_groove_preview_edges(resolved_preview));
                 }catch(const std::exception& error){
                     viewer_->set_transient_edges({});
+                    // A new support can invalidate the authored catalogue.
+                    // Still refresh its exact material side so the repair menu
+                    // offers the new support's standards, retaining the draft.
+                    try {
+                        const auto support=document::mech_groove_support(resolved_preview,primitive_reference_geometry_);
+                        auto parameters=resolved_preview.mech_groove;
+                        parameters.support=support;
+                        parameters.support_diameter=2*support.surface->radius;
+                        parameters.internal=support.surface->reversed;
+                        dialog->mech_groove_panel()->update_derived(parameters);
+                    }catch(const std::exception&){}
                     dialog->mech_groove_panel()->set_draft_error(error.what());
                 }
             } else if (resolved_preview.feature_kind == zima::document::FeatureKind::MechKeyway) {

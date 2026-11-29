@@ -796,6 +796,9 @@ struct SheetProfileBinding {
     std::string parent_id;
     std::string curve_id;
     bool reversed{};
+    // Null inherits the group's width. An explicit extent is measured from
+    // the driving route frame and retains the ordinary two-side contract.
+    std::optional<FeatureParameters> width;
     bool operator==(const SheetProfileBinding&) const = default;
 };
 

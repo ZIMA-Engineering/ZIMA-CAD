@@ -69,6 +69,7 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
     try {
         const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
         const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
+#include "fem_shaft_ui_verification.inc"
 #ifdef ZIMA_ENABLE_FEM_MESHER
         auto reproduction=qEnvironmentVariable("ZIMA_VERIFY_FEM_DOCUMENT");
         if(!reproduction.isEmpty()) {
@@ -698,10 +699,11 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 window.grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string("fem-condition-")+language+"-"+theme+".png"))));
                 auto* region=load->findChild<QComboBox*>("femConditionRegion");
                 auto* project=load->findChild<QCheckBox*>("femProjectSketch");
-                check(region->count()==4&&region->itemText(3)==settings.qt_translations.value("Body surface")&&
+                check(region->count()==5&&region->itemText(3)==settings.qt_translations.value("Body surface")&&
+                    region->itemText(4)==settings.qt_translations.value("Cylindrical region")&&
                     project->text()==settings.qt_translations.value("Project Sketch onto body"),"FEM region choices did not translate");
-                for(int choice=0;choice<4;++choice)for(bool projection:{false,true}) {
-                    if((choice==0||choice==3)&&projection)continue;
+                for(int choice=0;choice<5;++choice)for(bool projection:{false,true}) {
+                    if((choice==0||choice>=3)&&projection)continue;
                     region->setCurrentIndex(choice);project->setChecked(projection);flush();
                     const bool sketch=choice==1||choice==2;
                     auto* plane_controls=dynamic_cast<ProfilePlaneControls*>(load->findChild<QGroupBox*>("femPlaneGroup")->parentWidget());
@@ -712,7 +714,8 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                         "Shared FEM Plane controls did not translate");
                     check(load->findChild<QPushButton*>("femEditSketch")->isVisible()==sketch&&
                         project->isVisible()==sketch&&load->findChild<QDoubleSpinBox*>("femSketchOffset")->isVisible()==sketch&&
-                        load->findChild<QTableWidget*>("femConditionGeometry")->isVisible()==(choice==3||(sketch&&projection)),
+                        load->findChild<QTableWidget*>("femConditionGeometry")->isVisible()==(choice>=3||(sketch&&projection))&&
+                        load->findChild<QDoubleSpinBox*>("femCylinderLength")->isVisible()==(choice==4),
                         "Localized FEM mode exposes incorrect controls");
                     const auto draft=load->pending_value();
                     QEvent retranslate(QEvent::LanguageChange);QApplication::sendEvent(load,&retranslate);flush();
@@ -720,6 +723,27 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                     window.grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string("fem-region-")+
                         std::to_string(choice)+(projection?"-projected-":"-direct-")+language+"-"+theme+".png"))));
                 }
+                auto* kind=load->findChild<QComboBox*>("femConditionKind");
+                kind->setCurrentIndex(kind->findData(int(document::FemConditionKind::Moment)));load->set_cylindrical_support_available(true);flush();
+                check(kind->currentText()==settings.qt_translations.value("Moment")&&
+                    load->findChild<QCheckBox*>("femMomentReverse")->text()==settings.qt_translations.value("Reverse moment")&&
+                    load->findChild<QComboBox*>("femMomentFrame")->currentText()==settings.qt_translations.value("Global X/Y/Z")&&
+                    load->findChild<QDoubleSpinBox*>("femMomentX")->isVisible()&&
+                    load->findChild<QDoubleSpinBox*>("femMomentY")->isVisible()&&
+                    load->findChild<QDoubleSpinBox*>("femMomentZ")->isVisible(),"Moment controls did not translate");
+                auto* moment_frame=load->findChild<QComboBox*>("femMomentFrame");
+                check(moment_frame->itemText(1)==settings.qt_translations.value("Container X/Y/Z")&&
+                    moment_frame->itemText(2)==settings.qt_translations.value("Cylinder axis"),"Moment frame choices did not translate");
+                moment_frame->setCurrentIndex(2);flush();
+                check(load->findChild<QDoubleSpinBox*>("femMomentValue")->isVisible()&&
+                    !load->findChild<QDoubleSpinBox*>("femMomentX")->isVisible(),"Cylinder-axis shortcut did not switch moment controls");
+                window.grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string("fem-moment-")+language+"-"+theme+".png"))));
+                kind->setCurrentIndex(kind->findData(int(document::FemConditionKind::Constraint)));load->set_cylindrical_support_available(true);
+                auto* support=load->findChild<QComboBox*>("femSupportMode");support->setCurrentIndex(1);flush();
+                check(support->itemText(0)==settings.qt_translations.value("Translations X/Y/Z")&&
+                    support->itemText(1)==settings.qt_translations.value("Radial support")&&
+                    load->findChild<QCheckBox*>("femAxialRestraint")->text()==settings.qt_translations.value("Restrain axial translation"),"Bearing controls did not translate");
+                window.grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string("fem-bearing-")+language+"-"+theme+".png"))));
                 load->reject();flush();
             }
         }

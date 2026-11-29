@@ -123,7 +123,19 @@ FemVolumeMesh generate_fem_volume_mesh(
             if(!condition.placement.reference_valid)
                 throw std::runtime_error("The condition placement is unresolved.");
             Region region{condition.id,static_cast<int>(condition.region),{}};
-            if(condition.projected_sketch&&!condition.projected_sketch->project_to_body) {
+            if(condition.cylindrical_region) {
+                auto resolved=condition;document::refresh_fem_cylindrical_region(resolved,source.mesh);
+                const auto& c=*resolved.cylindrical_region;
+                if(!c.reference_valid)throw std::runtime_error("Select coaxial cylindrical body faces.");
+                std::vector<TopoDS_Shape> faces;
+                for(std::size_t row=0;row<condition.references.size();++row) {
+                    const auto& target=native.referenced_shapes[reference_offsets[index]+row];
+                    faces.insert(faces.end(),target.begin(),target.end());
+                }
+                for(const auto& face:kernel::cylindrical_calculated_mesh_region(faces,c.origin,c.axis,c.radius,c.length_mm,c.reversed))
+                    region.tags.push_back(import(face,2));
+                partition_regions=true;
+            } else if(condition.projected_sketch&&!condition.projected_sketch->project_to_body) {
                 partition_regions=true;
                 for(const auto& shape:kernel::planar_calculated_mesh_region(native.shape,
                         document::fem_condition_planar_request(condition)))
@@ -308,6 +320,8 @@ FemVolumeMesh generate_fem_volume_mesh(
                     }
                 }
             }
+            if(const auto condition=std::ranges::find(definition.conditions,region.id,&document::FemCondition::id);
+                    condition!=definition.conditions.end())group.cylinder=document::fem_cylindrical_support(*condition,source.mesh);
             if(group.elements.empty()||!result.condition_regions.emplace(region.id,std::move(group)).second)invalid_mesh();
         }
 

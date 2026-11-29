@@ -52,7 +52,29 @@ template<class F> void thermal_samples(const FemVolumeMesh& mesh,const std::arra
     }
 }
 
-void check_restraints(const FemVolumeMesh& mesh,const std::vector<bool>& fixed,unsigned count){
+struct NodeRestraint {
+    std::array<Vector,3> axes{};unsigned count{};
+    void add(Vector direction) {
+        // Reorthogonalize overlapping XYZ/radial/axial constraints. Duplicate
+        // conditions must not penalize the system or change its stiffness.
+        for(unsigned pass=0;pass<2;++pass)for(unsigned i=0;i<count;++i) {
+            const double projection=inner(direction,axes[i]);
+            for(unsigned d=0;d<3;++d)direction[d]-=projection*axes[i][d];
+        }
+        const double magnitude=length(direction);if(magnitude<1e-10)return;
+        if(count==3)throw std::runtime_error("Invalid FEM condition definition.");
+        for(auto& value:direction)value/=magnitude;axes[count++]=direction;
+    }
+    Vector free(Vector value)const {
+        const auto input=value;
+        for(unsigned i=0;i<count;++i) {
+            const double projection=inner(input,axes[i]);
+            for(unsigned d=0;d<3;++d)value[d]-=projection*axes[i][d];
+        }
+        return value;
+    }
+};
+void check_restraints(const FemVolumeMesh& mesh,const std::vector<NodeRestraint>& restraints,unsigned count){
     const auto size=mesh.surface.vertices.size();
     std::vector<std::size_t> parent(size);
     std::iota(parent.begin(),parent.end(),0);
@@ -75,14 +97,14 @@ void check_restraints(const FemVolumeMesh& mesh,const std::vector<bool>& fixed,u
             length(subtract(array(mesh.surface.vertices[element[i]]),origin)));
     }
     for(std::size_t node=0;node<size;++node){
-        if(!fixed[3*node]&&!fixed[3*node+1]&&!fixed[3*node+2])continue;
+        if(!restraints[node].count)continue;
         const auto group=root(node);
         const auto it=modes.find(group);
         if(it==modes.end())continue;
         auto& [rows,scale]=it->second;
         const auto p=subtract(array(mesh.surface.vertices[node]),array(mesh.surface.vertices[group]));
-        for(unsigned d=0;d<3;++d)if(fixed[3*node+d]){
-            Vector axis{};axis[d]=1;
+        for(unsigned d=0;d<restraints[node].count;++d){
+            const auto axis=restraints[node].axes[d];
             const auto rotation=cross(p,axis);
             std::array<double,6> row{axis[0],axis[1],axis[2],
                 rotation[0]/scale,rotation[1]/scale,rotation[2]/scale};
@@ -201,6 +223,51 @@ void add_force(const FemVolumeMesh& mesh,const FemMeshConditionRegion& region,
     for(std::size_t i=0;i<weights.size();++i)for(unsigned d=0;d<3;++d)
         force[3*i+d]+=condition.force_N*(weights[i]/measure)*direction[d];
 }
+void add_moment(const FemVolumeMesh& mesh,const FemMeshConditionRegion& region,
+        const document::FemCondition& condition,std::vector<double>& load) {
+    const auto moment=array(document::fem_moment_vector_Nm(condition,region.cylinder));
+    if(std::ranges::any_of(moment,[](double value){return !std::isfinite(value);}))
+        throw std::runtime_error("Invalid FEM condition value.");
+    if(region.kind!=document::FemRegionKind::Surface||region.elements.empty())
+        throw std::runtime_error("A moment requires a surface region.");
+    const unsigned count=mesh.order==document::FemElementOrder::Quadratic?6:3;
+    // Work near the region to avoid cancellation for translated models.
+    const auto anchor=array(mesh.surface.vertices.at(region.elements.front()[0]));
+    const auto samples=[&](auto callback) {
+        for(const auto& e:region.elements)integrate_surface(mesh,e,[&](const auto& shape,Vector area,double weight) {
+            Vector point{};
+            for(unsigned i=0;i<count;++i) {
+                const auto delta=subtract(array(mesh.surface.vertices.at(e[i])),anchor);
+                for(unsigned d=0;d<3;++d)point[d]+=shape[i]*delta[d];
+            }
+            callback(e,shape,point,length(area)*weight);
+        });
+    };
+    double area{};Vector center{};
+    samples([&](const auto&,const auto&,Vector p,double w){area+=w;for(unsigned d=0;d<3;++d)center[d]+=p[d]*w;});
+    if(!std::isfinite(area)||area<=1e-12)throw std::runtime_error("The FEM load has no mesh region.");
+    for(auto& value:center)value/=area;
+    std::array<std::array<double,4>,3> system{};
+    samples([&](const auto&,const auto&,Vector p,double w) {
+        const auto r=subtract(p,center);const double square=inner(r,r);
+        for(unsigned d=0;d<3;++d)for(unsigned k=0;k<3;++k)system[d][k]+=w*((d==k?square:0)-r[d]*r[k]);
+    });
+    double scale{};for(unsigned d=0;d<3;++d)scale=std::max(scale,system[d][d]);
+    if(!std::isfinite(scale)||scale<=0)throw std::runtime_error("The moment region cannot transmit the requested moment.");
+    for(unsigned d=0;d<3;++d)system[d][3]=moment[d]*1000;
+    for(unsigned d=0;d<3;++d) {
+        unsigned pivot=d;for(unsigned k=d+1;k<3;++k)if(std::abs(system[k][d])>std::abs(system[pivot][d]))pivot=k;
+        if(std::abs(system[pivot][d])<=scale*1e-12)throw std::runtime_error("The moment region cannot transmit the requested moment.");
+        std::swap(system[d],system[pivot]);const double divisor=system[d][d];
+        for(unsigned j=d;j<4;++j)system[d][j]/=divisor;
+        for(unsigned k=0;k<3;++k)if(k!=d){const double factor=system[k][d];for(unsigned j=d;j<4;++j)system[k][j]-=factor*system[d][j];}
+    }
+    const Vector spin{system[0][3],system[1][3],system[2][3]};
+    samples([&](const auto& e,const auto& shape,Vector p,double w) {
+        const auto traction=cross(spin,subtract(p,center));
+        for(unsigned i=0;i<count;++i)for(unsigned d=0;d<3;++d)load.at(3*e[i]+d)+=shape[i]*traction[d]*w;
+    });
+}
 FemElementStress element_stress(const Element& element,const std::vector<kernel::Vec3>& displacement,
         bool quadratic,FemElasticMaterial material,const FemVolumeMesh* mesh=nullptr,const FemThermalStrain* thermal=nullptr) {
     const double shear=material.young_MPa/(2*(1+material.poisson));
@@ -274,7 +341,7 @@ FemStaticResult solve_fem_linear_statics(const FemVolumeMesh& mesh,
     const double shear=material.young_MPa/(2*(1+material.poisson));
     const double lambda=2*shear*material.poisson/(1-2*material.poisson);
     std::vector<double> load(size),diagonal(size);
-    std::vector<bool> fixed(size);
+    std::vector<NodeRestraint> restraints(mesh.surface.vertices.size());
     std::vector<Element> elements;
     elements.reserve(mesh.tetrahedra.size());
     report_fem_progress(progress,FemProgressPhase::AssemblingSystem,0,mesh.tetrahedra.size());
@@ -304,11 +371,29 @@ FemStaticResult solve_fem_linear_statics(const FemVolumeMesh& mesh,
         const auto found=mesh.condition_regions.find(condition.id);
         if(found==mesh.condition_regions.end())throw std::runtime_error("The FEM load has no mesh region.");
         if(condition.kind==document::FemConditionKind::Force)add_force(mesh,found->second,condition,load);
+        else if(condition.kind==document::FemConditionKind::Moment)add_moment(mesh,found->second,condition,load);
         else if(condition.kind==document::FemConditionKind::Pressure)add_pressure(mesh,found->second,condition,supports,load);
-        else for(const auto node:found->second.nodes)for(unsigned d=0;d<3;++d)
-            if(condition.restrained[d])fixed.at(3*node+d)=true;
+        else for(const auto node:found->second.nodes) {
+            if(condition.radial_support) {
+                if(!found->second.cylinder)throw std::runtime_error("Radial support requires cylindrical body faces.");
+                const auto& cylinder=*found->second.cylinder;const auto axis=array(cylinder.axis);
+                auto radial=subtract(array(mesh.surface.vertices.at(node)),array(cylinder.origin));
+                const double axial=inner(radial,axis);for(unsigned d=0;d<3;++d)radial[d]-=axial*axis[d];
+                if(length(radial)<1e-9)throw std::runtime_error("Radial support requires cylindrical body faces.");
+                restraints.at(node).add(radial);
+                if(condition.axially_restrained)restraints.at(node).add(axis);
+            } else for(unsigned d=0;d<3;++d)if(condition.restrained[d]) {
+                Vector axis{};axis[d]=1;restraints.at(node).add(axis);
+            }
+        }
     }
-    check_restraints(mesh,fixed,count);
+    check_restraints(mesh,restraints,count);
+    const auto project=[&](std::vector<double>& values) {
+        for(std::size_t node=0;node<restraints.size();++node)if(restraints[node].count) {
+            const auto value=restraints[node].free({values[3*node],values[3*node+1],values[3*node+2]});
+            for(unsigned d=0;d<3;++d)values[3*node+d]=value[d];
+        }
+    };
     const auto element_products=[&]<unsigned Count,unsigned Samples>(const std::vector<double>& input,std::vector<double>& output){
         for(const auto& element:elements) {
             std::array<Vector,Count> values;
@@ -339,12 +424,15 @@ FemStaticResult solve_fem_linear_statics(const FemVolumeMesh& mesh,
         if(quadratic)element_products.template operator()<10,4>(input,output);
         else element_products.template operator()<4,1>(input,output);
     };
-    std::vector<double> displacement(size),residual=load,direction(size),product(size);
+    std::vector<double> displacement(size),residual=load,direction(size),product(size),preconditioned(size);
+    project(residual);
+    const auto precondition=[&] {
+        for(std::size_t i=0;i<size;++i)preconditioned[i]=diagonal[i]>0?residual[i]/diagonal[i]:0.;
+        project(preconditioned);
+    };
+    precondition();direction=preconditioned;
     double rho=0;
-    for(std::size_t i=0;i<size;++i){
-        if(fixed[i]||diagonal[i]<=0){residual[i]=0;continue;}
-        direction[i]=residual[i]/diagonal[i];rho+=residual[i]*direction[i];
-    }
+    rho=inner(residual,direction);
     const double target=std::max(1e-24,inner(residual,residual)*1e-16);
     const auto singular=[] {throw std::runtime_error("The FEM constraints leave rigid-body motion or the calculation did not converge.");};
     report_fem_progress(progress,FemProgressPhase::SolvingSystem);
@@ -352,18 +440,16 @@ FemStaticResult solve_fem_linear_statics(const FemVolumeMesh& mesh,
         if(iteration>=std::min<std::size_t>(size,20000))singular();
         report_fem_progress(progress,FemProgressPhase::SolvingSystem,iteration+1);
         stiffness(direction,product);
-        for(std::size_t i=0;i<size;++i)if(fixed[i])product[i]=0;
+        project(product);
         const double curvature=inner(direction,product);
         if(!std::isfinite(curvature)||curvature<=0)singular();
         const double step=rho/curvature;
-        double next=0;
         for(std::size_t i=0;i<size;++i){
             displacement[i]+=step*direction[i];residual[i]-=step*product[i];
-            if(!fixed[i]&&diagonal[i]>0)next+=residual[i]*residual[i]/diagonal[i];
         }
+        project(residual);precondition();const double next=inner(residual,preconditioned);
         if(!std::isfinite(next))singular();
-        for(std::size_t i=0;i<size;++i)if(!fixed[i]&&diagonal[i]>0)
-            direction[i]=residual[i]/diagonal[i]+(next/rho)*direction[i];
+        for(std::size_t i=0;i<size;++i)direction[i]=preconditioned[i]+(next/rho)*direction[i];
         rho=next;
     }
     report_fem_progress(progress,FemProgressPhase::ComputingResults);
@@ -371,8 +457,9 @@ FemStaticResult solve_fem_linear_statics(const FemVolumeMesh& mesh,
     FemStaticResult result;
     for(std::size_t i=0;i<size;i+=3){
         result.displacement.push_back({displacement[i],displacement[i+1],displacement[i+2]});
-        const auto reaction=[&](auto k){return fixed[k]?product[k]-load[k]:0.;};
-        result.reaction.push_back({reaction(i),reaction(i+1),reaction(i+2)});
+        const Vector residual_force{product[i]-load[i],product[i+1]-load[i+1],product[i+2]-load[i+2]};
+        const auto reaction=subtract(residual_force,restraints[i/3].free(residual_force));
+        result.reaction.push_back({reaction[0],reaction[1],reaction[2]});
         result.maximum_displacement_mm=std::max(result.maximum_displacement_mm,
             length({displacement[i],displacement[i+1],displacement[i+2]}));
     }

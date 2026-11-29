@@ -22,6 +22,8 @@
 #include <QEventLoop>
 #include <QTimer>
 #include <QToolBar>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <iostream>
 
 namespace zima::app {
@@ -32,6 +34,18 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
     const auto check=[](bool ok,const char* text){if(!ok)throw std::runtime_error(text);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
     const auto settle=[&]{QEventLoop loop;QTimer::singleShot(950,&loop,&QEventLoop::quit);loop.exec();flush();};
+    const auto check_catalogues=[&](MechGrooveParameterPanel* panel) {
+        const auto& p=panel->parameters();
+        auto* combo=panel->findChild<QComboBox*>("mechGrooveCatalogue");
+        int expected=1;
+        for(const auto& family:document::groove_catalogues()) {
+            const bool available=p.support_diameter>0&&family.profile==p.profile&&family.internal==p.internal;
+            check((combo->findData(QString::fromStdString(family.id))>=0)==available,
+                "Groove menu offers an incompatible profile/material side or omits a compatible standard");
+            if(available)++expected;
+        }
+        check(combo->count()==expected,"Groove menu contains an unavailable authored standard");
+    };
     const auto click=[&](QWidget* target,QPointF point,Qt::MouseButton button=Qt::LeftButton){
         for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
             QMouseEvent event(type,point,QPointF(target->mapToGlobal(point.toPoint())),button,
@@ -83,6 +97,7 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
                 create->trigger();flush();auto* dialog=editor();check(dialog&&dialog->mech_groove_panel(),"Groove properties did not open");
                 check(!dialog->findChild<QWidget*>("primitiveRotation")&&!dialog->findChild<QWidget*>("primitiveOrientationTable"),"Groove exposes redundant angular placement");
                 auto* panel=dialog->mech_groove_panel();
+                check_catalogues(panel);
                 panel->findChild<QComboBox*>("mechGrooveProfile")->setCurrentIndex(circular?1:0);flush();
                 const auto pick_plane=[&] {
                     QTreeWidgetItem* plane=nullptr;
@@ -93,7 +108,7 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
                     for(auto* p=plane->parent();p;p=p->parent())p->setExpanded(true);
                     tree->scrollToItem(plane);flush();click(tree->viewport(),tree->visualItemRect(plane).center());
                 };
-                const auto pick_cylinder=[&] {
+                const auto pick_cylinder=[&](bool picked_internal) {
                     view->set_view_direction({-1,-1,-2});view->fit_all();settle();
                     const auto& refs=native->session.calculated_boundaries().back().body_outputs.at(body)->mesh.original_references;
                     std::optional<QPointF> hit;
@@ -103,11 +118,11 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
                         const auto& candidate=candidates.front();
                         const auto face=std::ranges::find_if(refs.triangle_references,[&](const auto& f){return f.owner_id==candidate.owner_id&&f.semantic_key==candidate.semantic_key;});
                         if(face!=refs.triangle_references.end()&&face->surface&&face->surface->kind==kernel::SurfaceGeometry::Kind::Cylinder&&
-                                std::abs(face->surface->radius-25)<1e-7&&face->surface->reversed==internal)hit=QPointF(x,y);
+                                std::abs(face->surface->radius-(internal&&!picked_internal?35:25))<1e-7&&face->surface->reversed==picked_internal)hit=QPointF(x,y);
                     }
                     check(hit.has_value(),"Exact groove cylinder is not mouse selectable");click(view,*hit);
                 };
-                if(plane_first){pick_plane();pick_cylinder();}else{pick_cylinder();pick_plane();}
+                if(plane_first){pick_plane();pick_cylinder(internal);}else{pick_cylinder(internal);pick_plane();}
                 const auto pending=dialog->pending_value();check(pending.placement.references.size()==2,"Groove did not accept both placement references");
                 check(std::ranges::count_if(pending.placement.references,[](const auto& r){return r.use_axis;})==1,"Cylinder was not entered as Axis");
                 check(std::ranges::none_of(pending.placement.references,[](const auto& r){return r.use_angle;}),"Groove plane became an angular reference");
@@ -116,7 +131,32 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
                 const auto axial_index=plane_first?0:1;
                 check(dialog->set_inline_parameter_value(std::string("placement:reference_offset:")+std::to_string(axial_index),20),"Groove axial offset is not editable");flush();
                 check(panel->parameters().internal==internal&&std::abs(panel->parameters().support_diameter-50)<1e-7,"Groove inferred the wrong material side or diameter");
+                check_catalogues(panel);
                 check(!view->transient_edges().empty()&&kernel::body_calculation_count.load()==calls,"Groove preview is missing or calculated material");
+                if(internal&&plane_first) {
+                    auto* catalogue=panel->findChild<QComboBox*>("mechGrooveCatalogue");
+                    const auto standard=[&](bool side) {
+                        for(const auto& family:document::groove_catalogues())
+                            if(family.profile==panel->parameters().profile&&family.internal==side)return QString::fromStdString(family.id);
+                        throw std::runtime_error("Groove replacement catalogue is missing");
+                    };
+                    catalogue->setCurrentIndex(catalogue->findData(standard(true)));flush();
+                    for(bool side:{false,true,false,true}) {
+                        const auto authored=panel->parameters().catalogue;
+                        auto* table=dialog->findChild<QTableWidget*>("primitiveReferenceTable");
+                        auto* control=table->cellWidget(1,0)->findChild<QPushButton*>();
+                        check(control,"Groove cylinder replacement control is missing");control->click();flush();
+                        click(table->viewport(),table->visualItemRect(table->item(1,1)).center());
+                        pick_cylinder(side);flush();check_catalogues(panel);
+                        check(panel->parameters().internal==side&&std::abs(panel->parameters().support_diameter-(side?50:70))<1e-7,
+                            "Replacing the cylinder did not refresh the exact support side and diameter");
+                        check(panel->parameters().catalogue==authored&&catalogue->currentIndex()==-1,
+                            "Replacing the support silently rewrote or offered the incompatible standard");
+                        catalogue->setCurrentIndex(catalogue->findData(standard(side)));flush();
+                        check(!view->transient_edges().empty(),"Compatible replacement standard did not restore the preview");
+                    }
+                    check(kernel::body_calculation_count.load()==calls,"Replacing groove supports calculated material");
+                }
                 if(!internal&&!circular&&!plane_first) {
                     const auto original=ApplicationSettings::load(QDir::currentPath());
                     const auto restore=qScopeGuard([&]{apply_application_translations(application,original);apply_application_appearance(application,original);flush();});
@@ -209,29 +249,68 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
             check(std::ranges::any_of(view->mesh().dimensions,[&](const auto& d){return d.reference.owner_id==feature_id&&d.reference.semantic_key=="parameter:groove_depth";}),"Groove double-click omitted its dimensions");
             check(kernel::body_calculation_count.load()==calls&&window.execute_console_command("documents").data==inspection_baseline,"Groove inspection calculated or changed the document");
             window.grab().save(QString::fromStdWString((directory/(file.stem().string()+"-result.png")).wstring()));
-            if(!circular) {
+            {
                 const auto before_failure=save();
                 const auto before_state=window.execute_console_command("documents").data;
                 calls=kernel::body_calculation_count.load();
                 window.show_tree_item_properties(row());flush();dialog=editor();
                 auto* catalogue=dialog->findChild<QComboBox*>("mechGrooveCatalogue");
                 const auto& catalogues=document::groove_catalogues();
-                const auto family=std::ranges::find_if(catalogues,[&](const auto& c){return c.profile==document::GrooveProfile::Rectangular&&c.internal==internal;});
+                const auto profile=circular?document::GrooveProfile::Circular:document::GrooveProfile::Rectangular;
+                const auto family=std::ranges::find_if(catalogues,[&](const auto& c){return c.profile==profile&&c.internal==internal;});
                 check(family!=catalogues.end(),"Groove catalogue fixture is missing");
                 catalogue->setCurrentIndex(catalogue->findData(QString::fromStdString(family->id)));flush();
                 auto* width=dialog->findChild<QDoubleSpinBox*>("mechGrooveWidth");
                 const auto& size=document::groove_size(family->id,50);
-                for(double value:{size.width_min,size.width_max,(size.width_min+size.width_max)/2}) {
+                if(!circular)for(double value:{size.width_min,size.width_max,(size.width_min+size.width_max)/2}) {
                     width->setValue(value);flush();
                     check(std::abs(dialog->pending_value().mech_groove.width-value)<1e-7,"Groove catalogue width range did not update the actual draft");
                 }
+                auto* scroll=dialog->findChild<QScrollArea*>("propertiesContentScrollArea");
+                check(scroll&&scroll->verticalScrollBar()->maximum()==0,"Groove catalogue fields require scrolling despite available window height");
+                check_catalogues(dialog->mech_groove_panel());
+                dialog->grab().save(QString::fromStdWString((directory/(file.stem().string()+"-catalogue.png")).wstring()));
+                if(!internal&&!circular) {
+                    const auto original=ApplicationSettings::load(QDir::currentPath());
+                    const auto restore=qScopeGuard([&]{apply_application_translations(application,original);apply_application_appearance(application,original);flush();});
+                    QTemporaryDir temporary;check(temporary.isValid(),"Groove catalogue language fixture is unavailable");
+                    for(const auto* language:{"cs","en","de","fr","ru"}) {
+                        QSettings ini(temporary.filePath("config.ini"),QSettings::IniFormat);
+                        ini.setValue("Application/Language",QString::fromLatin1(language));
+                        ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));ini.sync();
+                        auto settings=ApplicationSettings::load(temporary.path());
+                        apply_application_translations(application,settings);flush();
+                        for(const auto* theme:{"light","dark","light"}) {
+                            settings.theme=QString::fromLatin1(theme);apply_application_appearance(application,settings);flush();
+                            check_catalogues(dialog->mech_groove_panel());
+                            check(scroll->verticalScrollBar()->maximum()==0,"Localized DIN groove fields are clipped");
+                            dialog->grab().save(QString::fromStdWString((directory/(std::string("groove-din-")+language+"-"+theme+".png")).wstring()));
+                        }
+                    }
+                }
+                window.resize(1100,620);flush();
+                check(scroll->verticalScrollBar()->maximum()>0&&dialog->buttons()->isVisible()&&
+                    window.rect().contains(dialog->geometry()),"Small workspaces lost scrolling, confirmation or internal window bounds");
+                window.resize(1500,1050);flush();
+                catalogue->setCurrentIndex(0);flush();
+                catalogue->setCurrentIndex(catalogue->findData(QString::fromStdString(family->id)));flush();
+                check(scroll->verticalScrollBar()->maximum()==0,"Groove did not fit its DIN fields after workspace expansion");
                 check(kernel::body_calculation_count.load()==calls,"Groove catalogue preview calculated material");
                 dialog->reject();flush();
                 check(window.execute_console_command("documents").data==before_state,"Groove catalogue Cancel changed history");
                 window.show_tree_item_properties(row());flush();dialog=editor();
                 catalogue=dialog->findChild<QComboBox*>("mechGrooveCatalogue");
-                const auto incompatible=std::ranges::find_if(catalogues,[&](const auto& c){return c.profile==document::GrooveProfile::Rectangular&&c.internal!=internal;});
-                catalogue->setCurrentIndex(catalogue->findData(QString::fromStdString(incompatible->id)));flush();
+                const auto incompatible=std::ranges::find_if(catalogues,[&](const auto& c){return c.profile==profile&&c.internal!=internal;});
+                check(catalogue->findData(QString::fromStdString(incompatible->id))<0,"Other-side DIN standard is selectable");
+                // Simulate an already authored unresolved definition. New user
+                // entry cannot select this standard, but repair must retain it.
+                auto authored=dialog->mech_groove_panel()->parameters();authored.catalogue=incompatible->id;
+                authored.internal=!internal; // Stale metadata after replacing the source side.
+                dialog->mech_groove_panel()->update_derived(authored);
+                dialog->mech_groove_panel()->changed();flush();
+                check_catalogues(dialog->mech_groove_panel());
+                check(catalogue->currentIndex()==-1&&!catalogue->placeholderText().isEmpty()&&
+                    dialog->pending_value().mech_groove.catalogue==incompatible->id,"Unresolved authored standard was lost or became selectable");
                 dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
                 check(editor()&&window.execute_console_command("documents").data==before_state,"First failed Groove OK changed live history or closed Properties");
                 const auto failed_calls=kernel::body_calculation_count.load();

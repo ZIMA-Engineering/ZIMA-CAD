@@ -1509,6 +1509,20 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         mech_groove_panel_=new MechGrooveParameterPanel(initial.mech_groove,this);
         mech_groove_panel_->changed=[this]{notify_preview();};
         content_layout()->addWidget(mech_groove_panel_);
+        mech_groove_panel_->layout_changed=[this] {
+            if(property("grooveLayoutPending").toBool())return;
+            setProperty("grooveLayoutPending",true);
+            QTimer::singleShot(0,this,[this] {
+                setProperty("grooveLayoutPending",false);
+                if(!isVisible())return;
+                mech_groove_panel_->layout()->activate();
+                content_layout()->invalidate();content_layout()->activate();
+                if(layout()){layout()->invalidate();layout()->activate();}
+                const int natural=sizeHint().height();
+                const int available=parentWidget()?parentWidget()->height():natural;
+                resize(width(),std::min(available,std::max(height(),natural)));
+            });
+        };
     }
     if(initial.feature_kind==zima::document::FeatureKind::MechKeyway) {
         setObjectName("mechKeywayPropertiesDialog");

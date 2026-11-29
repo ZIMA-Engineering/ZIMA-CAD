@@ -659,6 +659,7 @@ const kernel::ViewerMesh* AssemblyWorkspaceWindow::active_generated_fem_mesh() c
             body->fem->source_id!=generated_fem_mesh_->definition.source_id)return nullptr;
     const auto same_region=[](const auto& a,const auto& b) {
         return a.id==b.id&&a.region==b.region&&a.references==b.references&&a.projected_sketch==b.projected_sketch&&
+            a.cylindrical_region==b.cylindrical_region&&
             a.calculation_error==b.calculation_error&&
             a.placement.reference_valid==b.placement.reference_valid&&
             (!a.projected_sketch||

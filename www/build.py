@@ -138,6 +138,10 @@ def build(check=False):
     images = sorted((WEB / config["Website"]["Gallery"]).glob("*"), key=lambda p: p.name.casefold())
     images = [path for path in images if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".webm"} and path.is_file() and ".poster." not in path.name]
     assert len({p.name.casefold() for p in images}) == len(images), "Gallery filename collision"
+    first_image = config.get("Website", "GalleryFirst", fallback="")
+    if first_image:
+        assert any(path.name == first_image for path in images), "Missing first gallery image"
+        images.sort(key=lambda path: path.name != first_image)
     outputs = {}
 
     def put(path, content):

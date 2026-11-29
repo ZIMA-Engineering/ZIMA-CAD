@@ -62,6 +62,14 @@ struct HistoryDependencyCollector {
             if (condition==document::EndCondition::UpTo)
                 for (const auto& value : values) reference(root,value.reference);
         };
+        const auto width_targets=[&](const auto& width) {
+            for(std::size_t side=0;side<2;++side) {
+                const auto value=width.effective_side(side);
+                if(value.operation==document::FeatureSideOperation::Extrusion)
+                    targets(value.extrusion_extent,value.targets);
+            }
+        };
+        if(feature.sheet_profile_binding.width)width_targets(*feature.sheet_profile_binding.width);
         using document::FeatureKind;
         switch(feature.feature_kind) {
         case FeatureKind::MechGroove:
@@ -174,6 +182,7 @@ struct HistoryDependencyCollector {
             break;
         case FeatureKind::SheetProfile:
             use(root,feature.sheet_profile.sketch_id);
+            width_targets(feature.sheet_profile.width);
             break;
         default:break;
         }

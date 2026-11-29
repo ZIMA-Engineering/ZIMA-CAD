@@ -164,6 +164,24 @@ static int verify_sheet_profile_ui(QApplication& application,
         auto* view=dynamic_cast<viewer::MeshView*>(
             window.findChild<QOpenGLWidget*>());
         require(view,"Sheet Profile View is missing");
+        const auto edit_shown_value=[&](const std::string& owner,const std::string& key,double value) {
+            const auto& dimensions=view->mesh().dimensions;
+            const auto shown=std::ranges::find_if(dimensions,[&](const auto& dimension) {
+                return dimension.reference.owner_id==owner&&dimension.reference.semantic_key==key;
+            });
+            require(shown!=dimensions.end(),"Profile inspected dimension is missing");
+            viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Dimension;
+            candidate.owner_id=owner;candidate.semantic_key=key;
+            candidate.instance_path=shown->reference.instance_path;
+            candidate.geometry_index=std::distance(dimensions.begin(),shown);
+            window.edit_dimension_inline(candidate);flush();
+            auto* editor=view->findChild<QLineEdit*>("inlineDimensionValueEdit");
+            require(editor,"Profile dimension editor did not open");editor->setText(QString::number(value));
+            QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+            QApplication::sendEvent(editor,&enter);flush();
+            require(!view->findChild<QLineEdit*>("inlineDimensionValueEdit"),"Profile dimension edit was rejected");
+        };
+
         require(view->extent_manipulators().size()==1&&
                 view->extent_manipulators().front().end_key=="side0_length"&&
                 std::abs(view->extent_manipulators().front().length-50.)<1e-9,
@@ -354,6 +372,8 @@ static int verify_sheet_profile_ui(QApplication& application,
                 return child_rows.at(id)->parent()==profile_row;
             }),"Generated Sheet Profile children are not grouped below Profile");
 
+        const auto selection_calls=kernel::body_calculation_count.load();
+        const auto selection_revision=window.execute_console_command("documents").data;
         // In the model a free Profile is one authored item.  A click on any
         // calculated Flat/Bend selects the parent and a double-click inspects
         // the route instead of exposing the child's derived XYZ/RX/RY/RZ.
@@ -379,6 +399,11 @@ static int verify_sheet_profile_ui(QApplication& application,
             QApplication::sendEvent(view,&event);flush();
         };
         send_mouse(QEvent::MouseMove,Qt::NoButton,Qt::NoButton);
+        require(view->offered_candidate()&&view->offered_candidate()->owner_id==parent_feature->id,
+            "Profile hover did not offer the whole group first");
+        static_cast<void>(view->grabFramebuffer());
+        require(view->property("gpuSourceWireVertexCount").toULongLong()>0,
+            "Whole Profile hover has no authored preview wire");
         send_mouse(QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);
         send_mouse(QEvent::MouseButtonRelease,Qt::LeftButton,Qt::NoButton);
         require(tree->currentItem()&&
@@ -386,6 +411,9 @@ static int verify_sheet_profile_ui(QApplication& application,
                     parent_feature->id,
             "Clicking a free Profile segment did not select the parent Profile");
         send_mouse(QEvent::MouseButtonDblClick,Qt::LeftButton,Qt::LeftButton);
+        require(std::ranges::any_of(view->mesh().edges,[&](const auto& edge) {
+                return edge.reference.owner_id==parent_feature->sheet_profile.sketch_id&&edge.overlay;
+            }),"Profile double-click did not reveal the driver Sketch");
         require(std::ranges::none_of(view->mesh().dimensions,
                 [&](const auto& dimension) {
                     return (dimension.reference.owner_id==parent_feature->id||
@@ -410,7 +438,7 @@ static int verify_sheet_profile_ui(QApplication& application,
         tree->itemDoubleClicked(free_child_row,0);flush();
         require(tree->currentItem()&&
                 tree->currentItem()->data(0,Qt::UserRole).toString().toStdString()==
-                    parent_feature->id&&
+                    children.front()&&
                 std::ranges::none_of(view->mesh().dimensions,
                 [&](const auto& dimension) {
                     return std::ranges::find(children,
@@ -418,7 +446,10 @@ static int verify_sheet_profile_ui(QApplication& application,
                         dimension.reference.semantic_key.starts_with(
                             "parameter:placement:");
                 }),
-            "Tree double-click treated a free Profile child as independent");
+            "Tree double-click did not inspect the selected Profile child");
+        require(kernel::body_calculation_count.load()==selection_calls&&
+                window.execute_console_command("documents").data==selection_revision,
+            "Profile selection or inspection calculated material or changed document revision");
         send_mouse(QEvent::MouseButtonPress,Qt::MiddleButton,Qt::MiddleButton);
         send_mouse(QEvent::MouseButtonRelease,Qt::MiddleButton,Qt::NoButton);
         profile_row=nullptr;
@@ -444,6 +475,74 @@ static int verify_sheet_profile_ui(QApplication& application,
             }
         require(profile_row,"Sheet Profile row disappeared after Cancel");
 
+        // The Edit action exposes only the shared two-side extent controls.
+        // Ordinary Bend/Flat Properties remain unavailable while bound.
+        for(const auto& child_id:{children.front(),children.at(1)}) {
+            const auto* source=saved.find_container(child_id);
+            const bool is_bend=source->feature_kind==document::FeatureKind::Bend;
+            const auto open_extent=[&] {
+                QTreeWidgetItem* child_row{};
+                for(QTreeWidgetItemIterator row(tree);*row;++row)
+                    if((*row)->data(0,Qt::UserRole).toString().toStdString()==child_id) {
+                        child_row=*row;break;
+                    }
+                require(child_row,"Profile child Edit row is missing");
+                tree->setCurrentItem(child_row);tree->scrollToItem(child_row);flush();
+                bool invoked{};
+                QTimer::singleShot(0,&window,[&] {
+                    auto* menu=window.findChild<QMenu*>("partHistoryMenu");
+                    auto* action=menu?menu->findChild<QAction*>("editHistoryObject"):nullptr;
+                    if(!action||!action->isEnabled()){if(menu)menu->close();return;}
+                    invoked=true;menu->setActiveAction(action);
+                    QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                    QApplication::sendEvent(menu,&enter);
+                });
+                tree->customContextMenuRequested(tree->visualItemRect(child_row).center());flush();
+                require(invoked,"Profile child Edit action is unavailable");
+                auto* edit=dynamic_cast<app::SketchPropertiesDialog*>(window.findChild<QDialog*>("sheetProfileChildEditDialog"));
+                require(edit&&edit->isVisible()&&edit->windowType()==Qt::SubWindow,
+                    "Profile child Edit did not reuse the internal extent window");
+                require(edit->findChild<QDoubleSpinBox*>("featureSideValue0")->isVisible()&&
+                    !edit->findChild<QLineEdit*>("sketchName")->isEnabled(),
+                    "Profile child Edit exposes independent feature properties");
+                return edit;
+            };
+            auto* edit=open_extent();
+            auto* length=edit->findChild<QDoubleSpinBox*>("featureSideValue0");
+            const auto target=length->value()+7.;length->setValue(target);flush();
+            edit->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
+            window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            require(!document::PartDocument::load(path).find_container(child_id)->sheet_profile_binding.width,
+                "Cancelled child extent escaped into the document");
+            edit=open_extent();edit->findChild<QDoubleSpinBox*>("featureSideValue0")->setValue(target);flush();
+            edit->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            if(auto* failed=window.findChild<QDialog*>("sheetProfileChildEditDialog"))
+                throw std::runtime_error("Child extent did not commit: "+failed->findChild<QLabel*>("sketchPropertiesError")->text().toStdString());
+            window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            auto changed=document::PartDocument::load(path);
+            const auto own=changed.find_container(child_id)->sheet_profile_binding.width;
+            require(own&&std::abs(own->sides[0].length-target)<1e-8,"Child extent was not saved");
+            for(const auto& sibling:children)if(sibling!=child_id)
+                require(!changed.find_container(sibling)->sheet_profile_binding.width,"Child extent modified a sibling");
+            const auto no_op_revision=window.execute_console_command("documents").data;
+            const auto no_op_calls=kernel::body_calculation_count.load();
+            edit=open_extent();
+            edit->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            if(window.execute_console_command("documents").data!=no_op_revision||kernel::body_calculation_count.load()!=no_op_calls)
+                std::cerr<<"Child no-op: revision="<<(window.execute_console_command("documents").data==no_op_revision)
+                    <<" calculations="<<(kernel::body_calculation_count.load()-no_op_calls)<<'\n';
+            require(!window.findChild<QDialog*>("sheetProfileChildEditDialog")&&
+                    window.execute_console_command("documents").data==no_op_revision&&
+                    kernel::body_calculation_count.load()==no_op_calls,
+                "Unchanged child extent calculated material or created a transaction");
+            window.findChild<QAction*>("undoAction")->trigger();flush();
+            window.findChild<QAction*>("redoAction")->trigger();flush();
+            window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            require(document::PartDocument::load(path).find_container(child_id)->sheet_profile_binding.width==own,
+                "Child extent changed after Undo/Redo");
+            window.findChild<QAction*>("undoAction")->trigger();flush();
+        }
+
         // Every non-master generated Bend exposes only its existing end
         // profile corrections. The parent route continues to own radius,
         // angle, placement and material values.
@@ -464,31 +563,10 @@ static int verify_sheet_profile_ui(QApplication& application,
         require(bend_row,
             "Generated Profile Bend is missing from the Tree");
         window.show_tree_item_properties(bend_row);flush();
-        auto* bend_dialog=dynamic_cast<app::SketchPropertiesDialog*>(
-            window.findChild<QDialog*>("bendPropertiesDialog"));
-        require(bend_dialog&&bend_dialog->isVisible()&&
-                bend_dialog->findChild<QPushButton*>(
-                    "bendEndSketchButton")->isEnabled()&&
-                !bend_dialog->findChild<QPushButton*>(
-                    "bendPathSketchButton")->isEnabled()&&
-                !bend_dialog->findChild<QPushButton*>(
-                    "sketchOpenButton")->isEnabled()&&
-                !bend_dialog->findChild<QDoubleSpinBox*>(
-                    "bendRadius")->isEnabled(),
-            "Generated Profile Bend exposes more than end corrections");
-        const auto generated_end=sketcher::Sketch::from_serialized(
-            generated_bend->bend.auxiliary_sketches[1]);
-        require(bend_dialog->mutate_sketch(generated_end.id,
-                [&](auto& end) {
-                    require(end.set_dimension_value(
-                            end.id+":difference:first",3),
-                        "Generated Profile Bend rejected its end correction");
-                }),
-            "Generated Profile Bend end Sketch is not editable");
-        bend_dialog->findChild<QDialogButtonBox*>()->button(
-            QDialogButtonBox::Ok)->click();flush();
-        require(!window.findChild<QDialog*>("bendPropertiesDialog"),
-            "Generated Profile Bend correction was rejected on OK");
+        require(!window.findChild<QDialog*>("bendPropertiesDialog"),"Bound Bend opened independent Properties");
+        tree->setCurrentItem(bend_row);tree->itemDoubleClicked(bend_row,0);flush();
+        const auto generated_end=sketcher::Sketch::from_serialized(generated_bend->bend.auxiliary_sketches[1]);
+        edit_shown_value(generated_end.id,"dimension:"+generated_end.id+":difference:first",3);
         window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
         const auto corrected_free=document::PartDocument::load(path);
         const auto* corrected_bend=corrected_free.find_container(
@@ -1099,22 +1177,32 @@ static int verify_sheet_profile_ui(QApplication& application,
                     source_edited_bend_end.resolved_y_axis)<-1+1e-8,
             "Source Flat thickness left the following Profile Flat on the old path");
 
-        // A right click on any generated Profile span represents the parent
-        // Profile as one feature and reuses its ordinary Tree actions.
+        // The shared View cycle starts at the whole group and then exposes
+        // its individual spans. The Tree retains the parent's full menu.
+        view->set_standard_view(viewer::StandardView::Isometric);
         view->fit_all();flush();
         std::optional<QPointF> profile_context_hit;
+        std::size_t detail_index{};
         for(int y=4;y<view->height()&&!profile_context_hit;y+=4)
             for(int x=4;x<view->width()&&!profile_context_hit;x+=4) {
-                const auto candidates=view->selection_candidates_at(
-                    QPointF(x,y));
-                if(std::ranges::any_of(candidates,[&](const auto& candidate) {
-                        return candidate.kind==viewer::CandidateKind::Container&&
-                            (candidate.owner_id==source_edited_flat->id||
-                             candidate.owner_id==source_edited_flat->flat.sketch_id);
-                    }))profile_context_hit=QPointF(x,y);
+                const auto candidates=view->selection_candidates_at(QPointF(x,y));
+                if(candidates.empty()||candidates.front().owner_id!=source_edited_parent->id)continue;
+                for(std::size_t i=1;i<candidates.size();++i)
+                    if(candidates[i].owner_id==source_edited_flat->id) {
+                        profile_context_hit=QPointF(x,y);detail_index=i;break;
+                    }
             }
-        require(profile_context_hit.has_value(),
-            "Following Profile Flat is not selectable for its View context menu");
+        if(!profile_context_hit) {
+            window.grab().save(QString::fromStdWString((parent/"profile-selection-failure.png").wstring()));
+            std::map<std::string,int> offered;
+            for(int y=4;y<view->height();y+=12)for(int x=4;x<view->width();x+=12)
+                for(const auto& candidate:view->selection_candidates_at(QPointF(x,y)))
+                    ++offered[std::to_string(static_cast<int>(candidate.kind))+":"+candidate.owner_id];
+            std::cerr<<"Profile parent="<<source_edited_parent->id<<" child="<<source_edited_flat->id<<" candidates:";
+            for(const auto& [key,count]:offered)std::cerr<<' '<<key<<'='<<count;
+            std::cerr<<'\n';
+        }
+        require(profile_context_hit.has_value(),"Profile whole-to-detail candidates missing");
         const auto send_profile_context_mouse=[&](QEvent::Type type,
                 Qt::MouseButton button,Qt::MouseButtons buttons) {
             QMouseEvent event(type,*profile_context_hit,
@@ -1122,40 +1210,39 @@ static int verify_sheet_profile_ui(QApplication& application,
                 button,buttons,Qt::NoModifier);
             QApplication::sendEvent(view,&event);flush();
         };
-        send_profile_context_mouse(QEvent::MouseMove,
-            Qt::NoButton,Qt::NoButton);
-        send_profile_context_mouse(QEvent::MouseButtonPress,
-            Qt::LeftButton,Qt::LeftButton);
-        send_profile_context_mouse(QEvent::MouseButtonRelease,
-            Qt::LeftButton,Qt::NoButton);
-        QMouseEvent context_press(QEvent::MouseButtonPress,
-            *profile_context_hit,
-            QPointF(view->mapToGlobal(profile_context_hit->toPoint())),
-            Qt::RightButton,Qt::RightButton,Qt::NoModifier);
-        bool complete_profile_menu=false;
+        send_profile_context_mouse(QEvent::MouseMove,Qt::NoButton,Qt::NoButton);
+        require(view->offered_candidate()&&view->offered_candidate()->owner_id==source_edited_parent->id,
+            "Profile hover did not start with the whole group");
+        for(std::size_t i=0;i<detail_index;++i) {
+            send_profile_context_mouse(QEvent::MouseButtonPress,Qt::RightButton,Qt::RightButton);
+            send_profile_context_mouse(QEvent::MouseButtonRelease,Qt::RightButton,Qt::NoButton);
+        }
+        require(view->offered_candidate()&&view->offered_candidate()->owner_id==source_edited_flat->id,
+            "Right-click did not reach the Profile Flat");
+        send_profile_context_mouse(QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);
+        send_profile_context_mouse(QEvent::MouseButtonRelease,Qt::LeftButton,Qt::NoButton);
+        if(!tree->currentItem()||tree->currentItem()->data(0,Qt::UserRole).toString().toStdString()!=source_edited_flat->id) {
+            std::cerr<<"Profile detail expected="<<source_edited_flat->id<<" tree="
+                <<(tree->currentItem()?tree->currentItem()->data(0,Qt::UserRole).toString().toStdString():"<none>")<<" candidates:";
+            for(const auto& candidate:view->selection_candidates_at(*profile_context_hit))
+                std::cerr<<' '<<static_cast<int>(candidate.kind)<<':'<<candidate.owner_id;
+            std::cerr<<'\n';
+        }
+        require(tree->currentItem()&&tree->currentItem()->data(0,Qt::UserRole).toString().toStdString()==source_edited_flat->id,
+            "Profile detail selection did not synchronize the Tree");
+        bool protected_child=false;
+        auto* child_row=tree->currentItem();
+        tree->scrollToItem(child_row);flush();
         QTimer::singleShot(0,&window,[&] {
-            auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
-            if(!menu)return;
-            const auto action=[&](const char* name) {
-                return menu->findChild<QAction*>(name);
-            };
-            complete_profile_menu=action("editHistoryObject")&&
-                action("historyObjectProperties")&&
-                action("suppressHistoryObject")&&
-                action("deleteHistoryObject")&&
-                action("renameTreeItemAction");
+            auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());if(!menu)return;
+            auto* properties=menu->findChild<QAction*>("historyObjectProperties");
+            auto* edit=menu->findChild<QAction*>("editHistoryObject");
+            protected_child=properties&&!properties->isEnabled()&&edit&&edit->isEnabled();
             menu->close();
         });
-        QApplication::sendEvent(view,&context_press);
-        QMouseEvent context_release(QEvent::MouseButtonRelease,
-            *profile_context_hit,
-            QPointF(view->mapToGlobal(profile_context_hit->toPoint())),
-            Qt::RightButton,Qt::NoButton,Qt::NoModifier);
-        QApplication::sendEvent(view,&context_release);flush();
-        require(complete_profile_menu&&tree->currentItem()&&
-                tree->currentItem()->data(0,Qt::UserRole).toString().toStdString()==
-                    source_edited_parent->id,
-            "Profile View context menu did not expose its complete parent actions");
+        QMetaObject::invokeMethod(tree,"customContextMenuRequested",Qt::DirectConnection,
+            Q_ARG(QPoint,tree->visualItemRect(child_row).center()));flush();
+        require(protected_child,"Bound Profile child must offer Edit with Properties disabled");
 
         const auto edit_inspected_dimension=[&](const std::string& owner,
                 const std::string& dimension_id,double value) {
@@ -1282,16 +1369,17 @@ static int verify_sheet_profile_ui(QApplication& application,
         // derived placement Euler angles.
         view->fit_all();flush();
         std::optional<QPointF> master_hit;
+        std::size_t master_candidate{};
         for(int y=4;y<view->height()&&!master_hit;y+=4)
             for(int x=4;x<view->width()&&!master_hit;x+=4) {
                 const auto candidates=view->selection_candidates_at(
                     QPointF(x,y));
-                if(!candidates.empty()&&
-                   candidates.front().kind==viewer::CandidateKind::Container&&
-                   (candidates.front().owner_id==attached_master->id||
-                    candidates.front().owner_id==
-                        attached_master->bend.sketch_id))
-                    master_hit=QPointF(x,y);
+                if(candidates.empty())continue;
+                for(std::size_t i=0;i<candidates.size();++i)
+                    if(candidates[i].kind==viewer::CandidateKind::Container&&
+                       candidates[i].owner_id==attached_master->id) {
+                        master_hit=QPointF(x,y);master_candidate=i;break;
+                    }
             }
         require(master_hit.has_value(),
             "Attached Profile first Bend is not selectable in View");
@@ -1303,6 +1391,10 @@ static int verify_sheet_profile_ui(QApplication& application,
             QApplication::sendEvent(view,&event);flush();
         };
         send_attached_mouse(QEvent::MouseMove,Qt::NoButton,Qt::NoButton);
+        for(std::size_t i=0;i<master_candidate;++i) {
+            send_attached_mouse(QEvent::MouseButtonPress,Qt::RightButton,Qt::RightButton);
+            send_attached_mouse(QEvent::MouseButtonRelease,Qt::RightButton,Qt::NoButton);
+        }
         send_attached_mouse(QEvent::MouseButtonPress,
             Qt::LeftButton,Qt::LeftButton);
         send_attached_mouse(QEvent::MouseButtonRelease,
@@ -1363,16 +1455,15 @@ static int verify_sheet_profile_ui(QApplication& application,
             require(master_row,
                 "Attached Profile first Bend row disappeared before Properties edit");
             window.show_tree_item_properties(master_row);flush();
-            auto* bend=window.findChild<QDialog*>("bendPropertiesDialog");
-            auto* angle_field=bend?
-                bend->findChild<QDoubleSpinBox*>("bendAngle"):nullptr;
-            require(bend&&angle_field,
-                "Attached Profile first Bend did not open its native Properties");
-            angle_field->setValue(angle);flush();
-            bend->findChild<QDialogButtonBox*>()->button(
-                QDialogButtonBox::Ok)->click();flush();
-            require(!window.findChild<QDialog*>("bendPropertiesDialog"),
-                "Attached Profile first Bend Properties did not close on OK");
+            require(!window.findChild<QDialog*>("bendPropertiesDialog"),"Bound master opened independent Properties");
+            tree->setCurrentItem(master_row);tree->itemDoubleClicked(master_row,0);flush();
+            const auto shown_angle=std::ranges::find_if(view->mesh().dimensions,[&](const auto& dimension) {
+                return dimension.reference.owner_id==bend_path.id&&dimension.kind==kernel::ViewerDimensionKind::Angular&&
+                    dimension.reference.semantic_key.starts_with("dimension:");
+            });
+            require(shown_angle!=view->mesh().dimensions.end(),"Attached Bend angle inspection is missing");
+            const auto angle_key=shown_angle->reference.semantic_key;
+            edit_shown_value(bend_path.id,angle_key,angle);
             window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
             const auto edited=document::PartDocument::load(attached_path);
             const auto parent=std::ranges::find(edited.history,
@@ -2218,7 +2309,7 @@ static int verify_sheet_reference_tree_ui(QApplication& application,
         for(const auto& id:attached) {
             // Converted children are controlled by Sheet from Body. Their
             // derived Properties are intentionally not independently editable.
-            if(initial.sheet_from_body_child_bound(id))continue;
+            if(initial.sheet_from_body_child_bound(id)||!initial.find_container(id)->sheet_profile_binding.parent_id.empty())continue;
             window.show_tree_item_properties(row(id));flush();
             auto* dialog=window.findChild<QDialog*>("bendPropertiesDialog");
             if(!dialog)dialog=window.findChild<QDialog*>("flatPropertiesDialog");

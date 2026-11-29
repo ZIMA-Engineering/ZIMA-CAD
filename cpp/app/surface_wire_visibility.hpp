@@ -58,10 +58,19 @@ inline std::set<std::string> hidden_surface_wires(const document::PartDocument& 
         active.insert(part.history_order[i].id);
     for(std::size_t i=0;i<std::min(history_limit,part.history.size());++i) {
         const auto& feature=part.history[i];
-        if(feature.suppressed||(!part.history_order.empty()&&!active.contains(feature.id)))continue;
+        // Passive Bodies display their complete calculated history, including
+        // a conversion after the active Body's cursor (for example on reopen).
+        const auto* conversion_body=feature.feature_kind==document::FeatureKind::SheetFromBody
+            ?part.body_owner_for_object(feature.id):nullptr;
+        const bool passive_conversion=conversion_body&&!conversion_body->suppressed&&
+            conversion_body->scope.id!=part.body_history.active_body_id();
+        if(feature.suppressed||(!part.history_order.empty()&&!active.contains(feature.id)&&!passive_conversion))continue;
         if(feature.feature_kind==document::FeatureKind::GeneralSurface)
             for(const auto& boundary:feature.general_surface.boundaries)
                 hidden.insert(surface_boundary_wire_owner(boundary));
+        if(feature.feature_kind==document::FeatureKind::SheetFromBody)
+            for(const auto& rip:feature.sheet_from_body.rip_sketches)
+                hidden.insert(rip);
         if(feature.feature_kind==document::FeatureKind::SurfaceTrim)
             for(const auto& tool:feature.surface_trim.tools)if(!tool.face)
                 if(const auto owner=surface_wire_owner(part,tool.reference.owner_id))hidden.insert(*owner);

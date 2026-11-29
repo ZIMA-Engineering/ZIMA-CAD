@@ -22,7 +22,8 @@ struct PreparedSheetProfile {
 // placement of the Profile's one owned Sketch.
 [[nodiscard]] PreparedSheetProfile prepare_sheet_profile(
     const document::PartDocument&, document::HistoryContainer,
-    sketcher::Sketch, kernel::ViewerReferenceGeometry references = {});
+    sketcher::Sketch, kernel::ViewerReferenceGeometry references = {},
+    bool adopt_master_width = true);
 
 // After an explicit source-feature edit, rebuild only directly attached
 // Profiles whose edge reference belongs to that source. Returns false without

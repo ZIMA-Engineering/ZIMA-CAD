@@ -128,6 +128,7 @@ SketchPropertiesDialog::SketchPropertiesDialog(
     style_sketch_button(sketch_button_);
     content_layout()->addWidget(sketch_button_);
     error_ = new QLabel(this);
+    error_->setObjectName("sketchPropertiesError");
     error_->setStyleSheet("color: #c64b4b;");
     content_layout()->addWidget(error_);
     connect(name_, &QLineEdit::textChanged, this, [this](const QString&) {
@@ -419,6 +420,20 @@ void SketchPropertiesDialog::refresh_sheet_profile_targets() {
     if(!sheet_profile_width_panel_)return;
     for(std::size_t side=0;side<2;++side)
         sheet_profile_width_panel_->limit_table(side)->refresh();
+}
+
+void SketchPropertiesDialog::set_sheet_profile_child_extent_only() {
+    set_internal_title(tr("Upravit"));
+    setObjectName("sheetProfileChildEditDialog");
+    const auto hide_item=[&](auto&& self,QLayoutItem* item)->void {
+        if(auto* widget=item->widget()) {
+            if(widget!=error_&&widget->objectName()!=QStringLiteral("sheetProfileWidthScroll"))widget->hide();
+        } else if(auto* layout=item->layout())
+            for(int i=0;i<layout->count();++i)self(self,layout->itemAt(i));
+    };
+    for(int i=0;i<content_layout()->count();++i)hide_item(hide_item,content_layout()->itemAt(i));
+    name_->setEnabled(false);sketch_button_->setEnabled(false);
+    resize(width(),600);
 }
 
 void SketchPropertiesDialog::request_sheet_profile_target(std::size_t side) {

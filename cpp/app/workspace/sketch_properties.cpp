@@ -128,7 +128,8 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 zima::document::initialize_bend_start_profile(initial,40);
             }
             const auto defaults=zima::document::sheet_metal_defaults(part->session.document());
-            zima::document::prepare_bend_sketches(value,initial,defaults);
+            if(value.sheet_profile_binding.parent_id.empty())
+                zima::document::prepare_bend_sketches(value,initial,defaults);
             initial.name=value.name;sketch_feature=std::make_shared<zima::document::HistoryContainer>(std::move(value));
         } else if(line_bend_mode) {
             if(owner&&owner->feature_kind!=
@@ -167,6 +168,10 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
             initial.name=value.name;
             sketch_feature=std::make_shared<
                 zima::document::HistoryContainer>(std::move(value));
+        }
+        if(sketch_feature&&owner&&!owner->sheet_profile_binding.parent_id.empty()) {
+            initial=*found;
+            *sketch_feature=*owner;
         }
         if(sketch_feature || (edit_mode && owner)) {
             const auto occurrence = resolve_active_occurrence(part->session.document().document_id);
@@ -223,7 +228,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
         *diameter_layout = *layout;
     auto* dialog = new SketchPropertiesDialog(
         initial, initial_placement, edit_mode, std::move(plane_options),
-        [this, owner_id, edit_mode, new_sketch_container, sketch_feature, diameter_layout](
+        [this, owner_id, edit_mode, new_sketch_container, sketch_feature, diameter_layout, initial](
             zima::sketcher::Sketch committed,
             zima::document::Placement committed_placement,
             bool enter_sketch) {
@@ -233,6 +238,15 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 completely_empty_sketch(committed);
             if (sketch_feature) {
                 auto value = *sketch_feature;
+                if(!value.sheet_profile_binding.parent_id.empty()) {
+                    // This editor owns only the child extent. Its hidden
+                    // generic Sketch/placement controls must not rewrite the
+                    // generated route frame or the child's authored Sketch.
+                    static_cast<void>(workspace::commit_sheet_profile_master_edit(
+                        workspace_,kernel_,owner_id,std::move(value),initial));
+                    selected_sketch_id_=selected_id;
+                    return;
+                }
                 value.name = committed.name; value.placement = std::move(committed_placement);
                 if(value.feature_kind==zima::document::FeatureKind::Flat)
                     static_cast<void>(workspace::commit_flat(workspace_,kernel_,owner_id,std::move(value),std::move(committed)));
@@ -370,7 +384,37 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 clear_selected_sketch_geometry(); viewer_->clear_selection(); tree_->clearSelection();
                 preserve_view_on_refresh_ = true; refresh_scene(); align_active_sketch_view();
             };
-        if(flat_mode) {
+        const bool child_extent=!sketch_feature->sheet_profile_binding.parent_id.empty();
+        if(child_extent) {
+            const auto* parent=part->session.document().find_container(sketch_feature->sheet_profile_binding.parent_id);
+            if(!parent)return;
+            auto parameters=parent->sheet_profile;
+            parameters.sheet_attachment=false;
+            parameters.width=sketch_feature->sheet_profile_binding.width.value_or(parameters.width);
+            const auto original_width=sketch_feature->sheet_profile_binding.width;
+            const auto inherited_width=parameters.width;
+            dialog->set_sheet_profile_mode(parameters,zima::document::sheet_metal_defaults(part->session.document()),
+                sketch_feature->value_locks,[sketch_feature,original_width,inherited_width](auto value) {
+                    sketch_feature->sheet_profile_binding.width=value.width==inherited_width?original_width:
+                        std::optional<zima::document::FeatureParameters>(std::move(value.width));
+                },[]{});
+            dialog->set_sheet_profile_child_extent_only();
+            const auto route=std::ranges::find(part->session.document().sketches,parent->sheet_profile.sketch_id,
+                &zima::sketcher::Sketch::id);
+            if(route==part->session.document().sketches.end())return;
+            auto frame=std::make_shared<zima::sketcher::Sketch>(*route);
+            dialog->set_sheet_profile_target_request([this,dialog,frame] {
+                pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
+                dialog->set_active_reference_index(std::nullopt);
+                sheet_profile_target_dialog_=dialog;sheet_profile_target_frame_=frame;
+                tree_->setProperty("commandSelectionActive",true);viewer_->clear_selection();
+                apply_sheet_profile_target_selection_contract();
+                state_->setText(tr("Vyberte bod, rovinu nebo rovinnou plochu."));
+            });
+            dialog->set_sheet_profile_target_cancel([this,dialog] {
+                if(sheet_profile_target_dialog_==dialog)finish_sheet_profile_target_selection();
+            });
+        } else if(flat_mode) {
             dialog->set_flat_mode(sketch_feature->flat,zima::document::sheet_metal_defaults(part->session.document()),
                 sketch_feature->value_locks,[sketch_feature](auto p){sketch_feature->flat=std::move(p);},
                 [edit_owned_sketch]{edit_owned_sketch(std::nullopt);});
@@ -525,7 +569,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
         auto flat_profile_seeded=std::make_shared<bool>(false);
         dialog->set_preview_callback([this, dialog, part, edit_mode,
                 flat_profile_seeded, owner_id, sketch_offset_drag,
-                prepared_sketch, sketch_feature, sheet_defaults](
+                prepared_sketch, sketch_feature, sheet_defaults, initial](
                 const zima::sketcher::Sketch& sketch,
                 const zima::document::Placement& pending_placement) {
             auto placement = pending_placement;
@@ -776,6 +820,18 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                                         *child,*child_sketch,defaults));
                             }
                             return result;
+                        }()
+                        :!sketch_feature->sheet_profile_binding.parent_id.empty()
+                        ?[&] {
+                            const auto prepared=workspace::prepare_sheet_profile_master_edit(part->session.document(),
+                                *sketch_feature,initial,primitive_reference_geometry_);
+                            const auto* child=prepared.document.find_container(sketch_feature->id);
+                            const auto& sketch_id=child->feature_kind==zima::document::FeatureKind::Bend
+                                ?child->bend.sketch_id:child->flat.sketch_id;
+                            const auto child_sketch=std::ranges::find(prepared.document.sketches,sketch_id,&zima::sketcher::Sketch::id);
+                            return child->feature_kind==zima::document::FeatureKind::Bend
+                                ?zima::document::bend_preview(*child,*child_sketch,sheet_defaults)
+                                :zima::document::flat_preview(*child,*child_sketch,sheet_defaults);
                         }()
                         :sketch_feature->feature_kind==zima::document::FeatureKind::Flat
                         ?zima::document::flat_preview(*sketch_feature,resolved_sketch,sheet_defaults)

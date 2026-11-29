@@ -60,7 +60,8 @@ def sheet_branch_gate(ctest, build, stage, env):
     required = {'zima_cpp_sheet_branch_' + case for case in (
         'separated', 'point-contact', 'edge-contact', 'face-contact', 'overlap', 'contained', 'common-parent', 'line-bend', 'gui')}
     required.update(('zima_cpp_sheet_exchange_tests', 'zima_cpp_sheet_transition_command_tests',
-                     'zima_cpp_bend_end_constraints_contract', 'zima_cpp_sheet_boundary_skeleton_contract'))
+                     'zima_cpp_bend_end_constraints_contract', 'zima_cpp_sheet_boundary_skeleton_contract',
+                     'zima_cpp_sheet_transform_tests', 'zima_cpp_sheet_transform_ui_contract'))
     missing = required - names
     if missing:
         raise ValueError('Mandatory sheet branch tests are missing: ' + ', '.join(sorted(missing)))
@@ -563,7 +564,7 @@ def package(args):
          '-DVCPKG_INSTALLED_DIR=' + str(args.installed.resolve().parent), '-DVCPKG_TARGET_TRIPLET=x64-windows',
          *qt_options, *gmsh_options])
     run([args.cmake, '--build', build, '--target', 'zima-cad-cpp', 'zima-cad-cli', 'zima-cad-launcher', 'zima-cad-update',
-         'zima_cpp_sheet_branch_tests', 'zima_cpp_sheet_exchange_tests',
+         'zima_cpp_sheet_branch_tests', 'zima_cpp_sheet_exchange_tests', 'zima_cpp_sheet_transform_tests',
          'zima_cpp_sheet_transition_command_tests', 'zima_cpp_bend_command_tests',
          '--parallel', str(args.jobs)])
     ctest = Path(args.cmake).with_name('ctest.exe')
@@ -571,8 +572,11 @@ def package(args):
     # A failure stops packaging before a candidate archive is created.
     branch_acceptance = sheet_branch_gate(ctest, build, stage, clean_environment(build))
     if args.gmsh_sdk:
-        run([ctest, '--test-dir', build, '-R', '^zima_cpp_fem_body_ui_contract$', '--output-on-failure'],
+        run([args.cmake, '--build', build, '--target', 'zima_cpp_fem_shaft_tests', '--parallel', str(args.jobs)])
+        run([ctest, '--test-dir', build, '-R', '^zima_cpp_fem_(body_ui_contract|shaft_ui_contract|shaft_tests)$', '--output-on-failure'],
             env=clean_environment(build))
+    run([ctest, '--test-dir', build, '-R', '^zima_cpp_sketch_toolbar_ui_contract$', '--output-on-failure'],
+        env=clean_environment(build))
     assembly = Path(tempfile.mkdtemp(prefix='p-', dir=stage))
     root = assembly / 'ZIMA-CAD'; runtime = root / 'windows' / version
     runtime.mkdir(parents=True)

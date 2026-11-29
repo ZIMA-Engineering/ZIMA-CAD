@@ -16,6 +16,7 @@ namespace zima::app {
 class MechGrooveParameterPanel final:public QWidget {
 public:
     std::function<void()> changed;
+    std::function<void()> layout_changed;
     explicit MechGrooveParameterPanel(document::MechGrooveParameters value,QWidget* parent)
         :QWidget(parent),pending_(std::move(value)) {
         setObjectName("mechGrooveParameters");
@@ -72,12 +73,16 @@ private:
                 locale().toString(pending_.support_diameter,'g',12)):tr("Select a cylindrical material face"));
         {
             const QSignalBlocker guard(catalogue_);catalogue_->clear();catalogue_->addItem(tr("Custom"),QString{});
-            for(const auto& c:document::groove_catalogues())if(c.profile==pending_.profile)
+            for(const auto& c:document::groove_catalogues())if(pending_.support_diameter>0&&
+                    c.profile==pending_.profile&&c.internal==pending_.internal)
                 catalogue_->addItem(QString::fromStdString(c.standard)+QStringLiteral(" · SEEGER"),QString::fromStdString(c.id));
-            // Preserve an incompatible authored selection until the user repairs it.
-            int selected=catalogue_->findData(QString::fromStdString(pending_.catalogue));
-            if(selected<0){catalogue_->addItem(QString::fromStdString(pending_.catalogue),QString::fromStdString(pending_.catalogue));selected=catalogue_->count()-1;}
-            catalogue_->setCurrentIndex(selected);
+            // An unresolved authored selection remains visible for repair, but
+            // is never offered as a selectable option for the other material side.
+            QString authored=QString::fromStdString(pending_.catalogue);
+            for(const auto& c:document::groove_catalogues())if(c.id==pending_.catalogue)
+                authored=QString::fromStdString(c.standard)+QStringLiteral(" · SEEGER");
+            catalogue_->setPlaceholderText(authored);
+            catalogue_->setCurrentIndex(catalogue_->findData(QString::fromStdString(pending_.catalogue)));
         }
         for(const auto& [field,value]:std::array<std::pair<ui::UnitDoubleSpinBox*,double>,3>{{{width_,pending_.width},{depth_,pending_.depth},{radius_,pending_.radius}}}) {
             const QSignalBlocker guard(field);field->setRange(1e-5,1e6);field->setValue(value);
@@ -92,6 +97,7 @@ private:
             range_->setText(tr("%1–%2 mm (H13)").arg(locale().toString(r.width_min,'g',12),locale().toString(r.width_max,'g',12)));
         }catch(const std::exception&){range_->setText(QStringLiteral("—"));}
         error_->setText(error_key_.empty()?QString{}:tr(error_key_.c_str()));error_->setVisible(!error_key_.empty());
+        if(layout_changed)layout_changed();
     }
     document::MechGrooveParameters pending_;
     std::string error_key_;bool ready_{};

@@ -10,7 +10,7 @@ namespace zima::document {
 void require_resolved_fem_conditions(const FemDefinition& definition) {
     for(const auto& condition:definition.conditions)
         if(fem_condition_applies_to_analysis(condition.kind,definition.analysis,fem_thermal_expansion(definition))&&
-                !condition.calculation_error.empty())
+                (!condition.calculation_error.empty()||(condition.cylindrical_region&&!condition.cylindrical_region->reference_valid)))
             throw std::invalid_argument("Repair unresolved FEM conditions before calculation.");
 }
 void refresh_fem_distances(FemDefinition& value) {

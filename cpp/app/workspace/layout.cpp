@@ -13,6 +13,7 @@
 #include "../work_plane_selection.hpp"
 #include <zima/workspace/sheet_exchange_operations.hpp>
 #include <zima/workspace/sheet_profile_operations.hpp>
+#include <zima/workspace/sheet_transform_operations.hpp>
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include "../sketch_external_reference_selection.hpp"
 #include "tool_button_style.hpp"
@@ -105,20 +106,7 @@ std::string sheet_profile_interaction_owner(
     }
     const auto* child=document.find_container(resolved_owner);
     if(child&&!child->mech_keyway_binding.parent_id.empty())return child->mech_keyway_binding.parent_id;
-    if(!child||child->sheet_profile_binding.parent_id.empty())
-        return resolved_owner;
-    const auto* parent=document.find_container(
-        child->sheet_profile_binding.parent_id);
-    if(!parent||parent->feature_kind!=
-            zima::document::FeatureKind::SheetProfile)return owner_id;
-    // An edge-attached Profile deliberately exposes its first real Bend as
-    // the one independently inspectable segment.  Every other calculated
-    // Flat/Bend belongs to the parent Profile interaction as one model item.
-    const bool attached_master=
-        parent->sheet_profile.sheet_attachment&&
-        parent->sheet_profile.master_feature_id==child->id&&
-        child->feature_kind==zima::document::FeatureKind::Bend;
-    return attached_master?resolved_owner:parent->id;
+    return resolved_owner;
 }
 
 } // namespace
@@ -216,6 +204,18 @@ void AssemblyWorkspaceWindow::create_layout() {
         [this] { navigate_document_kind(); });
     tree_->setMouseTracking(true);
     viewer_ = new zima::viewer::MeshView;
+    viewer_->set_container_selection_parent_provider([this](const auto& candidate)->std::optional<viewer::ContainerSelectionGroup> {
+        if(properties_dialog_||!active_sketch_id_.empty())return {};
+        const auto* part=workspace_.open_part(workspace_.active_document_id());
+        if(!part||candidate.instance_path!=workspace_.active_occurrence_path())return {};
+        const auto& document=part->session.document();
+        const auto owner=sheet_profile_interaction_owner(document,candidate.owner_id);
+        const auto* child=document.find_container(owner);
+        if(!child||child->sheet_profile_binding.parent_id.empty())return {};
+        const auto* parent=document.find_container(child->sheet_profile_binding.parent_id);
+        if(!parent||parent->suppressed||parent->feature_kind!=document::FeatureKind::SheetProfile)return {};
+        return viewer::ContainerSelectionGroup{parent->id,child->id};
+    });
     viewer_->set_sketch_hv_changed_callback([this]{refresh_sketch_hv_labels();});
     viewer_->set_container_preview_provider([this](const std::string& owner,const std::string& path) {
         const auto* part=workspace_.open_part(workspace_.active_document_id());
@@ -259,6 +259,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     feature->feature_kind==document::FeatureKind::DerivedCopy||feature->feature_kind==document::FeatureKind::Loft||
                     feature->feature_kind==document::FeatureKind::Flat||feature->feature_kind==document::FeatureKind::Bend||
                     feature->feature_kind==document::FeatureKind::LineBend||
+                    feature->feature_kind==document::FeatureKind::SheetProfile||
                     feature->feature_kind==document::FeatureKind::MechKeyway||
                     feature->feature_kind==document::FeatureKind::MechGroove||
                     feature->feature_kind==document::FeatureKind::SheetTransition||
@@ -1641,32 +1642,6 @@ void AssemblyWorkspaceWindow::create_layout() {
     viewer_->set_candidate_right_click_callback(
         [this](const auto& candidate, std::size_t candidate_index,
                std::size_t candidate_count) {
-            // Ordinary feature selection intentionally keeps only the
-            // authored preview wire, not a calculated confirmed candidate.
-            // A selected Profile nevertheless owns all of its generated
-            // Bend/Flat spans, so RMB over any such span opens the parent's
-            // established Tree menu instead of cycling into a child row.
-            if(!properties_dialog_&&active_sketch_id_.empty())
-                if(const auto* part=workspace_.open_part(
-                        workspace_.active_document_id()))
-                    if(auto* item=tree_->currentItem();item&&
-                            item->data(0,Qt::UserRole+3).toString()==
-                                QStringLiteral("part-container")) {
-                        const auto id=item->data(0,Qt::UserRole).toString().
-                            toStdString();
-                        const auto* selected=
-                            part->session.document().find_container(id);
-                        if(selected&&selected->feature_kind==
-                                document::FeatureKind::SheetProfile&&
-                            sheet_profile_interaction_owner(
-                                part->session.document(),candidate.owner_id)==id) {
-                            const auto global=viewer_->mapToGlobal(
-                                viewer_->last_pointer_position());
-                            if(tree_context_menu_)tree_context_menu_(item,
-                                tree_->viewport()->mapFromGlobal(global));
-                            return true;
-                        }
-                    }
             // Once the first Rectangle corner is confirmed, RMB changes the
             // command state to orientation-axis entry.  This must outrank the
             // shared overlapping-candidate cycle: the corner itself, an axis
@@ -3142,8 +3117,17 @@ void AssemblyWorkspaceWindow::create_layout() {
                     zima::document::FeatureKind::SheetFromBody;
                 const auto* rip_owner=document::sheet_from_body_rip_owner(part->session.document(),id);
                 edit->setEnabled(!bound_sheet_flat);
-                properties->setEnabled(!bound_sheet_flat&&!bound_sheet_bend);
+                properties->setEnabled(!bound_sheet_flat&&!bound_sheet_bend&&container->sheet_profile_binding.parent_id.empty());
                 if(command_boundary)properties->setText(tr("Sheet from Body Properties…"));
+                QAction* transform_sheet{};
+                if(!sheet_from_body_binding&&container->sheet_profile_binding.parent_id.empty()&&
+                        (container->feature_kind==document::FeatureKind::Bend||
+                         (container->feature_kind==document::FeatureKind::Revolution&&container->revolution.sheet_metal))) {
+                    auto* transform=menu.addMenu(tr("Transform to…"));
+                    const bool bend=container->feature_kind==document::FeatureKind::Bend;
+                    transform_sheet=transform->addAction(resource_icon(bend?"sheet-revolve":"bend"),tr(bend?"Rotační plech":"Ohyb"));
+                    transform_sheet->setObjectName("transformSheetFeatureAction");
+                }
                 if(std::ranges::any_of(
                         zima::workspace::sheet_state_regions(part->session.document()),
                         [&](const auto& region) {
@@ -3215,8 +3199,15 @@ void AssemblyWorkspaceWindow::create_layout() {
                     !command_boundary&&!rip_owner&&container->mech_keyway_binding.parent_id.empty());
                 remove->setEnabled(!sheet_from_body_binding&&!rip_owner&&container->mech_keyway_binding.parent_id.empty());
                 const auto* selected = exec_tree_menu(menu,item,position);
+                if(!selected)return;
                 if (selected == edit) {
                     if(command_boundary||rip_owner)show_tree_item_properties(item);
+                    else if(!container->sheet_profile_binding.parent_id.empty()) {
+                        show_parameter_dimensions(id);
+                        if(container->feature_kind==document::FeatureKind::Bend)
+                            show_sketch_properties(container->bend.sketch_id,false,true);
+                        else show_sketch_properties(container->flat.sketch_id,false,false,true);
+                    }
                     else show_parameter_dimensions(id);
                 } else if (selected == properties) {
                     if(!container->mech_keyway_binding.parent_id.empty())
@@ -3236,6 +3227,11 @@ void AssemblyWorkspaceWindow::create_layout() {
                     } else {
                         show_primitive_properties(container->feature_kind, id);
                     }
+                } else if (transform_sheet && selected == transform_sheet) {
+                    try {
+                        static_cast<void>(workspace::transform_sheet_feature(workspace_,kernel_,workspace_.active_document_id(),id));
+                        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+                    } catch(const std::exception& error) {state_->setText(tr(error.what()));}
                 } else if (release && selected == release) {
                     release_points(id);
                 } else if (convert_helical && selected == convert_helical) {

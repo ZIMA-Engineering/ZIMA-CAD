@@ -13,6 +13,7 @@ struct FemMeshConditionRegion {
     // Gmsh ordering for a point, a linear/quadratic line or triangle. Only
     // the first 1, 2/3 or 3/6 entries respectively belong to the element.
     std::vector<std::array<std::uint32_t,6>> elements;
+    std::optional<kernel::SurfaceGeometry> cylinder;
 };
 
 struct FemVolumeMesh {

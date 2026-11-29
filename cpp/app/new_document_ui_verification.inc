@@ -103,9 +103,31 @@ int verify_new_document_options(QApplication& application) {
                     if(radio->property("documentType").toString()==type)radio->setChecked(true);
                 auto* modes=dialog->findChild<QComboBox*>("newDocumentPartMode");
                 auto* formats=dialog->findChild<QComboBox*>("newDocumentDrawingFormat");
-                check(modes&&formats&&modes->count()==3,"New Document option controls missing");
+                check(modes&&formats&&modes->count()==5,"New Document option controls missing");
+                const auto labels=app::ApplicationSettings::load(directory.path()).qt_translations;
+                for(const auto& option:{std::pair{"modeling","Modelování"},std::pair{"sheet_metal","Plech"},
+                        std::pair{"skeleton","Skeleton"},std::pair{"surface","Plochy"},std::pair{"mech","MECH"}}) {
+                    const int index=modes->findData(QString::fromLatin1(option.first));
+                    check(index>=0&&!modes->itemIcon(index).isNull(),"New Part workspace icon is missing");
+                    check(modes->itemText(index)==labels.value(QString::fromUtf8(option.second)),"New Part workspace label is not localized");
+                }
                 check(modes->isEnabled()==(type=="part")&&formats->isEnabled()==(type=="drawing"),"Options do not follow document type");
                 if(type=="part")modes->setCurrentIndex(mode);
+                if(type=="part"&&mode==0) {
+                    auto settings=app::ApplicationSettings::load(directory.path());
+                    const auto original_theme=settings.theme;
+                    for(const auto* theme:{"light","dark","light"}) {
+                        settings.theme=QString::fromLatin1(theme);app::apply_application_appearance(application,settings);flush();
+                        for(int i=0;i<modes->count();++i)
+                            check(!modes->itemIcon(i).pixmap(24,24).isNull(),"New Part icon disappeared after a theme change");
+                        modes->showPopup();flush();
+                        const auto image=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"build"/
+                            ("new-part-modes-"+language.toStdString()+"-"+theme+".png");
+                        check(modes->view()->window()->grab().save(QString::fromStdString(image.generic_string())),"New Part menu capture failed");
+                        modes->hidePopup();flush();
+                    }
+                    settings.theme=original_theme;app::apply_application_appearance(application,settings);flush();
+                }
                 if(a3) {
                     int index=-1;for(int i=0;i<formats->count();++i)
                         if(formats->itemData(i).toString().endsWith("ZE-DRAWING-FRAME.frmz#ze-frame-variant-A3"))index=i;
@@ -121,7 +143,8 @@ int verify_new_document_options(QApplication& application) {
                     const auto slug=type=="part"?
                         (mode==0?QStringLiteral("getting-started"):
                             mode==1?QStringLiteral("new-document-sheet-metal"):
-                                QStringLiteral("new-document-skeleton")):
+                            mode==2?QStringLiteral("new-document-skeleton"):
+                            mode==3?QStringLiteral("new-document-surface"):QStringLiteral("new-document-mechanics")):
                         QStringLiteral("new-document-")+type;
                     flush();
                     check(dialog->grab().save(output.filePath(slug+".png")),
@@ -206,6 +229,22 @@ int verify_new_document_options(QApplication& application) {
             check(window.findChild<QAction*>("materialAction")->isEnabled(),"Skeleton Part commands are disabled");
             check(window.findChild<QAction*>("sketchAction")->isEnabled()&&window.findChild<QAction*>("featurePrototypeAction")->isEnabled(),
                   "Skeleton active Body must enable normal modeling commands");
+            for(const auto& option:{std::pair{"surface",3},std::pair{"mech",4}}) {
+                create("part",QString::fromLatin1(option.first),option.second);
+                auto* mode=window.findChild<QAction*>(option.second==3?"applicationModeAction3":"applicationModeAction9");
+                check(mode&&mode->isChecked(),"New Part did not select its requested workspace");
+                auto* command=window.findChild<QAction*>(option.second==3?"surfaceThickenAction":"mechGrooveAction");
+                check(command&&command->isEnabled(),"New Part workspace commands are unavailable");
+                const auto created=document::PartDocument::load(std::filesystem::u8path(directory.filePath(QString::fromLatin1(option.first)+".prtz").toStdString()));
+                check(created.history.empty()&&created.body_history.bodies().size()==1&&!created.body_history.active_body_id().empty(),
+                    "New Surface/Mechanics Part did not retain the ordinary active Body");
+                check(created.document_units.at("Length")==length.toStdString(),"New Surface/Mechanics Part lost the selected units");
+            }
+            for(const auto& option:{std::pair{"surface",3},std::pair{"mech",9}}) {
+                check(window.open_document_path(directory.filePath(QString::fromLatin1(option.first)+".prtz")),"New workspace Part could not reopen");flush();
+                check(window.findChild<QAction*>(QStringLiteral("applicationModeAction%1").arg(option.second))->isChecked(),
+                    "Switching Part tabs lost the chosen workspace");
+            }
             create("assembly","assembly");
             auto* material=window.findChild<QAction*>("materialAction");
             auto* material_button=window.findChild<QToolButton*>("treematerialAction");

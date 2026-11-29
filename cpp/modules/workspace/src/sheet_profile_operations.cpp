@@ -1,4 +1,5 @@
 #include <zima/workspace/sheet_profile_operations.hpp>
+#include <zima/workspace/modeling_confirmation.hpp>
 
 #include <zima/document/bend.hpp>
 #include <zima/document/flat.hpp>
@@ -208,6 +209,9 @@ FlatEnvelope flat_width_envelope(document::SheetProfileParameters& profile,
         }
     };
     remove_collinear(result[0]);remove_collinear(result[1]);
+    // A Flat following a Bend can use the opposite local width direction.
+    // Keep the envelope ordered in that Flat's authored coordinate frame.
+    if(dot(width_axis,local_width_axis)<0)std::swap(result[0],result[1]);
     return result;
 }
 
@@ -685,7 +689,9 @@ Child child_for(const document::PartDocument& before,
         document::FeatureKind::Bend:document::FeatureKind::Flat;
     result.feature.combine_mode=document::CombineMode::Add;
     result.feature.suppressed=profile.suppressed;
-    result.feature.sheet_profile_binding={profile.id,span.curve_id,span.reversed};
+    result.feature.sheet_profile_binding.parent_id=profile.id;
+    result.feature.sheet_profile_binding.curve_id=span.curve_id;
+    result.feature.sheet_profile_binding.reversed=span.reversed;
     result.sketch.owner_container_id=result.feature.id;
     result.sketch.name=result.feature.name;
     return result;
@@ -866,7 +872,7 @@ void resolve_sheet_feature_drafts(document::PartDocument& next,
 
 PreparedSheetProfile prepare_sheet_profile(const document::PartDocument& before,
         document::HistoryContainer profile,sketcher::Sketch driver,
-        kernel::ViewerReferenceGeometry references) {
+        kernel::ViewerReferenceGeometry references,bool adopt_master_width) {
     const auto* existing=before.find_container(profile.id);
     if(existing) {
         const auto old=std::ranges::find(before.sketches,
@@ -941,18 +947,22 @@ PreparedSheetProfile prepare_sheet_profile(const document::PartDocument& before,
             width_axis,references);
     const bool width_edited=existing&&
         profile.sheet_profile.width!=existing->sheet_profile.width;
-    if(!endpoint_width&&existing&&!width_edited&&
+    bool adopted_width=false;
+    const auto* existing_master=existing?before.find_container(existing->sheet_profile.master_feature_id):nullptr;
+    if(adopt_master_width&&!endpoint_width&&existing&&!width_edited&&
+       !(existing_master&&existing_master->sheet_profile_binding.width)&&
        !width_uses_up_to(profile.sheet_profile.width))
-        if(const auto authored=master_width_interval(before,*existing))
-            interval=*authored;
+        if(const auto authored=master_width_interval(before,*existing)) {
+            adopted_width=std::abs(authored->first-interval.first)>1e-9||
+                std::abs(authored->second-interval.second)>1e-9;
+            if(adopted_width)interval=*authored;
+        }
     const auto [width_first,width_last]=interval;
     if(endpoint_width) {
         profile.sheet_profile.width.symmetric=false;
         profile.sheet_profile.width.reversed_sides=width_last<=0;
     }
-    if(endpoint_width||
-       (existing&&!width_edited&&!width_uses_up_to(
-            profile.sheet_profile.width)))
+    if(endpoint_width||adopted_width)
         store_length_interval(profile.sheet_profile.width,
             width_first,width_last);
     const auto defaults=document::sheet_metal_defaults(before);
@@ -981,12 +991,14 @@ PreparedSheetProfile prepare_sheet_profile(const document::PartDocument& before,
     std::vector<Child> logical;logical.reserve(route.spans.size());
     auto route_origin=driver.world_point(
         route.spans.front().start[0],route.spans.front().start[1]);
-    const bool station_targets=!endpoint_width&&
+    bool station_targets=!endpoint_width&&
         width_uses_up_to(profile.sheet_profile.width);
+    auto span_profile=profile.sheet_profile;
+    auto span_interval=interval;
     const auto nominal_width_edge=[&](V origin) {
         const auto station=station_targets
-            ?width_interval(profile.sheet_profile,origin,width_axis,references)
-            :std::pair{width_first,width_last};
+            ?width_interval(span_profile,origin,width_axis,references)
+            :span_interval;
         return std::array<V,2>{
             add(origin,mul(width_axis,station.first)),
             add(origin,mul(width_axis,station.second))};
@@ -994,9 +1006,16 @@ PreparedSheetProfile prepare_sheet_profile(const document::PartDocument& before,
     auto incoming_width_edge=nominal_width_edge(route_origin);
     std::optional<sketcher::Sketch> previous_bend_end;
     double carried_outer_offset=0.;
+    bool previous_own_width=false;
     for(std::size_t index=0;index<route.spans.size();++index) {
         const auto& span=route.spans[index];
         auto child=child_for(before,profile,span,old_children);
+        const bool own_width=child.feature.sheet_profile_binding.width.has_value();
+        span_profile=profile.sheet_profile;
+        if(own_width)span_profile.width=*child.feature.sheet_profile_binding.width;
+        station_targets=(!endpoint_width||own_width)&&width_uses_up_to(span_profile.width);
+        span_interval=own_width?width_interval(span_profile,route_origin,width_axis,references):interval;
+        if(own_width||previous_own_width)incoming_width_edge=nominal_width_edge(route_origin);
         const auto tangent=direction(driver,span.start_tangent);
         const auto left=unit(cross(width_axis,tangent));
         if(span.kind==document::SheetProfileSpanKind::Flat) {
@@ -1042,7 +1061,7 @@ PreparedSheetProfile prepare_sheet_profile(const document::PartDocument& before,
                 flat_origin,flat_x);
             const auto authored_flat=child.sketch;
             if(station_targets) {
-                auto envelope=flat_width_envelope(profile.sheet_profile,
+                auto envelope=flat_width_envelope(span_profile,
                     flat_origin,flat_y,width_axis,flat_x,span.length,
                     references,mul(flat_normal,thickness*(child.feature.flat.direction==document::ExtrusionDirection::Reverse?-1.:1.)));
                 // A preceding Bend owns its two endpoint corrections. Keep
@@ -1062,7 +1081,7 @@ PreparedSheetProfile prepare_sheet_profile(const document::PartDocument& before,
                 index==master_index);
             const auto end_ids=prepare_flat_end_corrections(child.sketch,authored_flat,span.length,index==master_index);
             if(station_targets)for(std::size_t side=0;side<2;++side) {
-                const auto& width=profile.sheet_profile.width;
+                const auto& width=span_profile.width;
                 const auto target_side=width.side_direction_sign(0)*dot(width_axis,flat_x)>0
                     ?1-side:side;
                 const auto limit=width.effective_side(target_side);
@@ -1082,7 +1101,7 @@ PreparedSheetProfile prepare_sheet_profile(const document::PartDocument& before,
             previous_bend_end.reset();
         } else {
             const bool attached_start=
-                profile.sheet_profile.sheet_attachment&&index==master_index;
+                profile.sheet_profile.sheet_attachment&&index==master_index&&!own_width;
             const int turn=span.turn_degrees>0?1:-1;
             const bool material_toward_center=
                 profile.sheet_profile.material_side==turn;
@@ -1175,6 +1194,8 @@ PreparedSheetProfile prepare_sheet_profile(const document::PartDocument& before,
             route_origin=previous_bend_end->resolved_origin;
             carried_outer_offset=outer_offset;
         }
+        if(own_width)child.feature.sheet_profile_binding.width=span_profile.width;
+        previous_own_width=own_width;
         logical.push_back(std::move(child));
     }
     profile.sheet_profile.master_feature_id=logical[master_index].feature.id;
@@ -1359,6 +1380,20 @@ PreparedSheetProfile prepare_sheet_profile_master_edit(
         throw std::invalid_argument(
             "Sheet Profile master edit must preserve native identities.");
 
+    if(edited.sheet_profile_binding.width!=existing->sheet_profile_binding.width||edited.value_locks!=existing->value_locks) {
+        auto allowed=*existing;
+        allowed.sheet_profile_binding.width=edited.sheet_profile_binding.width;
+        allowed.value_locks=edited.value_locks;
+        if(allowed!=edited||edited_sketch.serialized()!=old_sketch->serialized())
+            throw std::invalid_argument("Invalid Sheet Profile child binding");
+        auto intermediate=before;
+        *intermediate.find_container(edited.id)=std::move(edited);
+        const auto driver=std::ranges::find(intermediate.sketches,
+            parent->sheet_profile.sketch_id,&sketcher::Sketch::id);
+        if(driver==intermediate.sketches.end())
+            throw std::invalid_argument("Sheet Profile driver Sketch is missing.");
+        return prepare_sheet_profile(intermediate,*parent,*driver,std::move(references),false);
+    }
     if(!master) {
         edited.placement=existing->placement;
         edited.sheet_profile_binding=existing->sheet_profile_binding;
@@ -1463,14 +1498,35 @@ bool commit_sheet_profile_master_edit(Workspace& live,
     if(!state)throw std::invalid_argument(
         "Sheet Profile is available only in a Part.");
     const auto& before=state->session.document();
+    const auto* existing=before.find_container(edited.id);
+    const auto source=std::ranges::find(before.sketches,edited_sketch.id,&sketcher::Sketch::id);
+    if(existing&&*existing==edited&&source!=before.sketches.end()&&
+            source->serialized()==edited_sketch.serialized())return false;
     auto references=construction_reference_source_geometry(
         state->session.calculated_boundaries());
     if(const auto* parent=before.find_container(edited.sheet_profile_binding.parent_id);
             parent&&parent->sheet_profile.sheet_attachment)
         if(const auto* input=calculated_operation_input(state->session,parent->id))
             references=document::sheet_attachment_reference_geometry(input->mesh);
-    auto prepared=prepare_sheet_profile_master_edit(before,std::move(edited),
-        std::move(edited_sketch),std::move(references));
+    PreparedSheetProfile prepared;
+    try {
+        prepared=prepare_sheet_profile_master_edit(before,edited,edited_sketch,std::move(references));
+    } catch(const std::invalid_argument& error) {
+        const auto* attempt=ModelingConfirmationAttempt::current();
+        const auto* existing=before.find_container(edited.id);
+        if(!attempt||!attempt->applies(before)||!existing||
+           edited.sheet_profile_binding.parent_id.empty()||
+           edited.sheet_profile_binding.width==existing->sheet_profile_binding.width)throw;
+        // Keep the last valid generated frames for repair. Only the authored
+        // extent changes; the shared confirmation owns failed-result reuse.
+        auto allowed=*existing;allowed.sheet_profile_binding.width=edited.sheet_profile_binding.width;
+        allowed.value_locks=edited.value_locks;
+        if(edited!=allowed)throw;
+        prepared.document=before;
+        *prepared.document.find_container(edited.id)=std::move(allowed);
+        prepared.document.validate_sheet_profiles();
+        prepared.document.reference_errors[edited.id]=error.what();
+    }
     if(prepared.document.serialized()==before.serialized())return false;
     PartCalculationPolicy policy;policy.reject_errors=true;
     auto calculated=calculate_part_with_resolved_references(kernel,

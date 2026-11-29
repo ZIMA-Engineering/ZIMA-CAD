@@ -54,9 +54,11 @@ public:
         part_mode_=new QComboBox(this);
         part_mode_->setObjectName("newDocumentPartMode");
         part_mode_->setAccessibleName(QObject::tr("Typ aplikace"));
-        part_mode_->addItem(QObject::tr("Modelování"),"modeling");
-        part_mode_->addItem(QObject::tr("Plech"),"sheet_metal");
-        part_mode_->addItem(QObject::tr("Skeleton"),"skeleton");
+        part_mode_->addItem(resource_icon("part"),QObject::tr("Modelování"),"modeling");
+        part_mode_->addItem(resource_icon("bend"),QObject::tr("Plech"),"sheet_metal");
+        part_mode_->addItem(resource_icon("skeleton"),QObject::tr("Skeleton"),"skeleton");
+        part_mode_->addItem(resource_icon("surface"),QObject::tr("Plochy"),"surface");
+        part_mode_->addItem(resource_icon("mech"),QObject::tr("MECH"),"mech");
         part_ = add_type(layout, QObject::tr("Díl"), "part", "part", true,part_mode_);
         add_type(layout, QObject::tr("Sestava"), "assembly", "assembly", true);
         drawing_format_=new QComboBox(this);
@@ -247,7 +249,9 @@ QString AssemblyWorkspaceWindow::create_document(
             id=workspace::insert_native_document(workspace_,std::move(prepared));
             switch(type) {
                 case workspace::NativeDocumentType::Part:
-                    active_application_=part_mode=="sheet_metal"?ApplicationMode::SheetMetal:ApplicationMode::Modeling;break;
+                    active_application_=part_mode=="sheet_metal"?ApplicationMode::SheetMetal:
+                        part_mode=="surface"?ApplicationMode::Surface:
+                        part_mode=="mech"?ApplicationMode::Mech:ApplicationMode::Modeling;break;
                 case workspace::NativeDocumentType::Assembly: active_application_=ApplicationMode::Assembly;break;
                 case workspace::NativeDocumentType::Drawing: active_application_=ApplicationMode::Drawing;break;
             }

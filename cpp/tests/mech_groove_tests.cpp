@@ -108,6 +108,13 @@ void native_case(bool internal,document::GrooveProfile kind,bool rotated,bool pl
     check(distance.has_value(),"Groove specimen plane distance is unavailable");face.offset=*distance;
     groove.placement.references=plane_first?std::vector{face,axis}:std::vector{axis,face};
     const auto before_preview=kernel::body_calculation_count.load();
+    auto stale_catalogue=groove;
+    stale_catalogue.mech_groove.internal=!internal;
+    stale_catalogue.mech_groove.catalogue=internal?"din471-seeger":"din472-seeger";
+    const auto resolved_support=document::mech_groove_support(stale_catalogue,refs);
+    check(resolved_support==*cylinder&&resolved_support.surface->reversed==internal,
+        "Groove repair menu did not resolve the exact current support independently of its invalid catalogue");
+    check(stale_catalogue.mech_groove.internal==!internal,"Groove support inspection modified its authored definition");
     groove=document::resolve_mech_groove_draft(groove,refs);
     check(!document::mech_groove_preview_edges(groove).empty(),"Groove preview is empty");
     check(kernel::body_calculation_count.load()==before_preview,"Groove preview calculated material");

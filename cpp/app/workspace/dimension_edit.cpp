@@ -692,6 +692,25 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                         workspace_, workspace_.active_document_id(), candidate.owner_id);
                     changed = workspace::assign_displayed_placement_dimension(
                         *container, geometry, placement_key, next_value);
+                } else if(!container->sheet_profile_binding.parent_id.empty()&&
+                          (key=="direction"||key=="side0_length"||key=="side1_length"||
+                           key=="side0_up_to_length_correction"||key=="side1_up_to_length_correction")) {
+                    const auto* parent=next.find_container(container->sheet_profile_binding.parent_id);
+                    if(!parent)throw std::runtime_error("Invalid Sheet Profile child binding");
+                    auto width=container->sheet_profile_binding.width.value_or(parent->sheet_profile.width);
+                    if(key=="direction") {
+                        if(!document::set_feature_direction(width,next_value))
+                            throw std::runtime_error(document::feature_direction_error);
+                    } else if(key=="side0_length"||key=="side1_length") {
+                        if(next_value<0&&container->value_locks.contains("direction"))
+                            throw std::runtime_error(tr("Hodnota je zamčená. Nejprve ji odemkněte.").toStdString());
+                        if(!document::set_feature_signed_length(width,key=="side0_length"?0:1,next_value))
+                            throw std::runtime_error("Dimension must be positive");
+                    } else {
+                        if(!std::isfinite(next_value))throw std::runtime_error("Invalid Feature definition.");
+                        width.sides[key=="side0_up_to_length_correction"?0:1].up_to.length_correction=next_value;
+                    }
+                    container->sheet_profile_binding.width=std::move(width);changed=true;
                 } else if(container->feature_kind==FeatureKind::MechGroove) {
                     auto& p=container->mech_groove;
                     if(key=="groove_width"&&p.profile==document::GrooveProfile::Rectangular) {
@@ -952,6 +971,14 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                 const auto start=std::ranges::find(next.sketches,edited_feature->bend.sketch_id,&sketcher::Sketch::id);
                 if(start==next.sketches.end())throw std::runtime_error("Bend start profile is missing.");
                 static_cast<void>(workspace::commit_bend(workspace_,kernel_,next.document_id,*edited_feature,*start));
+                construction_dimension_object_id_=edited_feature->id;
+            } else if(edited_feature&&!edited_feature->sheet_profile_binding.parent_id.empty()&&
+                    candidate.semantic_key.starts_with("parameter:")) {
+                const auto& sketch_id=edited_feature->feature_kind==document::FeatureKind::Bend
+                    ?edited_feature->bend.sketch_id:edited_feature->flat.sketch_id;
+                const auto start=std::ranges::find(next.sketches,sketch_id,&sketcher::Sketch::id);
+                if(start==next.sketches.end())throw std::runtime_error("Sheet Profile child Sketch is missing.");
+                static_cast<void>(workspace::commit_sheet_profile_master_edit(workspace_,kernel_,next.document_id,*edited_feature,*start));
                 construction_dimension_object_id_=edited_feature->id;
             } else if(profile_parent!=next.history.end()) {
                 const auto route=std::ranges::find(next.sketches,

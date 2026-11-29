@@ -57,6 +57,22 @@ bool commit_fem_condition(Workspace& live,const BodyGraphEdit& edit,document::Fe
         document::resolve_fem_condition_sketch_plane(value,geometry);
         document::refresh_fem_condition_sketch(value,state->session.document().document_id,source->mesh);
     }
+    document::refresh_fem_cylindrical_region(value,source->mesh);
+    if(value.kind==document::FemConditionKind::Moment&&value.moment_frame==document::FemMomentFrame::Cylinder&&
+            !document::fem_cylindrical_support(value,source->mesh))
+        throw std::invalid_argument("Select cylindrical faces for the moment axis.");
+    if(value.radial_support&&!document::fem_cylindrical_support(value,source->mesh))
+        throw std::invalid_argument("Radial support requires cylindrical body faces.");
+    if(value.cylindrical_region) {
+        const auto& c=*value.cylindrical_region;
+        if(!c.reference_valid)throw std::invalid_argument("Select coaxial cylindrical body faces.");
+        if(!old||old->cylindrical_region!=value.cylindrical_region||old->references!=value.references||
+                old->placement!=value.placement||!old->calculation_error.empty()) {
+            std::vector<kernel::FaceReference> refs;
+            for(const auto& r:value.references)refs.push_back({r.owner_id,r.semantic_key,r.instance_path});
+            kernel::validate_cylindrical_mesh_region(source.get(),refs,c.origin,c.axis,c.radius,c.length_mm,c.reversed);
+        }
+    }
     if(value.projected_sketch&&value.placement.reference_valid&&
             (!old||old->projected_sketch!=value.projected_sketch||old->region!=value.region||
              old->references!=value.references||old->placement!=value.placement||!old->calculation_error.empty())) {

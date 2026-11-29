@@ -87,7 +87,10 @@
     "fitImage": "Přizpůsobit obrázek",
     "imageViewport": "Obrázek",
     "contact": "Kontakt",
-    "sheetFromSolidShot": "ZIMA-CAD – Plech z tělesa"
+    "sheetFromSolidShot": "ZIMA-CAD – Plech z tělesa",
+    "femSheetDisplacementShot": "FEM: posunutí plechového dílu",
+    "femLeverStressShot": "FEM: napětí von Mises v páce",
+    "gearDriveAssemblyShot": "Sestava ozubeného převodu"
   },
   "en": {
     "home": "Home",
@@ -177,7 +180,10 @@
     "fitImage": "Fit image",
     "imageViewport": "Image",
     "contact": "Contact",
-    "sheetFromSolidShot": "ZIMA-CAD – Sheet Metal from Solid"
+    "sheetFromSolidShot": "ZIMA-CAD – Sheet Metal from Solid",
+    "femSheetDisplacementShot": "FEM: sheet-metal displacement",
+    "femLeverStressShot": "FEM: von Mises stress in a lever",
+    "gearDriveAssemblyShot": "Gear drive assembly"
   },
   "de": {
     "home": "Start",
@@ -267,7 +273,10 @@
     "fitImage": "Bild einpassen",
     "imageViewport": "Bild",
     "contact": "Kontakt",
-    "sheetFromSolidShot": "ZIMA-CAD – Blech aus Volumenkörper"
+    "sheetFromSolidShot": "ZIMA-CAD – Blech aus Volumenkörper",
+    "femSheetDisplacementShot": "FEM: Verschiebung eines Blechteils",
+    "femLeverStressShot": "FEM: von-Mises-Spannung in einem Hebel",
+    "gearDriveAssemblyShot": "Baugruppe eines Zahnradgetriebes"
   },
   "fr": {
     "home": "Accueil",
@@ -357,7 +366,10 @@
     "fitImage": "Adapter l’image",
     "imageViewport": "Image",
     "contact": "Contact",
-    "sheetFromSolidShot": "ZIMA-CAD – Tôle à partir d’un solide"
+    "sheetFromSolidShot": "ZIMA-CAD – Tôle à partir d’un solide",
+    "femSheetDisplacementShot": "FEM : déplacement d’une pièce en tôle",
+    "femLeverStressShot": "FEM : contrainte de von Mises dans un levier",
+    "gearDriveAssemblyShot": "Assemblage d’une transmission par engrenages"
   },
   "ru": {
     "home": "Главная",
@@ -447,6 +459,9 @@
     "fitImage": "Вписать изображение",
     "imageViewport": "Изображение",
     "contact": "Контакты",
-    "sheetFromSolidShot": "ZIMA-CAD – Листовой металл из тела"
+    "sheetFromSolidShot": "ZIMA-CAD – Листовой металл из тела",
+    "femSheetDisplacementShot": "FEM: перемещение листовой детали",
+    "femLeverStressShot": "FEM: напряжение по Мизесу в рычаге",
+    "gearDriveAssemblyShot": "Сборка зубчатой передачи"
   }
 }

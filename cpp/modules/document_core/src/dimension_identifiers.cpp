@@ -139,6 +139,8 @@ void append_dimension_parameters(std::vector<DimensionParameter>& out,
     };
     // Enumerate parameter slots, never visible dimensions or nonzero values.
     // Names are the existing semantic keys used by the feature editors.
+    if(feature.feature_kind==FeatureKind::SheetProfile||!feature.sheet_profile_binding.parent_id.empty())
+        add({"side0_length","side1_length","direction","side0_up_to_length_correction","side1_up_to_length_correction"});
     switch (feature.feature_kind) {
     case FeatureKind::DerivedCopy:
         append_pattern_dimension_parameters(out,feature.id,feature.name,feature.derived_copy);break;

@@ -2046,9 +2046,81 @@ void rejected_routes() {
 }
 }
 
+static void independent_child_extents() {
+    Fixture fixture;fixture.two_bends();
+    auto prepared=workspace::prepare_sheet_profile(fixture.part,fixture.profile,fixture.driver);
+    const auto original=prepared.document;
+    const auto width_bounds=[](const document::PartDocument& part,const std::string& id) {
+        const auto* feature=part.find_container(id);
+        const auto& sketch_id=feature->feature_kind==document::FeatureKind::Bend?feature->bend.sketch_id:feature->flat.sketch_id;
+        const auto sketch=std::ranges::find(part.sketches,sketch_id,&sketcher::Sketch::id);
+        double low=1e100,high=-1e100;
+        for(const auto& segment:sketch->segments)if(!segment.construction)
+            for(const auto& point_id:{segment.first_point_id,segment.second_point_id}) {
+                const auto* point=sketch->find_point(point_id);
+                const auto world=sketch->world_point(point->x,point->y);
+                low=std::min(low,world.z);high=std::max(high,world.z);
+            }
+        return std::pair{low,high};
+    };
+    kernel::ViewerReferenceGeometry references;
+    references.points.push_back({{0,0,23},{"width-stop","point:1",{}},"Stop"});
+    const auto original_parent=original.find_container(fixture.profile.id)->sheet_profile;
+    for(const auto& id:prepared.logical_children) {
+        auto current=original;
+        for(int mode=0;mode<5;++mode) {
+            std::cout<<"Child extent case: "<<std::distance(prepared.logical_children.begin(),std::ranges::find(prepared.logical_children,id))<<" mode "<<mode<<std::endl;
+            auto edited=*current.find_container(id);
+            const auto& sketch_id=edited.feature_kind==document::FeatureKind::Bend?edited.bend.sketch_id:edited.flat.sketch_id;
+            const auto sketch=*std::ranges::find(current.sketches,sketch_id,&sketcher::Sketch::id);
+            auto width=original_parent.width;
+            width.symmetric=mode==2;width.reversed_sides=mode==1;
+            width.sides[0].length=17;
+            width.sides[1].operation=document::FeatureSideOperation::None;
+            if(mode==3) {
+                width.sides[0].extrusion_extent=document::EndCondition::UpTo;
+                document::ExtrusionParameters::EndTarget target;
+                target.kind=document::EndTargetKind::Point;
+                target.reference={"width-stop","point:1",{}};target.label="Stop";
+                width.sides[0].targets={target};width.sides[0].up_to.length_correction=-2;
+            }
+            edited.sheet_profile_binding.width=mode==4?std::nullopt:std::optional(width);
+            const auto before=current.serialized();
+            auto changed=workspace::prepare_sheet_profile_master_edit(current,edited,sketch,references).document;
+            require(current.serialized()==before,"Child extent preparation changed its input document");
+            const std::pair<double,double> expected=mode==0?std::pair{0.,17.}:mode==1?std::pair{-17.,0.}:
+                mode==2?std::pair{-17.,17.}:mode==3?std::pair{0.,21.}:std::pair{-10.,10.};
+            const auto actual=width_bounds(changed,id);
+            require(std::abs(actual.first-expected.first)<1e-8&&std::abs(actual.second-expected.second)<1e-8,
+                "Child extent did not match its independent frame-relative equation");
+            require(changed.find_container(fixture.profile.id)->sheet_profile==original_parent,
+                "Child extent changed the common parent definition");
+            for(const auto& sibling:prepared.logical_children)if(sibling!=id) {
+                const auto bounds=width_bounds(changed,sibling);
+                require(std::abs(bounds.first+10)<1e-8&&std::abs(bounds.second-10)<1e-8,
+                    "A child extent propagated into an unedited sibling");
+            }
+            calculate(changed);
+            const auto serialized=changed.serialized();
+            auto reopened=document::PartDocument::from_serialized(serialized);
+            require(reopened.serialized()==serialized,"Child extent changed through native serialization");
+            auto regenerated=workspace::prepare_sheet_profile(reopened,*reopened.find_container(fixture.profile.id),
+                *std::ranges::find(reopened.sketches,fixture.driver.id,&sketcher::Sketch::id),references).document;
+            require(regenerated.serialized()==serialized,"Child extent changed during repeated regeneration");
+            document::DocumentSession session(current,{});
+            session.commit(changed,{});
+            require(session.undo()&&session.document().serialized()==before,"Child extent Undo changed its previous definition");
+            require(session.redo()&&session.document().serialized()==serialized,"Child extent Redo changed its committed definition");
+            current=std::move(changed);
+        }
+        std::cout<<"Sheet Profile independent child extent: "<<id<<" passed\n";
+    }
+}
+
 int main() {
     try {
         free_flat_bend_flat();
+        independent_child_extents();
         arc_first_and_flat_only();
         free_width_directions();
         free_up_to_targets();

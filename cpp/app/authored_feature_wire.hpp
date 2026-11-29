@@ -54,6 +54,14 @@ inline std::vector<kernel::ViewerEdge> authored_feature_wire(
     const auto selected_sketch=std::ranges::find(doc.sketches,owner,&sketcher::Sketch::id);
     const auto* feature=doc.find_container(selected_sketch==doc.sketches.end()?owner:selected_sketch->owner_container_id);
     if(!feature||feature->suppressed)return {};
+    if(feature->feature_kind==document::FeatureKind::SheetProfile) {
+        std::vector<kernel::ViewerEdge> result;
+        for(const auto& child:doc.history)if(child.sheet_profile_binding.parent_id==feature->id&&!child.suppressed) {
+            auto edges=authored_feature_wire(session,child.id,place_body);
+            result.insert(result.end(),std::make_move_iterator(edges.begin()),std::make_move_iterator(edges.end()));
+        }
+        return result;
+    }
     kernel::ViewerMesh wire;
     const auto* body=doc.body_owner_for_object(feature->id);
     const auto place=[&](kernel::ViewerMesh mesh) {

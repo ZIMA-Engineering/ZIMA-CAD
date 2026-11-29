@@ -1,4 +1,5 @@
 #include "sheet_source_edit_ui_verification.inc"
+#include "surface_wire_visibility_ui_verification.inc"
 
 int verify_sheet_exchange_ui(QApplication& application,const std::filesystem::path& directory) {
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SHEET_SOURCE_EDITS"))
@@ -328,11 +329,36 @@ int verify_sheet_exchange_ui(QApplication& application,const std::filesystem::pa
                 }
                 const auto sketch=std::ranges::find(saved.sketches,owned_rip,&sketcher::Sketch::id);
                 check(sketch!=saved.sketches.end()&&sketch->segments.size()==1,"Owned RIP native geometry missing");
+                check(app::hidden_surface_wires(saved).contains(owned_rip)&&
+                        !saved.find_container(sketch->owner_container_id)->suppressed,
+                    "Consumed RIP must be hidden without suppressing its native definition");
+                const auto rip_displayed=[&]{return std::ranges::any_of(view->mesh().edges,
+                    [&](const auto& edge){return edge.reference.owner_id==owned_rip;});};
+                check(!rip_displayed(),"Consumed RIP remains visible after conversion");
+                verify_surface_wire_reopened_ui(application,path,owned_rip,false);
                 auto* tree=window.findChild<QTreeWidget*>("documentTree");bool nested=false;
                 for(QTreeWidgetItemIterator it(tree);*it;++it)
                     if((*it)->data(0,Qt::UserRole).toString().toStdString()==sketch->owner_container_id&&(*it)->parent())
                         nested|=(*it)->parent()->data(0,Qt::UserRole).toString().toStdString()==conversion->id;
                 check(nested,"Owned RIP is not nested under Sheet from Body");
+                const auto rip_row=[&]() -> QTreeWidgetItem* {
+                    for(QTreeWidgetItemIterator it(tree);*it;++it)
+                        if((*it)->data(0,Qt::UserRole).toString().toStdString()==sketch->owner_container_id)return *it;
+                    return nullptr;
+                };
+                const auto visibility_calls=kernel::body_calculation_count.load();
+                toggle_surface_wire_tree_ui(application,tree,rip_row(),false);flush();
+                check(rip_displayed(),"Tree Show cannot reveal a consumed RIP");
+                window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+                verify_surface_wire_reopened_ui(application,path,owned_rip,true);
+                check(window.findChild<QAction*>("undoAction")->isEnabled(),"RIP Show disabled Undo");
+                window.findChild<QAction*>("undoAction")->trigger();flush();
+                check(!rip_displayed(),"RIP Show Undo did not restore automatic hiding");
+                window.findChild<QAction*>("redoAction")->trigger();flush();
+                check(rip_displayed(),"RIP Show Redo did not restore visibility");
+                window.findChild<QAction*>("undoAction")->trigger();flush();
+                check(kernel::body_calculation_count.load()==visibility_calls,
+                    "RIP visibility calculated material");
                 window.findChild<QAction*>("undoAction")->trigger();flush();
                 window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
                 check(document::PartDocument::load(path).history.size()==original,"Owned RIP Undo changed source history");

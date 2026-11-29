@@ -1,5 +1,6 @@
 #include <zima/document/fem_condition.hpp>
 #include <zima/document/placement_json.hpp>
+#include <zima/document/fem_presentation.hpp>
 #include <zima/sketcher/sketch.hpp>
 #include <algorithm>
 #include <cmath>
@@ -11,7 +12,7 @@ namespace zima::document {
 void validate_fem_condition(const FemCondition& value) {
     if(value.id.empty()||value.name.empty())throw std::invalid_argument("Specify a nonempty object name.");
     if(value.kind!=FemConditionKind::Constraint&&value.kind!=FemConditionKind::Force&&value.kind!=FemConditionKind::Pressure&&
-            value.kind!=FemConditionKind::HeatSource&&!fem_measurement(value.kind))
+            value.kind!=FemConditionKind::HeatSource&&value.kind!=FemConditionKind::Moment&&!fem_measurement(value.kind))
         throw std::invalid_argument("Invalid FEM condition definition.");
     if(value.region!=FemRegionKind::Point&&value.region!=FemRegionKind::Curve&&value.region!=FemRegionKind::Surface)
         throw std::invalid_argument("Invalid FEM condition definition.");
@@ -31,6 +32,24 @@ void validate_fem_condition(const FemCondition& value) {
         throw std::invalid_argument("Pressure requires a surface region.");
     if(value.kind==FemConditionKind::HeatSource&&value.region!=FemRegionKind::Surface)
         throw std::invalid_argument("A heat source requires a surface region.");
+    if(value.kind==FemConditionKind::Moment&&value.region!=FemRegionKind::Surface)
+        throw std::invalid_argument("A moment requires a surface region.");
+    if(value.radial_support&&(value.kind!=FemConditionKind::Constraint||value.region!=FemRegionKind::Surface||value.projected_sketch))
+        throw std::invalid_argument("Radial support requires cylindrical body faces.");
+    if(value.cylindrical_region) {
+        const auto& c=*value.cylindrical_region;
+        if(value.region!=FemRegionKind::Surface||value.projected_sketch||
+                !std::isfinite(c.offset_mm)||!std::isfinite(c.length_mm)||c.length_mm<=1e-7||
+                !std::isfinite(c.radius)||c.radius<0)
+            throw std::invalid_argument("Invalid cylindrical FEM region.");
+        for(auto p:{c.origin,c.axis,c.radial})
+            if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))
+                throw std::invalid_argument("Invalid cylindrical FEM region.");
+        if(c.reference_valid&&(c.radius<=1e-9||std::abs(std::hypot(c.axis.x,c.axis.y,c.axis.z)-1)>1e-7||
+                std::abs(std::hypot(c.radial.x,c.radial.y,c.radial.z)-1)>1e-7||
+                std::abs(c.axis.x*c.radial.x+c.axis.y*c.radial.y+c.axis.z*c.radial.z)>1e-7))
+            throw std::invalid_argument("Invalid cylindrical FEM region.");
+    }
     if(value.kind==FemConditionKind::MeasurementPoint&&
             (value.region!=FemRegionKind::Point||!value.references.empty()||value.projected_sketch))
         throw std::invalid_argument("A measurement point uses its placed origin.");
@@ -57,9 +76,13 @@ void validate_fem_condition(const FemCondition& value) {
                     return !std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z);
                 }))throw std::invalid_argument("Invalid FEM condition geometry reference.");
     }
-    if(!std::isfinite(value.force_N)||!std::isfinite(value.pressure_MPa)||value.pressure_MPa<0||!std::isfinite(value.heat_W))
+    if(!std::isfinite(value.force_N)||!std::isfinite(value.pressure_MPa)||value.pressure_MPa<0||!std::isfinite(value.heat_W)||!std::isfinite(value.moment_Nm)||value.moment_Nm<0)
         throw std::invalid_argument("Invalid FEM condition value.");
-    if(value.kind==FemConditionKind::Constraint&&std::ranges::none_of(value.restrained,[](bool v){return v;}))
+    for(const auto component:{value.moment_components_Nm.x,value.moment_components_Nm.y,value.moment_components_Nm.z})
+        if(!std::isfinite(component))throw std::invalid_argument("Invalid FEM condition value.");
+    if(value.moment_frame!=FemMomentFrame::Global&&value.moment_frame!=FemMomentFrame::Container&&value.moment_frame!=FemMomentFrame::Cylinder)
+        throw std::invalid_argument("Invalid FEM condition definition.");
+    if(value.kind==FemConditionKind::Constraint&&!value.radial_support&&std::ranges::none_of(value.restrained,[](bool v){return v;}))
         throw std::invalid_argument("Restrain at least one translation direction.");
     const auto& p=value.placement;
     for(double n:{p.x,p.y,p.z,p.rotation_x,p.rotation_y,p.rotation_z,
@@ -79,7 +102,7 @@ void to_json(nlohmann::json& j,const FemCondition& v) {
     validate_fem_condition(v);
     const auto kind=v.kind==FemConditionKind::Constraint?"constraint":v.kind==FemConditionKind::Force?"force":
         v.kind==FemConditionKind::Pressure?"pressure":v.kind==FemConditionKind::HeatSource?"heat-source":
-        v.kind==FemConditionKind::MeasurementDistance?"measurement-distance":"measurement-point";
+        v.kind==FemConditionKind::Moment?"moment":v.kind==FemConditionKind::MeasurementDistance?"measurement-distance":"measurement-point";
     j={{"id",v.id},{"name",v.name},{"kind",kind},
         {"region",v.region==FemRegionKind::Point?"point":v.region==FemRegionKind::Curve?"curve":"surface"},
         {"placement",v.placement},{"references",nlohmann::json::array()},
@@ -87,6 +110,17 @@ void to_json(nlohmann::json& j,const FemCondition& v) {
         {"pressure_reversed",v.pressure_reversed},{"visible",v.visible}};
     if(!v.calculation_error.empty())j["calculation_error"]=v.calculation_error;
     if(v.kind==FemConditionKind::HeatSource)j["heat_W"]=v.heat_W;
+    if(v.kind==FemConditionKind::Moment||v.moment_Nm!=100||v.moment_reversed||v.moment_frame!=FemMomentFrame::Global||v.moment_components_Nm!=kernel::Vec3{0,0,100})
+        j["moment"]={{"Nm",v.moment_Nm},{"reversed",v.moment_reversed},
+            {"frame",v.moment_frame==FemMomentFrame::Global?"global":v.moment_frame==FemMomentFrame::Container?"container":"cylinder"},
+            {"components_Nm",{v.moment_components_Nm.x,v.moment_components_Nm.y,v.moment_components_Nm.z}}};
+    if(v.radial_support||v.axially_restrained)j["radial_support"]={{"enabled",v.radial_support},{"axial",v.axially_restrained}};
+    if(v.cylindrical_region) {
+        const auto& c=*v.cylindrical_region;
+        j["cylindrical_region"]={{"offset_mm",c.offset_mm},{"length_mm",c.length_mm},{"reversed",c.reversed},
+            {"origin",{c.origin.x,c.origin.y,c.origin.z}},{"axis",{c.axis.x,c.axis.y,c.axis.z}},
+            {"radial",{c.radial.x,c.radial.y,c.radial.z}},{"radius",c.radius},{"valid",c.reference_valid}};
+    }
     if(v.distance) {
         auto positions=nlohmann::json::array();for(auto p:v.distance->positions)positions.push_back({p.x,p.y,p.z});
         j["distance"]={{"points",v.distance->point_ids},{"positions",std::move(positions)},{"valid",v.distance->reference_valid}};
@@ -103,12 +137,27 @@ void to_json(nlohmann::json& j,const FemCondition& v) {
 void from_json(const nlohmann::json& j,FemCondition& v) {
     FemCondition n;n.id=j.at("id");n.name=j.at("name");
     const std::string kind=j.at("kind"),region=j.at("region");
-    if(kind!="constraint"&&kind!="force"&&kind!="pressure"&&kind!="heat-source"&&kind!="measurement-point"&&kind!="measurement-distance")throw std::invalid_argument("Invalid FEM condition definition.");
+    if(kind!="constraint"&&kind!="force"&&kind!="pressure"&&kind!="heat-source"&&kind!="moment"&&kind!="measurement-point"&&kind!="measurement-distance")throw std::invalid_argument("Invalid FEM condition definition.");
     if(region!="point"&&region!="curve"&&region!="surface")throw std::invalid_argument("Invalid FEM condition definition.");
     n.kind=kind=="constraint"?FemConditionKind::Constraint:kind=="force"?FemConditionKind::Force:
         kind=="pressure"?FemConditionKind::Pressure:kind=="heat-source"?FemConditionKind::HeatSource:
-        kind=="measurement-distance"?FemConditionKind::MeasurementDistance:FemConditionKind::MeasurementPoint;
+        kind=="moment"?FemConditionKind::Moment:kind=="measurement-distance"?FemConditionKind::MeasurementDistance:FemConditionKind::MeasurementPoint;
     if(n.kind==FemConditionKind::HeatSource)n.heat_W=j.at("heat_W");
+    if(n.kind==FemConditionKind::Moment||j.contains("moment")) {
+        const auto& m=j.at("moment");n.moment_Nm=m.at("Nm");n.moment_reversed=m.at("reversed");
+        const std::string frame=m.at("frame");
+        if(frame!="global"&&frame!="container"&&frame!="cylinder")throw std::invalid_argument("Invalid FEM condition definition.");
+        n.moment_frame=frame=="global"?FemMomentFrame::Global:frame=="container"?FemMomentFrame::Container:FemMomentFrame::Cylinder;
+        const auto components=m.at("components_Nm").get<std::array<double,3>>();
+        n.moment_components_Nm={components[0],components[1],components[2]};
+    }
+    if(j.contains("radial_support")){n.radial_support=j.at("radial_support").at("enabled");n.axially_restrained=j.at("radial_support").at("axial");}
+    if(j.contains("cylindrical_region")) {
+        const auto& c=j.at("cylindrical_region");auto& p=n.cylindrical_region.emplace();
+        p.offset_mm=c.at("offset_mm");p.length_mm=c.at("length_mm");p.reversed=c.at("reversed");
+        const auto point=[&](const char* key){const auto a=c.at(key).get<std::array<double,3>>();return kernel::Vec3{a[0],a[1],a[2]};};
+        p.origin=point("origin");p.axis=point("axis");p.radial=point("radial");p.radius=c.at("radius");p.reference_valid=c.at("valid");
+    }
     n.region=region=="point"?FemRegionKind::Point:region=="curve"?FemRegionKind::Curve:FemRegionKind::Surface;
     n.placement=j.at("placement").get<Placement>();
     if(j.contains("distance")) {
@@ -139,5 +188,56 @@ void from_json(const nlohmann::json& j,FemCondition& v) {
     n.pressure_reversed=j.at("pressure_reversed");n.visible=j.at("visible");
     if(j.contains("calculation_error"))n.calculation_error=j.at("calculation_error").get<std::string>();
     validate_fem_condition(n);v=std::move(n);
+}
+
+namespace {
+using V=kernel::Vec3;
+V difference(V a,V b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
+V scaled(V a,double s){return {a.x*s,a.y*s,a.z*s};}
+double scalar(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+double norm(V a){return std::sqrt(scalar(a,a));}
+}
+std::optional<kernel::SurfaceGeometry> fem_cylindrical_support(const FemCondition& condition,const kernel::ViewerMesh& source) {
+    if(condition.region!=FemRegionKind::Surface||condition.references.empty()||condition.projected_sketch)return {};
+    std::optional<kernel::SurfaceGeometry> result;
+    for(const auto& ref:condition.references) {
+        bool found=false;
+        for(const auto& face:source.triangle_references) {
+            if(face.owner_id!=ref.owner_id||face.semantic_key!=ref.semantic_key||face.instance_path!=ref.instance_path)continue;
+            found=true;
+            if(!face.surface||face.surface_result||face.surface->kind!=kernel::SurfaceGeometry::Kind::Cylinder)return {};
+            auto cylinder=*face.surface;
+            if(!std::isfinite(cylinder.radius)||cylinder.radius<=1e-9||norm(cylinder.axis)<1e-9)return {};
+            cylinder.axis=scaled(cylinder.axis,1/norm(cylinder.axis));
+            cylinder.radial=difference(cylinder.radial,scaled(cylinder.axis,scalar(cylinder.radial,cylinder.axis)));
+            if(norm(cylinder.radial)<1e-9)return {};
+            cylinder.radial=scaled(cylinder.radial,1/norm(cylinder.radial));
+            if(result) {
+                const auto delta=difference(cylinder.origin,result->origin);
+                if(std::abs(std::abs(scalar(cylinder.axis,result->axis))-1)>1e-9||
+                        norm(difference(delta,scaled(result->axis,scalar(delta,result->axis))))>1e-7||
+                        std::abs(cylinder.radius-result->radius)>1e-7)return {};
+            } else result=cylinder;
+        }
+        if(!found)return {};
+    }
+    // The cylinder owns the exact axis line. Its parameterization may point
+    // against the authored placement normal; use that normal for the positive
+    // axial direction, without changing the source face or its side identity.
+    if(result&&scalar(result->axis,fem_force_direction(condition))< -1e-9)
+        result->axis=scaled(result->axis,-1);
+    return result;
+}
+void refresh_fem_cylindrical_region(FemCondition& value,const kernel::ViewerMesh& source) {
+    if(!value.cylindrical_region)return;
+    auto& c=*value.cylindrical_region;
+    const auto cylinder=fem_cylindrical_support(value,source);
+    c.reference_valid=value.placement.reference_valid&&cylinder.has_value();
+    if(!c.reference_valid)return; // Retain the last valid frame for repair.
+    const V station{value.placement.x,value.placement.y,value.placement.z};
+    const auto distance=scalar(difference(station,cylinder->origin),cylinder->axis)+c.offset_mm;
+    const auto delta=scaled(cylinder->axis,distance);
+    c.origin={cylinder->origin.x+delta.x,cylinder->origin.y+delta.y,cylinder->origin.z+delta.z};
+    c.axis=cylinder->axis;c.radial=cylinder->radial;c.radius=cylinder->radius;
 }
 } // namespace zima::document

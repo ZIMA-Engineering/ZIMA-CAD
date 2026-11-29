@@ -354,6 +354,7 @@ struct MeshView::Impl {
     std::function<void()> sketch_hv_changed;
     bool sketch_hv_notification_pending{};
     std::function<int(const ViewerCandidate&)> candidate_priority;
+    std::function<std::optional<ContainerSelectionGroup>(const ViewerCandidate&)> container_selection_parent;
     std::vector<ViewerCandidate> candidates;
     // Position at which `candidates` was last (re)computed. RMB cycling
     // reuses the list as-is instead of forcing a redundant recompute when the
@@ -1679,6 +1680,12 @@ void MeshView::set_candidate_filter(
     update();
 }
 
+void MeshView::set_container_selection_parent_provider(
+        std::function<std::optional<ContainerSelectionGroup>(const ViewerCandidate&)> provider) {
+    impl_->container_selection_parent=std::move(provider);
+    reset_candidate_cycle();
+}
+
 void MeshView::set_candidate_priority(
     std::function<int(const ViewerCandidate&)> candidate_priority) {
     impl_->candidate_priority = std::move(candidate_priority);
@@ -2114,6 +2121,31 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at(
             if(route!=filtered.end()&&std::ranges::none_of(ordered,same))ordered.push_back(*route);
         }
         filtered=std::move(ordered);
+    }
+    if(impl_->container_selection_parent) {
+        std::vector<ViewerCandidate> grouped;
+        grouped.reserve(filtered.size());
+        const auto contains=[&](const ViewerCandidate& candidate) {
+            return std::ranges::any_of(grouped,[&](const auto& value) {
+                return value.kind==candidate.kind&&value.owner_id==candidate.owner_id&&
+                    value.instance_path==candidate.instance_path&&value.semantic_key==candidate.semantic_key;
+            });
+        };
+        for(const auto& candidate:filtered) {
+            if(candidate.kind==CandidateKind::Container)
+                if(const auto parent=impl_->container_selection_parent(candidate);parent&&parent->parent_id!=candidate.owner_id) {
+                    auto group=candidate;group.owner_id=parent->parent_id;group.semantic_key.clear();
+                    if(!contains(group)&&(!impl_->candidate_filter||impl_->candidate_filter(group)))grouped.push_back(std::move(group));
+                    // A generated span can be hit through its owned Sketch.
+                    // Ordinary detail inspection belongs to the actual member,
+                    // while explicit reference-entry candidates remain intact.
+                    auto member=candidate;member.owner_id=parent->member_id;member.semantic_key.clear();
+                    if(!contains(member)&&(!impl_->candidate_filter||impl_->candidate_filter(member)))grouped.push_back(std::move(member));
+                    continue;
+                }
+            if(!contains(candidate))grouped.push_back(candidate);
+        }
+        filtered=std::move(grouped);
     }
     return filtered;
 }
@@ -7437,7 +7469,17 @@ void MeshView::mousePressEvent(QMouseEvent* event) {
     if (event->button() == Qt::LeftButton) {
         const bool replacing_confirmed_selection =
             impl_->confirmed_candidate.has_value();
-        update_candidates(event->position());
+        // Confirm the exact RMB choice at an unchanged pointer position.
+        // Re-picking can retire an ancillary candidate and reset the cycle
+        // even though the offered object remains valid. Scene/contract changes
+        // already invalidate this cached list; moving the pointer still picks
+        // afresh, as does an ordinary first click without preceding hover.
+        const bool confirming_cycled_candidate = !replacing_confirmed_selection &&
+            impl_->has_candidates_position && !impl_->candidates.empty() &&
+            impl_->active_candidate > 0 &&
+            impl_->active_candidate < impl_->candidates.size() &&
+            event->position() == impl_->candidates_position;
+        if (!confirming_cycled_candidate) update_candidates(event->position());
         if (replacing_confirmed_selection && !impl_->candidates.empty()) {
             // RMB cycling chooses the candidate for the immediately following
             // confirmation only. Once an object is confirmed, a new LMB

@@ -31,6 +31,9 @@ struct CalculatedBodyTopology {
 struct ProjectedMeshCurve {
     TopoDS_Shape edge,face;
 };
+[[nodiscard]] std::vector<TopoDS_Shape> cylindrical_calculated_mesh_region(
+    const std::vector<TopoDS_Shape>& targets,Vec3 origin,Vec3 axis,
+    double radius,double length,bool reversed);
 // Materialize bounded authored planar regions with the ordinary exact profile
 // adapter, including holes. Calculation only; no source Body is required.
 [[nodiscard]] std::vector<TopoDS_Shape> authored_planar_regions(const ProjectionRequest&);

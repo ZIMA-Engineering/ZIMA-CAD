@@ -220,6 +220,17 @@
 
 ## Ordinary selection and double-click inspection (mandatory)
 
+- Selection of grouped modeling features proceeds from the whole to its
+  details. Offer the complete group first (for example a Sheet Profile), then
+  let repeated right clicks cycle to its individual Flats, Bends and other
+  available details through the shared candidate cycle. A left click confirms
+  the currently offered object; double-click inspects that object's dimensions.
+  Highlight the complete currently offered or selected object: a whole Profile
+  highlights all of its authored component previews together, including
+  occluded strokes, while a child highlights only its own authored preview.
+  Preserve the wire-only presentation and command-specific reference entry.
+  This whole-to-detail order was explicitly confirmed on 2026-11-29.
+
 - Whole solids and features must never be highlighted by filling or recoloring
   their faces. Ordinary hover and click show the complete original/authored
   feature preview wire, including hidden/occluded edges at ordinary width.

@@ -776,6 +776,19 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 : stored_container != document.history.end()
                     ? &*stored_container : nullptr;
             if (container != nullptr) {
+                if(!container->sheet_profile_binding.parent_id.empty()&&!primitive_origin_preview_mesh_) {
+                    const auto* parent=document.find_container(container->sheet_profile_binding.parent_id);
+                    const auto route=parent?std::ranges::find(document.sketches,parent->sheet_profile.sketch_id,
+                        &zima::sketcher::Sketch::id):document.sketches.end();
+                    if(parent&&route!=document.sketches.end()) {
+                        auto extent=*container;extent.feature_kind=zima::document::FeatureKind::Feature;
+                        extent.feature=container->sheet_profile_binding.width.value_or(parent->sheet_profile.width);
+                        auto display=feature_view_cues(extent,*route).dimensions;
+                        if(const auto* body=document.body_owner_for_object(container->id))
+                            display=document.place_body_mesh(std::move(display),body->scope.id);
+                        mesh.dimensions.insert(mesh.dimensions.end(),display.dimensions.begin(),display.dimensions.end());
+                    }
+                }
                 if(container->feature_kind==zima::document::FeatureKind::SheetForm&&active_sketch_id_.empty()&&!properties_dialog_) {
                     zima::kernel::ViewerMesh internal;internal.dimensions=zima::document::sheet_form_internal_dimensions(*container);
                     if(const auto* body=document.body_owner_for_object(container->id))internal=document.place_body_mesh(std::move(internal),body->scope.id);
@@ -828,6 +841,9 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                             container->id);
                         if(body)display=document.place_body_mesh(
                             std::move(display),body->scope.id);
+                        std::erase_if(display.edges,[](const auto& edge){return !native_sketch_profile_edge(edge);});
+                        for(auto& edge:display.edges) {edge.overlay=true;edge.display_owner_id=container->id;}
+                        mesh.edges.insert(mesh.edges.end(),display.edges.begin(),display.edges.end());
                         mesh.dimensions.insert(mesh.dimensions.end(),
                             display.dimensions.begin(),
                             display.dimensions.end());

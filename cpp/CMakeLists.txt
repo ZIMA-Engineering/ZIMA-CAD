@@ -454,6 +454,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/holes_operations.cpp
     modules/workspace/src/bend_operations.cpp
     modules/workspace/src/sheet_profile_operations.cpp
+    modules/workspace/src/sheet_transform_operations.cpp
     modules/workspace/src/mech_keyway_operations.cpp
     modules/workspace/src/mech_groove_operations.cpp
     modules/workspace/src/sheet_state_operations.cpp
@@ -558,7 +559,8 @@ add_library(zima_kernel_occt
     modules/kernel_occt/src/directional_projection.cpp
     modules/kernel_occt/src/sheet_exchange.cpp
     modules/kernel_occt/src/step_source_document.cpp
-    modules/kernel_occt/src/occt_kernel.cpp)
+    modules/kernel_occt/src/occt_kernel.cpp
+    modules/kernel_occt/src/fem_cylinder.cpp)
 # Optional native continuation data belongs to this exact shared modeling code.
 # Normalize checkout newlines so Windows/Linux and Git-exported sources agree.
 file(GLOB_RECURSE ZIMA_HISTORY_ALGORITHM_SOURCES CONFIGURE_DEPENDS
@@ -1889,6 +1891,11 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_cpp_fem_condition_tests PRIVATE zima_workspace TKTopAlgo)
     add_test(NAME zima_cpp_fem_condition_tests COMMAND zima_cpp_fem_condition_tests)
     if(ZIMA_ENABLE_FEM_MESHER)
+        add_executable(zima_cpp_fem_shaft_tests tests/fem_shaft_tests.cpp
+            app/fem_volume_mesh.cpp app/fem_linear_statics.cpp)
+        target_include_directories(zima_cpp_fem_shaft_tests PRIVATE "${ZIMA_GMSH_INCLUDE_DIR}")
+        target_link_libraries(zima_cpp_fem_shaft_tests PRIVATE zima_workspace "${ZIMA_GMSH_LIBRARY}" TKTopAlgo)
+        add_test(NAME zima_cpp_fem_shaft_tests COMMAND zima_cpp_fem_shaft_tests)
         add_executable(zima_cpp_fem_pressure_tests tests/fem_pressure_tests.cpp
             app/fem_volume_mesh.cpp app/fem_linear_statics.cpp)
         target_include_directories(zima_cpp_fem_pressure_tests PRIVATE "${ZIMA_GMSH_INCLUDE_DIR}")
@@ -2644,6 +2651,10 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CAM_BODY_ONLY=1"
         TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_fem_body_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_fem_shaft_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_fem_shaft_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FEM_BODY_ONLY=1;ZIMA_VERIFY_FEM_SHAFT=1"
+        TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_render_ui_contract COMMAND zima-cad-cpp --verify-startup)
     add_test(NAME zima_cpp_render_compact_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_render_ui_contract PROPERTIES
@@ -3415,6 +3426,24 @@ if(ZIMA_BUILD_TESTS)
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 240 RUN_SERIAL TRUE)
     add_executable(zima_cpp_flat_command_tests tests/flat_command_tests.cpp)
     add_executable(zima_cpp_sheet_branch_tests tests/sheet_branch_tests.cpp)
+    add_executable(zima_cpp_sheet_transform_tests tests/sheet_transform_tests.cpp)
+    target_link_libraries(zima_cpp_sheet_transform_tests PRIVATE zima_command_host zima_kernel_occt)
+    target_compile_options(zima_cpp_sheet_transform_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_test(NAME zima_cpp_sheet_transform_tests COMMAND zima_cpp_sheet_transform_tests)
+    set_tests_properties(zima_cpp_sheet_transform_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
+    set_tests_properties(zima_cpp_sheet_transform_tests PROPERTIES LABELS "sheet-branch;mandatory" FIXTURES_SETUP sheet_transform_fixture TIMEOUT 120)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/sheet-transform-ui-contract" "${CMAKE_BINARY_DIR}/sketch-toolbar-ui-contract")
+    add_test(NAME zima_cpp_sheet_transform_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/sheet-transform-ui-contract")
+    set_tests_properties(zima_cpp_sheet_transform_ui_contract PROPERTIES
+        LABELS "sheet-branch;mandatory;gui" FIXTURES_REQUIRED sheet_transform_fixture RUN_SERIAL TRUE TIMEOUT 180
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_SHEET_TRANSFORM_ONLY=1")
+    add_test(NAME zima_cpp_sketch_toolbar_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/sketch-toolbar-ui-contract")
+    set_tests_properties(zima_cpp_sketch_toolbar_ui_contract PROPERTIES RUN_SERIAL TRUE TIMEOUT 180
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_SKETCH_TOOLBAR_ONLY=1")
     target_link_libraries(zima_cpp_sheet_branch_tests PRIVATE zima_command_host zima_kernel_occt TKTopAlgo)
     target_compile_options(zima_cpp_sheet_branch_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     foreach(contact IN ITEMS separated point-contact edge-contact face-contact overlap contained common-parent line-bend)

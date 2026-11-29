@@ -25,6 +25,11 @@ class QKeyEvent;
 class QPoint;
 class QQuaternion;namespace zima::viewer {
 
+struct ContainerSelectionGroup {
+    std::string parent_id;
+    std::string member_id;
+};
+
 enum class DisplayMode {
     Wire,
     HiddenEdges,
@@ -206,6 +211,10 @@ public:
         bool advance_on_hover = true);
     void set_candidate_priority(
         std::function<int(const ViewerCandidate&)> candidate_priority);
+    // Offer an authored group immediately before its hit child in the shared
+    // hover/left-click/right-click cycle. An empty result keeps ordinary picking.
+    void set_container_selection_parent_provider(
+        std::function<std::optional<ContainerSelectionGroup>(const ViewerCandidate&)> provider);
     // Visual inspection does not latch the picker; dimensions remain editable.
     // Read an already calculated authored contribution, without changing picking.
     // An authoritative provider may intentionally return an empty wire;

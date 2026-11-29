@@ -133,7 +133,7 @@ void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
                 if(container->feature_kind==zima::document::FeatureKind::SheetFromBody) {
                     show_sheet_from_body(id);return;
                 }
-                if(document.sheet_from_body_child_bound(id))return;
+                if(document.sheet_from_body_child_bound(id)||!container->sheet_profile_binding.parent_id.empty())return;
             }
         }
     if(kind=="mirror-source"){show_derived_source(id,true);return;}

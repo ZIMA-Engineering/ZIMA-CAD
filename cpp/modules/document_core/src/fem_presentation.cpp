@@ -47,6 +47,18 @@ std::vector<Sample> samples(const FemRegionReference& r,FemRegionKind kind,const
 kernel::Vec3 fem_force_direction(const FemCondition& condition){
     return rotate(condition.placement,{0,0,1});
 }
+kernel::Vec3 fem_moment_vector_Nm(const FemCondition& value,const std::optional<kernel::SurfaceGeometry>& cylinder) {
+    auto vector=value.moment_components_Nm;
+    if(value.moment_frame==FemMomentFrame::Container)vector=rotate(value.placement,vector);
+    else if(value.moment_frame==FemMomentFrame::Cylinder) {
+        if(!cylinder)throw std::invalid_argument("Select cylindrical faces for the moment axis.");
+        auto axis=unit(cylinder->axis);
+        const auto normal=fem_force_direction(value);
+        if(axis.x*normal.x+axis.y*normal.y+axis.z*normal.z< -1e-9)axis=mul(axis,-1);
+        vector=mul(axis,value.moment_Nm);
+    }
+    return mul(vector,value.moment_reversed?-1.:1.);
+}
 bool fem_region_reference_available(const FemRegionReference& r,FemRegionKind k,const kernel::ViewerMesh& source){return !samples(r,k,source).empty();}
 
 kernel::ViewerMesh fem_condition_presentation(const FemCondition& value,const kernel::ViewerMesh& source,double size,bool editing){
@@ -62,7 +74,27 @@ kernel::ViewerMesh fem_condition_presentation(const FemCondition& value,const ke
     const Vec3 origin{value.placement.x,value.placement.y,value.placement.z};
     const auto normal=fem_force_direction(value);
     std::vector<Sample> locations;bool broken=!value.placement.reference_valid||!value.calculation_error.empty();
-    if(value.projected_sketch) {
+    if(value.cylindrical_region) {
+        auto resolved=value;refresh_fem_cylindrical_region(resolved,source);
+        const auto& c=*resolved.cylindrical_region;broken|=!c.reference_valid;
+        if(c.radius>0) {
+            const auto tangent=cross(c.axis,c.radial);
+            const double extent=c.length_mm*(c.reversed?-1:1);
+            const auto point=[&](double z,double angle) {return add(add(c.origin,mul(c.axis,z)),
+                add(mul(c.radial,c.radius*std::cos(angle)),mul(tangent,c.radius*std::sin(angle))));};
+            for(int end=0;end<2;++end) {
+                kernel::ViewerEdge edge;edge.reference={value.id,"fem:region:cylinder:"+std::to_string(end),{}};
+                edge.display_owner_id=value.id;edge.overlay=true;
+                for(unsigned i=0;i<=96;++i)edge.points.push_back(point(end*extent,2*std::numbers::pi*i/96));
+                mesh.edges.push_back(std::move(edge));
+            }
+            for(unsigned i=0;i<4;++i) {
+                const double angle=std::numbers::pi*i/2;
+                const auto p=point(extent*.5,angle);
+                locations.push_back({p,add(mul(c.radial,std::cos(angle)),mul(tangent,std::sin(angle)))});
+            }
+        }
+    } else if(value.projected_sketch) {
         for(const auto& r:value.references)broken|=!fem_region_reference_available(r,FemRegionKind::Surface,source);
         if(!value.projected_sketch->project_to_body) {
             const auto placed=fem_condition_sketch(value);
@@ -132,6 +164,26 @@ kernel::ViewerMesh fem_condition_presentation(const FemCondition& value,const ke
     };
     Vec3 label=locations.front().point;
     if(value.kind==FemConditionKind::Force){Vec3 center{};for(auto s:locations)center=add(center,s.point);center=mul(center,1./locations.size());label=arrow(center,mul(normal,value.force_N<0?-1:1));}
+    else if(value.kind==FemConditionKind::Moment) {
+        auto cylinder=fem_cylindrical_support(value,source);
+        broken|=value.moment_frame==FemMomentFrame::Cylinder&&!cylinder;
+        // An unresolved reference retains its last valid direction for repair.
+        if(!cylinder&&value.cylindrical_region) {
+            cylinder.emplace();cylinder->axis=value.cylindrical_region->axis;
+        }
+        const auto vector=value.moment_frame==FemMomentFrame::Cylinder&&!cylinder?
+            mul(normal,value.moment_Nm):fem_moment_vector_Nm(value,cylinder);
+        const auto axis=unit(vector);
+        const auto x=unit(cross(axis,std::abs(axis.z)<.9?Vec3{0,0,1}:Vec3{0,1,0})),y=cross(axis,x);
+        Vec3 center{};for(auto s:locations)center=add(center,s.point);center=mul(center,1./locations.size());
+        const auto position=[&](double angle){return add(center,add(mul(x,size*std::cos(angle)),mul(y,size*std::sin(angle))));};
+        constexpr double sweep=1.5*std::numbers::pi;
+        for(unsigned i=0;i<36;++i)stroke({position(sweep*i/36),position(sweep*(i+1)/36)});
+        const auto tip=position(sweep),direction=add(mul(x,-std::sin(sweep)),mul(y,std::cos(sweep)));
+        const auto back=add(tip,mul(direction,-size*.25));
+        const auto side=cross(axis,direction);
+        stroke({add(back,mul(side,size*.12)),tip,add(back,mul(side,-size*.12))});label=position(0);
+    }
     else if(value.kind==FemConditionKind::Pressure){for(auto s:locations)label=arrow(s.point,mul(s.normal,value.pressure_reversed?1:-1));}
     else if(value.kind==FemConditionKind::HeatSource){for(auto s:locations) {
         const auto direction=mul(unit(s.normal),value.heat_W<0?1:-1);
@@ -145,9 +197,16 @@ kernel::ViewerMesh fem_condition_presentation(const FemCondition& value,const ke
             stroke({add(origin,mul(axis,-size*.18)),add(origin,mul(axis,size*.18))});
     }
     else {
-        for(auto s:locations)for(int i=0;i<3;++i)if(value.restrained[i]) {
-            const auto d=rotate(value.placement,i==0?Vec3{1,0,0}:i==1?Vec3{0,1,0}:Vec3{0,0,1});
-            const auto side=rotate(value.placement,i==0?Vec3{0,1,0}:i==1?Vec3{0,0,1}:Vec3{1,0,0});
+        const auto cylinder=value.radial_support?fem_cylindrical_support(value,source):std::nullopt;
+        broken|=value.radial_support&&!cylinder;
+        for(auto s:locations)for(int i=0;i<3;++i)if(value.radial_support?(cylinder&&(i==0||(i==1&&value.axially_restrained))):value.restrained[i]) {
+            auto d=i==0?Vec3{1,0,0}:i==1?Vec3{0,1,0}:Vec3{0,0,1};
+            if(cylinder) {
+                const auto delta=sub(s.point,cylinder->origin);const auto axis=cylinder->axis;
+                const double station=delta.x*axis.x+delta.y*axis.y+delta.z*axis.z;
+                d=i==0?unit(sub(delta,mul(axis,station))):axis;
+            }
+            const auto side=unit(cross(d,std::abs(d.z)<.9?Vec3{0,0,1}:Vec3{0,1,0}));
             const auto center=add(s.point,mul(d,-size*.4));
             const auto a=add(center,mul(side,-size*.25)),b=add(center,mul(side,size*.25));
             stroke({s.point,a,b,s.point});
@@ -156,9 +215,15 @@ kernel::ViewerMesh fem_condition_presentation(const FemCondition& value,const ke
     }
     std::ostringstream text;text<<value.name;
     if(value.kind==FemConditionKind::Force)text<<" = "<<value.force_N<<" N";
+    else if(value.kind==FemConditionKind::Moment) {
+        const double sign=value.moment_reversed?-1.:1.;
+        if(value.moment_frame==FemMomentFrame::Cylinder)text<<" = "<<sign*value.moment_Nm<<" N·m";
+        else text<<" (Mx="<<sign*value.moment_components_Nm.x<<" My="<<sign*value.moment_components_Nm.y
+            <<" Mz="<<sign*value.moment_components_Nm.z<<") N·m";
+    }
     else if(value.kind==FemConditionKind::Pressure)text<<" = "<<value.pressure_MPa<<" MPa";
     else if(value.kind==FemConditionKind::HeatSource)text<<" = "<<value.heat_W<<" W";
-    else if(value.kind==FemConditionKind::Constraint){text<<" (";for(int i=0;i<3;++i)if(value.restrained[i])text<<"U"<<char('X'+i)<<"=0 ";text<<")";}
+    else if(value.kind==FemConditionKind::Constraint){text<<" (";if(value.radial_support)text<<(value.axially_restrained?"Ur=0 Ua=0":"Ur=0");else for(int i=0;i<3;++i)if(value.restrained[i])text<<"U"<<char('X'+i)<<"=0 ";text<<")";}
     if(broken)text<<" !";
     mesh.constraint_markers.push_back({label,text.str(),{value.id,"fem:label",{}},{}});
     for(auto& edge:mesh.edges)edge.color=value.calculation_error.empty()?"#F5CD50":"#FF5E52";

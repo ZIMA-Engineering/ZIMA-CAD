@@ -169,7 +169,7 @@ def main():
                 '-DZIMA_QT_SDK_ROOT=' + str(qt_sdk),
                 '-DOpenCASCADE_DIR=' + str(sdk / 'lib/cmake/opencascade')])
     shared.run(['cmake', '--build', build, '--target', 'zima-cad-cpp', 'zima-cad-cli', 'zima-cad-update',
-                'zima_cpp_sheet_branch_tests', 'zima_cpp_sheet_exchange_tests',
+                'zima_cpp_sheet_branch_tests', 'zima_cpp_sheet_exchange_tests', 'zima_cpp_sheet_transform_tests',
                 'zima_cpp_sheet_transition_command_tests', 'zima_cpp_bend_command_tests',
                 '--parallel', str(args.jobs)])
     branch_env = dict(os.environ, LD_LIBRARY_PATH=os.pathsep.join(map(str, (qt_sdk / 'lib', sdk / 'lib'))))

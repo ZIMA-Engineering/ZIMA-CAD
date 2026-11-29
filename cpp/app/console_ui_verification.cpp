@@ -136,6 +136,8 @@ int verify_render_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesys
 #include "partial_generator_ui_verification.inc"
 #include "sheet_form_ui_verification.inc"
 #include "sketch_exit_ui_verification.inc"
+#include "sketch_toolbar_ui_verification.inc"
+#include "sheet_transform_ui_verification.inc"
 // Specialized GUI suites must not inherit the large general console suite's
 // local document snapshots on the Windows main-thread stack.
 Q_NEVER_INLINE static int verify_general_command_console(QApplication& application,
@@ -647,6 +649,8 @@ Q_NEVER_INLINE static int verify_shaft_thread_dialog(AssemblyWorkspaceWindow& wi
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }
 int verify_command_console(QApplication& application,AssemblyWorkspaceWindow& window,const std::filesystem::path& directory) {
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SHEET_TRANSFORM_ONLY"))return verify_sheet_transform_ui(application,window,directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_TOOLBAR_ONLY"))return verify_sketch_toolbar_ui(application,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CONTROLLERS_ONLY"))return verify_controller_ui(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_EXIT_ONLY"))return verify_sketch_exit_ui(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_BROKEN_REFERENCE_ONLY"))return verify_broken_reference_ui(application,window,directory);

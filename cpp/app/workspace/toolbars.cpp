@@ -6,6 +6,7 @@
 #include <zima/workspace/operation_input.hpp>
 #include "../command_button_paint.hpp"
 #include "../documentation.hpp"
+#include <QScopeGuard>
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -259,23 +260,28 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         }
     }
     if(command_insert_menu_){command_insert_menu_->clear();command_insert_menu_->setEnabled(workspace_.size()!=0);}
+    // Rebuilding must publish one complete layout. A queued width correction
+    // exposed the temporary narrow toolbar between clear() and the next event
+    // turn, moving the right-hand commands (and the model viewport).
+    const bool toolbar_updates=tools_toolbar_->updatesEnabled();
+    tools_toolbar_->setUpdatesEnabled(false);
+    const auto finish_toolbar=qScopeGuard([this,toolbar_updates] {
+        int width=146;
+        std::vector<QToolButton*> buttons;
+        for(auto* action:tools_toolbar_->actions())
+            if(auto* button=qobject_cast<QToolButton*>(tools_toolbar_->widgetForAction(action))) {
+                width=std::max(width,button->sizeHint().width());buttons.push_back(button);
+            }
+        for(auto* button:buttons)button->setFixedWidth(width);
+        if(auto* layout=tools_toolbar_->layout()) {layout->invalidate();layout->activate();}
+        tools_toolbar_->setUpdatesEnabled(toolbar_updates);
+    });
     tools_toolbar_->clear();
     if(active_render_page_)return;
     if(active_sketch_id_.empty())sketch_edit_initial_.reset();
     else if(!sketch_edit_initial_||sketch_edit_initial_->id!=active_sketch_id_)
         if(const auto* sketch=active_sketch())sketch_edit_initial_=*sketch;
     if(cancel_sketch_action_)cancel_sketch_action_->setEnabled(!properties_dialog_&&sketch_edit_initial_&&sweep_profile_sketch_draft_);
-    // QToolBar recalculates its minimum width after clear() and centers
-    // narrower items. Give every command the width of the longest label.
-    QTimer::singleShot(0,tools_toolbar_,[this] {
-        int width=146;
-        std::vector<QToolButton*> buttons;
-        for(auto* action:tools_toolbar_->actions())
-            if(auto* button=qobject_cast<QToolButton*>(tools_toolbar_->widgetForAction(action))) {
-                width=std::max(width,button->sizeHint().width()); buttons.push_back(button);
-            }
-        for(auto* button:buttons) button->setFixedWidth(width);
-    });
     const bool drawing =
         workspace_.open_drawing(workspace_.displayed_document_id()) != nullptr;
     const QString heading_text = drawing ? tr("Výkres")
@@ -403,11 +409,11 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         auto* edit=new QAction(resource_icon("properties"),tr("FEM Body properties"),tools_toolbar_);edit->setObjectName("femBodyPropertiesAction");
         edit->setEnabled(!properties_dialog_);connect(edit,&QAction::triggered,this,[this]{
             const auto* part=workspace_.open_part(workspace_.active_document_id());if(part)show_fem_body_properties(part->session.document().body_history.active_body_id());});add_command(edit);
-        for(auto kind:{document::FemConditionKind::Constraint,document::FemConditionKind::Force,document::FemConditionKind::Pressure,document::FemConditionKind::HeatSource,document::FemConditionKind::MeasurementPoint,document::FemConditionKind::MeasurementDistance}) {
+        for(auto kind:{document::FemConditionKind::Constraint,document::FemConditionKind::Force,document::FemConditionKind::Moment,document::FemConditionKind::Pressure,document::FemConditionKind::HeatSource,document::FemConditionKind::MeasurementPoint,document::FemConditionKind::MeasurementDistance}) {
             if(!document::fem_measurement(kind)&&!document::fem_condition_applies_to_analysis(kind,
                     fem_analysis_kind(),fem_expansion_analysis()))continue;
             const auto name=fem_condition_name(kind);
-            const auto key=kind==document::FemConditionKind::MeasurementDistance?"MeasurementDistance":kind==document::FemConditionKind::MeasurementPoint?"MeasurementPoint":kind==document::FemConditionKind::HeatSource?"HeatSource":kind==document::FemConditionKind::Force?"Force":kind==document::FemConditionKind::Pressure?"Pressure":"Constraint";
+            const auto key=kind==document::FemConditionKind::Moment?"Moment":kind==document::FemConditionKind::MeasurementDistance?"MeasurementDistance":kind==document::FemConditionKind::MeasurementPoint?"MeasurementPoint":kind==document::FemConditionKind::HeatSource?"HeatSource":kind==document::FemConditionKind::Force?"Force":kind==document::FemConditionKind::Pressure?"Pressure":"Constraint";
             const auto icon=fem_condition_icon(kind);
             auto* action=new QAction(resource_icon(icon),name,tools_toolbar_);action->setObjectName(QString("fem%1Action").arg(key));
             action->setEnabled(!properties_dialog_);connect(action,&QAction::triggered,this,[this,kind]{show_fem_condition_properties(kind);});add_command(action);

@@ -47,7 +47,7 @@ public:
         const bool independent_kind=fixed_kind||initial_.kind==document::FemConditionKind::MeasurementPoint||initial_.kind==document::FemConditionKind::HeatSource;
         if(independent_kind)
             kind_->addItem(fem_condition_name(initial_.kind),int(initial_.kind));
-        else for(auto k:{document::FemConditionKind::Constraint,document::FemConditionKind::Force,document::FemConditionKind::Pressure})
+        else for(auto k:{document::FemConditionKind::Constraint,document::FemConditionKind::Force,document::FemConditionKind::Moment,document::FemConditionKind::Pressure})
             kind_->addItem(fem_condition_name(k),static_cast<int>(k));
         kind_->setCurrentIndex(kind_->findData(static_cast<int>(initial_.kind)));
         form->addRow(tr("Condition type"),kind_);form->setRowVisible(kind_,!independent_kind);form->addRow(tr("Název"),name_);content_layout()->addLayout(form);
@@ -65,7 +65,8 @@ public:
         region_->addItem(tr("Křivka"),int(document::FemRegionKind::Curve));
         region_->addItem(tr("Plocha"),int(document::FemRegionKind::Surface));
         region_->addItem(tr("Body surface"),body_surface_choice);
-        region_->setCurrentIndex(region_->findData(initial_.region==document::FemRegionKind::Surface&&
+        region_->addItem(tr("Cylindrical region"),cylindrical_choice);
+        region_->setCurrentIndex(region_->findData(initial_.cylindrical_region?cylindrical_choice:initial_.region==document::FemRegionKind::Surface&&
             !initial_.projected_sketch?body_surface_choice:int(initial_.region)));
         parameters->addRow(tr("Region of action"),region_);parameters->setRowVisible(region_,initial_.kind!=document::FemConditionKind::MeasurementPoint);
         project_=new QCheckBox(tr("Project Sketch onto body"),this);
@@ -92,6 +93,37 @@ public:
         sketch_button_=plane_controls_->sketch;
         sketch_button_->setObjectName("femEditSketch");
         parameters->addRow(project_);
+        cylinder_offset_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);
+        cylinder_length_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);
+        cylinder_offset_->setObjectName("femCylinderOffset");cylinder_length_->setObjectName("femCylinderLength");
+        cylinder_offset_->setRange(-1e9,1e9);cylinder_length_->setRange(1e-6,1e9);
+        cylinder_offset_->setValue(initial_.cylindrical_region?initial_.cylindrical_region->offset_mm:0);
+        cylinder_length_->setValue(initial_.cylindrical_region?initial_.cylindrical_region->length_mm:20);
+        cylinder_reverse_=new QCheckBox(tr("Reverse direction"),this);cylinder_reverse_->setObjectName("femCylinderReverse");
+        cylinder_reverse_->setChecked(initial_.cylindrical_region&&initial_.cylindrical_region->reversed);
+        parameters->addRow(tr("Offset"),cylinder_offset_);parameters->addRow(tr("Length"),cylinder_length_);parameters->addRow(cylinder_reverse_);
+        moment_frame_=new QComboBox(this);moment_frame_->setObjectName("femMomentFrame");
+        moment_frame_->addItem(tr("Global X/Y/Z"),int(document::FemMomentFrame::Global));
+        moment_frame_->addItem(tr("Container X/Y/Z"),int(document::FemMomentFrame::Container));
+        moment_frame_->addItem(tr("Cylinder axis"),int(document::FemMomentFrame::Cylinder));
+        moment_frame_->setCurrentIndex(moment_frame_->findData(int(initial_.moment_frame)));
+        parameters->addRow(tr("Moment frame"),moment_frame_);
+        const std::array components{initial_.moment_components_Nm.x,initial_.moment_components_Nm.y,initial_.moment_components_Nm.z};
+        for(unsigned i=0;i<3;++i) {
+            auto* field=moment_components_[i]=new QDoubleSpinBox(this);
+            field->setObjectName(QString("femMoment%1").arg(QChar('X'+i)));field->setDecimals(6);
+            field->setRange(-1e12,1e12);field->setSuffix(" N·m");field->setValue(components[i]);
+            initial_moment_components_[i]=field->value();parameters->addRow(QString("M%1").arg(QChar('x'+i)),field);
+            connect(field,&QDoubleSpinBox::valueChanged,this,[this]{notify();});
+        }
+        moment_=new QDoubleSpinBox(this);moment_->setObjectName("femMomentValue");moment_->setDecimals(6);moment_->setRange(0,1e12);moment_->setSuffix(" N·m");moment_->setValue(initial_.moment_Nm);
+        initial_moment_display_=moment_->value();parameters->addRow(tr("Moment"),moment_);
+        moment_reverse_=new QCheckBox(tr("Reverse moment"),this);moment_reverse_->setObjectName("femMomentReverse");moment_reverse_->setChecked(initial_.moment_reversed);
+        parameters->addRow(moment_reverse_);
+        support_=new QComboBox(this);support_->setObjectName("femSupportMode");
+        support_->addItem(tr("Translations X/Y/Z"));support_->addItem(tr("Radial support"));support_->setCurrentIndex(initial_.radial_support?1:0);
+        axial_=new QCheckBox(tr("Restrain axial translation"),this);axial_->setObjectName("femAxialRestraint");axial_->setChecked(initial_.axially_restrained);
+        parameters->addRow(tr("Restraint mode"),support_);parameters->addRow(axial_);
         force_=new QDoubleSpinBox(this);force_->setObjectName("femForceValue");force_->setDecimals(6);force_->setRange(-1e12,1e12);force_->setSuffix(" N");force_->setValue(initial_.force_N);
         pressure_=new QDoubleSpinBox(this);pressure_->setObjectName("femPressureValue");pressure_->setDecimals(6);pressure_->setRange(0,1e12);pressure_->setSuffix(" MPa");pressure_->setValue(initial_.pressure_MPa);
         heat_=new QDoubleSpinBox(this);heat_->setObjectName("femHeatPower");heat_->setDecimals(6);heat_->setRange(-1e12,1e12);heat_->setSuffix(" W");heat_->setValue(initial_.heat_W);
@@ -116,12 +148,16 @@ public:
         status_=new QLabel(this);status_->setObjectName("femConditionStatus");status_->setWordWrap(true);content_layout()->addWidget(status_);
         connect(table_,&QTableWidget::cellClicked,this,[this](int row,int column){if(column==2)arm(row);});
         connect(kind_,&QComboBox::currentIndexChanged,this,[this]{
-            if((current_kind()==document::FemConditionKind::Pressure||current_kind()==document::FemConditionKind::HeatSource)&&current_region()!=document::FemRegionKind::Surface)
+            if((current_kind()==document::FemConditionKind::Pressure||current_kind()==document::FemConditionKind::HeatSource||current_kind()==document::FemConditionKind::Moment)&&current_region()!=document::FemRegionKind::Surface)
                 region_->setCurrentIndex(region_->findData(body_surface_choice));
             refresh_kind();notify();
         });
         connect(region_,&QComboBox::currentIndexChanged,this,[this]{
+            if(initial_.cylindrical_region)cylinder_cache_=pending_value().cylindrical_region;
             reset_targets();
+            if(region_->currentData().toInt()==cylindrical_choice)initial_.cylindrical_region=cylinder_cache_.value_or(document::FemCylindricalRegion{});
+            else initial_.cylindrical_region.reset();
+            {const QSignalBlocker blocker(support_);support_->setCurrentIndex(0);}
             if(uses_sketch())ensure_sketch();
             else {
                 if(initial_.projected_sketch)sketch_cache_=initial_.projected_sketch;
@@ -149,7 +185,11 @@ public:
             if(edit_sketch&&initial_.projected_sketch)
                 edit_sketch(sketcher::Sketch::from_serialized(initial_.projected_sketch->serialized));
         });
-        for(auto* field:{force_,pressure_,heat_})connect(field,&QDoubleSpinBox::valueChanged,this,[this]{notify();});
+        for(auto* field:{force_,pressure_,heat_,moment_})connect(field,&QDoubleSpinBox::valueChanged,this,[this]{notify();});
+        for(auto* field:{cylinder_offset_,cylinder_length_})connect(field,&QDoubleSpinBox::valueChanged,this,[this]{notify();});
+        for(auto* field:{cylinder_reverse_,moment_reverse_,axial_})connect(field,&QCheckBox::toggled,this,[this]{notify();});
+        connect(moment_frame_,&QComboBox::currentIndexChanged,this,[this]{refresh_kind();notify();});
+        connect(support_,&QComboBox::currentIndexChanged,this,[this]{refresh_kind();notify();});
         for(auto* field:fixed_)connect(field,&QCheckBox::toggled,this,[this]{notify();});
         connect(reverse_,&QCheckBox::toggled,this,[this]{notify();});
         connect(name_,&QLineEdit::textChanged,this,[this]{notify();});
@@ -163,10 +203,26 @@ public:
         if(force_->value()!=initial_force_display_)v.force_N=force_->value();
         if(pressure_->value()!=initial_pressure_display_)v.pressure_MPa=pressure_->value();
         if(heat_->value()!=initial_heat_display_)v.heat_W=heat_->value();
+        if(moment_->value()!=initial_moment_display_)v.moment_Nm=moment_->value();
+        v.moment_reversed=moment_reverse_->isChecked();v.moment_frame=static_cast<document::FemMomentFrame>(moment_frame_->currentData().toInt());
+        std::array<double*,3> components{&v.moment_components_Nm.x,&v.moment_components_Nm.y,&v.moment_components_Nm.z};
+        for(unsigned i=0;i<3;++i)if(moment_components_[i]->value()!=initial_moment_components_[i])*components[i]=moment_components_[i]->value();
+        v.radial_support=v.kind==document::FemConditionKind::Constraint&&support_->currentIndex()==1;
+        v.axially_restrained=axial_->isChecked();
+        if(v.cylindrical_region) {
+            v.cylindrical_region->offset_mm=cylinder_offset_->value();
+            v.cylindrical_region->length_mm=cylinder_length_->value();
+            v.cylindrical_region->reversed=cylinder_reverse_->isChecked();
+        }
         for(int i=0;i<3;++i)v.restrained[i]=fixed_[i]->isChecked();v.pressure_reversed=reverse_->isChecked();return v;
     }
     void set_status(const QString& text){status_->setText(text);}
-    bool accepts_target_faces()const{return region_->currentData().toInt()==body_surface_choice||
+    void set_cylindrical_support_available(bool available) {
+        cylinder_available_=available;
+        if(auto* model=qobject_cast<QStandardItemModel*>(support_->model()))model->item(1)->setEnabled(available);
+        refresh_kind();
+    }
+    bool accepts_target_faces()const{return region_->currentData().toInt()==body_surface_choice||region_->currentData().toInt()==cylindrical_choice||
         (uses_sketch()&&project_->isChecked());}
     void arm(std::size_t row){if(!accepts_target_faces())return;active_=row;refresh_references();if(request_geometry)request_geometry(row);}
     void end_input(){active_.reset();refresh_references();}
@@ -274,6 +330,13 @@ protected:
         for(int i=0;i<kind_->count();++i)kind_->setItemText(i,fem_condition_name(static_cast<document::FemConditionKind>(kind_->itemData(i).toInt())));
         region_->setItemText(0,tr("Bod"));region_->setItemText(1,tr("Křivka"));region_->setItemText(2,tr("Plocha"));
         region_->setItemText(3,tr("Body surface"));
+        region_->setItemText(4,tr("Cylindrical region"));
+        label(parameters_,cylinder_offset_,tr("Offset"));label(parameters_,cylinder_length_,tr("Length"));
+        label(parameters_,moment_,tr("Moment"));label(parameters_,support_,tr("Restraint mode"));
+        support_->setItemText(0,tr("Translations X/Y/Z"));support_->setItemText(1,tr("Radial support"));
+        axial_->setText(tr("Restrain axial translation"));cylinder_reverse_->setText(tr("Reverse direction"));
+        moment_reverse_->setText(tr("Reverse moment"));label(parameters_,moment_frame_,tr("Moment frame"));
+        moment_frame_->setItemText(0,tr("Global X/Y/Z"));moment_frame_->setItemText(1,tr("Container X/Y/Z"));moment_frame_->setItemText(2,tr("Cylinder axis"));
         heat_label_->setText(tr("Thermal power"));heat_->setToolTip(tr("Total power over the selected area. Positive adds heat; negative removes heat."));
         force_label_->setText(tr("Force"));pressure_label_->setText(tr("Pressure"));restraint_label_->setText(tr("Restrained translations"));reverse_->setText(tr("Reverse pressure normal"));
         project_->setText(tr("Project Sketch onto body"));plane_controls_->retranslate();
@@ -282,6 +345,7 @@ protected:
     bool submit()override{auto v=pending_value();document::validate_fem_condition(v);commit_(std::move(v));return true;}
 private:
     static constexpr int body_surface_choice=3;
+    static constexpr int cylindrical_choice=4;
     class ReferenceTable final:public QTableWidget {
     public:
         explicit ReferenceTable(QWidget* parent):QTableWidget(parent){}
@@ -298,8 +362,15 @@ private:
     ProfilePlaneControls* plane_controls_{};QComboBox* plane_{};
     std::function<void(std::size_t)> reference_request_;
     bool offset_locked_{};
+    ui::UnitDoubleSpinBox *cylinder_offset_{},*cylinder_length_{};
+    QDoubleSpinBox* moment_{};QComboBox *support_{},*moment_frame_{};
+    std::array<QDoubleSpinBox*,3> moment_components_{};
+    std::array<double,3> initial_moment_components_{};
+    QCheckBox *cylinder_reverse_{},*moment_reverse_{},*axial_{};
+    double initial_moment_display_{};bool cylinder_available_{};
+    std::optional<document::FemCylindricalRegion> cylinder_cache_;
     document::FemConditionKind current_kind()const{return static_cast<document::FemConditionKind>(kind_->currentData().toInt());}
-    document::FemRegionKind current_region()const{return region_->currentData().toInt()==body_surface_choice?
+    document::FemRegionKind current_region()const{return region_->currentData().toInt()>=body_surface_choice?
         document::FemRegionKind::Surface:static_cast<document::FemRegionKind>(region_->currentData().toInt());}
     bool uses_sketch()const{return region_->currentData().toInt()==int(document::FemRegionKind::Curve)||
         region_->currentData().toInt()==int(document::FemRegionKind::Surface);}
@@ -347,10 +418,22 @@ private:
         heat_->setVisible(k==document::FemConditionKind::HeatSource);heat_label_->setVisible(heat_->isVisibleTo(this));
         force_->setVisible(k==document::FemConditionKind::Force);force_label_->setVisible(force_->isVisibleTo(this));
         pressure_->setVisible(k==document::FemConditionKind::Pressure);pressure_label_->setVisible(pressure_->isVisibleTo(this));
-        restraints_->setVisible(k==document::FemConditionKind::Constraint);restraint_label_->setVisible(restraints_->isVisibleTo(this));
+        restraints_->setVisible(k==document::FemConditionKind::Constraint&&support_->currentIndex()==0);restraint_label_->setVisible(restraints_->isVisibleTo(this));
+        const bool cylindrical=region_->currentData().toInt()==cylindrical_choice;
+        parameters_->setRowVisible(cylinder_offset_,cylindrical);parameters_->setRowVisible(cylinder_length_,cylindrical);parameters_->setRowVisible(cylinder_reverse_,cylindrical);
+        const bool moment=k==document::FemConditionKind::Moment;
+        const bool cylinder_axis=moment_frame_->currentData().toInt()==int(document::FemMomentFrame::Cylinder);
+        parameters_->setRowVisible(moment_frame_,moment);
+        parameters_->setRowVisible(moment_,moment&&cylinder_axis);
+        for(auto* field:moment_components_)parameters_->setRowVisible(field,moment&&!cylinder_axis);
+        parameters_->setRowVisible(moment_reverse_,k==document::FemConditionKind::Moment);
+        if(auto* model=qobject_cast<QStandardItemModel*>(moment_frame_->model()))
+            model->item(2)->setEnabled(cylinder_available_||cylinder_axis);
+        parameters_->setRowVisible(support_,k==document::FemConditionKind::Constraint&&(cylinder_available_||support_->currentIndex()==1));
+        parameters_->setRowVisible(axial_,k==document::FemConditionKind::Constraint&&support_->currentIndex()==1);
         reverse_->setVisible(k==document::FemConditionKind::Pressure);
         if(auto* model=qobject_cast<QStandardItemModel*>(region_->model()))
-            for(int i=0;i<2;++i)model->item(i)->setEnabled(k!=document::FemConditionKind::Pressure&&k!=document::FemConditionKind::HeatSource);
+            for(int i=0;i<2;++i)model->item(i)->setEnabled(k!=document::FemConditionKind::Pressure&&k!=document::FemConditionKind::HeatSource&&k!=document::FemConditionKind::Moment);
         const bool sketch=uses_sketch();
         parameters_->setRowVisible(project_,sketch);
         const bool projecting=sketch&&project_->isChecked();

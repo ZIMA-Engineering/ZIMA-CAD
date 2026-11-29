@@ -11247,7 +11247,7 @@ void PartDocument::validate_sheet_profiles() const {
     for(const auto& feature:history) {
         const auto& binding=feature.sheet_profile_binding;
         if(binding.parent_id.empty()) {
-            if(!binding.curve_id.empty()||binding.reversed)
+            if(!binding.curve_id.empty()||binding.reversed||binding.width)
                 throw std::invalid_argument(
                     "Incomplete Sheet Profile child binding");
             continue;
@@ -11261,6 +11261,11 @@ void PartDocument::validate_sheet_profiles() const {
         if(body_owner_for_object(parent->id)!=body_owner_for_object(feature.id))
             throw std::invalid_argument(
                 "Sheet Profile children must remain in the owning Body");
+        if(binding.width) {
+            auto definition=parent->sheet_profile;
+            definition.width=*binding.width;
+            validate_sheet_profile_width(definition);
+        }
         children[parent->id].push_back(&feature);
     }
     for(const auto& profile:history) {
@@ -13816,6 +13821,8 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
                 binding.at("curve_id").get<std::string>();
             container.sheet_profile_binding.reversed =
                 binding.at("reversed").get<bool>();
+            if(!binding.at("width").is_null())
+                container.sheet_profile_binding.width=load_feature_parameters(binding.at("width"));
             if (container.sheet_profile_binding.parent_id.empty() ||
                 container.sheet_profile_binding.curve_id.empty() ||
                 (container.feature_kind != FeatureKind::Flat &&
@@ -15325,7 +15332,10 @@ nlohmann::json PartDocument::serialized(
             serialized["sheet_profile_binding"] = {
                 {"parent_id",container.sheet_profile_binding.parent_id},
                 {"curve_id",container.sheet_profile_binding.curve_id},
-                {"reversed",container.sheet_profile_binding.reversed}};
+                {"reversed",container.sheet_profile_binding.reversed},
+                {"width",container.sheet_profile_binding.width
+                    ?serialize_feature_parameters(*container.sheet_profile_binding.width)
+                    :nlohmann::json(nullptr)}};
         }
         if(container.feature_kind==FeatureKind::Sweep2D || container.feature_kind==FeatureKind::Sweep3D || container.feature_kind==FeatureKind::HelicalSweep || container.feature_kind==FeatureKind::Loft) {
             static_cast<void>(container.sweep_precision.effective());

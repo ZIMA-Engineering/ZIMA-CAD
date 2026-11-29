@@ -105,7 +105,7 @@ sketcher::Sketch groove_section(const std::string& owner,const MechGrooveParamet
     sketch.validate();return sketch;
 }
 
-HistoryContainer resolve_mech_groove_draft(HistoryContainer value,
+kernel::FaceReference mech_groove_support(const HistoryContainer& value,
         const kernel::ViewerReferenceGeometry& refs) {
     if(value.feature_kind!=FeatureKind::MechGroove)
         throw std::invalid_argument("This container is not a groove");
@@ -125,7 +125,13 @@ HistoryContainer resolve_mech_groove_draft(HistoryContainer value,
                 found->surface->kind==kernel::SurfaceGeometry::Kind::Cylinder)support=*found;
     }
     if(!support)throw std::invalid_argument("Select a cylindrical material face in Axis mode for the groove");
-    const auto& surface=*support->surface;
+    return *support;
+}
+
+HistoryContainer resolve_mech_groove_draft(HistoryContainer value,
+        const kernel::ViewerReferenceGeometry& refs) {
+    const auto support=mech_groove_support(value,refs);
+    const auto& surface=*support.surface;
     auto placement=value.placement;
     if(!resolve_placement(placement,refs))throw std::invalid_argument("Groove placement references are unavailable");
     const V origin{placement.x,placement.y,placement.z};
@@ -133,7 +139,7 @@ HistoryContainer resolve_mech_groove_draft(HistoryContainer value,
     const auto off_axis=sub(delta,mul(axis,dot(delta,axis)));
     if(std::sqrt(dot(off_axis,off_axis))>1e-7)
         throw std::invalid_argument("Groove origin must lie on the selected cylinder axis");
-    auto& p=value.mech_groove;p.support=*support;p.support_diameter=2*surface.radius;p.internal=surface.reversed;
+    auto& p=value.mech_groove;p.support=support;p.support_diameter=2*surface.radius;p.internal=surface.reversed;
     select_groove_size(p);
     if(p.profile==GrooveProfile::Circular)p.width=2*std::sqrt(p.depth*(2*p.radius-p.depth));
     p.section=groove_section(value.id,p,surface,origin).serialized();
