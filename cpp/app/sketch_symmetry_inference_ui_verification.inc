@@ -28,8 +28,16 @@ static int verify_sketch_symmetry_inference_ui(QApplication& application,
             for(QTreeWidgetItemIterator i(tree);*i;++i)if((*i)->data(0,Qt::UserRole).toString().toStdString()==sketch.id&&(*i)->data(0,Qt::UserRole+3)=="part-sketch"){row=*i;break;}
             check(row,"Symmetry Sketch row missing");window.show_tree_item_properties(row);flush();
             window.findChild<QPushButton*>("sketchOpenButton")->click();flush();
-            QEventLoop settle;QTimer::singleShot(250,&settle,&QEventLoop::quit);settle.exec();
             auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>());check(view,"Symmetry View missing");
+            // Opening a Sketch animates its camera. A fixed short delay can
+            // leave the projection moving between preview and confirmation.
+            QElapsedTimer settling;settling.start();
+            const auto animating=[&]{return std::ranges::any_of(view->findChildren<QAbstractAnimation*>(),
+                [](const auto* animation){return animation->state()==QAbstractAnimation::Running;});};
+            while(animating()&&settling.elapsed()<3000) {
+                QEventLoop settle;QTimer::singleShot(20,&settle,&QEventLoop::quit);settle.exec();flush();
+            }
+            check(!animating(),"Symmetry camera animation did not finish");
             view->fit_points({sketch.world_point(-35,-35),sketch.world_point(35,35)});flush();
             const auto local=[&](QPointF pixel){const auto ray=view->ray_at(pixel);check(ray.has_value(),"Symmetry ray missing");const auto p=sketch.intersect_ray(ray->first,ray->second);check(p.has_value(),"Symmetry camera not normal to Sketch");return *p;};
             const auto screen=[&](double x,double y){const auto a=local({0,0}),b=local({100,0}),c=local({0,100});const double ux=(b[0]-a[0])/100,uy=(b[1]-a[1])/100,vx=(c[0]-a[0])/100,vy=(c[1]-a[1])/100,det=ux*vy-uy*vx;return QPointF(((x-a[0])*vy-(y-a[1])*vx)/det,(ux*(y-a[1])-uy*(x-a[0]))/det);};
@@ -53,6 +61,7 @@ static int verify_sketch_symmetry_inference_ui(QApplication& application,
             const auto edge=active->segments.back();
             const auto relation=std::ranges::find_if(active->constraints,[&](const auto& c){return c.kind==K::Symmetric&&c.first_point_id==edge.first_point_id&&c.second_point_id==edge.second_point_id&&c.geometry_id==axis;});
             if(construction) {
+                if(relation==active->constraints.end())std::cerr<<"Symmetry case support="<<support<<" reverse="<<reverse<<'\n';
                 check(relation!=active->constraints.end(),"Construction line did not persist S");
                 check(std::ranges::none_of(active->constraints,[](const auto& c){return c.kind==K::Midpoint||c.kind==K::MidpointOnLine;}),"Construction line retained redundant M");
                 const auto equation=[&]{const auto* s=window.active_sketch_for_test();const auto* a=s->find_point(edge.first_point_id);const auto* b=s->find_point(edge.second_point_id);check(std::abs((a->x+b->x)*normal[0]+(a->y+b->y)*normal[1])<1e-7&&std::abs((a->x-b->x)*tangent[0]+(a->y-b->y)*tangent[1])<1e-7,"Symmetric endpoint equations differ");};

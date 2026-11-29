@@ -51,6 +51,18 @@ GUI mouse fixtures choose coordinates outside unrelated first-point alignment
 bands. This keeps their requested endpoint reflection tied to the actually
 accepted first point; it does not relax the S-priority or geometric assertions.
 
+The clean portable run exposed a second fixture issue: its fixed 250 ms wait
+was shorter than the View's 850 ms camera animation. Diagnostic runs showed
+the ray at the same pixel moving between the S preview and confirmation,
+producing an ordinary midpoint relation at a different endpoint. The fixture
+now waits for the View's actual camera animations to finish, with a bounded
+three-second failure timeout, before fitting and computing mouse coordinates.
+The application camera, inference and solver implementations are unchanged.
+With that wait, three consecutive diagnostic runs linked to the unchanged
+candidate's product libraries passed all 12 cases each (36 total). The final
+portable build reruns the corrected fixture as part of its recorded acceptance.
+This follow-up adds no user-visible application text; localization is unchanged.
+
 ## Limits
 
 Linux was not built or run in this Windows session. GUI Angle coverage uses a

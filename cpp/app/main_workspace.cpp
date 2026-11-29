@@ -123,6 +123,7 @@
 #include <QDir>
 #include <QEvent>
 #include <QEventLoop>
+#include <QAbstractAnimation>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QFile>

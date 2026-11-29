@@ -9,8 +9,11 @@ All 15 mandatory sheet gates, shaft/existing FEM and toolbar tests, six addition
 packaged GUI scenarios, 1,250 factory native loads and signed Windows smoke pass.
 Anonymous downloads, Ed25519 signature, safe extraction, trusted/current updater
 status and the previous release's update offer pass. [Publication evidence](verification/20261129-release-2901.json)
-records the finite coverage, pre-existing equal-corner drag failure, unsupported
-older protected-project formats and native Linux verification gap.
+records the finite coverage, the then-observed equal-corner test failure,
+unsupported older protected-project formats and native Linux verification gap.
+The [corner-drag follow-up](verification/20261129-corner-drag-verification.md)
+closed that test gap: it inspected committed state instead of the active draft.
+Corrected actual mouse tests pass without changing the working interaction.
 
 Signed Windows [2026112803](releases/2026112803.md#distribution-verification) was
 published at `2026-11-28T14:10:18Z` from immutable source `de735241c1553f636c561187c2648cfa4ce86803`.
