@@ -2,6 +2,7 @@
 #include <zima/document/placement_json.hpp>
 #include <zima/document/placement_orientation.hpp>
 #include <zima/document/placement_surface.hpp>
+#include <zima/kernel/exact_surface.hpp>
 #include <zima/ui/container_placement_section.hpp>
 #include <QApplication>
 #include <QCheckBox>
@@ -20,6 +21,7 @@ void require(bool value,const char* text){if(!value)throw std::runtime_error(tex
 void near(double value,double expected,const char* text){if(!std::isfinite(value)||std::abs(value-expected)>1e-9)throw std::runtime_error(text);}
 ConstructionReference plane(std::string owner,std::string path={}) {ConstructionReference r;r.owner_id=std::move(owner);r.instance_path=std::move(path);r.semantic_key="plane";r.supports_offset=true;return r;}
 #include "cylindrical_angle_placement_tests.inc"
+#include "axis_angle_placement_tests.inc"
 void whole_origin_row_order() {
     for(bool oriented:{false,true})for(const auto& path:{std::string{},std::string{"parent/child"}}) {
         QWidget owner;auto* layout=new QVBoxLayout(&owner);ui::ContainerPlacementSection section(&owner,layout,oriented);
@@ -60,6 +62,7 @@ void model() {
 void widget() {
     QWidget owner;auto* layout=new QVBoxLayout(&owner);ui::ContainerPlacementSection section(&owner,layout,true);QString error;int changed=0;
     section.set_changed_callback([&]{++changed;});auto first=plane("A");first.offset_locked=true;first.offset=2;
+    first.orientation_drives_rotation=true;first.orientation_role="front";
     section.initialize_from_references({first},{});auto replacement=plane("B");replacement.measured_offset=6;
     require(section.set_reference(0,replacement,QStringLiteral("Face B"),&error)&&error.isEmpty()&&changed==1,"GUI reference assignment or callback failed");
     require(section.references()[0].offset==6&&section.references()[0].offset_locked&&section.orientation_references()[0].orientation_only,"GUI lost shared lock or orientation state");
@@ -88,12 +91,15 @@ void position_orientation_column() {
     require(check(0)->isChecked()&&!check(1)->isChecked(),
         "The first direction did not own the default orientation");
     check(1)->click();
-    require(!check(0)->isChecked()&&check(1)->isChecked() &&
-            section.references()[0].owner_id=="First"&&section.references()[1].owner_id=="Second",
-        "Switching orientation modified the position references");
+    require(check(0)->isChecked()&&check(1)->isChecked() &&
+            section.references()[0].owner_id=="First"&&section.references()[1].owner_id=="Second"&&
+            section.references()[0].orientation_role=="front"&&section.references()[1].orientation_role=="top",
+        "Adding TOP modified the position references or the existing FRONT");
     require(section.set_reference(1,plane("Replacement"),{},nullptr)&&check(1)->isChecked(),
         "Replacement lost the row's orientation selection");
     check(1)->click();
+    require(check(0)->isChecked(),"Disabling TOP also disabled FRONT");
+    check(0)->click();
     auto saved=nlohmann::json(section.combined_references(3)).get<std::vector<ConstructionReference>>();
     document::normalize_container_front_references(saved);
     section.initialize_from_references(saved,{});
@@ -244,8 +250,15 @@ void mesh_capture() {
     kernel::ViewerReferenceGeometry geometry;
     geometry.vertices={{0,0,0},{10,0,0},{0,10,0},{10,10,5}};
     geometry.triangles={0,1,2,1,3,2};geometry.triangle_references={{"mesh","face",{}},{"mesh","face",{}}};
+    auto support=std::make_shared<kernel::ExactSurface>();
+    support->kind=kernel::ExactSurface::Kind::Spline;
+    support->u_degree=support->v_degree=1;support->u_count=support->v_count=2;
+    support->u_knots=support->v_knots={0,0,1,1};
+    support->poles={{0,0,0},{0,10,0},{10,0,0},{10,10,5}};support->weights={1,1,1,1};
+    auto exact=std::make_shared<kernel::ExactSurfaceGeometry>();exact->support=std::move(support);exact->validate();
+    for(auto& face:geometry.triangle_references)face.exact_surface=exact;
     section.set_branch_geometry_resolver([&]() -> const kernel::ViewerReferenceGeometry& {return geometry;});
-    auto first=plane("mesh");first.semantic_key="face";first.picked_position=std::array{2.,3.,0.};
+    auto first=plane("mesh");first.semantic_key="face";first.picked_position=std::array{2.,3.,.3};
     require(section.set_reference(0,first,QStringLiteral("Mesh"),nullptr),"General face input failed");
     auto* first_lock=section.reference_table()->cellWidget(1,3)->findChild<QToolButton*>("numericValueLockButton");
     require(first_lock&&first_lock->isChecked(),"General curved face did not visibly activate its next capture lock");
@@ -528,4 +541,4 @@ void orientation_poles() {
     }
 }
 }
-int main(int argc,char** argv){QApplication app(argc,argv);try{whole_origin_row_order();if(argc==2&&std::string(argv[1])=="--origin-order"){std::cout<<"Whole Origin XY-first rows preserve all reference fields\n";return 0;}cylindrical_angle_model();cylindrical_angle_widget();if(argc==2&&std::string(argv[1])=="--cylindrical-angle"){std::cout<<"Plane-relative cylindrical angle model and widget passed\n";return 0;}orientation_poles();model();widget();position_orientation_column();repeated_source();removal_model();removal_widget();final_removal_preserves_frame();mesh_capture();analytic_curved_capture();planar_face_capture();std::cout<<"Placement reference rows, exact occurrences, locks, orientation and GUI adapter passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(int argc,char** argv){QApplication app(argc,argv);try{whole_origin_row_order();if(argc==2&&std::string(argv[1])=="--origin-order"){std::cout<<"Whole Origin XY-first rows preserve all reference fields\n";return 0;}axis_angle_model();axis_angle_widget();cylindrical_angle_model();cylindrical_angle_widget();if(argc==2&&std::string(argv[1])=="--cylindrical-angle"){std::cout<<"Plane-relative cylindrical angle model and widget passed\n";return 0;}orientation_poles();model();widget();position_orientation_column();repeated_source();removal_model();removal_widget();final_removal_preserves_frame();mesh_capture();analytic_curved_capture();planar_face_capture();std::cout<<"Placement reference rows, exact occurrences, locks, orientation and GUI adapter passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

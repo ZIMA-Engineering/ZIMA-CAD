@@ -1052,6 +1052,7 @@ double wire_boundary_deviation(const app::workspace_detail::EdgeTreatmentPreview
     }
     return worst;
 }
+#include "conical_runout_fillet_tests.inc"
 void verify_node_wires(const kernel::OcctKernel& kernel,fs::path directory) {
     workspace::Workspace live;command_host::Options options;
     options.settings=[] {command_host::Settings s;s.templates={fs::absolute("config/templates"),"START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Body"};return s;};
@@ -1568,6 +1569,9 @@ void verify_saved_nodes(const kernel::OcctKernel& kernel,const fs::path& path,
 }
 }
 int main(){try{kernel::OcctKernel kernel;
+    if(const auto* directory=std::getenv("ZIMA_VERIFY_CONICAL_RUNOUT")) {
+        fs::create_directories(fs::u8path(directory));verify_conical_runout_fillet(kernel,fs::u8path(directory));return 0;
+    }
     if(std::getenv("ZIMA_VERIFY_TWO_SIDED_SUPPORTS")){verify_two_sided_supports(kernel);return 0;}
     if(std::getenv("ZIMA_VERIFY_SUPPORT_PACKET")){verify_support_packet_roundtrip(kernel);std::cout<<"Current analytic supports and native packet roundtrip passed\n";return 0;}
     if(const auto* path=std::getenv("ZIMA_VERIFY_SAVED_TREATMENT")) {
@@ -1585,6 +1589,6 @@ int main(){try{kernel::OcctKernel kernel;
         verify_preview_recovery_script(kernel,fs::u8path(script));return 0;
     }
     const auto directory=fs::temp_directory_path()/("zima-edge-commands-"+document::PartDocument::create_default().document_id);
-    require(fs::create_directory(directory),"Cannot create test directory");verify_two_sided_supports(kernel);verify_support_packet_roundtrip(kernel);verify(kernel,directory);verify_node_wires(kernel,directory);fs::remove_all(directory);
+    require(fs::create_directory(directory),"Cannot create test directory");verify_two_sided_supports(kernel);verify_support_packet_roundtrip(kernel);verify(kernel,directory);verify_conical_runout_fillet(kernel,directory);verify_node_wires(kernel,directory);fs::remove_all(directory);
     std::cout<<"Edge treatment commands: radii, section distances, volumes, reference ownership, locks, rollback and native files passed\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

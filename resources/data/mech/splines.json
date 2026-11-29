@@ -1,0 +1,501 @@
+{
+  "schema": 1,
+  "source": "tools/data/shaft-tables.json",
+  "catalogues": [
+    {
+      "id": "light",
+      "standard": "ISO 14",
+      "rows": [
+        {
+          "id": "6x23x26x6",
+          "teeth": 6,
+          "minor_diameter": 23.0,
+          "major_diameter": 26.0,
+          "tooth_width": 6.0,
+          "root_radius_max": 0.2,
+          "relief_diameter_min": 22.1
+        },
+        {
+          "id": "6x26x30x6",
+          "teeth": 6,
+          "minor_diameter": 26.0,
+          "major_diameter": 30.0,
+          "tooth_width": 6.0,
+          "root_radius_max": 0.2,
+          "relief_diameter_min": 24.6
+        },
+        {
+          "id": "6x28x32x7",
+          "teeth": 6,
+          "minor_diameter": 28.0,
+          "major_diameter": 32.0,
+          "tooth_width": 7.0,
+          "root_radius_max": 0.2,
+          "relief_diameter_min": 26.7
+        },
+        {
+          "id": "8x32x36x6",
+          "teeth": 8,
+          "minor_diameter": 32.0,
+          "major_diameter": 36.0,
+          "tooth_width": 6.0,
+          "root_radius_max": 0.3,
+          "relief_diameter_min": 30.4
+        },
+        {
+          "id": "8x36x40x7",
+          "teeth": 8,
+          "minor_diameter": 36.0,
+          "major_diameter": 40.0,
+          "tooth_width": 7.0,
+          "root_radius_max": 0.3,
+          "relief_diameter_min": 34.5
+        },
+        {
+          "id": "8x42x46x8",
+          "teeth": 8,
+          "minor_diameter": 42.0,
+          "major_diameter": 46.0,
+          "tooth_width": 8.0,
+          "root_radius_max": 0.3,
+          "relief_diameter_min": 40.4
+        },
+        {
+          "id": "8x46x50x9",
+          "teeth": 8,
+          "minor_diameter": 46.0,
+          "major_diameter": 50.0,
+          "tooth_width": 9.0,
+          "root_radius_max": 0.3,
+          "relief_diameter_min": 44.6
+        },
+        {
+          "id": "8x52x58x10",
+          "teeth": 8,
+          "minor_diameter": 52.0,
+          "major_diameter": 58.0,
+          "tooth_width": 10.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 49.7
+        },
+        {
+          "id": "8x56x62x10",
+          "teeth": 8,
+          "minor_diameter": 56.0,
+          "major_diameter": 62.0,
+          "tooth_width": 10.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 53.6
+        },
+        {
+          "id": "8x62x68x12",
+          "teeth": 8,
+          "minor_diameter": 62.0,
+          "major_diameter": 68.0,
+          "tooth_width": 12.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 59.8
+        },
+        {
+          "id": "10x72x78x12",
+          "teeth": 10,
+          "minor_diameter": 72.0,
+          "major_diameter": 78.0,
+          "tooth_width": 12.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 69.6
+        },
+        {
+          "id": "10x82x88x12",
+          "teeth": 10,
+          "minor_diameter": 82.0,
+          "major_diameter": 88.0,
+          "tooth_width": 12.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 79.3
+        },
+        {
+          "id": "10x92x98x14",
+          "teeth": 10,
+          "minor_diameter": 92.0,
+          "major_diameter": 98.0,
+          "tooth_width": 14.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 89.4
+        },
+        {
+          "id": "10x102x108x16",
+          "teeth": 10,
+          "minor_diameter": 102.0,
+          "major_diameter": 108.0,
+          "tooth_width": 16.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 99.9
+        },
+        {
+          "id": "10x112x120x18",
+          "teeth": 10,
+          "minor_diameter": 112.0,
+          "major_diameter": 120.0,
+          "tooth_width": 18.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 108.8
+        }
+      ]
+    },
+    {
+      "id": "medium",
+      "standard": "ISO 14",
+      "rows": [
+        {
+          "id": "6x11x14x3",
+          "teeth": 6,
+          "minor_diameter": 11.0,
+          "major_diameter": 14.0,
+          "tooth_width": 3.0,
+          "root_radius_max": 0.2,
+          "relief_diameter_min": 9.9
+        },
+        {
+          "id": "6x13x16x3.5",
+          "teeth": 6,
+          "minor_diameter": 13.0,
+          "major_diameter": 16.0,
+          "tooth_width": 3.5,
+          "root_radius_max": 0.2,
+          "relief_diameter_min": 12.0
+        },
+        {
+          "id": "6x16x20x4",
+          "teeth": 6,
+          "minor_diameter": 16.0,
+          "major_diameter": 20.0,
+          "tooth_width": 4.0,
+          "root_radius_max": 0.2,
+          "relief_diameter_min": 14.5
+        },
+        {
+          "id": "6x18x22x5",
+          "teeth": 6,
+          "minor_diameter": 18.0,
+          "major_diameter": 22.0,
+          "tooth_width": 5.0,
+          "root_radius_max": 0.2,
+          "relief_diameter_min": 16.7
+        },
+        {
+          "id": "6x21x25x5",
+          "teeth": 6,
+          "minor_diameter": 21.0,
+          "major_diameter": 25.0,
+          "tooth_width": 5.0,
+          "root_radius_max": 0.2,
+          "relief_diameter_min": 19.5
+        },
+        {
+          "id": "6x23x28x6",
+          "teeth": 6,
+          "minor_diameter": 23.0,
+          "major_diameter": 28.0,
+          "tooth_width": 6.0,
+          "root_radius_max": 0.2,
+          "relief_diameter_min": 21.3
+        },
+        {
+          "id": "6x26x32x6",
+          "teeth": 6,
+          "minor_diameter": 26.0,
+          "major_diameter": 32.0,
+          "tooth_width": 6.0,
+          "root_radius_max": 0.3,
+          "relief_diameter_min": 23.4
+        },
+        {
+          "id": "6x28x34x7",
+          "teeth": 6,
+          "minor_diameter": 28.0,
+          "major_diameter": 34.0,
+          "tooth_width": 7.0,
+          "root_radius_max": 0.3,
+          "relief_diameter_min": 25.9
+        },
+        {
+          "id": "8x32x38x6",
+          "teeth": 8,
+          "minor_diameter": 32.0,
+          "major_diameter": 38.0,
+          "tooth_width": 6.0,
+          "root_radius_max": 0.3,
+          "relief_diameter_min": 29.4
+        },
+        {
+          "id": "8x36x42x7",
+          "teeth": 8,
+          "minor_diameter": 36.0,
+          "major_diameter": 42.0,
+          "tooth_width": 7.0,
+          "root_radius_max": 0.3,
+          "relief_diameter_min": 33.5
+        },
+        {
+          "id": "8x42x48x8",
+          "teeth": 8,
+          "minor_diameter": 42.0,
+          "major_diameter": 48.0,
+          "tooth_width": 8.0,
+          "root_radius_max": 0.3,
+          "relief_diameter_min": 39.5
+        },
+        {
+          "id": "8x46x54x9",
+          "teeth": 8,
+          "minor_diameter": 46.0,
+          "major_diameter": 54.0,
+          "tooth_width": 9.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 42.7
+        },
+        {
+          "id": "8x52x60x10",
+          "teeth": 8,
+          "minor_diameter": 52.0,
+          "major_diameter": 60.0,
+          "tooth_width": 10.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 48.7
+        },
+        {
+          "id": "8x56x65x10",
+          "teeth": 8,
+          "minor_diameter": 56.0,
+          "major_diameter": 65.0,
+          "tooth_width": 10.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 52.2
+        },
+        {
+          "id": "8x62x72x2",
+          "teeth": 8,
+          "minor_diameter": 62.0,
+          "major_diameter": 72.0,
+          "tooth_width": 2.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 57.8
+        },
+        {
+          "id": "10x72x82x2",
+          "teeth": 10,
+          "minor_diameter": 72.0,
+          "major_diameter": 82.0,
+          "tooth_width": 2.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 67.4
+        },
+        {
+          "id": "10x82x92x2",
+          "teeth": 10,
+          "minor_diameter": 82.0,
+          "major_diameter": 92.0,
+          "tooth_width": 2.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 77.1
+        },
+        {
+          "id": "10x92x102x14",
+          "teeth": 10,
+          "minor_diameter": 92.0,
+          "major_diameter": 102.0,
+          "tooth_width": 14.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 87.3
+        },
+        {
+          "id": "10x102x112x16",
+          "teeth": 10,
+          "minor_diameter": 102.0,
+          "major_diameter": 112.0,
+          "tooth_width": 16.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 97.7
+        },
+        {
+          "id": "10x112x125x18",
+          "teeth": 10,
+          "minor_diameter": 112.0,
+          "major_diameter": 125.0,
+          "tooth_width": 18.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 106.3
+        }
+      ]
+    },
+    {
+      "id": "heavy",
+      "standard": "DIN 5464",
+      "rows": [
+        {
+          "id": "10x16x20x2.5",
+          "teeth": 10,
+          "minor_diameter": 16.0,
+          "major_diameter": 20.0,
+          "tooth_width": 2.5,
+          "root_radius_max": 0.2,
+          "relief_diameter_min": 14.1
+        },
+        {
+          "id": "10x18x23x3",
+          "teeth": 10,
+          "minor_diameter": 18.0,
+          "major_diameter": 23.0,
+          "tooth_width": 3.0,
+          "root_radius_max": 0.2,
+          "relief_diameter_min": 15.6
+        },
+        {
+          "id": "10x21x26x3",
+          "teeth": 10,
+          "minor_diameter": 21.0,
+          "major_diameter": 26.0,
+          "tooth_width": 3.0,
+          "root_radius_max": 0.2,
+          "relief_diameter_min": 18.5
+        },
+        {
+          "id": "10x23x29x4",
+          "teeth": 10,
+          "minor_diameter": 23.0,
+          "major_diameter": 29.0,
+          "tooth_width": 4.0,
+          "root_radius_max": 0.2,
+          "relief_diameter_min": 20.3
+        },
+        {
+          "id": "10x26x32x4",
+          "teeth": 10,
+          "minor_diameter": 26.0,
+          "major_diameter": 32.0,
+          "tooth_width": 4.0,
+          "root_radius_max": 0.3,
+          "relief_diameter_min": 23.0
+        },
+        {
+          "id": "10x28x35x4",
+          "teeth": 10,
+          "minor_diameter": 28.0,
+          "major_diameter": 35.0,
+          "tooth_width": 4.0,
+          "root_radius_max": 0.3,
+          "relief_diameter_min": 4.0
+        },
+        {
+          "id": "10x32x42x4",
+          "teeth": 10,
+          "minor_diameter": 32.0,
+          "major_diameter": 42.0,
+          "tooth_width": 4.0,
+          "root_radius_max": 0.3,
+          "relief_diameter_min": 5.0
+        },
+        {
+          "id": "10x36x45x4",
+          "teeth": 10,
+          "minor_diameter": 36.0,
+          "major_diameter": 45.0,
+          "tooth_width": 4.0,
+          "root_radius_max": 0.3,
+          "relief_diameter_min": 5.0
+        },
+        {
+          "id": "10x42x52x4",
+          "teeth": 10,
+          "minor_diameter": 42.0,
+          "major_diameter": 52.0,
+          "tooth_width": 4.0,
+          "root_radius_max": 0.3,
+          "relief_diameter_min": 6.0
+        },
+        {
+          "id": "10x46x56x7",
+          "teeth": 10,
+          "minor_diameter": 46.0,
+          "major_diameter": 56.0,
+          "tooth_width": 7.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 40.9
+        },
+        {
+          "id": "16x52x60x5",
+          "teeth": 16,
+          "minor_diameter": 52.0,
+          "major_diameter": 60.0,
+          "tooth_width": 5.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 47.0
+        },
+        {
+          "id": "16x56x65x5",
+          "teeth": 16,
+          "minor_diameter": 56.0,
+          "major_diameter": 65.0,
+          "tooth_width": 5.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 50.6
+        },
+        {
+          "id": "16x62x72x6",
+          "teeth": 16,
+          "minor_diameter": 62.0,
+          "major_diameter": 72.0,
+          "tooth_width": 6.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 56.1
+        },
+        {
+          "id": "16x72x82x7",
+          "teeth": 16,
+          "minor_diameter": 72.0,
+          "major_diameter": 82.0,
+          "tooth_width": 7.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 65.9
+        },
+        {
+          "id": "20x82x92x6",
+          "teeth": 20,
+          "minor_diameter": 82.0,
+          "major_diameter": 92.0,
+          "tooth_width": 6.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 75.6
+        },
+        {
+          "id": "20x92x102x7",
+          "teeth": 20,
+          "minor_diameter": 92.0,
+          "major_diameter": 102.0,
+          "tooth_width": 7.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 85.5
+        },
+        {
+          "id": "20x102x115x8",
+          "teeth": 20,
+          "minor_diameter": 102.0,
+          "major_diameter": 115.0,
+          "tooth_width": 8.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 94.0
+        },
+        {
+          "id": "20x112x125x9",
+          "teeth": 20,
+          "minor_diameter": 112.0,
+          "major_diameter": 125.0,
+          "tooth_width": 9.0,
+          "root_radius_max": 0.5,
+          "relief_diameter_min": 104.0
+        }
+      ]
+    }
+  ]
+}

@@ -4,6 +4,8 @@
 #include <zima/workspace/hole_operations.hpp>
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include <zima/workspace/mech_groove_operations.hpp>
+#include <zima/workspace/mech_spline_operations.hpp>
+#include "../mech_spline_parameter_panel.hpp"
 #include "../mech_keyway_parameter_panel.hpp"
 #include "../mech_groove_parameter_panel.hpp"
 #include "../feature_naming.hpp"
@@ -13,6 +15,8 @@
 #include "../feature_view_cues.hpp"
 #include "sheet_cut_wire_preview.hpp"
 #include "../feature_exact_preview.hpp"
+#include <zima/document/profile_targets.hpp>
+#include "../authored_feature_wire.hpp"
 #include <zima/document/feature_material_wire.hpp>
 #include <zima/workspace/operation_input.hpp>
 #include <zima/document/feature_up_to.hpp>
@@ -44,8 +48,8 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         profile_timer.restart();
     };
     if(const auto* part=workspace_.open_part(workspace_.active_document_id()))
-        if(const auto* child=part->session.document().find_container(container_id);child&&!child->mech_keyway_binding.parent_id.empty()) {
-            show_primitive_properties(document::FeatureKind::MechKeyway,child->mech_keyway_binding.parent_id);return;
+        if(const auto* child=part->session.document().find_container(container_id);child&&!child->mechanics_binding().parent_id.empty()) {
+            show_primitive_properties(part->session.document().find_container(child->mechanics_binding().parent_id)->feature_kind,child->mechanics_binding().parent_id);return;
         }
     if(feature_kind==zima::document::FeatureKind::Loft){show_loft_properties(container_id);return;}
     if(feature_kind==zima::document::FeatureKind::BoundarySurface){show_boundary_surface_properties(container_id);return;}
@@ -300,6 +304,8 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             ? zima::workspace::create_mech_keyway()
         : feature_kind == zima::document::FeatureKind::MechGroove
             ? zima::document::create_mech_groove()
+        : feature_kind == zima::document::FeatureKind::MechSpline
+            ? zima::workspace::create_mech_spline()
         : feature_kind == zima::document::FeatureKind::SheetForm
             ? zima::document::create_sheet_form()
         : feature_kind == zima::document::FeatureKind::Hole
@@ -318,6 +324,10 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         : zima::document::PartDocument::create_revolution_container(source_sketch_id);
     if(feature_kind==zima::document::FeatureKind::MechKeyway&&!edit_mode)
         initial.mech_keyway.table_id="din6885-1-maedler";
+    if(feature_kind==zima::document::FeatureKind::MechSpline&&!edit_mode) {
+        initial.name=tr("Straight-sided spline").toStdString();
+        initial.mech_spline.catalogue="light";initial.mech_spline.row="6x26x30x6";
+    }
     if(feature_kind==zima::document::FeatureKind::SheetForm&&!edit_mode) {
         initial.name=tr("Form").toStdString();
         const auto* body=part->session.document().body_history.find(part->session.document().body_history.active_body_id());
@@ -590,6 +600,11 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             }
             if (committed.feature_kind == zima::document::FeatureKind::MechGroove) {
                 try {static_cast<void>(zima::workspace::commit_mech_groove(workspace_,kernel_,owner_id,std::move(committed)));}
+                catch(const std::exception& error){throw std::runtime_error(tr(error.what()).toStdString());}
+                return;
+            }
+            if (committed.feature_kind == zima::document::FeatureKind::MechSpline) {
+                try {static_cast<void>(zima::workspace::commit_mech_spline(workspace_,kernel_,owner_id,std::move(committed)));}
                 catch(const std::exception& error){throw std::runtime_error(tr(error.what()).toStdString());}
                 return;
             }
@@ -1321,6 +1336,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         const bool fit_new_basic_preview = !edit_mode &&
             feature_kind != zima::document::FeatureKind::MechKeyway &&
             feature_kind != zima::document::FeatureKind::MechGroove &&
+            feature_kind != zima::document::FeatureKind::MechSpline &&
             feature_kind != zima::document::FeatureKind::TwistedSheet &&
             feature_kind != zima::document::FeatureKind::SheetForm &&
             feature_kind != zima::document::FeatureKind::Thread &&
@@ -1332,8 +1348,29 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         const bool defer_profile_scene_refresh =
             (feature_kind == zima::document::FeatureKind::Extrusion ||
             feature_kind == zima::document::FeatureKind::Revolution || feature_kind == zima::document::FeatureKind::Feature);
+        const auto spline_draft=std::make_shared<workspace::MechSplineDraft>();
+        const auto spline_generation=[this,owner_id] {
+            const auto* owner=workspace_.open_part(owner_id);
+            return owner?std::to_string(reinterpret_cast<std::uintptr_t>(owner->runtime_identity.get()))+":"+
+                std::to_string(owner->session.data_generation()):std::string{};
+        };
+        const auto publish_spline=[this,dialog,owner_id,spline_draft](std::vector<kernel::ViewerEdge> wire) {
+            if(properties_dialog_!=dialog)return;
+            if(const auto* owner=workspace_.open_part(owner_id)) {
+                const auto& doc=owner->session.document();
+                const auto* body=doc.body_owner_for_object(spline_draft->parent.id);
+                const auto body_id=body?body->scope.id:doc.body_history.active_body_id();
+                if(!body_id.empty()){kernel::ViewerMesh mesh;mesh.edges=std::move(wire);wire=doc.place_body_mesh(std::move(mesh),body_id).edges;}
+            }
+            viewer_->set_transient_edges(std::move(wire));
+        };
+        FeatureExactPreview* spline_exact=nullptr;
+        if(feature_kind==document::FeatureKind::MechSpline)
+            spline_exact=new FeatureExactPreview(dialog,
+                [spline_draft,publish_spline](auto wire){publish_spline(workspace::pattern_mech_spline_preview_edges(*spline_draft,wire));},
+                [this,dialog](const QString& text){if(properties_dialog_==dialog)state_->setText(text);},spline_generation);
         placement_preview = [this, dialog, owner_id, fit_new_basic_preview, edit_mode, imported_preview_edges,
-                             defer_profile_scene_refresh](
+                             defer_profile_scene_refresh,spline_draft,spline_exact,spline_generation,publish_spline,initial](
                 const zima::document::HistoryContainer& preview)
                 -> zima::document::HistoryContainer {
             if (primitive_reference_dialog_ == nullptr) return preview;
@@ -1437,6 +1474,61 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                 }
                 viewer_->set_transient_edges(
                     preview_geometry.thread_edges(resolved_preview, body, &opening_preview_axis));
+            } else if (resolved_preview.feature_kind == zima::document::FeatureKind::MechSpline) {
+                try {
+                    const auto draft=workspace::resolve_mech_spline_draft(resolved_preview,primitive_reference_geometry_);
+                    *spline_draft=draft;
+                    resolved_preview=draft.parent;
+                    dialog->mech_spline_panel()->update_derived(resolved_preview.mech_spline);
+                    dialog->mech_spline_panel()->set_side_derived(std::ranges::any_of(resolved_preview.placement.references,[&](const auto& reference) {
+                        return reference.use_axis&&std::ranges::any_of(primitive_reference_geometry_.triangle_references,[&](const auto& face) {
+                            return face.owner_id==reference.owner_id&&face.semantic_key==reference.semantic_key&&face.instance_path==reference.instance_path&&
+                                face.surface&&face.surface->kind==kernel::SurfaceGeometry::Kind::Cylinder;
+                        });
+                    }));
+                    if(document::feature_up_to_requires_exact_preview(draft.cut.feature)) {
+                        const auto* owner=workspace_.open_part(owner_id);
+                        if(!owner)throw std::invalid_argument("Spline requires an editable Part Body");
+                        const auto& doc=owner->session.document();const auto* original=doc.find_container(draft.parent.id);
+                        // Datum end limits belong to the native Part/Body.
+                        // Keep that reference universe in the ordinary preview
+                        // carrier, as confirmation does; an isolated Sketch
+                        // cannot resolve a Body-Origin or construction plane.
+                        auto carrier=workspace::prepare_mech_spline(doc,draft.parent,primitive_reference_geometry_);
+                        FeatureExactPreview::Job job;job.operation=workspace::feature_preview_operation(std::move(carrier),draft.cut);
+                        job.source_generation=spline_generation();job.references=workspace::feature_preview_part_sources(owner->session,original?original->id:std::string{});
+                        if(const auto* input=workspace::calculated_operation_input(owner->session,original?original->id:std::string{}))job.input=*input;
+                        const auto* body=doc.body_owner_for_object(draft.parent.id);
+                        if(!body)body=doc.body_history.find(doc.body_history.active_body_id());
+                        if(body)job.frame={{body->scope.placement.x,body->scope.placement.y,body->scope.placement.z},
+                            {body->scope.placement.rotation_x,body->scope.placement.rotation_y,body->scope.placement.rotation_z}};
+                        const bool unchanged=original&&preview.mech_spline==initial.mech_spline&&preview.feature==initial.feature&&preview.placement==initial.placement;
+                        std::optional<FeatureExactPreview::Wire> stored;
+                        if(unchanged) {
+                            auto wire=authored_feature_wire(owner->session,draft.cut.id,false);
+                            if(!wire.empty())stored=std::move(wire);
+                        }
+                        spline_exact->request(std::move(job),std::move(stored),!unchanged);
+                    }else {
+                        spline_exact->clear();
+                        const auto* owner=workspace_.open_part(owner_id);
+                        const bool datum_limit=std::ranges::any_of(draft.cut.feature.sides,[](const auto& side) {
+                            return std::ranges::any_of(side.targets,[](const auto& target) {
+                                return document::profile_target_is_datum(target.reference);
+                            });
+                        });
+                        // Creation also needs the new child's Body ownership
+                        // when resolving a datum into the local tool frame.
+                        std::optional<document::PartDocument> carrier;
+                        if(owner&&datum_limit)carrier=workspace::prepare_mech_spline(
+                            owner->session.document(),draft.parent,primitive_reference_geometry_);
+                        publish_spline(workspace::mech_spline_preview_edges(draft,carrier?&*carrier:
+                            owner?&owner->session.document():nullptr));
+                    }
+                }catch(const std::exception& error){
+                    spline_exact->clear();
+                    viewer_->set_transient_edges({});dialog->mech_spline_panel()->set_draft_error(error.what());
+                }
             } else if (resolved_preview.feature_kind == zima::document::FeatureKind::MechGroove) {
                 try {
                     resolved_preview=document::resolve_mech_groove_draft(resolved_preview,primitive_reference_geometry_);
@@ -1496,6 +1588,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             origin_preview.container_origin = resolved_preview.container_origin;
             origin_preview.kind = (defer_profile_scene_refresh ||
                 resolved_preview.feature_kind == zima::document::FeatureKind::MechGroove ||
+                resolved_preview.feature_kind == zima::document::FeatureKind::MechSpline ||
                 resolved_preview.feature_kind == zima::document::FeatureKind::MechKeyway)
                 ? zima::document::ConstructionKind::Point
                 : zima::document::ConstructionKind::Axis;
@@ -1577,6 +1670,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         // this with their own transient-edge preview into one callback.
         if (feature_kind != zima::document::FeatureKind::Extrusion &&
             feature_kind != zima::document::FeatureKind::MechKeyway &&
+            feature_kind != zima::document::FeatureKind::MechSpline &&
             feature_kind != zima::document::FeatureKind::Revolution &&
             feature_kind != zima::document::FeatureKind::Feature) {
             dialog->set_preview_callback(placement_preview);
@@ -1713,6 +1807,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
     };
     if (feature_kind == zima::document::FeatureKind::Extrusion ||
         feature_kind == zima::document::FeatureKind::Feature ||
+        feature_kind == zima::document::FeatureKind::MechSpline ||
         feature_kind == zima::document::FeatureKind::Thread) {
         dialog->set_extrusion_target_request([this, dialog, assembly_cut] {
             // Placement auto-arms its next empty row, but Up-to is a
@@ -1734,7 +1829,8 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         });
     }
     std::function<void(const zima::document::HistoryContainer&)> deferred_profile_preview;
-    if(feature_kind==zima::document::FeatureKind::MechKeyway)
+    if(feature_kind==zima::document::FeatureKind::MechKeyway||
+       feature_kind==zima::document::FeatureKind::MechSpline)
         deferred_profile_preview=placement_preview;
     const auto install_profile_preview = [&](std::function<void(const zima::document::HistoryContainer&)> callback) {
         auto batched_callback = [this, dialog, callback=std::move(callback)](

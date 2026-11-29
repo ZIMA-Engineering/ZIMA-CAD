@@ -268,18 +268,18 @@
       "Прямобочные шлицы"
     ],
     "directory_04-STRAIGHT_01-LIGHT": [
-      "Řada lehká podle ČSN EN ISO 14",
-      "Light series — ČSN EN ISO 14",
-      "Leichte Reihe — ČSN EN ISO 14",
-      "Série légère — ČSN EN ISO 14",
-      "Лёгкая серия — ČSN EN ISO 14"
+      "Řada lehká podle ISO 14",
+      "Light series — ISO 14",
+      "Leichte Reihe — ISO 14",
+      "Série légère — ISO 14",
+      "Лёгкая серия — ISO 14"
     ],
     "directory_04-STRAIGHT_02-MEDIUM": [
-      "Řada střední podle ČSN EN ISO 14",
-      "Medium series — ČSN EN ISO 14",
-      "Mittlere Reihe — ČSN EN ISO 14",
-      "Série moyenne — ČSN EN ISO 14",
-      "Средняя серия — ČSN EN ISO 14"
+      "Řada střední podle ISO 14",
+      "Medium series — ISO 14",
+      "Mittlere Reihe — ISO 14",
+      "Série moyenne — ISO 14",
+      "Средняя серия — ISO 14"
     ],
     "directory_04-STRAIGHT_03-HEAVY": [
       "Těžká řada · původní ČSN",
@@ -1339,11 +1339,11 @@
       "F = точная, C = грубая точность исходной таблицы; ext = наружный, int = внутренний. Нижнее отклонение внутреннего диаметра во второй таблице равно 0."
     ],
     "heavy_note": [
-      "Těžká řada původní ČSN není zde označena jako ISO 14. Rozsah a rovnocennost je nutné ověřit samostatně.",
-      "The original ČSN heavy series is not labelled ISO 14 here. Scope and equivalence need separate verification.",
-      "Die schwere Reihe der ursprünglichen ČSN wird hier nicht als ISO 14 bezeichnet. Geltungsbereich und Gleichwertigkeit sind separat zu prüfen.",
-      "La série lourde ČSN d’origine n’est pas désignée ISO 14 ici. Domaine et équivalence à vérifier séparément.",
-      "Тяжёлый ряд исходного ČSN здесь не обозначен ISO 14. Область применения и эквивалентность требуют отдельной проверки."
+      "Historická těžká řada podle ČSN 01 4942 zůstává oddělená od ISO 14. ČSN ISO 14 těžkou řadu nepřebírá. DIN 5464:2010-03 obsahuje těžkou řadu, ale rozměrová zaměnitelnost s touto tabulkou nebyla ověřena.",
+      "The historical heavy series from ČSN 01 4942 remains separate from ISO 14. ČSN ISO 14 excludes the heavy series. DIN 5464:2010-03 covers a heavy series, but dimensional interchangeability with this table has not been verified.",
+      "Die historische schwere Reihe nach ČSN 01 4942 bleibt von ISO 14 getrennt. ČSN ISO 14 übernimmt die schwere Reihe nicht. DIN 5464:2010-03 behandelt eine schwere Reihe; die maßliche Austauschbarkeit mit dieser Tabelle ist nicht verifiziert.",
+      "La série lourde historique ČSN 01 4942 reste distincte d’ISO 14. ČSN ISO 14 ne reprend pas la série lourde. DIN 5464:2010-03 couvre une série lourde, mais son interchangeabilité dimensionnelle avec ce tableau n’a pas été vérifiée.",
+      "Исторический тяжёлый ряд ČSN 01 4942 остаётся отдельно от ISO 14. ČSN ISO 14 не включает тяжёлый ряд. DIN 5464:2010-03 описывает тяжёлый ряд, но размерная взаимозаменяемость с этой таблицей не проверена."
     ],
     "area_note": [
       "A′ je účinná plocha původní tabulky pro délku 1 mm, uvedená v mm². Nejde o nosnost spoje.",
@@ -1402,60 +1402,60 @@
       "A′ [mm²]"
     ],
     "title_04-STRAIGHT/01-LIGHT_01_3_0": [
-      "Řada lehká podle ČSN EN ISO 14 · b [mm] / f [mm]",
-      "Light series — ČSN EN ISO 14 · b [mm] / f [mm]",
-      "Leichte Reihe — ČSN EN ISO 14 · b [mm] / f [mm]",
-      "Série légère — ČSN EN ISO 14 · b [mm] / f [mm]",
-      "Лёгкая серия — ČSN EN ISO 14 · b [mm] / f [mm]"
+      "Řada lehká podle ISO 14 · b [mm] / f [mm]",
+      "Light series — ISO 14 · b [mm] / f [mm]",
+      "Leichte Reihe — ISO 14 · b [mm] / f [mm]",
+      "Série légère — ISO 14 · b [mm] / f [mm]",
+      "Лёгкая серия — ISO 14 · b [mm] / f [mm]"
     ],
     "title_04-STRAIGHT/01-LIGHT_01_3_10": [
-      "Řada lehká podle ČSN EN ISO 14 · 10–10 · b [mm] / f [mm]",
-      "Light series — ČSN EN ISO 14 · 10–10 · b [mm] / f [mm]",
-      "Leichte Reihe — ČSN EN ISO 14 · 10–10 · b [mm] / f [mm]",
-      "Série légère — ČSN EN ISO 14 · 10–10 · b [mm] / f [mm]",
-      "Лёгкая серия — ČSN EN ISO 14 · 10–10 · b [mm] / f [mm]"
+      "Řada lehká podle ISO 14 · 10–10 · b [mm] / f [mm]",
+      "Light series — ISO 14 · 10–10 · b [mm] / f [mm]",
+      "Leichte Reihe — ISO 14 · 10–10 · b [mm] / f [mm]",
+      "Série légère — ISO 14 · 10–10 · b [mm] / f [mm]",
+      "Лёгкая серия — ISO 14 · 10–10 · b [mm] / f [mm]"
     ],
     "title_04-STRAIGHT/01-LIGHT_01_7_0": [
-      "Řada lehká podle ČSN EN ISO 14 · Δf [mm] / A′ [mm²]",
-      "Light series — ČSN EN ISO 14 · Δf [mm] / A′ [mm²]",
-      "Leichte Reihe — ČSN EN ISO 14 · Δf [mm] / A′ [mm²]",
-      "Série légère — ČSN EN ISO 14 · Δf [mm] / A′ [mm²]",
-      "Лёгкая серия — ČSN EN ISO 14 · Δf [mm] / A′ [mm²]"
+      "Řada lehká podle ISO 14 · Δf [mm] / A′ [mm²]",
+      "Light series — ISO 14 · Δf [mm] / A′ [mm²]",
+      "Leichte Reihe — ISO 14 · Δf [mm] / A′ [mm²]",
+      "Série légère — ISO 14 · Δf [mm] / A′ [mm²]",
+      "Лёгкая серия — ISO 14 · Δf [mm] / A′ [mm²]"
     ],
     "title_04-STRAIGHT/01-LIGHT_01_7_10": [
-      "Řada lehká podle ČSN EN ISO 14 · 10–10 · Δf [mm] / A′ [mm²]",
-      "Light series — ČSN EN ISO 14 · 10–10 · Δf [mm] / A′ [mm²]",
-      "Leichte Reihe — ČSN EN ISO 14 · 10–10 · Δf [mm] / A′ [mm²]",
-      "Série légère — ČSN EN ISO 14 · 10–10 · Δf [mm] / A′ [mm²]",
-      "Лёгкая серия — ČSN EN ISO 14 · 10–10 · Δf [mm] / A′ [mm²]"
+      "Řada lehká podle ISO 14 · 10–10 · Δf [mm] / A′ [mm²]",
+      "Light series — ISO 14 · 10–10 · Δf [mm] / A′ [mm²]",
+      "Leichte Reihe — ISO 14 · 10–10 · Δf [mm] / A′ [mm²]",
+      "Série légère — ISO 14 · 10–10 · Δf [mm] / A′ [mm²]",
+      "Лёгкая серия — ISO 14 · 10–10 · Δf [mm] / A′ [mm²]"
     ],
     "title_04-STRAIGHT/02-MEDIUM_01_3_0": [
-      "Řada střední podle ČSN EN ISO 14 · b [mm] / f [mm]",
-      "Medium series — ČSN EN ISO 14 · b [mm] / f [mm]",
-      "Mittlere Reihe — ČSN EN ISO 14 · b [mm] / f [mm]",
-      "Série moyenne — ČSN EN ISO 14 · b [mm] / f [mm]",
-      "Средняя серия — ČSN EN ISO 14 · b [mm] / f [mm]"
+      "Řada střední podle ISO 14 · b [mm] / f [mm]",
+      "Medium series — ISO 14 · b [mm] / f [mm]",
+      "Mittlere Reihe — ISO 14 · b [mm] / f [mm]",
+      "Série moyenne — ISO 14 · b [mm] / f [mm]",
+      "Средняя серия — ISO 14 · b [mm] / f [mm]"
     ],
     "title_04-STRAIGHT/02-MEDIUM_01_3_10": [
-      "Řada střední podle ČSN EN ISO 14 · 8–10 · b [mm] / f [mm]",
-      "Medium series — ČSN EN ISO 14 · 8–10 · b [mm] / f [mm]",
-      "Mittlere Reihe — ČSN EN ISO 14 · 8–10 · b [mm] / f [mm]",
-      "Série moyenne — ČSN EN ISO 14 · 8–10 · b [mm] / f [mm]",
-      "Средняя серия — ČSN EN ISO 14 · 8–10 · b [mm] / f [mm]"
+      "Řada střední podle ISO 14 · 8–10 · b [mm] / f [mm]",
+      "Medium series — ISO 14 · 8–10 · b [mm] / f [mm]",
+      "Mittlere Reihe — ISO 14 · 8–10 · b [mm] / f [mm]",
+      "Série moyenne — ISO 14 · 8–10 · b [mm] / f [mm]",
+      "Средняя серия — ISO 14 · 8–10 · b [mm] / f [mm]"
     ],
     "title_04-STRAIGHT/02-MEDIUM_01_7_0": [
-      "Řada střední podle ČSN EN ISO 14 · Δf [mm] / A′ [mm²]",
-      "Medium series — ČSN EN ISO 14 · Δf [mm] / A′ [mm²]",
-      "Mittlere Reihe — ČSN EN ISO 14 · Δf [mm] / A′ [mm²]",
-      "Série moyenne — ČSN EN ISO 14 · Δf [mm] / A′ [mm²]",
-      "Средняя серия — ČSN EN ISO 14 · Δf [mm] / A′ [mm²]"
+      "Řada střední podle ISO 14 · Δf [mm] / A′ [mm²]",
+      "Medium series — ISO 14 · Δf [mm] / A′ [mm²]",
+      "Mittlere Reihe — ISO 14 · Δf [mm] / A′ [mm²]",
+      "Série moyenne — ISO 14 · Δf [mm] / A′ [mm²]",
+      "Средняя серия — ISO 14 · Δf [mm] / A′ [mm²]"
     ],
     "title_04-STRAIGHT/02-MEDIUM_01_7_10": [
-      "Řada střední podle ČSN EN ISO 14 · 8–10 · Δf [mm] / A′ [mm²]",
-      "Medium series — ČSN EN ISO 14 · 8–10 · Δf [mm] / A′ [mm²]",
-      "Mittlere Reihe — ČSN EN ISO 14 · 8–10 · Δf [mm] / A′ [mm²]",
-      "Série moyenne — ČSN EN ISO 14 · 8–10 · Δf [mm] / A′ [mm²]",
-      "Средняя серия — ČSN EN ISO 14 · 8–10 · Δf [mm] / A′ [mm²]"
+      "Řada střední podle ISO 14 · 8–10 · Δf [mm] / A′ [mm²]",
+      "Medium series — ISO 14 · 8–10 · Δf [mm] / A′ [mm²]",
+      "Mittlere Reihe — ISO 14 · 8–10 · Δf [mm] / A′ [mm²]",
+      "Série moyenne — ISO 14 · 8–10 · Δf [mm] / A′ [mm²]",
+      "Средняя серия — ISO 14 · 8–10 · Δf [mm] / A′ [mm²]"
     ],
     "title_04-STRAIGHT/03-HEAVY_01_3_0": [
       "Těžká řada · původní ČSN · b [mm] / f [mm]",
@@ -3936,18 +3936,18 @@
       "Мелкие шлицы с эвольвентными боковыми сторонами"
     ],
     "logical_title_04-STRAIGHT/01-LIGHT_01_3_0": [
-      "Řada lehká podle ČSN EN ISO 14",
-      "Light series — ČSN EN ISO 14",
-      "Leichte Reihe — ČSN EN ISO 14",
-      "Série légère — ČSN EN ISO 14",
-      "Лёгкая серия — ČSN EN ISO 14"
+      "Řada lehká podle ISO 14",
+      "Light series — ISO 14",
+      "Leichte Reihe — ISO 14",
+      "Série légère — ISO 14",
+      "Лёгкая серия — ISO 14"
     ],
     "logical_title_04-STRAIGHT/02-MEDIUM_01_3_0": [
-      "Řada střední podle ČSN EN ISO 14",
-      "Medium series — ČSN EN ISO 14",
-      "Mittlere Reihe — ČSN EN ISO 14",
-      "Série moyenne — ČSN EN ISO 14",
-      "Средняя серия — ČSN EN ISO 14"
+      "Řada střední podle ISO 14",
+      "Medium series — ISO 14",
+      "Mittlere Reihe — ISO 14",
+      "Série moyenne — ISO 14",
+      "Средняя серия — ISO 14"
     ],
     "logical_title_04-STRAIGHT/03-HEAVY_01_3_0": [
       "Těžká řada",
@@ -4039,6 +4039,20 @@
       "Eigenes Erläuterungsschema; keine normative Fertigungszeichnung. Zeichen beschreiben die gezeigte Bauart; nicht jeder Tabellenparameter ist eingezeichnet.",
       "Schéma explicatif propre; pas un plan de fabrication normatif. Symboles du type illustré; tous les paramètres du tableau ne sont pas dessinés.",
       "Собственная поясняющая схема; не нормативный производственный чертёж. Обозначения относятся к показанному типу; не все параметры таблицы изображены."
+    ],
+    "straight_adoptions": [
+      "Lehká a střední řada se středěním na malý průměr: ISO 14:1982, identicky převzatá jako ČSN ISO 14 a DIN ISO 14:1986-12. Označení ČSN EN ISO 14 není správné.",
+      "Light and medium series with minor-diameter centring: ISO 14:1982, identically adopted as ČSN ISO 14 and DIN ISO 14:1986-12. The designation ČSN EN ISO 14 is incorrect.",
+      "Leichte und mittlere Reihe mit Innenzentrierung: ISO 14:1982, identisch übernommen als ČSN ISO 14 und DIN ISO 14:1986-12. Die Bezeichnung ČSN EN ISO 14 ist nicht korrekt.",
+      "Séries légère et moyenne à centrage sur le petit diamètre : ISO 14:1982, reprise à l’identique comme ČSN ISO 14 et DIN ISO 14:1986-12. La désignation ČSN EN ISO 14 est incorrecte.",
+      "Лёгкий и средний ряды с центрированием по малому диаметру: ISO 14:1982, идентично принятый как ČSN ISO 14 и DIN ISO 14:1986-12. Обозначение ČSN EN ISO 14 неверно."
+    ],
+    "straight_review_date": [
+      "Rozsah a národní převzetí ověřeny 29. 11. 2026. Číselné tabulky zachovávají původní zdrojová data; stav jejich normové kontroly je uveden samostatně.",
+      "Scope and national adoptions checked on 2026-11-29. Numerical tables retain the original source data; their standards-review status is stated separately.",
+      "Geltungsbereich und nationale Übernahmen am 29.11.2026 geprüft. Zahlentabellen bewahren die ursprünglichen Quelldaten; ihr Normprüfstatus ist separat angegeben.",
+      "Domaine et reprises nationales vérifiés le 29/11/2026. Les tableaux numériques conservent les données sources ; leur état de vérification normative est indiqué séparément.",
+      "Область применения и национальные версии проверены 29.11.2026. Числовые таблицы сохраняют исходные данные; статус их проверки по стандарту указан отдельно."
     ]
   },
   "sources": {
@@ -4085,6 +4099,18 @@
     "iso13282": {
       "label": "ISO 1328-2:2020",
       "url": "https://www.iso.org/standard/70386.html"
+    },
+    "csniso14": {
+      "label": "ČSN ISO 14",
+      "url": "https://nahledy.normy.biz/n.php?i=21920"
+    },
+    "diniso14": {
+      "label": "DIN ISO 14:1986-12",
+      "url": "https://www.dinmedia.de/en/standard/din-iso-14/1330738"
+    },
+    "din5464": {
+      "label": "DIN 5464:2010-03",
+      "url": "https://www.dinmedia.de/en/standard/din-5464/112631895"
     }
   },
   "pages": [
@@ -6934,10 +6960,14 @@
       ],
       "notes": [
         "straight_scope",
-        "designation_note"
+        "designation_note",
+        "straight_adoptions",
+        "straight_review_date"
       ],
       "sources": [
-        "iso14"
+        "iso14",
+        "csniso14",
+        "diniso14"
       ],
       "figures": [
         {
@@ -7184,10 +7214,14 @@
       "notes": [
         "mm",
         "area_note",
-        "pending"
+        "pending",
+        "straight_adoptions",
+        "straight_review_date"
       ],
       "sources": [
-        "iso14"
+        "iso14",
+        "csniso14",
+        "diniso14"
       ],
       "source_table": "04-STRAIGHT/01-LIGHT#01",
       "source_rows": [
@@ -7479,10 +7513,14 @@
       "notes": [
         "mm",
         "area_note",
-        "pending"
+        "pending",
+        "straight_adoptions",
+        "straight_review_date"
       ],
       "sources": [
-        "iso14"
+        "iso14",
+        "csniso14",
+        "diniso14"
       ],
       "source_table": "04-STRAIGHT/02-MEDIUM#01",
       "source_rows": [
@@ -7753,7 +7791,8 @@
         "heavy_note"
       ],
       "sources": [
-        "iso14"
+        "csniso14",
+        "din5464"
       ],
       "source_table": "04-STRAIGHT/03-HEAVY#01",
       "source_rows": [

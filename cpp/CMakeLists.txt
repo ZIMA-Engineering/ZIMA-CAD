@@ -278,6 +278,13 @@ string(REGEX REPLACE "(..)" "0x\\1," ZIMA_GROOVE_CATALOG_BYTES "${ZIMA_GROOVE_CA
 set(ZIMA_GROOVE_CATALOG_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/groove_catalog_data.cpp")
 file(WRITE "${ZIMA_GROOVE_CATALOG_SOURCE}" "#include <string_view>\nnamespace zima::document { std::string_view bundled_groove_catalog() { static const unsigned char bytes[]={${ZIMA_GROOVE_CATALOG_BYTES}}; return {reinterpret_cast<const char*>(bytes),sizeof(bytes)}; } }\n")
 
+set(ZIMA_SPLINE_CATALOG_PATH "${CMAKE_SOURCE_DIR}/../resources/data/mech/splines.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ZIMA_SPLINE_CATALOG_PATH}")
+file(READ "${ZIMA_SPLINE_CATALOG_PATH}" ZIMA_SPLINE_CATALOG_HEX HEX)
+string(REGEX REPLACE "(..)" "0x\\1," ZIMA_SPLINE_CATALOG_BYTES "${ZIMA_SPLINE_CATALOG_HEX}")
+set(ZIMA_SPLINE_CATALOG_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/spline_catalog_data.cpp")
+file(WRITE "${ZIMA_SPLINE_CATALOG_SOURCE}" "#include <string_view>\nnamespace zima::document { std::string_view bundled_spline_catalog() { static const unsigned char bytes[]={${ZIMA_SPLINE_CATALOG_BYTES}}; return {reinterpret_cast<const char*>(bytes),sizeof(bytes)}; } }\n")
+
 add_library(zima_document_core
     modules/document_core/src/versioned_file.cpp
     modules/document_core/src/sheet_transition.cpp
@@ -295,6 +302,9 @@ add_library(zima_document_core
     modules/document_core/src/sheet_rip.cpp
     modules/document_core/src/sheet_profile.cpp
     modules/document_core/src/mech_keyway.cpp
+    modules/document_core/src/mech_spline.cpp
+    modules/document_core/src/spline_catalog.cpp
+    ${ZIMA_SPLINE_CATALOG_SOURCE}
     modules/document_core/src/mech_groove.cpp
     modules/document_core/src/groove_catalog.cpp
     "${ZIMA_GROOVE_CATALOG_SOURCE}"
@@ -456,6 +466,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/sheet_profile_operations.cpp
     modules/workspace/src/sheet_transform_operations.cpp
     modules/workspace/src/mech_keyway_operations.cpp
+    modules/workspace/src/mech_spline_operations.cpp
     modules/workspace/src/mech_groove_operations.cpp
     modules/workspace/src/sheet_state_operations.cpp
     modules/workspace/src/solid_state_operations.cpp
@@ -2171,6 +2182,11 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_value_lock_command_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
 
     add_executable(zima_cpp_edge_treatment_command_tests tests/edge_treatment_command_tests.cpp)
+    add_executable(zima_cpp_mech_spline_tests tests/mech_spline_tests.cpp)
+    target_link_libraries(zima_cpp_mech_spline_tests PRIVATE zima_workspace TKTopAlgo)
+    target_link_options(zima_cpp_mech_spline_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
+    add_test(NAME zima_cpp_mech_spline_tests COMMAND zima_cpp_mech_spline_tests)
+    set_tests_properties(zima_cpp_mech_spline_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_executable(zima_cpp_thin_feature_wire_tests tests/thin_feature_wire_tests.cpp)
     target_link_libraries(zima_cpp_thin_feature_wire_tests PRIVATE
         zima_workspace zima_edge_treatment_preview Qt6::Core)
@@ -2181,6 +2197,7 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_sketch_profile_wire_tests COMMAND zima_cpp_thin_feature_wire_tests --sketch-profile-wire)
     set_tests_properties(zima_cpp_sketch_profile_wire_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     target_link_libraries(zima_cpp_edge_treatment_command_tests PRIVATE zima_command_host zima_edge_treatment_preview TKTopAlgo TKGeomAlgo)
+    target_link_options(zima_cpp_edge_treatment_command_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
     add_test(NAME zima_cpp_edge_treatment_command_tests COMMAND zima_cpp_edge_treatment_command_tests)
     set_tests_properties(zima_cpp_edge_treatment_command_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;modeling;topology")
     set_tests_properties(zima_cpp_edge_treatment_command_tests PROPERTIES FIXTURES_SETUP two_sided_treatment_models)
@@ -3083,6 +3100,12 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_mech_groove_tests PROPERTIES
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;mechanics")
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/mech-groove-ui-contract")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/mech-spline-ui-contract")
+    add_test(NAME zima_cpp_mech_spline_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/mech-spline-ui-contract")
+    set_tests_properties(zima_cpp_mech_spline_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_MECH_SPLINE_WORKSPACE=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 240 LABELS "mandatory;mechanics;gui")
     add_test(NAME zima_cpp_mech_groove_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/mech-groove-ui-contract")
     set_tests_properties(zima_cpp_mech_groove_ui_contract PROPERTIES

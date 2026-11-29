@@ -550,21 +550,6 @@ void AssemblyWorkspaceWindow::preview_sketch_segment_ray(
                 {active_sketch_id_, "inference:reference", {}}});
         }
     }
-    if (!inference.symmetry_axis_id.empty()) {
-        const auto axis = std::find_if(
-            sketch->segments.begin(), sketch->segments.end(),
-            [&](const auto& value) {
-                return value.id == inference.symmetry_axis_id;
-            });
-        if (axis != sketch->segments.end()) {
-            const auto* first = sketch->find_point(axis->first_point_id);
-            const auto* second = sketch->find_point(axis->second_point_id);
-            preview_edges.push_back({{
-                sketch->world_point(first->x, first->y),
-                sketch->world_point(second->x, second->y)},
-                {active_sketch_id_, "inference:reference", {}}});
-        }
-    }
     if (!inference.tangent_reference_id.empty()) {
         const auto source_mesh = sketch->viewer_mesh();
         const auto curve = std::find_if(
@@ -667,13 +652,12 @@ void AssemblyWorkspaceWindow::preview_sketch_segment_ray(
                 {active_sketch_id_, "inference:reference", {}}});
         }
     }
-    if (!inference.midpoint_line_reference_id.empty()) {
+    if (!inference.midpoint_line_reference_id.empty() || !inference.symmetry_axis_id.empty()) {
         const auto source_mesh = sketch->viewer_mesh();
-        const auto support_key = inference.midpoint_line_reference_id ==
-                "sketch_axis:x" ||
-                inference.midpoint_line_reference_id == "sketch_axis:y"
-            ? inference.midpoint_line_reference_id
-            : "segment:" + inference.midpoint_line_reference_id;
+        const auto& support_id = inference.symmetry_axis_id.empty()
+            ? inference.midpoint_line_reference_id : inference.symmetry_axis_id;
+        const auto support_key = support_id == "sketch_axis:x" || support_id == "sketch_axis:y"
+            ? support_id : "segment:" + support_id;
         if (const auto support = std::find_if(source_mesh.edges.begin(),
                 source_mesh.edges.end(), [&](const auto& value) {
                     return value.reference.semantic_key == support_key;

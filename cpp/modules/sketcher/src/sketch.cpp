@@ -16995,8 +16995,7 @@ zima::kernel::ViewerMesh Sketch::viewer_mesh(
                 world_point(point->x, point->y),
                 world_point(first_anchor[0] + shift[0], first_anchor[1] + shift[1]),
                 world_point(point->x + shift[0], point->y + shift[1]),
-                dimension.value, {id, "dimension:" + dimension.id, {}},
-                dimension.kind == DimensionKind::DistanceSymmetric ? "⌀" : ""});
+                dimension.value, {id, "dimension:" + dimension.id, {}}});
             result.dimensions.back().value = dimension_display_value(dimension,plane);
             continue;
         }

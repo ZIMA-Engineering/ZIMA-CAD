@@ -769,8 +769,9 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
         }
         if(const auto model=qEnvironmentVariable("ZIMA_VERIFY_EDGE_TREATMENT_MODEL");!model.isEmpty()) {
             const bool node_inspection=qEnvironmentVariableIsSet("ZIMA_VERIFY_EDGE_TREATMENT_NODE_INSPECTION");
-            const auto model_path=node_inspection?directory/("node-inspection-"+document::PartDocument::create_default().document_id+".prtz"):std::filesystem::u8path(model.toStdString());
-            if(node_inspection)std::filesystem::copy_file(std::filesystem::u8path(model.toStdString()),model_path);
+            const bool radius_edits=qEnvironmentVariableIsSet("ZIMA_VERIFY_EDGE_TREATMENT_RADIUS_EDITS");
+            const auto model_path=(node_inspection||radius_edits)?directory/("treatment-inspection-"+document::PartDocument::create_default().document_id+".prtz"):std::filesystem::u8path(model.toStdString());
+            if(node_inspection||radius_edits)std::filesystem::copy_file(std::filesystem::u8path(model.toStdString()),model_path);
             run("open",{{"path",document::path_to_utf8(model_path)}});
             if(qEnvironmentVariableIsSet(
                     "ZIMA_VERIFY_EDGE_TREATMENT_REGENERATE"))
@@ -1187,6 +1188,38 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
                 check(run("documents").at(0).at("revision")==revision,
                     "Fragment presentation inspection changed the document");
                 std::cout<<"User-model treatment fragments: stable parent, direct segment rows, face guides, complete preview and Cancel passed\n";
+            }
+            if(radius_edits) {
+                const auto definition=[&] {auto value=run("fillet.get",{{"container",owner}});value.erase("revision");return value;};
+                for(const double radius:{.6,1.4,1.}) {
+                    const auto before=definition();
+                    QPointer<PrimitivePropertiesDialog> pending=edit(owner);
+                    auto* input=pending->findChild<QDoubleSpinBox*>("edgeTreatmentPrimary");
+                    check(input,"Runout Fillet has no radius field");
+                    const auto calculations=kernel::body_calculation_count.load();
+                    input->setValue(radius);flush();
+                    check(kernel::body_calculation_count.load()==calculations&&!view->transient_edges().empty(),
+                        "Runout radius draft calculated material or lost its preview");
+                    finish(true);
+                    check(!pending||!pending->isVisible(),"Valid runout Fillet radius did not commit");
+                    const auto changed=definition();check(changed!=before,"Runout Fillet radius did not change");
+                    run("undo");check(definition()==before,"Runout Fillet radius Undo failed");
+                    run("redo");check(definition()==changed,"Runout Fillet radius Redo failed");
+                    run("save");
+                    std::vector<kernel::BodyResult> calculated;
+                    const auto saved=document::PartDocument::load(model_path,&calculated);
+                    check(saved.find_container(owner)&&std::abs(saved.find_container(owner)->edge_treatment.primary_size-radius)<1.e-12&&
+                        !calculated.empty()&&calculated.back().calculation_errors.empty(),
+                        "Runout Fillet radius did not survive native save/reopen");
+                }
+                const auto unchanged=definition(),revision_before=run("documents").at(0).at("revision");
+                edit(owner);const auto calculations=kernel::body_calculation_count.load();finish(true);
+                check(definition()==unchanged&&run("documents").at(0).at("revision")==revision_before&&
+                    kernel::body_calculation_count.load()==calculations,"Unchanged runout Fillet OK calculated or committed");
+                auto* pending=edit(owner);pending->findChild<QDoubleSpinBox*>("edgeTreatmentPrimary")->setValue(2.);flush();finish(false);
+                check(definition()==unchanged&&run("documents").at(0).at("revision")==revision_before,
+                    "Runout Fillet Cancel changed the document");
+                std::cout<<"Runout Fillet GUI: three radius edits, draft without calculation, Undo/Redo, native reopening, unchanged OK and Cancel passed\n";
             }
             window.grab().save(QString::fromStdString((directory/"user-model-fillet-inspection.png").string()));
             std::cout<<"User-model rounded surface: single-click Tree selection, double-click radius and unchanged revision passed\n";return 0;

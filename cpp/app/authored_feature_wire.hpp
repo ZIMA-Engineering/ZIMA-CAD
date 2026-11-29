@@ -16,6 +16,7 @@
 #include <zima/kernel/dimension_layout.hpp>
 #include <zima/workspace/operation_input.hpp>
 #include <zima/workspace/mech_keyway_operations.hpp>
+#include <zima/workspace/mech_spline_operations.hpp>
 #include <zima/kernel/mirror_geometry.hpp>
 #include <zima/kernel/pattern_geometry.hpp>
 #include <zima/kernel/transition_edge_display.hpp>
@@ -110,6 +111,19 @@ inline std::vector<kernel::ViewerEdge> authored_feature_wire(
     const auto& input_mesh=input?input->mesh:empty;
     using document::FeatureKind;
     switch(feature->feature_kind) {
+    case FeatureKind::MechSpline: {
+        workspace::MechSplineDraft draft;draft.parent=*feature;
+        for(const auto& child:doc.history)if(child.mech_spline_binding.parent_id==feature->id) {
+            if(child.mech_spline_binding.role=="cut")draft.cut=child;
+            if(child.mech_spline_binding.role=="pattern")draft.pattern=child;
+        }
+        const auto sketch=std::ranges::find(doc.sketches,draft.cut.feature.sketch_id,&sketcher::Sketch::id);
+        if(sketch!=doc.sketches.end()&&draft.pattern.derived_copy.pattern) {
+            draft.section=*sketch;wire.edges=workspace::pattern_mech_spline_preview_edges(
+                draft,authored_feature_wire(session,draft.cut.id,false));
+        }
+        return place(std::move(wire));
+    }
     case FeatureKind::MechKeyway:
         if(!session.calculated_boundaries().empty()) {
             auto references=session.calculated_boundaries().back().mesh.original_references;

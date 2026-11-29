@@ -1232,21 +1232,21 @@
   "04-HRIDELE, DRAZKY A OZUBENI/04-Rovnoboke drazkovani/01-Rada lehka podle CSN EN ISO 14": {
     "storage": "01-LIGHT",
     "labels": {
-      "cs": "Řada lehká podle ČSN EN ISO 14",
-      "en": "Light series — ČSN EN ISO 14",
-      "de": "Leichte Reihe — ČSN EN ISO 14",
-      "fr": "Série légère — ČSN EN ISO 14",
-      "ru": "Лёгкая серия — ČSN EN ISO 14"
+      "cs": "Řada lehká podle ISO 14",
+      "en": "Light series — ISO 14",
+      "de": "Leichte Reihe — ISO 14",
+      "fr": "Série légère — ISO 14",
+      "ru": "Лёгкая серия — ISO 14"
     }
   },
   "04-HRIDELE, DRAZKY A OZUBENI/04-Rovnoboke drazkovani/02-Rada stredni podle CSN EN ISO 14": {
     "storage": "02-MEDIUM",
     "labels": {
-      "cs": "Řada střední podle ČSN EN ISO 14",
-      "en": "Medium series — ČSN EN ISO 14",
-      "de": "Mittlere Reihe — ČSN EN ISO 14",
-      "fr": "Série moyenne — ČSN EN ISO 14",
-      "ru": "Средняя серия — ČSN EN ISO 14"
+      "cs": "Řada střední podle ISO 14",
+      "en": "Medium series — ISO 14",
+      "de": "Mittlere Reihe — ISO 14",
+      "fr": "Série moyenne — ISO 14",
+      "ru": "Средняя серия — ISO 14"
     }
   },
   "04-HRIDELE, DRAZKY A OZUBENI/04-Rovnoboke drazkovani/03-Rada tezka podle CSN 01 4942": {

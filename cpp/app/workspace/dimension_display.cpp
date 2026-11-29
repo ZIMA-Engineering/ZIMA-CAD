@@ -118,8 +118,8 @@ void AssemblyWorkspaceWindow::show_parameter_dimensions(
         workspace_.active_document_id());
     const auto* active_feature=active_part?
         active_part->session.document().find_container(owner_id):nullptr;
-    if(active_feature&&!active_feature->mech_keyway_binding.parent_id.empty()){
-        show_parameter_dimensions(active_feature->mech_keyway_binding.parent_id,component);return;
+    if(active_feature&&!active_feature->mechanics_binding().parent_id.empty()){
+        show_parameter_dimensions(active_feature->mechanics_binding().parent_id,component);return;
     }
     construction_dimension_object_id_ = owner_id;
     opening_component_edit_={owner_id,component};

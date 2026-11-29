@@ -954,9 +954,9 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
         return static_cast<QTreeWidgetItem*>(nullptr);
     };
     for(const auto& profile:document.history) {
-        if(profile.feature_kind==zima::document::FeatureKind::MechKeyway) {
+        if(zima::document::is_mechanics_compound(profile.feature_kind)) {
             auto* group=find_history_row(profile.id);if(!group)continue;
-            for(const auto& child:document.history)if(child.mech_keyway_binding.parent_id==profile.id){
+            for(const auto& child:document.history)if(child.mechanics_binding().parent_id==profile.id){
                 auto* row=find_history_row(child.id);if(!row||!row->parent())continue;
                 row->parent()->takeChild(row->parent()->indexOfChild(row));group->addChild(row);
                 if(row->data(0,history_cursor_end_role).isValid())group->setData(0,history_cursor_end_role,

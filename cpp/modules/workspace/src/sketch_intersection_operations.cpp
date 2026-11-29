@@ -50,7 +50,7 @@ std::size_t body_operation_count(const document::PartDocument& document,const do
     std::size_t count{};
     for(std::size_t i=0;i<body.cursor;++i)if(body.entries[i].kind==document::PartHistoryKind::Feature)
         if(const auto* feature=document.find_container(body.entries[i].id);feature&&feature->feature_kind!=document::FeatureKind::Sketch&&
-            feature->feature_kind!=document::FeatureKind::SheetProfile&&feature->feature_kind!=document::FeatureKind::MechKeyway)++count;
+            feature->feature_kind!=document::FeatureKind::SheetProfile&&!document::is_mechanics_compound(feature->feature_kind))++count;
     return count;
 }
 kernel::ViewerReferenceGeometry intersection_geometry_for_sketch(const document::PartDocument& document,

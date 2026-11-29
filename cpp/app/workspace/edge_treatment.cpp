@@ -1,6 +1,7 @@
 #include "workspace_internal.hpp"
 #include <zima/document/edge_treatment_defaults.hpp>
 #include <zima/workspace/profile_operations.hpp>
+#include <zima/workspace/mech_spline_operations.hpp>
 #include <zima/workspace/shell_operations.hpp>
 #include <zima/workspace/edge_treatment_operations.hpp>
 #include <zima/workspace/operation_input.hpp>
@@ -1346,7 +1347,8 @@ void AssemblyWorkspaceWindow::accept_extrusion_target(
             const auto& native=part->session.document();const auto pending=extrusion_target_dialog_->pending_value();
             const auto frame=native.body_owner_for_object(pending.id)?pending.id:native.body_history.active_body_id();
             const auto prepare_feature_target=[&](const zima::document::ExtrusionParameters::EndTarget& target) {
-                const bool feature=pending.feature_kind==zima::document::FeatureKind::Feature&&
+                const bool spline=pending.feature_kind==zima::document::FeatureKind::MechSpline;
+                const bool feature=(pending.feature_kind==zima::document::FeatureKind::Feature||spline)&&
                     pending.feature.type==zima::document::FeatureType::Modeling;
                 const bool extrusion=pending.feature_kind==zima::document::FeatureKind::Extrusion;
                 if((!feature&&!extrusion)||(feature&&pending.feature.symmetric)||
@@ -1357,10 +1359,28 @@ void AssemblyWorkspaceWindow::accept_extrusion_target(
                 // adding an offset delta to the committed frame is stale when
                 // the support, FRONT/TOP frame or profile offset changed.
                 auto preview=native;
-                const auto& sketch_id=feature?pending.feature.sketch_id:
+                const auto generated=[&]()->std::optional<zima::sketcher::Sketch> {
+                    if(!spline)return {};
+                    // Classify the incoming target against the tool's frame.
+                    // End references are still being entered and do not define
+                    // this transverse section; do not require them yet.
+                    auto section_input=pending;
+                    for(auto& side:section_input.feature.sides)
+                        side.operation=zima::document::FeatureSideOperation::None;
+                    return zima::workspace::resolve_mech_spline_draft(
+                        std::move(section_input),primitive_reference_geometry_).section;
+                }();
+                const auto& sketch_id=generated?generated->id:feature?pending.feature.sketch_id:
                     pending.extrusion.sketch_id;
                 auto profile=std::ranges::find(preview.sketches,sketch_id,
                     &zima::sketcher::Sketch::id);
+                if(generated) {
+                    // The tool owns a transverse frame resolved from the shaft
+                    // axis. A generic work-plane reset would turn that section.
+                    if(profile==preview.sketches.end()) {
+                        preview.sketches.push_back(*generated);profile=std::prev(preview.sketches.end());
+                    } else *profile=*generated;
+                } else {
                 if(property_owned_sketch_draft_&&property_owned_sketch_draft_->id==sketch_id) {
                     if(profile==preview.sketches.end()) {
                         preview.sketches.push_back(*property_owned_sketch_draft_);
@@ -1383,6 +1403,7 @@ void AssemblyWorkspaceWindow::accept_extrusion_target(
                 profile=std::ranges::find(preview.sketches,sketch_id,
                     &zima::sketcher::Sketch::id);
                 if(profile==preview.sketches.end())return;
+                }
                 const auto half_space=zima::document::profile_target_half_space(
                     profile->resolved_origin,profile->resolved_normal,target);
                 if(!half_space)return;

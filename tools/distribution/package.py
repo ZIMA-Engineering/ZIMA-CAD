@@ -577,6 +577,9 @@ def package(args):
             env=clean_environment(build))
     run([ctest, '--test-dir', build, '-R', '^zima_cpp_sketch_toolbar_ui_contract$', '--output-on-failure'],
         env=clean_environment(build))
+    run([args.cmake, '--build', build, '--target', 'zima_cpp_mech_spline_tests', '--parallel', str(args.jobs)])
+    run([ctest, '--test-dir', build, '-R', '^zima_cpp_mech_spline_(tests|ui_contract)$', '--output-on-failure'],
+        env=clean_environment(build))
     assembly = Path(tempfile.mkdtemp(prefix='p-', dir=stage))
     root = assembly / 'ZIMA-CAD'; runtime = root / 'windows' / version
     runtime.mkdir(parents=True)

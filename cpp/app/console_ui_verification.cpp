@@ -28,6 +28,7 @@
 #include <QScrollArea>
 #include "primitive_properties_dialog.hpp"
 #include "mech_keyway_parameter_panel.hpp"
+#include "mech_spline_parameter_panel.hpp"
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include "sweep2d_dialog.hpp"
 #include "feature_view_cues.hpp"
@@ -298,6 +299,7 @@ Q_NEVER_INLINE static int verify_sketch_roles(QApplication& application, Assembl
 #include "projection_ui_verification.inc"
 #include "wrapping_ui_verification.inc"
 #include "mech_keyway_ui_verification.inc"
+#include "mech_spline_ui_verification.inc"
 #include "drawing_file_rename_ui_verification.inc"
 
 #include "cylinder_mate_ui_verification.inc"

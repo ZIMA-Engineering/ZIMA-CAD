@@ -2,6 +2,7 @@
 #include <zima/workspace/loft_operations.hpp>
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include <zima/workspace/mech_groove_operations.hpp>
+#include <zima/workspace/mech_spline_operations.hpp>
 #include <zima/document/groove_catalog.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include "../inline_dimension_edit.hpp"
@@ -797,7 +798,17 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                     positive(container->loft.thickness);
                 } else if (container->feature_kind == FeatureKind::HelicalSweep && key=="pitch") {
                     positive(container->helical.pitch);
-                } else if (container->feature_kind == FeatureKind::Feature) {
+                } else if (container->feature_kind == FeatureKind::Feature || container->feature_kind == FeatureKind::MechSpline) {
+                    if(container->feature_kind==FeatureKind::MechSpline&&key.starts_with("spline_")) {
+                        auto& p=container->mech_spline;
+                        if(key=="spline_minor"&&p.catalogue.empty())positive(p.minor_diameter);
+                        else if(key=="spline_major"&&p.catalogue.empty())positive(p.major_diameter);
+                        else if(key=="spline_cutter")positive(p.cutter_radius);
+                        else if(key=="spline_offset"&&!p.internal) {
+                            if(!std::isfinite(next_value)||next_value<0)throw std::runtime_error("Invalid straight-sided spline section");
+                            p.tool_offset=next_value;changed=true;
+                        }
+                    }
                     if(key=="direction") {
                         if(!document::set_feature_direction(container->feature,next_value))throw std::runtime_error(document::feature_direction_error);
                         changed=true;
@@ -1023,6 +1034,9 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                     kernel_,next.document_id,*dimension_feature,
                     *dimension_feature_sketch));
                 construction_dimension_object_id_=dimension_feature->id;
+            } else if(edited_feature&&edited_feature->feature_kind==document::FeatureKind::MechSpline) {
+                static_cast<void>(workspace::commit_mech_spline(workspace_,kernel_,next.document_id,*edited_feature));
+                construction_dimension_object_id_=edited_feature->id;
             } else if(edited_feature&&edited_feature->feature_kind==document::FeatureKind::MechGroove) {
                 static_cast<void>(workspace::commit_mech_groove(workspace_,kernel_,next.document_id,*edited_feature));
                 construction_dimension_object_id_=edited_feature->id;

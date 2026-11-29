@@ -105,7 +105,7 @@ std::string sheet_profile_interaction_owner(
             resolved_owner=sketch->owner_container_id;
     }
     const auto* child=document.find_container(resolved_owner);
-    if(child&&!child->mech_keyway_binding.parent_id.empty())return child->mech_keyway_binding.parent_id;
+    if(child&&!child->mechanics_binding().parent_id.empty())return child->mechanics_binding().parent_id;
     return resolved_owner;
 }
 
@@ -225,8 +225,8 @@ void AssemblyWorkspaceWindow::create_layout() {
             else if(const auto* condition=active_fem_condition(owner))wire=document::fem_condition_presentation(*condition,part->session.body_context_mesh()).edges;
             else if(part) {
                 const auto* feature=part->session.document().find_container(owner);
-                const auto& selection_owner=feature&&!feature->mech_keyway_binding.parent_id.empty()
-                    ?feature->mech_keyway_binding.parent_id:owner;
+                const auto& selection_owner=feature&&!feature->mechanics_binding().parent_id.empty()
+                    ?feature->mechanics_binding().parent_id:owner;
                 wire=authored_feature_wire(part->session,selection_owner);
             }
             else if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id()))
@@ -262,6 +262,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     feature->feature_kind==document::FeatureKind::SheetProfile||
                     feature->feature_kind==document::FeatureKind::MechKeyway||
                     feature->feature_kind==document::FeatureKind::MechGroove||
+                    feature->feature_kind==document::FeatureKind::MechSpline||
                     feature->feature_kind==document::FeatureKind::SheetTransition||
                     feature->feature_kind==document::FeatureKind::Fillet||
                     feature->feature_kind==document::FeatureKind::Chamfer)return true;
@@ -2507,6 +2508,15 @@ void AssemblyWorkspaceWindow::create_layout() {
     connect(tree_, &QTreeWidget::itemClicked, this,
         [this, synchronize_tree_selection](QTreeWidgetItem* item, int) {
             if(item&&(accept_fem_distance_tree_reference(item)||accept_cam_tree_reference(item)||accept_render_tree_reference(item)||accept_fem_tree_reference(item)||accept_body_scale_tree_reference(item)))return;
+            if (extrusion_target_dialog_ && item) {
+                // Tree confirmation normally changes presentation only. An
+                // active Up To field must also consume that exact candidate,
+                // including a repeated click on an already selected plane.
+                synchronize_tree_selection();
+                if (const auto candidate=viewer_->confirmed_candidate())
+                    accept_extrusion_target(*candidate);
+                return;
+            }
             if (local_origin_selection_active_ && item) {
                 auto id = item->data(0, Qt::UserRole).toString().toStdString();
                 const auto role=item->data(0,Qt::UserRole+3).toString();
@@ -3196,8 +3206,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* remove = menu.addAction(resource_icon("delete"),tr("Odstranit"));
                 remove->setObjectName("deleteHistoryObject");
                 suppress->setEnabled(!sheet_from_body_binding&&
-                    !command_boundary&&!rip_owner&&container->mech_keyway_binding.parent_id.empty());
-                remove->setEnabled(!sheet_from_body_binding&&!rip_owner&&container->mech_keyway_binding.parent_id.empty());
+                    !command_boundary&&!rip_owner&&container->mechanics_binding().parent_id.empty());
+                remove->setEnabled(!sheet_from_body_binding&&!rip_owner&&container->mechanics_binding().parent_id.empty());
                 const auto* selected = exec_tree_menu(menu,item,position);
                 if(!selected)return;
                 if (selected == edit) {
@@ -3210,8 +3220,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                     }
                     else show_parameter_dimensions(id);
                 } else if (selected == properties) {
-                    if(!container->mech_keyway_binding.parent_id.empty())
-                        show_primitive_properties(document::FeatureKind::MechKeyway,container->mech_keyway_binding.parent_id);
+                    if(!container->mechanics_binding().parent_id.empty())
+                        show_primitive_properties(container->mech_spline_binding.parent_id.empty()?document::FeatureKind::MechKeyway:document::FeatureKind::MechSpline,container->mechanics_binding().parent_id);
                     else if(command_boundary||rip_owner)show_tree_item_properties(item);
                     else if (container->feature_kind ==
                             zima::document::FeatureKind::Sketch) {

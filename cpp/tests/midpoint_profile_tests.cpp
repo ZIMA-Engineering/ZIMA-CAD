@@ -4,7 +4,9 @@
 
 using namespace midpoint_profile_study;
 using namespace zima::sketcher;
+#include "symmetric_dimension_presentation_tests.inc"
 int main(){try{
+    symmetric_dimension_presentation();
     int cases=0;
     for(double angle:{0.,4.,14.,45.,90.,-14.,-90.,166.})for(bool reversed:{false,true})for(bool swap:{false,true})for(int anchor:{0,1,2,3}) {
         auto f=make(angle,reversed,swap,anchor);const auto sources=f.sketch.external_references;

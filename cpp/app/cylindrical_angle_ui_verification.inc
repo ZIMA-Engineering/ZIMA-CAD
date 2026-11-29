@@ -1,6 +1,7 @@
 int verify_cylindrical_angle_ui(QApplication& application,const std::filesystem::path& directory) {
     using namespace zima;
     try {
+      for(bool on_axis:{false,true}) {
         const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
         const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
         auto part=document::PartDocument::create_default();
@@ -12,7 +13,7 @@ int verify_cylindrical_angle_ui(QApplication& application,const std::filesystem:
         kernel::OcctKernel engine;const auto calculated=workspace::calculate_part_with_resolved_references(engine,part);
         const auto face=std::ranges::find_if(calculated.back().mesh.original_references.triangle_references,[](const auto& f){return f.surface&&f.surface->kind==kernel::SurfaceGeometry::Kind::Cylinder;});
         check(face!=calculated.back().mesh.original_references.triangle_references.end(),"Angular fixture has no cylinder");
-        const auto path=directory/"cylindrical-angle.prtz";part.save(path,calculated);
+        const auto path=directory/(on_axis?"axis-angle.prtz":"cylindrical-angle.prtz");part.save(path,calculated);
         app::AssemblyWorkspaceWindow window(QString::fromStdString(directory.string()));window.resize(1400,950);window.show();
         check(window.open_document_path(QString::fromStdString(path.string())),"Angular fixture cannot open");flush();
         const auto run=[&](const char* command,commands::Json args=commands::Json::object()) {
@@ -53,6 +54,11 @@ int verify_cylindrical_angle_ui(QApplication& application,const std::filesystem:
         }
         check(pixel.has_value(),"Cylinder is not offered for angular placement");mouse(view,*pixel);
         check(dialog()->pending_value().placement.references.size()>=1,"Cylinder click did not enter a reference");
+        if(on_axis) {
+            auto* mode=qobject_cast<QComboBox*>(table->cellWidget(0,2));
+            check(mode&&mode->findData(1)>=0,"Cylinder axis mode missing");
+            mode->setCurrentIndex(mode->findData(1));flush();
+        }
         document::ConstructionReference axial{{},source.container_origin.id,"origin:plane:xy",8,true};
         axial.measured_offset=0;
         check(dialog()->set_reference(1,axial,QStringLiteral("Axial plane")),"Angular axial plane entry failed");flush();
@@ -65,7 +71,38 @@ int verify_cylindrical_angle_ui(QApplication& application,const std::filesystem:
         check(dialog()->set_reference(2,zero,QStringLiteral("Zero plane")),"Angular zero plane entry failed");flush();
         check(dialog()->pending_value().placement.references[2].use_angle&&
             !dialog()->pending_value().placement.references[2].orientation_drives_rotation,"Angle picked up a FRONT/TOP role");
+        if(on_axis) {
+            const auto fields=section()->rotation_offset_fields();
+            fields[0]->setValue(13.);flush();fields[1]->setValue(-17.);flush();fields[2]->setValue(23.);flush();
+        }
         const auto equations=[&](double angle,const document::Placement& value) {
+            if(on_axis) {
+                check(std::hypot(value.x,value.y,value.z-8)<1e-6,"Axis angle moved the origin");
+                check(value.rotation_offset_x==13.&&value.rotation_offset_y==-17.&&value.rotation_offset_z==23.,"Axis angle lost corrections");
+                using V=kernel::Vec3;
+                const auto rotate=[](V v,V angles) {
+                    const double k=std::acos(-1.)/180.;
+                    const double cx=std::cos(angles.x*k),sx=std::sin(angles.x*k),cy=std::cos(angles.y*k),sy=std::sin(angles.y*k),cz=std::cos(angles.z*k),sz=std::sin(angles.z*k);
+                    V a{v.x,cx*v.y-sx*v.z,sx*v.y+cx*v.z};V b{cy*a.x+sy*a.z,a.y,-sy*a.x+cy*a.z};
+                    return V{cz*b.x-sz*b.y,sz*b.x+cz*b.y,b.z};
+                };
+                for(V unit:{V{1,0,0},V{0,1,0},V{0,0,1}}) {
+                    const auto local=rotate(unit,{13,-17,23});const double sign=face->surface->axis.z;
+                    const auto& role=value.references.front().orientation_role;
+                    check(role=="front"||role=="top","Unexpected cylinder orientation role");
+                    const auto basis=role=="top"?V{local.y,-sign*local.x,sign*local.z}
+                        :V{local.z,sign*local.x,sign*local.y};
+                    const auto expected=rotate(basis,{0,0,sign*angle});
+                    const auto actual=rotate(unit,{value.rotation_x,value.rotation_y,value.rotation_z});
+                    if(std::hypot(actual.x-expected.x,actual.y-expected.y,actual.z-expected.z)>=1e-6) {
+                        std::cerr<<"Axis GUI angle="<<angle<<" rotation="<<value.rotation_x<<','<<value.rotation_y<<','<<value.rotation_z
+                            <<" back="<<value.orientation_back<<" quarter="<<value.orientation_quarter_turns<<" source_sign="<<sign<<'\n';
+                        for(const auto& ref:value.references)std::cerr<<"  ref="<<ref.semantic_key<<" role="<<ref.orientation_role<<" flip="<<ref.flip<<" drives="<<ref.orientation_drives_rotation<<" angle="<<ref.use_angle<<" offset="<<ref.offset<<'\n';
+                        throw std::runtime_error("GUI axis angle frame/correction equation failed");
+                    }
+                }
+                return;
+            }
             const double radians=(angle+90.)*std::acos(-1.)/180.;
             check(std::hypot(value.x-10*std::cos(radians),value.y-face->surface->axis.z*10*std::sin(radians),value.z-8)<1e-6,
                 "Angular GUI placement violates radius/angle/axial equations");
@@ -81,7 +118,7 @@ int verify_cylindrical_angle_ui(QApplication& application,const std::filesystem:
         check(table->horizontalHeaderItem(3)->text()==settings.qt_translations.value(QString::fromUtf8("Hodnota")),"Mixed quantity header is not localized");
         auto* value=qobject_cast<QDoubleSpinBox*>(table->cellWidget(2,3));check(value,"Angular numeric field missing");
         check(value->suffix().contains(QString::fromUtf8("°")),"Angular reference is shown as a length");
-        window.grab().save(QString::fromStdString((directory/"angle-draft.png").string()));
+        window.grab().save(QString::fromStdString((directory/(on_axis?"axis-angle-draft.png":"angle-draft.png")).string()));
         const auto pending=dialog()->pending_value().placement;
         dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();run("save");
         auto saved=document::PartDocument::load(path);
@@ -92,9 +129,12 @@ int verify_cylindrical_angle_ui(QApplication& application,const std::filesystem:
         const auto edit=[&] {window.show_tree_item_properties(row(target));flush();return dialog();};
         edit();change(120);dialog()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();run("save");
         check(document::PartDocument::load(path).find_container(target)->placement.references==pending.references,"Angle Cancel changed references");
-        const auto before=run("feature.get",{{"container",target}}).at("revision");
+        const auto before_state=run("feature.get",{{"container",target}});
+        const auto before=before_state.at("revision");
         edit();dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
-        check(run("feature.get",{{"container",target}}).at("revision")==before,"Unchanged angular OK created an Undo transaction");
+        const auto after_state=run("feature.get",{{"container",target}});
+        if(after_state.at("revision")!=before)std::cerr<<commands::Json::diff(before_state,after_state).dump(2)<<'\n';
+        check(after_state.at("revision")==before,"Unchanged angular OK created an Undo transaction");
         edit();change(60);dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();run("save");
         equations(60,document::PartDocument::load(path).find_container(target)->placement);
         run("undo");run("save");equations(30,document::PartDocument::load(path).find_container(target)->placement);
@@ -127,6 +167,7 @@ int verify_cylindrical_angle_ui(QApplication& application,const std::filesystem:
         dialog()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();run("save");
         equations(60,document::PartDocument::load(path).find_container(target)->placement);
         std::cout<<"Angular placement GUI: cylinder click, creation, successive angles, localization, OK/Cancel, unchanged OK, native reopen, Undo/Redo and whole-Origin replacement passed\n";
+      }
         return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

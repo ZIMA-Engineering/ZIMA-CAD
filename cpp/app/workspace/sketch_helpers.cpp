@@ -319,7 +319,7 @@ QString sketch_dimension_label(const zima::sketcher::SketchDimension& dimension,
     case Kind::DistancePointLine:
         return value(QObject::tr("Vzdálenost bod–přímka %1 mm"));
     case Kind::DistanceSymmetric:
-        return value(QObject::tr("Symetrická kóta ⌀%1 mm"));
+        return value(QObject::tr("Symetrická kóta %1 mm"));
     case Kind::DistanceLine:
         return value(QObject::tr("Vzdálenost rovnoběžek %1 mm"));
     case Kind::Radius: return value(QObject::tr("Poloměr R%1 mm"));

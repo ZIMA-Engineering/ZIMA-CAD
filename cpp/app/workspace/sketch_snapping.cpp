@@ -1283,33 +1283,35 @@ AssemblyWorkspaceWindow::inferred_sketch_segment_end(
                 {vertical_reference->position, zima::sketcher::ConstraintKind::Vertical,
                  vertical_reference->point_id}});
         }
+        const auto offer_symmetry = [&](const std::string& axis_id,
+                std::array<double, 2> origin, std::array<double, 2> direction) {
+            const double squared = direction[0]*direction[0]+direction[1]*direction[1];
+            if (squared <= 1.0e-18) return;
+            const double t = (((*pending_segment_start_)[0]-origin[0])*direction[0]+
+                ((*pending_segment_start_)[1]-origin[1])*direction[1])/squared;
+            const std::array mirrored{
+                2.0*(origin[0]+t*direction[0])-(*pending_segment_start_)[0],
+                2.0*(origin[1]+t*direction[1])-(*pending_segment_start_)[1]};
+            // A start on the axis cannot create two distinct mirrored points.
+            if (std::hypot(mirrored[0]-(*pending_segment_start_)[0],
+                    mirrored[1]-(*pending_segment_start_)[1]) <= 1.0e-9) return;
+            const double dx = position[0]-mirrored[0], dy = position[1]-mirrored[1];
+            if (std::abs(dx) <= direction_tolerance && std::abs(dy) <= direction_tolerance) {
+                SketchSegmentInference candidate{mirrored, std::nullopt, {}};
+                candidate.symmetry_axis_id = axis_id;
+                symmetries.push_back({std::hypot(dx,dy),std::move(candidate)});
+            }
+        };
+        if (sketch_segment_construction_) {
+            offer_symmetry("sketch_axis:x",{0.,0.},{1.,0.});
+            offer_symmetry("sketch_axis:y",{0.,0.},{0.,1.});
+        }
         for (const auto& axis : sketch->segments) {
             if (!axis.construction) continue;
             const auto* first = sketch->find_point(axis.first_point_id);
             const auto* second = sketch->find_point(axis.second_point_id);
-            if (first == nullptr || second == nullptr) continue;
-            const double ax = second->x - first->x;
-            const double ay = second->y - first->y;
-            const double length_squared = ax * ax + ay * ay;
-            if (length_squared <= 1.0e-18) continue;
-            const double parameter =
-                (((*pending_segment_start_)[0] - first->x) * ax +
-                 ((*pending_segment_start_)[1] - first->y) * ay) /
-                length_squared;
-            const double foot_x = first->x + parameter * ax;
-            const double foot_y = first->y + parameter * ay;
-            const std::array mirrored{
-                2.0 * foot_x - (*pending_segment_start_)[0],
-                2.0 * foot_y - (*pending_segment_start_)[1]};
-            const double difference_x = std::abs(position[0] - mirrored[0]);
-            const double difference_y = std::abs(position[1] - mirrored[1]);
-            if (difference_x <= direction_tolerance &&
-                difference_y <= direction_tolerance) {
-                const double distance = std::hypot(difference_x, difference_y);
-                SketchSegmentInference candidate{mirrored, std::nullopt, {}};
-                candidate.symmetry_axis_id = axis.id;
-                symmetries.push_back({distance, std::move(candidate)});
-            }
+            if (first && second) offer_symmetry(axis.id,{first->x,first->y},
+                {second->x-first->x,second->y-first->y});
         }
         const double cursor_x = position[0] - (*pending_segment_start_)[0];
         const double cursor_y = position[1] - (*pending_segment_start_)[1];
@@ -1492,6 +1494,12 @@ AssemblyWorkspaceWindow::inferred_sketch_segment_end(
         parallels.size() + midpoint_lines.size() +
         (current_sketch == nullptr ? 0 : current_sketch->segments.size()) *
             (directions.size() + 1) + 1);
+    // Construction lines crossing an axis prefer the two endpoint equations
+    // of symmetry. Midpoint-on-line remains available through inference cycling.
+    if (sketch_segment_construction_) {
+        for (auto& candidate : symmetries) variants.push_back(std::move(candidate.second));
+        symmetries.clear();
+    }
     for (auto& candidate : tangencies) {
         variants.push_back(std::move(candidate));
     }

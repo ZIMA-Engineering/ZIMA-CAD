@@ -66,6 +66,7 @@ bool set_section_placement_reference(Workspace& live,const std::string& id,
         source.orientation_drives_rotation=source.orientation_role!="none";
     }
     source.measured_offset=document::measure_placement_reference_value(source,baseline.references,geometry,origin);
+    if(!source.measured_offset)source.measured_offset=document::measure_placement_frame_angle(source,baseline.references,geometry,value.placement);
     const auto assigned=document::assign_placement_reference({position,orientation,empty_locks},true,index,std::move(source),derive_orientation);
     using Error=document::PlacementReferenceError;
     if(assigned.error==Error::Duplicate)reject("duplicate_reference","The same placement reference cannot be assigned twice.");

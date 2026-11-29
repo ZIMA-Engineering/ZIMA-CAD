@@ -55,8 +55,8 @@ struct HistoryDependencyCollector {
     }
     void feature(const document::HistoryContainer& feature) {
         const auto& root=feature.id;
-        if(!feature.mech_keyway_binding.parent_id.empty())
-            use(root,feature.mech_keyway_binding.parent_id);
+        if(!feature.mechanics_binding().parent_id.empty())
+            use(root,feature.mechanics_binding().parent_id);
         for (const auto& ref : feature.placement.references) reference(root,ref);
         const auto targets=[&](document::EndCondition condition,const auto& values) {
             if (condition==document::EndCondition::UpTo)
@@ -72,6 +72,16 @@ struct HistoryDependencyCollector {
         if(feature.sheet_profile_binding.width)width_targets(*feature.sheet_profile_binding.width);
         using document::FeatureKind;
         switch(feature.feature_kind) {
+        case FeatureKind::MechSpline:
+            for(std::size_t side=0;side<2;++side) {
+                const auto value=feature.feature.effective_side(side);
+                if(value.operation==document::FeatureSideOperation::Extrusion)
+                    targets(value.extrusion_extent,value.targets);
+                else if(value.operation==document::FeatureSideOperation::Revolution&&
+                        value.rotation_extent==document::FeatureRotationExtent::UpTo)
+                    for(const auto& target:value.targets)reference(root,target.reference);
+            }
+            break;
         case FeatureKind::MechGroove:
             reference(root,feature.mech_groove.support);
             break;

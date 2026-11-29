@@ -43,6 +43,14 @@ std::pair<zima::kernel::Vec3,double> rolling_preview_normal_distance(
         normal=radial>1.e-12?edge_preview_offset({},delta,1./radial):surface.radial;
         distance=radial-surface.radius;
     }
+    if(surface.kind==Kind::Cone) {
+        const auto radial_delta=edge_preview_offset(delta,surface.axis,-axial);
+        const double radial=edge_preview_length(radial_delta);
+        const auto radial_normal=radial>1.e-12?edge_preview_offset({},radial_delta,1./radial):surface.radial;
+        const double c=std::cos(surface.semi_angle),s=std::sin(surface.semi_angle);
+        normal=edge_preview_offset(edge_preview_offset({},radial_normal,c),surface.axis,-s);
+        distance=(radial-surface.radius)*c-axial*s;
+    }
     if(surface.kind==Kind::Torus) {
         const auto radial=edge_preview_normalized(edge_preview_offset(delta,surface.axis,-axial));
         const auto major=edge_preview_offset(surface.origin,radial?*radial:surface.radial,surface.radius);
@@ -139,6 +147,15 @@ std::optional<zima::kernel::Vec3> rolling_preview_joint(
         const RollingPreviewMember& previous,const RollingPreviewMember& next,
         const zima::kernel::Vec3& point,const zima::kernel::Vec3& guess) {
     using Kind=zima::kernel::SurfaceGeometry::Kind;
+    // Both support faces can change at a straight/rotary tool seam. The exact
+    // independently solved centers already coincide there; a common face is
+    // not required when the same center satisfies all four offset equations.
+    if(edge_preview_length(edge_preview_difference(previous.last_center,next.first_center))<=1.e-7) {
+        bool valid=true;
+        for(const auto* member:{&previous,&next})for(const auto& support:member->supports)
+            valid=valid&&std::abs(rolling_preview_normal_distance(*support,previous.last_center).second-member->signed_radius)<=1.e-7;
+        if(valid)return previous.last_center;
+    }
     const auto same=[](const auto& a,const auto& b) {
         if(a.kind!=b.kind||a.reversed!=b.reversed)return false;
         if(std::abs(std::abs(edge_preview_dot(a.axis,b.axis))-1.)>1.e-9)return false;
@@ -199,10 +216,10 @@ std::vector<RollingPreviewMember> rolling_preview_path(
         RollingPreviewMember member;
         for(std::size_t i=0;i<2;++i) {
             member.supports[i]=rolling_preview_support(mesh,edge.edge_treatment_side_references[i]);
-            if(!member.supports[i]||(member.supports[i]->kind!=Kind::Plane&&member.supports[i]->kind!=Kind::Cylinder&&member.supports[i]->kind!=Kind::Torus)) {
+            if(!member.supports[i]||(member.supports[i]->kind!=Kind::Plane&&member.supports[i]->kind!=Kind::Cylinder&&member.supports[i]->kind!=Kind::Torus&&member.supports[i]->kind!=Kind::Cone)) {
                 return {};
             }
-            curved=curved||member.supports[i]->kind==Kind::Cylinder;
+            curved=curved||member.supports[i]->kind!=Kind::Plane;
         }
         for(std::size_t index=0;index<edge.points.size();++index) {
             const auto section=edge_treatment_section(edge.points[index],edge.edge_treatment_side_directions[0][index],

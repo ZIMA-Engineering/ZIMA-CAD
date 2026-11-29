@@ -2,6 +2,7 @@
 #include "feature_parameter_panel.hpp"
 #include "mech_keyway_parameter_panel.hpp"
 #include "mech_groove_parameter_panel.hpp"
+#include "mech_spline_parameter_panel.hpp"
 #include <zima/document/container_origin_display.hpp>
 #include "reference_table_style.hpp"
 #include "sketch_button_style.hpp"
@@ -72,7 +73,7 @@ bool uses_container_placement(zima::document::FeatureKind kind) {
         kind == FeatureKind::ImportedStep || kind == FeatureKind::Hole ||
         kind == FeatureKind::Thread || kind == FeatureKind::SheetTransition || kind == FeatureKind::GeneralSurface ||
         kind == FeatureKind::SheetForm || kind == FeatureKind::Loft || kind == FeatureKind::MechKeyway ||
-        kind == FeatureKind::MechGroove;
+        kind == FeatureKind::MechGroove || kind == FeatureKind::MechSpline;
 }
 
 namespace {
@@ -116,6 +117,7 @@ QString primitive_properties_title(zima::document::FeatureKind kind) {
         case FeatureKind::SheetForm: return QObject::tr("Form Properties");
         case FeatureKind::MechKeyway: return QObject::tr("Keyway properties");
         case FeatureKind::MechGroove: return QObject::tr("Groove properties");
+        case FeatureKind::MechSpline: return QObject::tr("Spline properties");
         case FeatureKind::Feature: return QObject::tr("Vlastnosti prvku");
         case FeatureKind::Extrusion: return QObject::tr("Vlastnosti tažení");
         case FeatureKind::Revolution: return QObject::tr("Vlastnosti rotace");
@@ -187,6 +189,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         initial.feature_kind != zima::document::FeatureKind::DrillPoint &&
         initial.feature_kind != zima::document::FeatureKind::MechKeyway &&
         initial.feature_kind != zima::document::FeatureKind::MechGroove &&
+        initial.feature_kind != zima::document::FeatureKind::MechSpline &&
         initial.feature_kind != zima::document::FeatureKind::SheetForm) {
         operation_ = new QComboBox(this);
         if (!assembly_cut_mode) operation_->addItem(tr("Přičíst"), "add");
@@ -758,11 +761,19 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         connect(twist_direction_,&QComboBox::currentIndexChanged,this,
             [this](int){notify_preview();});
         lock_sheet_attachment_fields();
-    } else if (initial.feature_kind == zima::document::FeatureKind::Feature) {
+    } else if (initial.feature_kind == zima::document::FeatureKind::Feature ||
+               initial.feature_kind == zima::document::FeatureKind::MechSpline) {
         setObjectName("featurePropertiesDialog");
         name_->setObjectName("featureName");
         feature_automatic_name_=initial.feature.automatic_name;
         feature_panel_=new FeatureParameterPanel(this,initial.feature);
+        if(initial.feature_kind==zima::document::FeatureKind::MechSpline) {
+            setObjectName("mechSplinePropertiesDialog");
+            mech_spline_panel_=new MechSplineParameterPanel(initial.mech_spline,this);
+            form->addRow(mech_spline_panel_);
+            mech_spline_panel_->changed=[this]{notify_preview();};
+            feature_panel_->set_spline_tool_extents();
+        }
         // Surplus height belongs below ordinary Feature fields.  Only a
         // genuinely visible multi-target limit table benefits from a growing
         // viewport; the fixed three-row placement table does not.
@@ -771,7 +782,8 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
             if(reference_request_)reference_request_(0);
         });
         if(assembly_cut_mode)feature_panel_->set_assembly_context();
-        header_form->insertRow(0,tr("Typ prvku"),feature_panel_->type_row());
+        if(initial.feature_kind!=zima::document::FeatureKind::MechSpline)
+            header_form->insertRow(0,tr("Typ prvku"),feature_panel_->type_row());
         feature_panel_->set_subtract(initial.combine_mode==zima::document::CombineMode::Subtract);
         auto* feature_scroll=new QScrollArea(this);
         feature_scroll->setObjectName("featureParametersScroll");
@@ -1744,6 +1756,7 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
     result.name = name.toStdString();
     if(mech_keyway_panel_)result.mech_keyway=mech_keyway_panel_->parameters();
     if(mech_groove_panel_)result.mech_groove=mech_groove_panel_->parameters();
+    if(mech_spline_panel_)result.mech_spline=mech_spline_panel_->parameters();
     if (operation_ != nullptr) {
         result.combine_mode = operation_->currentData().toString() == "subtract"
             ? zima::document::CombineMode::Subtract
@@ -1835,7 +1848,8 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
             primitive_value(twist_developed_correction_);
         result.twisted_sheet.reverse=twist_direction_->currentData().toBool();
         result.combine_mode=zima::document::CombineMode::Add;
-    } else if (result.feature_kind == zima::document::FeatureKind::Feature) {
+    } else if (result.feature_kind == zima::document::FeatureKind::Feature ||
+               result.feature_kind == zima::document::FeatureKind::MechSpline) {
         result.feature=feature_panel_->parameters();
         result.feature.automatic_name=result.name==feature_automatic_name_
             ? feature_automatic_name_ : std::string{};
@@ -2144,7 +2158,8 @@ FeatureUpToTargetDecision PrimitivePropertiesDialog::prepare_feature_up_to_targe
             reversed?"reverse":"forward"));
         return FeatureUpToTargetDecision::DirectionChanged;
     }
-    if(!feature_panel_||initial_.feature_kind!=zima::document::FeatureKind::Feature)
+    if(!feature_panel_||(initial_.feature_kind!=zima::document::FeatureKind::Feature&&
+            initial_.feature_kind!=zima::document::FeatureKind::MechSpline))
         return FeatureUpToTargetDecision::Accepted;
     const auto pending=feature_panel_->parameters();
     if(pending.type!=zima::document::FeatureType::Modeling||pending.symmetric)
@@ -2171,7 +2186,7 @@ FeatureUpToTargetDecision PrimitivePropertiesDialog::prepare_feature_up_to_targe
 }
 
 std::vector<zima::document::ExtrusionParameters::EndTarget>& PrimitivePropertiesDialog::profile_end_targets(bool reverse) {
-    return initial_.feature_kind==zima::document::FeatureKind::Feature
+    return feature_panel_!=nullptr
         ? feature_panel_->targets(reverse?1:0)
         : reverse?initial_.extrusion.end_targets_reverse:initial_.extrusion.end_targets_forward;
 }
@@ -2187,7 +2202,7 @@ void PrimitivePropertiesDialog::initialize_mech_keyway_placement(const zima::doc
     placement_->initialize_numeric_values(value);
 }
 const std::vector<zima::document::ExtrusionParameters::EndTarget>& PrimitivePropertiesDialog::profile_end_targets(bool reverse) const {
-    return initial_.feature_kind==zima::document::FeatureKind::Feature
+    return feature_panel_!=nullptr
         ? feature_panel_->targets(reverse?1:0)
         : reverse?initial_.extrusion.end_targets_reverse:initial_.extrusion.end_targets_forward;
 }
@@ -2555,12 +2570,11 @@ void PrimitivePropertiesDialog::set_preview_callback(
     const bool initial_setup = !preview_;
     preview_ = std::move(callback);
     notify_preview();
-    // FORM/MECH support-derived frames are initialized after construction, when
-    // its exact input reference packet becomes available. Compare unchanged
-    // OK with that initial displayed draft, before any user edit takes place.
-    if(initial_setup && edit_mode_ && (initial_.feature_kind==zima::document::FeatureKind::SheetForm||
-            initial_.feature_kind==zima::document::FeatureKind::MechGroove||
-            initial_.feature_kind==zima::document::FeatureKind::MechKeyway))
+    // Reference-derived frames and their DOF fields become available only
+    // after the first preview. Capture the initial displayed draft here, before
+    // user edits, so resolving an axis frame/correction (including equivalent
+    // Euler representations) cannot turn unchanged OK into a transaction.
+    if(initial_setup && edit_mode_ && uses_container_placement(initial_.feature_kind))
         accepted_baseline_=values();
 }
 
@@ -3534,6 +3548,12 @@ bool PrimitivePropertiesDialog::set_inline_parameter_value(
         field->setValue(value);
         return true;
     };
+    if(mech_spline_panel_&&key.starts_with("spline_")) {
+        const char* name=key=="spline_minor"?"mechSplineMinor":key=="spline_major"?"mechSplineMajor":key=="spline_cutter"?"mechSplineCutter":key=="spline_offset"?"mechSplineOffset":nullptr;
+        auto* field=name?mech_spline_panel_->findChild<QDoubleSpinBox*>(name):nullptr;
+        if(!field||!std::isfinite(value)||value<field->minimum()||value>field->maximum())return false;
+        return set_field(field);
+    }
     if(mech_groove_panel_&&key.starts_with("groove_")) {
         const char* name=key=="groove_width"?"mechGrooveWidth":key=="groove_depth"?"mechGrooveDepth":key=="groove_radius"?"mechGrooveRadius":nullptr;
         auto* field=name?mech_groove_panel_->findChild<QDoubleSpinBox*>(name):nullptr;

@@ -18,6 +18,7 @@
 #include <QComboBox>
 #include "drawing_detail_dialog.hpp"
 #include "primitive_properties_dialog.hpp"
+#include "mech_spline_parameter_panel.hpp"
 #include "sweep_station_label.hpp"
 #include "feature_naming.hpp"
 #include "sheet_transition_dialog.hpp"
@@ -145,6 +146,17 @@ int verify_translations(QApplication& application, QWidget& parent) {
         check(settings.translations.contains("global.language") &&
             !settings.translations.contains("Zamknout hodnotu"), "INI sections were mixed");
         app::apply_application_translations(application, settings);
+        {
+            app::MechSplineParameterPanel spline({},&parent);
+            auto* offset=spline.findChild<QDoubleSpinBox*>("mechSplineOffset");
+            auto* form=dynamic_cast<QFormLayout*>(spline.layout());
+            auto* label=form?qobject_cast<QLabel*>(form->labelForField(offset)):nullptr;
+            check(offset&&offset->value()==0&&offset->minimum()==0&&label&&
+                label->text()==settings.qt_translations.value("Tool outline offset"),"Spline zero offset is not localized");
+            auto* side=spline.findChild<QComboBox*>("mechSplineSide");
+            check(side&&side->itemText(0)==settings.qt_translations.value("External spline (shaft)")&&
+                side->itemText(1)==settings.qt_translations.value("Internal spline (hub)"),"Spline support choices are not localized");
+        }
         for(const auto* key:{"Obrys nelze přesunout mimo vazby nebo absolutní meze.",
                 "Tažení obrysu: změna se uloží po puštění levého tlačítka.",
                 "Změna obrysu byla uložena jako jedna revize.","Obrys se nezměnil."})

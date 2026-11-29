@@ -46,6 +46,7 @@ document::ConstructionObject prepare_construction_reference(Object value,
     // Position and orientation share the same ordered directional contract.
     const bool first_plane=value.kind==document::ConstructionKind::Plane&&index==0&&reference.supports_offset;
     reference.measured_offset=document::measure_placement_reference_value(reference,baseline,geometry,value.origin);
+    if(!reference.measured_offset)reference.measured_offset=document::measure_placement_frame_angle(reference,baseline,geometry,value);
     const auto assigned=document::assign_placement_reference({position,orientation,empty_locks},true,index,std::move(reference),derive_orientation);
     using Error=document::PlacementReferenceError;
     if(assigned.error==Error::Duplicate)reject("duplicate_reference","The same placement reference cannot be assigned twice.");

@@ -5,7 +5,7 @@ namespace {
 bool owns_kernel_operation(const document::HistoryContainer* feature) {
     return feature&&feature->feature_kind!=document::FeatureKind::Sketch&&
         feature->feature_kind!=document::FeatureKind::SheetProfile&&
-        feature->feature_kind!=document::FeatureKind::MechKeyway;
+        !document::is_mechanics_compound(feature->feature_kind);
 }
 }
 const kernel::BodyResult* calculated_operation_input(const document::DocumentSession& session,

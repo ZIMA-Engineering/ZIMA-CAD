@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <ranges>
@@ -1038,6 +1039,48 @@ zima::kernel::Vec3 edge_preview_rotate(const zima::kernel::Vec3& point,
     return edge_preview_offset(result,circle.axis,edge_preview_dot(circle.axis,p)*(1.-std::cos(angle)));
 }
 
+// Isolate every root of a degree <= 4 polynomial on a bounded half-angle
+// chart. Derivative roots split it into monotone intervals and retain tangent
+// contacts. The chart stays within [-1,1], avoiding a root at infinity.
+std::vector<long double> edge_preview_polynomial_roots(
+        std::vector<long double> coefficients,long double low,long double high) {
+    while(coefficients.size()>1&&coefficients.back()==0.)coefficients.pop_back();
+    if(coefficients.size()<2)return {};
+    if(coefficients.size()==2) {
+        const auto root=-coefficients[0]/coefficients[1];
+        return root>=low&&root<=high?std::vector<long double>{root}:std::vector<long double>{};
+    }
+    const auto value=[&](long double t) {
+        long double result{};
+        for(auto it=coefficients.rbegin();it!=coefficients.rend();++it)result=result*t+*it;
+        return result;
+    };
+    long double scale{};
+    std::vector<long double> derivative;
+    for(std::size_t i=0;i<coefficients.size();++i) {
+        scale+=std::abs(coefficients[i]);
+        if(i)derivative.push_back(i*coefficients[i]);
+    }
+    const auto tolerance=64.*std::numeric_limits<long double>::epsilon()*scale;
+    auto cuts=edge_preview_polynomial_roots(std::move(derivative),low,high);
+    cuts.insert(cuts.begin(),low);cuts.push_back(high);
+    std::vector<long double> roots;
+    for(const auto cut:cuts)if(std::abs(value(cut))<=tolerance)roots.push_back(cut);
+    for(std::size_t i=1;i<cuts.size();++i) {
+        auto a=cuts[i-1],b=cuts[i],fa=value(a),fb=value(b);
+        if((fa<0.)==(fb<0.)||fa==0.||fb==0.)continue;
+        for(int step=0;step<80;++step) {
+            const auto middle=(a+b)*.5L;
+            if(middle==a||middle==b)break;
+            const auto fm=value(middle);
+            if((fm<0.)==(fa<0.)){a=middle;fa=fm;}else b=middle;
+        }
+        roots.push_back((a+b)*.5L);
+    }
+    std::ranges::sort(roots);
+    return roots;
+}
+
 std::vector<zima::kernel::Vec3> edge_preview_circular_terminal_intersection(
         const zima::kernel::ViewerMesh& mesh,const FilletPreviewTerminal& terminal) {
     const auto& circle=*terminal.circular_path;
@@ -1051,9 +1094,14 @@ std::vector<zima::kernel::Vec3> edge_preview_circular_terminal_intersection(
                 plane->second=edge_preview_offset({},plane->second,-1.);
             planes.push_back(*plane);
         } else {
-            for(const auto& cylinder:edge_preview_terminal_cylinders(mesh,face,terminal.node))
-                if(std::abs(edge_preview_dot(cylinder.axis,circle.axis))>1.-1.e-10)
-                    cylinders.push_back(cylinder);
+            // A cylinder intersected by a rotary groove need not have a
+            // circular boundary at this node. Its authored surface remains
+            // authoritative even when that trim curve is a spline.
+            const auto surface=edge_preview_surface(mesh,face);
+            if(surface&&surface->kind==zima::kernel::SurfaceGeometry::Kind::Cylinder)
+                cylinders.push_back({surface->origin,surface->axis,{},{},surface->radius});
+            else for(const auto& cylinder:edge_preview_terminal_cylinders(mesh,face,terminal.node))
+                cylinders.push_back(cylinder);
         }
     if(planes.empty()&&cylinders.empty())return {};
     std::vector<zima::kernel::Vec3> result;
@@ -1099,6 +1147,38 @@ std::vector<zima::kernel::Vec3> edge_preview_circular_terminal_intersection(
             if(std::abs(retained)<=1.e-10)continue;
             const double sign=retained>0.?1.:-1.;
             if(sign*side(edge_preview_rotate(point,circle,parameter))>=-1.e-8)continue;
+            if(std::abs(edge_preview_dot(cylinder.axis,circle.axis))<=1.-1.e-10) {
+                // An oblique circle/cylinder intersection is a quartic in
+                // tan(angle/2). Solve the exact equation, independently of
+                // display samples, on successive nonsingular half-turn charts.
+                std::optional<double> intersection;
+                const double end=terminal.extent/circle.radius;
+                for(double first=parameter;first<end&&!intersection;) {
+                    const double last=std::min(end,first+std::numbers::pi);
+                    const double middle=.5*(first+last);
+                    const auto u=perpendicular(edge_preview_offset(
+                        edge_preview_offset({},radial,std::cos(middle)),tangent,std::sin(middle)));
+                    const auto v=perpendicular(edge_preview_offset(
+                        edge_preview_offset({},radial,-std::sin(middle)),tangent,std::cos(middle)));
+                    const long double A=edge_preview_dot(u,u),B=2.*edge_preview_dot(u,v),
+                        C=edge_preview_dot(v,v),D=2.*edge_preview_dot(delta,u),
+                        E=2.*edge_preview_dot(delta,v),F=edge_preview_dot(delta,delta)-
+                            cylinder.radius*cylinder.radius;
+                    const auto bound=std::tan(.25*(last-first));
+                    for(const auto root:edge_preview_polynomial_roots(
+                            {A+D+F,2.*(B+E),-2.*A+4.*C+2.*F,2.*(E-B),A-D+F},-bound,bound)) {
+                        const double candidate=middle+2.*std::atan(static_cast<double>(root));
+                        const auto p=edge_preview_rotate(point,circle,candidate);
+                        if(std::abs(side(p))<=1.e-8*std::max(1.,2.*cylinder.radius)) {
+                            intersection=candidate;break;
+                        }
+                    }
+                    first=last;
+                }
+                if(!intersection)return {};
+                parameter=*intersection;
+                continue;
+            }
             const double a=2.*edge_preview_dot(delta,radial);
             const double b=2.*edge_preview_dot(delta,tangent);
             const double c=edge_preview_dot(delta,delta)+edge_preview_dot(radial,radial)-

@@ -74,12 +74,11 @@ void cylindrical_angle_model() {
         p.x+=travel.x*8.;p.y+=travel.y*8.;p.z+=travel.z*8.;
         require(document::resolve_placement(p,geometry),"Free axial movement failed");
         near(dot(add(V{p.x,p.y,p.z},center,-1.),axis),21.,"Free axial movement was discarded");
-        for(int invalid=0;invalid<4;++invalid) {
+        for(int invalid=0;invalid<3;++invalid) {
             auto broken=valid;auto bad=geometry;
             if(invalid==0)bad.triangle_references.erase(bad.triangle_references.begin());
             if(invalid==1) {auto parallel=std::make_shared<kernel::SurfaceGeometry>(*zero_plane);parallel->axis=axis;bad.triangle_references[1].surface=parallel;}
             if(invalid==2)broken.references[0].offset=(reversed?1.:-1.)*(10.+13*slope)/std::hypot(1.,slope);
-            if(invalid==3)broken.references[0].use_axis=true;
             require(!document::resolve_placement(broken,bad),"Invalid angular support was accepted");
             near(broken.x,valid.x,"Lost reference moved X");near(broken.y,valid.y,"Lost reference moved Y");near(broken.z,valid.z,"Lost reference moved Z");
             near(broken.rotation_x,valid.rotation_x,"Lost reference rotated container");

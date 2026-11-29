@@ -62,7 +62,9 @@ struct ConstructionReference {
     // The second placement row can measure from a referenced point on a route.
     // Distance is stored in millimetres; Fraction is unitless.
     PlacementStationMode station_mode{PlacementStationMode::None};
-    // A planar zero-direction reference around the unique positional cylinder.
+    // A planar zero-direction reference around the unique positional cylinder
+    // or axis. On a surface it positions the origin along the circumference;
+    // on an axis it rotates the frame without changing the origin.
     // In this mode offset is an angle in degrees, not a distance. The source
     // plane's oriented normal (including flip) defines zero; positive values
     // always follow the right-hand rule about the cylinder's persisted axis.

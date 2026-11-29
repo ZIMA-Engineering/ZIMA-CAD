@@ -280,6 +280,21 @@ public:
         refresh_type();
         for(int i=0;i<2;++i)refresh_side(i);
     }
+    // A catalogue-generated cutter supplies its own section and rotation axis.
+    // Reuse both ordinary side editors, with one straight side required.
+    void set_spline_tool_extents() {
+        extent_only_=true;extent_multiple_targets_=true;
+        for(auto& side:sides_)while(side.mode->count()>3)side.mode->removeItem(side.mode->count()-1);
+        const auto available=[this] {
+            for(int i=0;i<2;++i)if(auto* model=qobject_cast<QStandardItemModel*>(sides_[i].mode->model())) {
+                const bool other_straight=sides_[1-i].mode->currentIndex()==1;
+                model->item(0)->setEnabled(other_straight);model->item(2)->setEnabled(other_straight&&!symmetric_);
+            }
+        };
+        for(auto& side:sides_)connect(side.mode,&QComboBox::currentIndexChanged,this,available);
+        connect(symmetric_control_,&QCheckBox::toggled,this,available);
+        refresh_type();for(int i=0;i<2;++i)refresh_side(i);available();
+    }
     [[nodiscard]] document::FeatureParameters parameters() const {
         auto value=initial_;value.type=selected_type();
         value.projection=projection_->parameters();

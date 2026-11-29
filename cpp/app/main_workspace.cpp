@@ -5193,7 +5193,15 @@ int verify_history_recovery_ui(QApplication& application, const std::filesystem:
     auto* source_ok = source_dialog->buttons()->button(QDialogButtonBox::Ok);
     if (!verify(source_ok && source_ok->isEnabled(),
             "Oversize Fillet radius disabled OK")) return 1;
+    const auto valid_revision=window.execute_console_command("documents").data.at(0).at("revision");
     source_ok->click(); flush();
+    if (!verify(source_dialog && source_dialog->isVisible() && !failed_row(row(first.id)) &&
+                window.execute_console_command("documents").data.at(0).at("revision")==valid_revision,
+            "First failed Fillet OK published its pending definition")) return 1;
+    const auto failed_calculations=zima::kernel::body_calculation_count.load();
+    source_ok->click(); flush();
+    if (!verify(zima::kernel::body_calculation_count.load()==failed_calculations,
+            "Second unchanged failed Fillet OK recalculated geometry")) return 1;
     if (!verify((!source_dialog || !source_dialog->isVisible()) &&
                 failed_row(row(first.id)),
             "Fillet OK did not retain the failed source definition")) return 1;
@@ -9005,6 +9013,7 @@ using zima::test::check_coupled_equations;
 #include "sketch_angle_sector_ui_verification.inc"
 #include "sketch_external_midpoint_ui_verification.inc"
 #include "sketch_parallel_inference_ui_verification.inc"
+#include "sketch_symmetry_inference_ui_verification.inc"
 #include "sketch_circle_endpoint_ui_verification.inc"
 
 int verify_assembly_refresh_view(QApplication& application,const std::filesystem::path& directory) {
@@ -12553,6 +12562,7 @@ int verify_startup_contract(
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_SURFACE_TRIM_ONLY")) return zima::app::verify_surface_trim_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_PROJECTION_ONLY")) return zima::app::verify_projection_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_MECH_KEYWAY_WORKSPACE")) return zima::app::verify_mech_keyway_workspace_ui(application,window,test_directory);
+    if (qEnvironmentVariableIsSet("ZIMA_VERIFY_MECH_SPLINE_WORKSPACE")) return zima::app::verify_mech_spline_workspace_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_MECH_GROOVE_WORKSPACE")) return zima::app::verify_mech_groove_workspace_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_MODES")) return zima::app::verify_assembly_modes_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_WRAPPING_ONLY")) return zima::app::verify_wrapping_ui(application,window,test_directory);
@@ -12863,6 +12873,8 @@ int verify_startup_contract(
         return verify_sketch_external_midpoint_ui(application,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_PARALLEL_INFERENCE_ONLY"))
         return verify_sketch_parallel_inference_ui(application,test_directory);
+    if (qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_SYMMETRY_INFERENCE_ONLY"))
+        return verify_sketch_symmetry_inference_ui(application,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_MIRROR_ONLY"))
         return verify_sketch_mirror_ui(application,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_OFFSET_ONLY"))

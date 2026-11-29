@@ -19,6 +19,7 @@
 #include <zima/workspace/sheet_profile_operations.hpp>
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include <zima/workspace/mech_groove_operations.hpp>
+#include <zima/workspace/mech_spline_operations.hpp>
 #include <zima/workspace/history_policy.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/document/feature_material_wire.hpp>
@@ -1104,8 +1105,11 @@ calculate_part_reference_state(
         const bool has_mech_grooves=std::ranges::any_of(document.history,[](const auto& feature){
             return feature.feature_kind==document::FeatureKind::MechGroove&&!feature.suppressed;
         });
+        const bool has_mech_splines=std::ranges::any_of(document.history,[](const auto& feature){
+            return feature.feature_kind==document::FeatureKind::MechSpline&&!feature.suppressed;
+        });
         document::HistoryReferenceViews state_views;
-        if(!reuse_reference_resolution||has_sheet_profiles||has_mech_keyways||has_mech_grooves) {
+        if(!reuse_reference_resolution||has_sheet_profiles||has_mech_keyways||has_mech_grooves||has_mech_splines) {
             auto reference_geometry=construction_resolution_geometry(document,calculated);
             state_views=calculated.empty()?document::HistoryReferenceViews{}:
                 document::solid_state_reference_views(document,calculated.back(),reference_geometry);
@@ -1189,6 +1193,8 @@ calculate_part_reference_state(
             document,construction_resolution_geometry(document,calculated),state_views);
         const bool mech_keyways_changed=has_mech_keyways&&refresh_mech_keyways(
             document,construction_resolution_geometry(document,calculated),state_views);
+        const bool mech_splines_changed=has_mech_splines&&refresh_mech_splines(
+            document,construction_resolution_geometry(document,calculated),state_views);
         phase("profile targets");
         const bool opening_targets_changed=refresh_opening_end_targets(document,calculated);
         phase("opening targets");
@@ -1207,7 +1213,7 @@ calculate_part_reference_state(
                 group_solid_state_cached_operations(document,&calculated),
                 calculated.size());
         };
-        if (!external_references_changed && !drill_points_changed && !profile_targets_changed && !opening_targets_changed && !sheet_profiles_changed && !mech_keyways_changed &&
+        if (!external_references_changed && !drill_points_changed && !profile_targets_changed && !opening_targets_changed && !sheet_profiles_changed && !mech_keyways_changed && !mech_splines_changed &&
             attached_flat_profiles()==flat_profiles_before && sketch_frames()==sketch_frames_before &&
             document.history == history_before &&
             document.constructions == constructions_before &&
@@ -1250,9 +1256,9 @@ calculate_part_reference_state(
                 }
                 if(body!=original)document.body_history.update_body(std::move(body));
             }
-            if(has_mech_keyways){
+            if(has_mech_keyways||has_mech_splines){
                 if(!calculated.empty())for(const auto& feature:document.history) {
-                    if(feature.feature_kind!=document::FeatureKind::MechKeyway)continue;
+                    if(!document::is_mechanics_compound(feature.feature_kind))continue;
                     auto& errors=calculated.back().calculation_errors;
                     errors.erase(feature.id);
                     const auto* body=document.body_owner_for_object(feature.id);
@@ -1262,7 +1268,7 @@ calculate_part_reference_state(
                     if(const auto error=document.reference_errors.find(feature.id);error!=document.reference_errors.end())
                         errors[feature.id]=error->second;
                 }
-                bind_mech_keyway_annotations(kernel,document,calculated);bind_mech_keyway_roughness(document,calculated);
+                if(has_mech_keyways){bind_mech_keyway_annotations(kernel,document,calculated);bind_mech_keyway_roughness(document,calculated);}
             }
             validate_part_calculation(document,calculated,policy);
             return calculated;
@@ -1841,7 +1847,7 @@ bool materialize_part_history_input_boundary(Workspace& workspace,
             const auto* feature=document.find_container(candidate.id);
             if(feature&&feature->feature_kind!=document::FeatureKind::Sketch&&
                feature->feature_kind!=document::FeatureKind::SheetProfile&&
-               feature->feature_kind!=document::FeatureKind::MechKeyway) {
+               !document::is_mechanics_compound(feature->feature_kind)) {
                 preceding_owner=feature->id;
                 break;
             }
@@ -1853,7 +1859,7 @@ bool materialize_part_history_input_boundary(Workspace& workspace,
             const auto& feature=document.history[index-1];
             if(feature.feature_kind!=document::FeatureKind::Sketch&&
                feature.feature_kind!=document::FeatureKind::SheetProfile&&
-               feature.feature_kind!=document::FeatureKind::MechKeyway) {
+               !document::is_mechanics_compound(feature.feature_kind)) {
                 preceding_owner=feature.id;
                 break;
             }

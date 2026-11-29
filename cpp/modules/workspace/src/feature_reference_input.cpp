@@ -60,6 +60,7 @@ document::HistoryContainer assign_feature_reference(document::HistoryContainer v
         source.orientation_drives_rotation=source.orientation_role!="none";
     }
     source.measured_offset=document::measure_placement_reference_value(source,baseline.references,geometry,origin);
+    if(!source.measured_offset)source.measured_offset=document::measure_placement_frame_angle(source,baseline.references,geometry,value.placement);
     const auto assigned=document::assign_placement_reference({position,orientation,empty_locks},true,index,std::move(source),
         derive_orientation && !(point_feature && index < 3));
     using Error=document::PlacementReferenceError;

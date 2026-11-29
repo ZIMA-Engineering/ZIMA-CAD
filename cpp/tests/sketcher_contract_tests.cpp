@@ -3354,10 +3354,16 @@ int main() {
                     symmetric_second)->y - 10.0) < 1.0e-8 &&
                     symmetric_dimensioned.viewer_mesh().dimensions.size() == 1 &&
                     symmetric_dimensioned.viewer_mesh().dimensions.front().label_prefix ==
-                        "⌀" &&
+                        "" &&
                     symmetric_dimensioned.viewer_mesh().dimensions.front()
                         .participant_semantic_keys.size() == 3,
-                "Symmetric dimension did not use its full diameter value");
+                "Symmetric dimension did not use its full width without a diameter prefix");
+        symmetric_dimensioned.dimensions.front().prefix = "⌀";
+        const auto authored_symmetric = zima::sketcher::Sketch::from_serialized(
+            symmetric_dimensioned.serialized());
+        require(authored_symmetric.viewer_mesh().dimensions.front().label_prefix == "⌀" &&
+                    authored_symmetric.viewer_mesh().dimensions.front().value == 20.0,
+                "Symmetric dimension lost its authored prefix or doubled its width");
         auto construction_symmetric = zima::sketcher::Sketch::create_default();
         const auto construction_axis = construction_symmetric.add_segment(
             2.0, 0.0, 2.0, 10.0, 1.0e-6, true);

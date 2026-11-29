@@ -3802,9 +3802,10 @@ const ConstructionReference* placement_angle_cylinder_source(
     const ConstructionReference* cylinder{};
     for (const auto& item:references) {
         const auto& ref=item.get();
-        if (ref.orientation_only || ref.use_axis || ref.use_angle) continue;
+        if (ref.orientation_only || ref.use_angle) continue;
         const auto* candidate=placement_surface(ref,geometry);
-        if (!candidate || !placement_surface_has_axis(*candidate)) continue;
+        const bool axis=std::ranges::any_of(geometry.axes,[&](const auto& a){return placement_reference_matches(a.reference,ref);});
+        if ((!candidate || !placement_surface_has_axis(*candidate)) && !axis) continue;
         if (cylinder) return {}; // No implicit choice between different axes.
         cylinder=&ref;
     }
@@ -3823,10 +3824,14 @@ std::optional<CylindricalAngleFrame> placement_angle_frame(
     const auto* cylinder=placement_angle_cylinder_source(references,geometry);
     if (!cylinder || !std::isfinite(cylinder->offset)) return {};
     const auto* surface=placement_surface(*cylinder,geometry);
-    const double slope=surface->kind==kernel::SurfaceGeometry::Kind::Cone?std::tan(surface->semi_angle):0.;
-    const double radius=surface->radius+(surface->reversed?-cylinder->offset:cylinder->offset)*std::hypot(1.,slope);
-    if (!std::isfinite(slope)||!std::isfinite(radius)||(slope==0.&&!(radius>1e-9))) return {};
-    const auto axis=placement_vec_normalized(surface->axis);
+    const bool on_axis=cylinder->use_axis || !surface;
+    const auto source_axis=on_axis?placement_reference_axis(*cylinder,geometry):std::optional<PlacementReferenceAxis>{};
+    if(on_axis && (!source_axis || cylinder->offset!=0.))return {};
+    const double slope=!on_axis&&surface->kind==kernel::SurfaceGeometry::Kind::Cone?std::tan(surface->semi_angle):0.;
+    const double radius=on_axis?0.:surface->radius+(surface->reversed?-cylinder->offset:cylinder->offset)*std::hypot(1.,slope);
+    if (!std::isfinite(slope)||!std::isfinite(radius)||(!on_axis&&slope==0.&&!(radius>1e-9))) return {};
+    const auto axis=placement_vec_normalized(on_axis?source_axis->direction:surface->axis);
+    if(placement_vec_is_zero(axis))return {};
     auto normal=placement_vec_scale(plane->normal,angle.flip?-1.:1.);
     auto zero=placement_vec_sub(normal,placement_vec_scale(axis,placement_vec_dot(normal,axis)));
     if (std::hypot(zero.x,zero.y,zero.z)<=1e-9) return {};
@@ -3835,7 +3840,7 @@ std::optional<CylindricalAngleFrame> placement_angle_frame(
     const double radians=std::remainder(angle.offset,360.)*std::numbers::pi/180.;
     const auto radial=placement_vec_add(placement_vec_scale(zero,std::cos(radians)),
         placement_vec_scale(tangent,std::sin(radians)));
-    return CylindricalAngleFrame{surface->origin,axis,zero,radial,radius,cylinder,slope};
+    return CylindricalAngleFrame{on_axis?source_axis->point:surface->origin,axis,zero,radial,radius,cylinder,slope,on_axis};
 }
 
 // Solves the origin from an arbitrary set of point/axis/plane position
@@ -4157,12 +4162,44 @@ void placement_assign_orientation_direction(
 struct PlacementDirections {
     std::optional<zima::kernel::Vec3> front, top;
     bool valid{true};
+    bool axis_angle{};
 };
+
+std::optional<PlacementDirections> placement_axis_angle_directions(
+        const std::vector<ConstructionReference>& references,
+        const kernel::ViewerReferenceGeometry& geometry) {
+    std::vector<std::reference_wrapper<const ConstructionReference>> positional;
+    for(const auto& ref:references)if(!ref.orientation_only)positional.push_back(ref);
+    for(const auto& ref:references)if(ref.use_angle) {
+        const auto frame=placement_angle_frame(ref,positional,geometry);
+        if(!frame || !frame->on_axis)continue;
+        // Reuse the source axis's authored FRONT/TOP role, including its side.
+        // The angle replaces the other direction; corrections remain composed
+        // once by the ordinary frame resolver after this base is established.
+        auto driver=*frame->cylinder;
+        for(const auto& candidate:references)
+            if(candidate.orientation_drives_rotation && placement_reference_matches(candidate,driver)) {
+                driver=candidate;break;
+            }
+        if(driver.orientation_role=="none" || driver.orientation_role==placement_position_only_role)
+            driver.orientation_role="front";
+        PlacementDirections result;result.axis_angle=true;
+        placement_assign_orientation_direction(driver,frame->axis,result.front,result.top);
+        // Stored angles are normal-relative, displayed angles plane-relative.
+        // At displayed zero the secondary direction is the plane's normal.
+        const auto direction=placement_vec_cross(frame->radial,frame->axis);
+        if(result.front)result.top=direction;
+        else result.front=direction;
+        return result;
+    }
+    return {};
+}
 
 PlacementDirections placement_resolve_directions(
         const std::vector<ConstructionReference>& references,
         const zima::kernel::ViewerReferenceGeometry& geometry,
         const zima::kernel::Vec3& origin, bool marked_only) {
+    if(const auto angular=placement_axis_angle_directions(references,geometry))return *angular;
     PlacementDirections result;
     std::vector<const ConstructionReference*> seen;
     for (const auto& reference : references) {
@@ -4331,11 +4368,46 @@ std::optional<double> measure_placement_reference_value(const ConstructionRefere
     if (!reference.use_angle) return measure_placement_reference_offset(reference,geometry,point);
     const auto frame=cylindrical_angle_frame(reference,references,geometry);
     if (!frame) return {};
+    if(frame->on_axis)return {}; // A point on an axis cannot measure frame roll.
     const auto delta=placement_vec_sub(point,frame->axis_origin);
     const auto radial=placement_vec_sub(delta,placement_vec_scale(frame->axis,placement_vec_dot(delta,frame->axis)));
     if (std::hypot(radial.x,radial.y,radial.z)<=1e-9) return {};
     return std::atan2(placement_vec_dot(radial,placement_vec_cross(frame->axis,frame->zero)),
         placement_vec_dot(radial,frame->zero))*180./std::numbers::pi;
+}
+
+std::optional<double> measure_placement_frame_angle(const ConstructionReference& reference,
+        const std::vector<ConstructionReference>& references,const kernel::ViewerReferenceGeometry& geometry,
+        const Placement& placement) {
+    const auto frame=cylindrical_angle_frame(reference,references,geometry);
+    if(!frame || !frame->on_axis)return {};
+    auto trial=placement;trial.references=references;
+    const auto found=std::ranges::find_if(trial.references,[&](const auto& ref){return placement_reference_matches(ref,reference);});
+    const auto index=static_cast<std::size_t>(found-trial.references.begin());
+    if(found==trial.references.end())trial.references.push_back(reference);
+    else *found=reference;
+    auto& angular=trial.references[index];
+    angular.offset=placement_reference_stored_value(angular,0.);
+    if(!resolve_placement(trial,geometry))return {};
+    const auto before=placement_rotation_matrix_from_euler_degrees({trial.rotation_x,trial.rotation_y,trial.rotation_z});
+    const auto after=placement_rotation_matrix_from_euler_degrees({placement.rotation_x,placement.rotation_y,placement.rotation_z});
+    // Corrections/back/quarter-turn are common on the right and cancel. The
+    // remaining relative rotation is measured about the exact source axis.
+    const auto delta=placement_rotation_matrix_multiply(after,placement_rotation_matrix_transpose(before));
+    const kernel::Vec3 skew{delta[2][1]-delta[1][2],delta[0][2]-delta[2][0],delta[1][0]-delta[0][1]};
+    const double degrees=std::atan2(placement_vec_dot(skew,frame->axis),delta[0][0]+delta[1][1]+delta[2][2]-1.)*180./std::numbers::pi;
+    return placement_reference_stored_value(reference,degrees);
+}
+
+std::optional<double> measure_placement_frame_angle(const ConstructionReference& reference,
+        const std::vector<ConstructionReference>& references,const kernel::ViewerReferenceGeometry& geometry,
+        const ConstructionObject& object) {
+    Placement p;p.x=object.origin.x;p.y=object.origin.y;p.z=object.origin.z;
+    p.rotation_x=object.rotation.x;p.rotation_y=object.rotation.y;p.rotation_z=object.rotation.z;
+    p.absolute_rotation_x=object.absolute_rotation.x;p.absolute_rotation_y=object.absolute_rotation.y;p.absolute_rotation_z=object.absolute_rotation.z;
+    p.rotation_offset_x=object.rotation_offset_x;p.rotation_offset_y=object.rotation_offset_y;p.rotation_offset_z=object.rotation_offset_z;
+    p.orientation_back=object.orientation_back;p.orientation_quarter_turns=object.orientation_quarter_turns;
+    return measure_placement_frame_angle(reference,references,geometry,p);
 }
 
 namespace {
@@ -4964,6 +5036,10 @@ bool resolve_construction(ConstructionObject& object,
                 front_direction, top_direction);
         }
     }
+    if(const auto angular=placement_axis_angle_directions(object.references,geometry)) {
+        front_direction=angular->front;top_direction=angular->top;
+        has_explicit_orientation_reference=true;
+    }
     // Only one special case auto-inherits a Plane frame with no explicit
     // FRONT/TOP references: the FIRST placement reference resolves to a
     // real planar reference (a Plane container, a built-in Origin plane, or
@@ -5497,6 +5573,7 @@ bool resolve_placement(
         {placement.x, placement.y, placement.z}, true);
     front_direction = directions.front;
     top_direction = directions.top;
+    has_orientation_reference=has_orientation_reference || directions.axis_angle;
     orientation_resolved = orientation_resolved && directions.valid;
     if (orientation_from_reference) {
         *orientation_from_reference = has_orientation_reference;
@@ -5676,7 +5753,7 @@ PointConstraintState point_constraint_state(
         // count, matching the equivalent fix in resolve_construction().
         if (reference.orientation_only) continue;
         if (reference.use_angle) {
-            if (const auto frame=cylindrical_angle_frame(reference,references,geometry))
+            if (const auto frame=cylindrical_angle_frame(reference,references,geometry);frame && !frame->on_axis)
                 rows.push_back(placement_vec_cross(frame->axis,frame->radial));
             continue;
         }
@@ -11386,11 +11463,11 @@ void PartDocument::erase_history_object(const std::string& id) {
     auto next = *this;
     std::set<std::string> removed{id};
     if(const auto* selected=next.find_container(id)) {
-        if(!selected->mech_keyway_binding.parent_id.empty())
+        if(!selected->mechanics_binding().parent_id.empty())
             throw std::invalid_argument("Decompose the MECH feature before editing its children");
-        if(selected->feature_kind==FeatureKind::MechKeyway)
+        if(is_mechanics_compound(selected->feature_kind))
             for(const auto& feature:next.history)
-                if(feature.mech_keyway_binding.parent_id==selected->id)removed.insert(feature.id);
+                if(feature.mechanics_binding().parent_id==selected->id)removed.insert(feature.id);
         if(!selected->sheet_profile_binding.parent_id.empty())
             throw std::invalid_argument(
                 "Edit or delete this generated feature through its parent Profile.");
@@ -11527,7 +11604,7 @@ std::size_t PartDocument::body_operation_count_at_history_cursor() const {
             history.end(), [](const auto& container) {
                 return container.feature_kind != FeatureKind::Sketch &&
                     container.feature_kind != FeatureKind::SheetProfile &&
-                    container.feature_kind != FeatureKind::MechKeyway;
+                    !is_mechanics_compound(container.feature_kind);
             }));
     }
     std::size_t count{};
@@ -11539,7 +11616,7 @@ std::size_t PartDocument::body_operation_count_at_history_cursor() const {
         if (container != nullptr &&
             container->feature_kind != FeatureKind::Sketch &&
             container->feature_kind != FeatureKind::SheetProfile &&
-            container->feature_kind != FeatureKind::MechKeyway) {
+            !is_mechanics_compound(container->feature_kind)) {
             ++count;
         }
     }
@@ -11791,7 +11868,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
         const auto& container = *ordered_container;
         if (container.feature_kind == FeatureKind::Sketch ||
             container.feature_kind == FeatureKind::SheetProfile ||
-            container.feature_kind == FeatureKind::MechKeyway) continue;
+            is_mechanics_compound(container.feature_kind)) continue;
         if (container.feature_kind == FeatureKind::SheetFromBody) {
             kernel::FeatureGroupRequest marker;
             marker.allow_empty = true;
@@ -11918,11 +11995,11 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                 const auto* source=find_container(source_id);
                 if(!source)throw std::runtime_error(
                     "Copy source feature is missing.");
-                if(source->feature_kind==FeatureKind::MechKeyway){
+                if(is_mechanics_compound(source->feature_kind)){
                     // The logical MECH owner contributes its existing native
                     // operands. The ordinary copy evaluator retains the exact
                     // cut and edge-treatment material phases and ancestry.
-                    for(const auto& child:history)if(child.mech_keyway_binding.parent_id==source_id&&!child.suppressed&&
+                    for(const auto& child:history)if(child.mechanics_binding().parent_id==source_id&&!child.suppressed&&
                             child.feature_kind!=FeatureKind::Sketch)
                         copy.copy_sources.push_back({{},child.id,child.combine_mode==CombineMode::Subtract?
                             kernel::BooleanOperation::Subtract:kernel::BooleanOperation::Add});
@@ -13060,7 +13137,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             const auto* container = find_container(entry.id);
             if (container->feature_kind == FeatureKind::Sketch ||
                 container->feature_kind == FeatureKind::SheetProfile ||
-                container->feature_kind == FeatureKind::MechKeyway)
+                is_mechanics_compound(container->feature_kind))
                 return std::nullopt;
             return local.at(entry.id);
         });
@@ -13702,7 +13779,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             type != "fillet" && type != "chamfer" &&
             type != "derived_copy" && type != "shell" && type != "twisted_sheet" && type != "sheet_transition" && type != "boundary_surface" && type != "surface_sewing" && type != "surface_thicken" && type != "surface_intersection" && type != "surface_trim" && type != "general_surface" && type != "unbend" && type != "bend_back" && type != "straighten" && type != "restore_shape" &&
             type != "flat" && type != "sheet_from_body" && type != "sheet_profile" && type != "bend" && type != "line_bend" && type != "holes" && type != "hole" && type != "thread" && type != "shaft_thread" &&
-            type != "drill_point" && type != "sheet_form" && type != "loft" && type != "mech_keyway" && type != "mech_groove") {
+            type != "drill_point" && type != "sheet_form" && type != "loft" && type != "mech_keyway" && type != "mech_groove" && type != "mech_spline") {
             throw std::runtime_error("Unsupported history feature type");
         }
         HistoryContainer container;
@@ -13732,6 +13809,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             : type == "sheet_profile" ? FeatureKind::SheetProfile
             : type == "mech_keyway" ? FeatureKind::MechKeyway
             : type == "mech_groove" ? FeatureKind::MechGroove
+            : type == "mech_spline" ? FeatureKind::MechSpline
             : type == "unbend" ? FeatureKind::Unbend
             : type == "straighten" ? FeatureKind::Straighten
             : type == "restore_shape" ? FeatureKind::RestoreShape
@@ -13812,6 +13890,18 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             container.mech_keyway=load_mech_keyway(source.at("mech_keyway"));
         if(container.feature_kind==FeatureKind::MechGroove)
             container.mech_groove=load_mech_groove(source.at("mech_groove"));
+        if(source.contains("mech_spline_binding")) {
+            const auto& binding=source.at("mech_spline_binding");
+            container.mech_spline_binding.parent_id=binding.at("parent_id");
+            container.mech_spline_binding.role=binding.at("role");
+            if(container.mech_spline_binding.parent_id.empty()||container.mech_spline_binding.role.empty()||
+                    !container.mech_keyway_binding.parent_id.empty())
+                throw std::runtime_error("Invalid MECH child binding");
+        }
+        if(container.feature_kind==FeatureKind::MechSpline) {
+            container.mech_spline=load_mech_spline(source.at("mech_spline"));
+            container.feature=load_feature_parameters(source.at("spline_tool"));
+        }
         if (const auto binding = source.value(
                 "sheet_profile_binding", nlohmann::json{});
                 !binding.empty()) {
@@ -13885,7 +13975,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
                container.sheet_from_body.thickness>1000000)
                 throw std::runtime_error(
                     "Invalid Sheet from Body definition");
-        } else if (container.feature_kind == FeatureKind::MechKeyway || container.feature_kind == FeatureKind::MechGroove) {
+        } else if (is_mechanics_compound(container.feature_kind) || container.feature_kind == FeatureKind::MechGroove) {
             // The typed MECH codec above owns this compound definition.
         } else if (container.feature_kind == FeatureKind::SheetProfile) {
             const auto& definition = source.at("sheet_profile");
@@ -14672,6 +14762,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     document.validate_sheet_from_body();
     document.validate_sheet_profiles();
     document.validate_mech_keyways();
+    document.validate_mech_splines();
     const auto expected_operations = document.kernel_operations(false, true);
     profile.phase("authored model");
     std::vector<zima::kernel::BodyResult> loaded_boundaries;
@@ -14840,6 +14931,7 @@ nlohmann::json PartDocument::serialized(
     validate_sheet_from_body();
     validate_sheet_profiles();
     validate_mech_keyways();
+    validate_mech_splines();
     // Recoverable model errors must not prevent saving the authored document.
     // Structural ownership is checked independently below, including failed
     // containers; only calculation-dependent validation may be skipped.
@@ -15229,6 +15321,11 @@ nlohmann::json PartDocument::serialized(
             validate_sheet_profile_width(profile);
         } else if (container.feature_kind == FeatureKind::MechKeyway) {
             validate_mech_keyway(container.mech_keyway);
+        } else if (container.feature_kind == FeatureKind::MechSpline) {
+            validate_mech_spline(container.mech_spline);
+            validate_feature_parameters(container.feature);
+            if(container.combine_mode!=CombineMode::Subtract)
+                throw std::invalid_argument("Spline must subtract material");
         } else if (container.feature_kind == FeatureKind::MechGroove) {
             validate_mech_groove(container.mech_groove);
             if(container.combine_mode!=CombineMode::Subtract)
@@ -15267,6 +15364,7 @@ nlohmann::json PartDocument::serialized(
                 : container.feature_kind == FeatureKind::SheetProfile ? "sheet_profile"
                 : container.feature_kind == FeatureKind::MechKeyway ? "mech_keyway"
                 : container.feature_kind == FeatureKind::MechGroove ? "mech_groove"
+                : container.feature_kind == FeatureKind::MechSpline ? "mech_spline"
                 : container.feature_kind == FeatureKind::Bend ? "bend"
                 : container.feature_kind == FeatureKind::LineBend ? "line_bend"
                 : container.feature_kind == FeatureKind::Unbend ? "unbend"
@@ -15385,8 +15483,14 @@ nlohmann::json PartDocument::serialized(
         if(!container.mech_keyway_binding.parent_id.empty())
             serialized["mech_keyway_binding"]={{"parent_id",container.mech_keyway_binding.parent_id},
                 {"role",container.mech_keyway_binding.role}};
+        if(!container.mech_spline_binding.parent_id.empty())
+            serialized["mech_spline_binding"]={{"parent_id",container.mech_spline_binding.parent_id},
+                {"role",container.mech_spline_binding.role}};
         if (container.feature_kind == FeatureKind::MechKeyway) {
             serialized["mech_keyway"]=serialize_mech_keyway(container.mech_keyway);
+        } else if (container.feature_kind == FeatureKind::MechSpline) {
+            serialized["mech_spline"]=serialize_mech_spline(container.mech_spline);
+            serialized["spline_tool"]=serialize_feature_parameters(container.feature);
         } else if (container.feature_kind == FeatureKind::MechGroove) {
             serialized["mech_groove"]=serialize_mech_groove(container.mech_groove);
         } else if (container.feature_kind == FeatureKind::DerivedCopy) {

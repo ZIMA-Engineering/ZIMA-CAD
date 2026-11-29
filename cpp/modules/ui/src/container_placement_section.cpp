@@ -745,8 +745,11 @@ void ContainerPlacementSection::prepare_position_orientation(
         reference.orientation_role=placement_position_only_role;
         if (branch_geometry_) {
             const auto pose=numeric_placement();
+            auto pending=references_without(index);pending.push_back(reference);
             reference.measured_offset=zima::document::measure_placement_reference_value(
                 reference,references_,branch_geometry_(),{pose.x,pose.y,pose.z});
+            if(!reference.measured_offset)reference.measured_offset=zima::document::measure_placement_frame_angle(
+                reference,pending,branch_geometry_(),pose);
         }
         return;
     }
@@ -1300,6 +1303,7 @@ void ContainerPlacementSection::refresh_reference_table() {
         type->setObjectName(QStringLiteral("placementReferenceType%1").arg(index));
         const auto* surface=populated&&surface_resolver_?surface_resolver_(references_[index]):nullptr;
         bool angle_available=false;
+        bool axis_angle=false;
         if (branch_geometry_ && !zima::document::placement_references_use_whole_origin(references_)) {
             const auto& geometry=branch_geometry_();
             const bool other_angle=std::ranges::any_of(references_,[&](const auto& ref) {
@@ -1309,8 +1313,9 @@ void ContainerPlacementSection::refresh_reference_table() {
             if (angle_available && populated) {
                 auto candidate=references_[index];
                 candidate.use_axis=false;candidate.orientation_only=false;candidate.orientation_drives_rotation=false;
-                candidate.use_angle=true;candidate.offset=0.;
-                angle_available=zima::document::cylindrical_angle_frame(candidate,references_,geometry).has_value();
+                candidate.use_angle=true;candidate.supports_offset=true;candidate.offset=0.;
+                const auto frame=zima::document::cylindrical_angle_frame(candidate,references_,geometry);
+                angle_available=frame.has_value();axis_angle=frame && frame->on_axis;
             }
         }
         if (station_mode != zima::document::PlacementStationMode::None) {
@@ -1318,19 +1323,21 @@ void ContainerPlacementSection::refresh_reference_table() {
             type->addItem(tr("Poměr délky dráhy"),true);
             type->setCurrentIndex(fraction ? 1 : 0);
         } else if (populated && references_[index].orientation_only) {
-            type->addItem(tr("Směr"));
+            type->addItem(tr("Směr"),3);
+            if(angle_available)type->addItem(tr("Úhel"),2);
         } else if(surface || (populated && references_[index].supports_offset) || angle_available || angle) {
             type->addItem(tr("Plocha"),0);
             if(surface && zima::document::placement_surface_has_axis(*surface))type->addItem(tr("Osa"),1);
             if(angle_available || angle)type->addItem(tr("Úhel"),2);
+            if(axis_angle)type->addItem(tr("Směr"),3);
             type->setCurrentIndex(type->findData(angle?2:(populated&&references_[index].use_axis?1:0)));
-            if (angle_available || angle) type->setToolTip(tr("Úhel od normály vybrané roviny kolem osy válce nebo kužele. Kladný směr určuje pravidlo pravé ruky."));
         } else if(populated && references_[index].orientation_drives_rotation) {
             type->addItem(tr("Směr"));
         }
+        if(angle_available || angle)type->setToolTip(tr("Úhel od vybrané roviny: na ploše válce nebo kužele určuje polohu po obvodu, na ose otáčí rámec bez změny polohy. Kladný směr určuje pravidlo pravé ruky."));
         type->setEnabled(type->count()>0&&!missing&&type->currentData().isValid());
         reference_table_->setCellWidget(static_cast<int>(index),2,type);
-        connect(type,&QComboBox::currentIndexChanged,this,[this,index,type](int selected) {
+        connect(type,&QComboBox::currentIndexChanged,this,[this,index,type,axis_angle](int selected) {
             if(selected<0||!type->currentData().isValid())return;
             if(index>=references_.size())references_.resize(index+1);
             auto& ref=references_[index];
@@ -1366,7 +1373,10 @@ void ContainerPlacementSection::refresh_reference_table() {
             ref.supports_offset=!ref.use_axis;
             if (ref.use_angle!=was_angle) {
                 if (ref.use_angle) {
-                    if (position_orientation_driver(ref)) preserve_resolved_orientation_as_absolute();
+                    // On an axis the Angle replaces only the secondary frame
+                    // direction. Keep the authored correction/back/quarter
+                    // turn while measuring the current roll in that same frame.
+                    if (!axis_angle && position_orientation_driver(ref)) preserve_resolved_orientation_as_absolute();
                     ref.orientation_drives_rotation=false;ref.orientation_only=false;ref.orientation_role="position_only";
                     for (std::size_t slot=0;slot<orientation_references_.size();++slot) {
                         auto& oriented=orientation_references_[slot];
@@ -1379,8 +1389,15 @@ void ContainerPlacementSection::refresh_reference_table() {
                 }
                 const auto pose=numeric_placement();
                 const double initial=zima::document::placement_reference_stored_value(ref,0.);
-                ref.offset=branch_geometry_ ? zima::document::measure_placement_reference_value(
-                    ref,references_,branch_geometry_(),{pose.x,pose.y,pose.z}).value_or(initial) : initial;
+                auto measured=branch_geometry_ ? zima::document::measure_placement_reference_value(
+                    ref,references_,branch_geometry_(),{pose.x,pose.y,pose.z}) : std::nullopt;
+                if(!measured && branch_geometry_)measured=zima::document::measure_placement_frame_angle(
+                    ref,combined_references(3),branch_geometry_(),pose);
+                ref.offset=measured.value_or(initial);
+            }
+            if(type->currentData().toInt()==3) {
+                ref.use_angle=false;ref.use_axis=false;ref.supports_offset=false;ref.offset=0.;
+                ref.orientation_only=true;ref.orientation_drives_rotation=true;ref.orientation_role="direction";
             }
             if(ref.use_axis)ref.offset=0;
             for(auto& oriented:orientation_references_)
