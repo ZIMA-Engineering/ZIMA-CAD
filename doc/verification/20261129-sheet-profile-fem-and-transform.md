@@ -90,6 +90,12 @@ change or test weakening was made. Logs are `selection-sketch-gates.log` and
 `equal-corner-baseline.log` with the baseline result JSON in the local evidence
 directory.
 
+Follow-up: the [corner-drag verification correction](20261129-corner-drag-verification.md)
+resolved this gap. The test was reading committed entities during private draft
+editing and expected per-gesture document Undo after Properties OK. Actual mouse
+drags, both tangent handles, draft history and the final document transaction are
+now verified separately; no modeling implementation change was required.
+
 ## Committed Windows candidate
 
 The independent Windows candidate was compiled from exact commit

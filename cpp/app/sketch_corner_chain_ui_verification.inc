@@ -102,6 +102,14 @@ int verify_sketch_corner_chain_ui(QApplication& application,const std::filesyste
             }
             QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(view,&escape);flush();
         }
+        const auto committed_before=window.execute_console_command("documents").data;
+        const auto draft_history=[&](bool redo) {
+            auto* action=window.findChild<QAction*>(redo?"redoAction":"undoAction");
+            check(action&&action->isEnabled(),"Corner draft history action is unavailable");
+            action->trigger();flush();
+            check(window.execute_console_command("documents").data==committed_before,
+                "Corner draft history changed the committed document");
+        };
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CORNER_EQUAL_DIMENSION")) {
             const auto driver=std::ranges::find_if(sketch.corner_radii,[](const auto& r){return r.dimension_visible;});
             check(driver!=sketch.corner_radii.end(),"Driving corner dimension missing");
@@ -122,6 +130,18 @@ int verify_sketch_corner_chain_ui(QApplication& application,const std::filesyste
                 check(view->candidate_dimension_value(candidate).has_value() &&
                     std::abs(*view->candidate_dimension_value(candidate)-value)<1e-7,"Inline corner edit failed");
             }
+            if(four) {
+                const auto expected=window.active_sketch_for_test()->serialized();
+                for(const double value:{2.,5.,3.}) {
+                    draft_history(false);
+                    check(std::ranges::all_of(window.active_sketch_for_test()->corner_radii,
+                        [&](const auto& corner){return std::abs(corner.radius-value)<1e-7;}),
+                        "Four-corner draft Undo lost connected equality");
+                }
+                for(int i=0;i<3;++i)draft_history(true);
+                check(window.active_sketch_for_test()->serialized()==expected,
+                    "Four-corner draft Redo lost Sketch identities");
+            }
             window.findChild<QAction*>("finishSketchAction")->trigger();flush();
             for(auto* dialog:window.findChildren<QDialog*>())if(dialog->isVisible())if(auto* buttons=dialog->findChild<QDialogButtonBox*>())if(auto* ok=buttons->button(QDialogButtonBox::Ok)){ok->click();flush();break;}
             check(window.execute_console_command("save").ok,"Equal corner Save failed");
@@ -133,17 +153,9 @@ int verify_sketch_corner_chain_ui(QApplication& application,const std::filesyste
                 (four?std::ranges::count_if(after.sketches.front().constraints,[](const auto& c){return !c.suppressed&&c.kind==sketcher::ConstraintKind::EqualRadius;})==3:
                     after.sketches.front().constraints==sketch.constraints),"Equal radius edit changed source geometry or constraints");
             check(window.execute_console_command("undo").ok && window.execute_console_command("save").ok,"Equal corner Undo failed");
-            if(four) {
-                check(std::ranges::all_of(document::PartDocument::load(path).sketches.front().corner_radii,
-                    [](const auto& corner){return std::abs(corner.radius-2)<1e-7;}),"Four-corner Undo did not restore the preceding radius for every member");
-                for(const double value:{5.,3.}) {
-                    check(window.execute_console_command("undo").ok&&window.execute_console_command("save").ok,"Four-corner successive Undo failed");
-                    check(std::ranges::all_of(document::PartDocument::load(path).sketches.front().corner_radii,
-                        [&](const auto& corner){return std::abs(corner.radius-value)<1e-7;}),"Four-corner Undo lost connected equality");
-                }
-            } else check(document::PartDocument::load(path).sketches.front().corner_radii==sketch.corner_radii,"Equal corner Undo did not restore both radii");
-            for(int i=0;i<(four?3:1);++i)
-                check(window.execute_console_command("redo").ok && window.execute_console_command("save").ok,"Equal corner Redo failed");
+            check(document::PartDocument::load(path).sketches.front().serialized()==sketch.serialized(),
+                "One document Undo did not restore the complete pre-Properties Sketch");
+            check(window.execute_console_command("redo").ok && window.execute_console_command("save").ok,"Equal corner Redo failed");
             check(document::PartDocument::load(path).sketches.front().serialized()==after.sketches.front().serialized(),"Equal corner Redo did not restore edited sketch");
             std::cout<<"Equal corner inline dimension, native save/reopen and Undo/Redo passed\n";return 0;
         }
@@ -178,19 +190,16 @@ int verify_sketch_corner_chain_ui(QApplication& application,const std::filesyste
         };
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CORNER_EQUAL_DRAG")) {
             const auto read_sketch=[&] {
-                auto data=nlohmann::json::parse(sketch.serialized());
-                for(const auto* key:{"points","segments","corner_radii","constraints","dimensions"})data[key]=nlohmann::json::array();
-                const auto entities=window.execute_console_command(QString::fromStdString("sketch.entities "+sketch.id));
-                check(entities.ok,"Equal corner query failed");
-                for(const auto& item:entities.data.at("items")) {
-                    const auto entity=window.execute_console_command(QString::fromStdString("sketch.entity.get "+sketch.id+" "+item.at("id").get<std::string>()));
-                    check(entity.ok,"Equal corner entity query failed");
-                    data.at(entity.data.at("collection").get<std::string>()).push_back(entity.data.at("entity"));
-                }
-                return sketcher::Sketch::from_serialized(data.dump());
+                // Sketch Properties owns a private draft until OK. Console
+                // entity queries intentionally read the committed document.
+                const auto* draft=window.active_sketch_for_test();
+                check(draft&&draft->id==sketch.id,"Active corner Sketch draft missing");
+                return *draft;
             };
             const auto verify_radius=[&](double value) {
                 const auto snapshot=read_sketch();const auto* current=&snapshot;
+                check(window.execute_console_command("documents").data==committed_before,
+                    "Corner mouse gesture committed before Properties OK");
                 const double actual=current->corner_radii.front().radius;
                 std::cout<<"Mouse radius requested "<<value<<" actual "<<actual<<std::endl;
                 check(std::abs(actual-value)<1e-3,"Corner mouse gesture missed its requested radius");
@@ -208,10 +217,11 @@ int verify_sketch_corner_chain_ui(QApplication& application,const std::filesyste
                         "Equal corner GUI violates the independent circle equation");
                 }
             };
-            for(std::size_t i=0;i<4;++i)for(const double value:{5.,2.}) {
+            for(std::size_t i=0;i<4;++i)for(const auto* side:{":first",":second"})for(const double value:{5.,2.}) {
+                const auto before=read_sketch().serialized();
                 const auto& corner=sketch.corner_radii[i];
                 const auto point=std::ranges::find_if(view->mesh().points,[&](const auto& p){
-                    return p.reference.owner_id==sketch.id&&p.reference.semantic_key=="corner_radius_handle:"+corner.id+":first";
+                    return p.reference.owner_id==sketch.id&&p.reference.semantic_key=="corner_radius_handle:"+corner.id+side;
                 });
                 check(point!=view->mesh().points.end(),"Dependent corner tangent handle missing");
                 const auto xy=sketch.local_point(point->position);const auto start=screen(xy[0],xy[1]);
@@ -228,7 +238,11 @@ int verify_sketch_corner_chain_ui(QApplication& application,const std::filesyste
                 mouse(start,QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);
                 mouse(target,QEvent::MouseMove,Qt::NoButton,Qt::LeftButton);
                 mouse(target,QEvent::MouseButtonRelease,Qt::LeftButton,Qt::NoButton);flush();
-                std::cout<<"Equal corner mouse driver "<<i<<" R "<<value<<std::endl;
+                std::cout<<"Equal corner mouse driver "<<i<<side<<" R "<<value<<std::endl;
+                verify_radius(value);
+                const auto after=read_sketch().serialized();
+                draft_history(false);check(read_sketch().serialized()==before,"Corner drag draft Undo changed identities");
+                draft_history(true);check(read_sketch().serialized()==after,"Corner drag draft Redo changed identities");
                 verify_radius(value);
             }
             // Collapse through a dependent handle, then recreate through the
@@ -248,6 +262,10 @@ int verify_sketch_corner_chain_ui(QApplication& application,const std::filesyste
             mouse(screen(original->x,original->y),QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);
             mouse(screen(original->x+4,original->y+4),QEvent::MouseMove,Qt::NoButton,Qt::LeftButton);
             mouse(screen(original->x+4,original->y+4),QEvent::MouseButtonRelease,Qt::LeftButton,Qt::NoButton);flush();verify_radius(4);
+            const auto revived=read_sketch().serialized();
+            draft_history(false);verify_radius(0);
+            draft_history(true);verify_radius(4);
+            check(read_sketch().serialized()==revived,"Revival draft Redo changed identities");
             view->grabFramebuffer().save(QString::fromStdString((directory/"equal-corner-drag.png").string()));
             const auto expected=read_sketch().serialized();
             window.findChild<QAction*>("finishSketchAction")->trigger();flush();
@@ -255,7 +273,8 @@ int verify_sketch_corner_chain_ui(QApplication& application,const std::filesyste
             check(window.execute_console_command("save").ok,"Equal corner drag save failed");
             check(document::PartDocument::load(path).sketches.front().serialized()==expected,"Equal corner drag reopen changed identities");
             check(window.execute_console_command("undo").ok&&window.execute_console_command("save").ok,"Equal corner revival Undo failed");
-            check(std::ranges::all_of(document::PartDocument::load(path).sketches.front().corner_radii,[](const auto& r){return r.radius==0;}),"Undo did not restore the entire sharp equality group");
+            check(document::PartDocument::load(path).sketches.front().serialized()==sketch.serialized(),
+                "One document Undo did not restore the complete pre-Properties Sketch");
             check(window.execute_console_command("redo").ok&&window.execute_console_command("save").ok,"Equal corner revival Redo failed");
             check(document::PartDocument::load(path).sketches.front().serialized()==expected,"Redo lost equal corner identities");
             std::cout<<"Four-corner dependent mouse drags, zero, revival, equations, save/reopen and Undo/Redo passed\n";return 0;
