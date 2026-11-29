@@ -1,5 +1,17 @@
 # Native versioned distribution
 
+Signed Windows [2026112901](releases/2026112901.md#distribution-verification) was
+published at `2026-11-29T04:21:28Z` from immutable source
+`e79ca6f0414c17de1e27b32b7fb80115c113bbb8`. It adds editable Sheet Profile children,
+Bend/Sheet Revolution conversion, shaft FEM regions/supports/moments, filtered
+Groove catalogues, New Part workspace choices and stable Sketcher toolbar width.
+All 15 mandatory sheet gates, shaft/existing FEM and toolbar tests, six additional
+packaged GUI scenarios, 1,250 factory native loads and signed Windows smoke pass.
+Anonymous downloads, Ed25519 signature, safe extraction, trusted/current updater
+status and the previous release's update offer pass. [Publication evidence](verification/20261129-release-2901.json)
+records the finite coverage, pre-existing equal-corner drag failure, unsupported
+older protected-project formats and native Linux verification gap.
+
 Signed Windows [2026112803](releases/2026112803.md#distribution-verification) was
 published at `2026-11-28T14:10:18Z` from immutable source `de735241c1553f636c561187c2648cfa4ce86803`.
 It adds exact boundary preparation before converted-sheet material, correct

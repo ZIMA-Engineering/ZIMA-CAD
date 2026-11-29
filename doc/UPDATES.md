@@ -1,5 +1,17 @@
 # Application updates
 
+Signed Windows [2026112901](releases/2026112901.md#distribution-verification) was
+published at `2026-11-29T04:21:28Z` from immutable source
+`e79ca6f0414c17de1e27b32b7fb80115c113bbb8`. It adds editable Sheet Profile children,
+Bend/Sheet Revolution conversion, shaft FEM regions/supports/moments, filtered
+Groove catalogues, New Part workspace choices and stable Sketcher toolbar width.
+All 15 mandatory sheet gates, shaft/existing FEM and toolbar tests, six additional
+packaged GUI scenarios, 1,250 factory native loads and signed Windows smoke pass.
+Anonymous downloads, Ed25519 signature, safe extraction, trusted/current updater
+status and the previous release's update offer pass. [Publication evidence](verification/20261129-release-2901.json)
+records the finite coverage, pre-existing equal-corner drag failure, unsupported
+older protected-project formats and native Linux verification gap.
+
 Signed Windows [2026112701](releases/2026112701.md#distribution-verification) was
 published at `2026-11-27T18:40:47Z` from immutable source
 `8fc5e35bd673da0ddf6be4cbdcf3f51899ebf295`. It repairs saved angular hub keyways, second-OK

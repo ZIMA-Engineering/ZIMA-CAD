@@ -45,3 +45,18 @@ Local build, test logs, result JSON and Groove screenshots are under
 
 Linux was not built or tested on this Windows host. The implementation remains
 shared C++; no platform-specific modeling or dialog path was added.
+
+## Committed package verification
+
+The exact `e79ca6f0414c17de1e27b32b7fb80115c113bbb8` Windows package, build
+`2026112901`, passed the unchanged Groove GUI verifier (76.527 s), New Document
+millimetre matrix (53.187 s) and inch matrix (52.231 s). Each matrix covers all
+five languages. Timings are observations, not speedup measurements.
+
+The first isolated Groove attempt stopped at localization because the verifier
+explicitly selects `config/localization` beneath its working directory. The
+empty fixture did not contain those catalogs. The corrected setup copies the
+exact packaged catalogs and templates, creates the verifier's `build` directory,
+and explicitly selects the packaged start templates. No product assertion was
+changed. All six additional package GUI cases then passed, and SHA-256 checks
+confirmed that every original packaged source/runtime file remained unchanged.

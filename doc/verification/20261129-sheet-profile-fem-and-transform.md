@@ -67,7 +67,7 @@ The implementation remains shared with Linux; Linux execution is unverified.
 | Existing FEM GUI | Passed pressure, thermal and existing FEM workflows; 88.949 s |
 | RIP visibility GUI | Passed automatic hiding, explicit Show and Undo/Redo; 15.942 s |
 | Sheet conversion native | Passed repeated conversions in a Bend–Flat–Bend chain, edited axis and angle, stable IDs, dependent frames, cold calculation and Undo/Redo; 2.09 s on final code |
-| Sheet conversion GUI | Passed real context-menu conversion in both directions, dismissal without mutation, saved type/identities and Undo/Redo; 10.964 s |
+| Sheet conversion GUI | Passed real context-menu conversion in both directions, dismissal without mutation, saved type/identities and Undo/Redo; 12.118 s on final local code |
 | Sketcher toolbar GUI | Passed 180 synchronous/deferred tool transitions across all five languages and Light/Dark themes, stable geometry and unchanged revision; 16.694 s |
 | Shared selection | Native viewer contracts passed (0.41 s); actual feature selection (3.08 s), selection filters (18.58 s) and Sketch dimension entry (47.65 s) passed after the cycle fix |
 | Localization | Production source coverage, catalogs and all five language checks passed; 21.992 s |
@@ -90,8 +90,35 @@ change or test weakening was made. Logs are `selection-sketch-gates.log` and
 `equal-corner-baseline.log` with the baseline result JSON in the local evidence
 directory.
 
-Mandatory sheet-branch gate results are pending at the time of this working
-record. This record is not release acceptance.
+## Committed Windows candidate
+
+The independent Windows candidate was compiled from exact commit
+`e79ca6f0414c17de1e27b32b7fb80115c113bbb8`, build `2026112901`. Compilation
+initially stopped when the disk filled. Byte-preserving Windows compression
+provided space; the standard reuse path verified every staged source against
+Git before completing the remaining compilation. GUI, CLI and updater identity
+checks agree on the build ID; GUI and CLI report the exact clean source commit.
+
+All 15 mandatory sheet-branch gates passed in 1461.67 s, including the complete
+boundary/source-edit matrix (1250.55 s), native conversion (1.76 s), actual
+conversion GUI (6.02 s), branch GUI (61.06 s), and all contact/overlap variants.
+The exact candidate also passed shaft FEM native (1.46 s), existing FEM GUI
+(108.58 s), shaft FEM GUI (5.33 s), and Sketcher toolbar GUI (17.85 s). These
+individual durations are observations, not a controlled speedup comparison.
+
+Additional tests on the extracted candidate passed Profile inspection/editing
+(15.721 s), Groove (76.527 s), New Document in millimetres (53.187 s) and inches
+(52.231 s), ordinary feature selection (2.841 s), and selection filters (6.300 s).
+The isolated fixture setup and its initial missing-catalog failure are recorded
+in the Groove/New Part matrix. Every original source/runtime checksum remained
+unchanged after these checks. The local development executables now match this
+candidate; the normal `zima-cad.bat` entry point is unchanged, and the user's
+running application was not stopped.
+
+Archive, signature and public-download acceptance passed and is recorded in
+the [public release evidence](20261129-release-2901.json). Local raw evidence
+includes `candidate-sheet-gates.log` and
+`candidate-resume.log` in the evidence directory below.
 
 ## Native assets and protected project
 
