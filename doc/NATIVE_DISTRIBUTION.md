@@ -1,5 +1,20 @@
 # Native versioned distribution
 
+Signed Windows [2026112904](releases/2026112904.md#distribution-verification) was
+published at `2026-11-29T20:31:28Z` from immutable source
+`8cd33e0ded724c89f3ccf13da74e6aa7c66162eb`. It repairs Family sheet deletion,
+removes the implicit corner gap, and refines spline placement, diameter filtering,
+bounded rotary tools and rotation-axis visibility. All 15 mandatory sheet gates,
+FEM/toolbar/spline gates, 13 additional packaged GUI scenarios, 1,250 factory
+native loads and candidate/signed Windows smoke pass. Public downloads, publisher
+signature, safe archive/member verification and both current/previous native
+updater checks pass. The normal local launcher uses this build.
+[Publication evidence](verification/20261129-release-2904.json) records the finite
+coverage, storage recovery, corrected corner-screenshot fixture, separate broad
+Boolean Assembly-fixture failure and Linux verification gap. The user reported
+a spline selection-preview mismatch after publication and assigned its correction
+to the next release; see the linked repair verification.
+
 Signed Windows [2026112903](releases/2026112903.md#distribution-verification) was
 published at `2026-11-29T15:27:50Z` from immutable source
 `d51317b25840aacfd5eda74aed323d7994d58e51`. It adds straight-sided shaft/hub splines,
