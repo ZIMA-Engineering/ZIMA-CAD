@@ -1,5 +1,17 @@
 # Native versioned distribution
 
+Signed Windows [2026112905](releases/2026112905.md#distribution-verification) was
+published at `2026-11-29T23:01:35Z` from immutable source
+`9f7ab8985ca6b387b42c4d29344c87ee7a6f19ee`. It repairs spline Body history boundaries,
+clipped ordinary selection/inspection and hidden downstream rotation axes.
+All 15 mandatory sheet gates, FEM/toolbar/spline gates, 19 additional packaged
+GUI scenarios, 1,250 factory native loads and candidate/signed Windows smoke
+pass. Anonymous downloads, publisher signature, safe archive/member verification
+and both current/previous updater checks pass. The normal local launcher uses
+this build. [Publication evidence](verification/20261129-release-2905.json)
+records identity preservation, finite coverage, verified storage recovery and
+the native Linux execution gap. No native format change was required.
+
 Signed Windows [2026112904](releases/2026112904.md#distribution-verification) was
 published at `2026-11-29T20:31:28Z` from immutable source
 `8cd33e0ded724c89f3ccf13da74e6aa7c66162eb`. It repairs Family sheet deletion,

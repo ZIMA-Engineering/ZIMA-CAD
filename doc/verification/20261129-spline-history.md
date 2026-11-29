@@ -70,3 +70,11 @@ section equations and repeated parameter-edit coverage remain in the native and
 GUI suites. Localization coverage and actual UI catalogs pass in all five
 languages; this change adds no user-visible text.
 Native Linux execution has not been performed on this Windows host.
+
+## Publication acceptance
+
+The final Body physical-property/history run passed in 118.438 s. Signed Windows
+2026112905 subsequently passed the committed-source package gates and the 19-case
+packaged GUI matrix. The [release acceptance record](20261129-release-2905.json)
+contains timings, source/runtime integrity, public downloads, signature and
+current/previous updater checks. No performance speedup is claimed.
