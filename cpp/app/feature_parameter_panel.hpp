@@ -138,6 +138,9 @@ public:
         individual_centroid_axes_->setObjectName("featureIndividualCentroidAxes");
         origin_axis_->setChecked(initial_.origin_centerline);centroid_axis_->setChecked(initial_.centroid_centerline);
         individual_centroid_axes_->setChecked(initial_.individual_centroid_centerlines);
+        rotation_axis_=new QCheckBox(tr("Show rotation axis"),this);
+        rotation_axis_->setObjectName("featureRotationAxis");
+        rotation_axis_->setChecked(initial_.rotation_axis_visible);options->addWidget(rotation_axis_);
         options->addWidget(new QLabel(tr("Směr"),this));
         direction_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Scalar,this);
         direction_->setObjectName("featureDirection");direction_->setRange(-1,1);
@@ -307,6 +310,7 @@ public:
         value.symmetric=symmetric_;value.origin_centerline=origin_axis_->isChecked();
         value.centroid_centerline=centroid_axis_->isChecked();
         value.individual_centroid_centerlines=individual_centroid_axes_->isChecked();
+        value.rotation_axis_visible=rotation_axis_->isChecked();
         for(int i=0;i<2;++i)value.sides[i]=capture_side(sides_[i],sides_[i].mode->currentIndex());
         if(type_->currentIndex()==planar_surface_type_index) {
             value.result_type=document::ProfileResultType::Surface;
@@ -516,7 +520,7 @@ private:
     std::array<Side,2> sides_{};
     ui::UnitDoubleSpinBox *offset_{}, *thickness_{};
     QComboBox* thin_side_{};
-    QCheckBox *origin_axis_{}, *centroid_axis_{}, *individual_centroid_axes_{};
+    QCheckBox *origin_axis_{}, *centroid_axis_{}, *individual_centroid_axes_{}, *rotation_axis_{};
     QComboBox* result_{};
     QWidget* operations_{};
     bool symmetric_{},extent_only_{},extent_multiple_targets_{};
@@ -595,6 +599,9 @@ private:
         }
     }
     void refresh_operations() {
+        rotation_axis_->setVisible(selected_type()==document::FeatureType::Modeling&&
+            ((sides_[0].mode&&sides_[0].mode->currentIndex()==2)||
+             (!symmetric_&&sides_[1].mode&&sides_[1].mode->currentIndex()==2)));
         const bool active=(sides_[0].mode&&sides_[0].mode->currentIndex()!=0)||
             (!symmetric_&&sides_[1].mode&&sides_[1].mode->currentIndex()!=0);
         operations_->setEnabled(result_->currentIndex()!=1);

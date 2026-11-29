@@ -426,6 +426,12 @@ std::string encode_history_fingerprint(
                     u64(key.size());for(const unsigned char value:key)byte(value);
                 }
             } else if constexpr (std::is_same_v<Request, RevolutionRequest>) {
+                if(primitive.cylindrical_tool_boundary) {
+                    for(unsigned char c:std::string_view("cylindrical-tool-boundary-v1"))byte(c);
+                    const auto& bound=*primitive.cylindrical_tool_boundary;
+                    for(auto p:{bound.origin,bound.axis})for(double v:{p.x,p.y,p.z})u64(std::bit_cast<std::uint64_t>(v));
+                    u64(std::bit_cast<std::uint64_t>(bound.radius));byte(bound.keep_inside);
+                }
                 if(primitive.feature_direction_reversed)for(unsigned char c:std::string_view("reversed-feature-side"))byte(c);
                 if(primitive.end_limit) {
                     for(unsigned char c:std::string_view("revolution-exact-end-v1"))byte(c);

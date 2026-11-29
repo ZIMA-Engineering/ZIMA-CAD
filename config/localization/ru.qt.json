@@ -1,4 +1,8 @@
 {
+  "Show rotation axis": "Показать ось вращения",
+  "Trim rotary runout to support cylinder": "Обрезать вращательный выход опорным цилиндром",
+  "Invalid cylindrical tool boundary": "Недопустимая цилиндрическая граница инструмента",
+  "Cylindrical tool trimming produced no valid solid": "Обрезка инструмента цилиндром не создала допустимого тела",
   "Straight-sided spline": "Прямобочные шлицы",
   "Spline properties": "Свойства шлицев",
   "External spline (shaft)": "Наружные шлицы (вал)",
@@ -759,9 +763,8 @@
   "První konec": "Первый конец",
   "Druhý konec": "Второй конец",
   "Uzavření rohu": "Замыкание угла",
-  "Vůle rohu": "Зазор угла",
   "Zakřivený přechod k prodloužení koncového profilu. Zapněte na obou sousedních profilech; vůle ubírá polovinu hodnoty na každém konci.": "Криволинейный переход к удлинению конечного профиля. Включите для обоих соседних профилей; на каждом конце вычитается половина зазора.",
-  "Corner closure requires an angle between 0 and 180 degrees and a gap from 0 to 1 mm.": "Для замыкания угла требуется угол больше 0° и меньше 180° и зазор от 0 до 1 мм.",
+  "Corner closure requires an angle between 0 and 180 degrees.": "Для замыкания угла требуется угол больше 0° и меньше 180°.",
   "Corner closure exceeds the supported sampling limit.": "Замыкание угла превышает допустимое число точек выборки.",
   "Parametry souboru": "Параметры файла",
   "Výkresy": "Чертежи",
@@ -3678,5 +3681,6 @@
   "Spline placement references are unavailable": "Недоступны ссылки размещения шлицев",
   "Spline references must precede the spline in the active Body": "Ссылки должны предшествовать шлицам в активном теле",
   "Spline requires an editable Part Body": "Для шлицев требуется редактируемое тело детали",
-  "Spline requires calculated input material": "Для шлицев требуется рассчитанный исходный материал"
+  "Spline requires calculated input material": "Для шлицев требуется рассчитанный исходный материал",
+  "No nominal spline size matches the selected cylinder. Choose another series or Custom.": "Ни один номинальный размер шлицев не соответствует выбранному цилиндру. Выберите другую серию или вариант «Пользовательский»."
 }

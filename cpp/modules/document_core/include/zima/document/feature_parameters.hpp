@@ -85,6 +85,8 @@ struct FeatureParameters {
     bool origin_centerline{};
     bool centroid_centerline{};
     bool individual_centroid_centerlines{};
+    // Presentation only; the exact rotation axis remains a reference.
+    bool rotation_axis_visible{true};
     bool show_point{};
     bool show_text{};
     // UI Side 1 is End; Side 2 is Start. Order never changes with geometry.

@@ -19,6 +19,7 @@
 #include "drawing_detail_dialog.hpp"
 #include "primitive_properties_dialog.hpp"
 #include "mech_spline_parameter_panel.hpp"
+#include "feature_parameter_panel.hpp"
 #include "sweep_station_label.hpp"
 #include "feature_naming.hpp"
 #include "sheet_transition_dialog.hpp"
@@ -156,6 +157,18 @@ int verify_translations(QApplication& application, QWidget& parent) {
             auto* side=spline.findChild<QComboBox*>("mechSplineSide");
             check(side&&side->itemText(0)==settings.qt_translations.value("External spline (shaft)")&&
                 side->itemText(1)==settings.qt_translations.value("Internal spline (hub)"),"Spline support choices are not localized");
+            constexpr auto no_size="No nominal spline size matches the selected cylinder. Choose another series or Custom.";
+            spline.set_draft_error(no_size);
+            const auto* error=spline.findChild<QLabel*>("mechSplineDraftError");
+            check(error&&error->text()==settings.qt_translations.value(no_size)&&!error->text().isEmpty(),
+                "Spline unmatched-diameter explanation is not localized");
+            const auto* trim=spline.findChild<QCheckBox*>("mechSplineTrimRunout");
+            check(trim&&trim->text()==settings.qt_translations.value("Trim rotary runout to support cylinder"),
+                "Spline runout trim is not localized");
+            app::FeatureParameterPanel feature(&parent);
+            const auto* rotation=feature.findChild<QCheckBox*>("featureRotationAxis");
+            check(rotation&&rotation->text()==settings.qt_translations.value("Show rotation axis"),
+                "Common rotation-axis switch is not localized");
         }
         for(const auto* key:{"Obrys nelze přesunout mimo vazby nebo absolutní meze.",
                 "Tažení obrysu: změna se uloží po puštění levého tlačítka.",

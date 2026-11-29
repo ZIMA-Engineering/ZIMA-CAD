@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/document/part_document.hpp>
+#include <zima/kernel/axis_display.hpp>
 #include <algorithm>
 #include <limits>
 #include <optional>
@@ -108,11 +109,29 @@ inline void filter_surface_wires(kernel::ViewerMesh& mesh,const std::set<std::st
     // Original reference packets remain available for explicit reference entry.
 }
 
+inline void filter_feature_rotation_axes(kernel::ViewerMesh& mesh,const document::PartDocument& part) {
+    std::set<std::string> owners;
+    for(const auto& feature:part.history)
+        if(!feature.feature.rotation_axis_visible)owners.insert(feature.id);
+    if(owners.empty())return;
+    for(const auto& feature:part.history)
+        if(owners.contains(feature.mechanics_binding().parent_id))owners.insert(feature.id);
+    const auto hidden=[&](const auto& value) {
+        if(!owners.contains(value.reference.owner_id))return false;
+        std::string storage;
+        const auto key=kernel::construction_source_key(value.reference.semantic_key,storage);
+        return key=="axis:primary"||kernel::axis_endpoint_parent_key(key)=="axis:primary";
+    };
+    std::erase_if(mesh.axes,hidden);std::erase_if(mesh.points,hidden);
+    // Do not filter original_references: hidden axes are still valid supports.
+}
+
 // Conversion of a solid into its retained faces retires automatic datums of
 // that solid from ordinary display. Their persisted reference packet remains
 // available to explicit inspection and rollback editing.
 inline void filter_surface_shell_datums(kernel::ViewerMesh& mesh,const document::PartDocument& part,
         const document::BodyHistoryGraph* display_context=nullptr) {
+    filter_feature_rotation_axes(mesh,part);
     const auto& context=display_context?*display_context:part.body_history;
     std::set<std::string> retired;
     for(const auto& body:context.bodies()) {

@@ -844,7 +844,6 @@ struct BendParameters {
     // Conversion chooses the tangent from the adjacent analytical cylinders.
     // Unattached/manual ends retain the ordinary signed-extension convention.
     std::array<std::optional<bool>,2> corner_reversed{};
-    double corner_gap{0.05};
     // Present only while a conversion owns the computed allowance. Native
     // endpoint dimensions then express the user's delta from this basis.
     std::optional<std::array<double,2>> conversion_base_extensions;

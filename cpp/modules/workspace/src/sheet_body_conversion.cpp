@@ -1900,7 +1900,6 @@ bool apply_measured_bend_corner_corrections(document::PartDocument& part,
                 extensions[end]-=*correction.setback[end];
                 if(clear_meeting_extensions) {
                     feature->bend.corner[end]=true;
-                    feature->bend.corner_gap=0;
                 }
             }
         document::set_bend_profile_extensions(
@@ -1916,7 +1915,7 @@ bool resolve_bend_corner_directions(document::PartDocument& part,
     const auto defaults=document::sheet_metal_defaults(part);
     for(const auto& id:created) {
         const auto* feature=part.find_container(id);
-        if(!feature||feature->feature_kind!=document::FeatureKind::Bend||feature->bend.corner_gap!=0)continue;
+        if(!feature||feature->feature_kind!=document::FeatureKind::Bend)continue;
         const auto& sketch=*std::ranges::find(part.sketches,feature->bend.sketch_id,&sketcher::Sketch::id);
         const auto material=document::bend_material_definition(*feature,sketch,defaults);
         const auto preview=document::bend_preview(*feature,sketch,defaults);
@@ -1977,8 +1976,7 @@ bool apply_remaining_bend_corner_corrections(document::PartDocument& part,
     constexpr double probe=.25;
     for(const auto& id:created) {
         const auto* feature=part.find_container(id);
-        if(!feature||feature->feature_kind!=document::FeatureKind::Bend||
-                feature->bend.corner_gap!=0)
+        if(!feature||feature->feature_kind!=document::FeatureKind::Bend)
             continue;
         const auto sketch=std::ranges::find(part.sketches,
             feature->bend.sketch_id,&sketcher::Sketch::id);
@@ -2851,7 +2849,6 @@ static SheetBodyConversion prepare_sheet_from_body_impl(const document::PartDocu
                                 std::abs(local[0]-source_start)<=
                                     std::abs(local[0]-source_end)?0:1;
                             next.history.back().bend.corner[endpoint]=true;
-                            next.history.back().bend.corner_gap=0;
                         }
                 }
                 document::set_bend_profile_extensions(next.history.back(),
@@ -3044,7 +3041,6 @@ static SheetBodyConversion prepare_sheet_from_body_impl(const document::PartDocu
                         // Bend angle instead of sweeping overlapping end
                         // sections.
                         next.history.back().bend.corner[endpoint]=true;
-                        next.history.back().bend.corner_gap=0;
                     }
             }
             // First author the exact basic Bend reaching the source solid's
@@ -3268,7 +3264,6 @@ static SheetBodyConversion prepare_sheet_from_body_impl(const document::PartDocu
             meeting_scores[1]<meeting_scores[0]?1:0;
         next.history.back().bend.corner[
             preview_first_source==source_meeting?0:1]=true;
-        next.history.back().bend.corner_gap=0;
         document::prepare_bend_sketches(next.history.back(),placed_bend,
             document::sheet_metal_defaults(next));
         PartCalculationPolicy policy;
@@ -4041,7 +4036,6 @@ bool refresh_sheet_from_body_associations(
                 // the native output Sketch owns the user's delta/constraints.
                 next.bend.auxiliary_sketches[1]=current->bend.auxiliary_sketches[1];
                 next.bend.corner=current->bend.corner;
-                next.bend.corner_gap=current->bend.corner_gap;
             }
             std::string sketch_data=generated_sketch->serialized();
             replace_generated_identity(sketch_data,replacements);

@@ -9,7 +9,7 @@ int verify_sheet_corner_ui(QApplication& application,const std::filesystem::path
         const auto target=std::ranges::find_if(part.history.rbegin(),part.history.rend(),[](const auto& feature){return feature.feature_kind==document::FeatureKind::Bend;});
         check(target!=part.history.rend(),"Corner GUI fixture has no Sheet Profile");const auto id=target->id;
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SHEET_CORNER_RESET")) {
-            target->bend.corner={0.,0.};target->bend.corner_gap=.05;
+            target->bend.corner={0.,0.};
             kernel::OcctKernel engine;workspace::PartCalculationPolicy policy;policy.reject_errors=true;
             cache=workspace::calculate_part_with_resolved_references(engine,part,nullptr,policy);
         }
@@ -44,7 +44,8 @@ int verify_sheet_corner_ui(QApplication& application,const std::filesystem::path
             const auto settings=app::ApplicationSettings::load(locale_directory.path());app::apply_application_translations(application,settings);
             auto* localized=open();
             check(localized->findChild<QDoubleSpinBox*>("bendCornerFirst")&&localized->findChild<QDoubleSpinBox*>("bendCornerLast"),"Corner coefficient controls are missing");
-            for(const auto* text:{"Uzavření rohu","Vůle rohu","První konec","Druhý konec"}) {
+            check(!localized->findChild<QDoubleSpinBox*>("bendCornerGap"),"Removed corner gap control is still exposed");
+            for(const auto* text:{"Uzavření rohu","První konec","Druhý konec"}) {
                 const auto labels=localized->findChildren<QLabel*>();
                 check(std::ranges::any_of(labels,[&](const auto* label){return label->text()==settings.qt_translations.value(text);}),"Corner field label is untranslated");
             }
@@ -53,27 +54,27 @@ int verify_sheet_corner_ui(QApplication& application,const std::filesystem::path
         app::apply_application_translations(application,original_settings);
         auto* dialog=open();
         auto* first=dialog->findChild<QDoubleSpinBox*>("bendCornerFirst");auto* last=dialog->findChild<QDoubleSpinBox*>("bendCornerLast");auto* gap=dialog->findChild<QDoubleSpinBox*>("bendCornerGap");
-        check(first&&last&&gap&&!first->value()&&!last->value()&&!gap->isEnabled(),"Corner controls or disabled defaults are wrong");
-        last->setValue(.5);gap->setValue(.08);dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
+        check(first&&last&&!gap&&!first->value()&&!last->value(),"Corner controls or disabled defaults are wrong");
+        last->setValue(.5);dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
         check(!has_profile_dimensions(),"Sheet Profile dimensions remained after Cancel");
-        auto saved=save();check(saved.find_container(id)->bend.corner[1]==0.&&saved.find_container(id)->bend.corner_gap==.05,"Corner Cancel committed pending values");
-        dialog=open();dialog->findChild<QDoubleSpinBox*>("bendCornerLast")->setValue(.5);dialog->findChild<QDoubleSpinBox*>("bendCornerGap")->setValue(.06);
+        auto saved=save();check(saved.find_container(id)->bend.corner[1]==0.,"Corner Cancel committed pending values");
+        dialog=open();dialog->findChild<QDoubleSpinBox*>("bendCornerLast")->setValue(.5);
         dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
         check(!window.findChild<QDialog*>("bendPropertiesDialog"),"Corner OK failed");
         check(!has_profile_dimensions(),"Sheet Profile dimensions remained after OK");
-        saved=save();check(!saved.find_container(id)->bend.corner[0]&&saved.find_container(id)->bend.corner[1]==.5&&saved.find_container(id)->bend.corner_gap==.06,"Corner OK did not persist independent ends");
-        dialog=open();check(dialog->findChild<QDoubleSpinBox*>("bendCornerLast")->value()==.5&&dialog->findChild<QDoubleSpinBox*>("bendCornerGap")->value()==.06,"Reopening lost corner settings");
+        saved=save();check(!saved.find_container(id)->bend.corner[0]&&saved.find_container(id)->bend.corner[1]==.5,"Corner OK did not persist independent ends");
+        dialog=open();check(dialog->findChild<QDoubleSpinBox*>("bendCornerLast")->value()==.5,"Reopening lost corner settings");
         check(has_profile_dimensions(),"Reopening Sheet Profile did not restore editing dimensions");
-        dialog->findChild<QDoubleSpinBox*>("bendCornerFirst")->setValue(.5);dialog->findChild<QDoubleSpinBox*>("bendCornerGap")->setValue(.09);
+        dialog->findChild<QDoubleSpinBox*>("bendCornerFirst")->setValue(.5);
         check(window.grab().save(QString::fromStdString((directory/"corner-properties.png").string())),"Corner properties screenshot failed");
         dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
-        saved=save();check(!saved.find_container(id)->bend.corner[0]&&saved.find_container(id)->bend.corner_gap==.06,"Reopened corner Cancel modified the feature");
+        saved=save();check(!saved.find_container(id)->bend.corner[0],"Reopened corner Cancel modified the feature");
         check(!has_profile_dimensions(),"Reopened Sheet Profile retained dimensions after Cancel");
         std::cout<<"Corner properties verified; checking Undo/Redo"<<std::endl;
         window.findChild<QAction*>("undoAction")->trigger();flush();
         saved=save();check(!saved.find_container(id)->bend.corner[1],"Corner Undo retained the enabled end");
         window.findChild<QAction*>("redoAction")->trigger();flush();
-        saved=save();check(saved.find_container(id)->bend.corner[1]==.5&&saved.find_container(id)->bend.corner_gap==.06,"Corner Redo lost settings");
+        saved=save();check(saved.find_container(id)->bend.corner[1]==.5,"Corner Redo lost settings");
         std::cout<<"Corner Undo/Redo verified; capturing result"<<std::endl;
         app::AssemblyWorkspaceWindow result_window(QString::fromStdString(directory.string()));result_window.resize(1400,1000);result_window.show();
         const auto result_path=qEnvironmentVariable("ZIMA_VERIFY_SHEET_CORNER_RESULT",

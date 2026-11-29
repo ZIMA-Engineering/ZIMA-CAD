@@ -88,6 +88,8 @@ Contact hub_contact(const MechSplineParameters& p) {
 }
 
 void validate_mech_spline(const MechSplineParameters& p) {
+    if(p.support_diameter&&(!std::isfinite(*p.support_diameter)||*p.support_diameter<=epsilon||*p.support_diameter>1.e6))
+        throw std::invalid_argument("Spline dimensions must be positive and finite");
     if(p.teeth<3||p.teeth>100)
         throw std::invalid_argument("Spline tooth count must be between 3 and 100");
     for(const double value:{p.minor_diameter,p.major_diameter,p.tooth_width,p.cutter_radius})
@@ -102,10 +104,12 @@ void validate_mech_spline(const MechSplineParameters& p) {
 
 nlohmann::json serialize_mech_spline(const MechSplineParameters& p) {
     validate_mech_spline(p);
-    return {{"version",1},{"teeth",p.teeth},{"minor_diameter",p.minor_diameter},
+    nlohmann::json result={{"version",1},{"teeth",p.teeth},{"minor_diameter",p.minor_diameter},
         {"major_diameter",p.major_diameter},{"tooth_width",p.tooth_width},{"root_radius",p.root_radius},
         {"cutter_radius",p.cutter_radius},{"tool_offset",p.tool_offset},{"internal",p.internal},
-        {"catalogue",p.catalogue},{"row",p.row}};
+        {"catalogue",p.catalogue},{"row",p.row},{"trim_runout",p.trim_runout}};
+    if(p.support_diameter)result["support_diameter"]=*p.support_diameter;
+    return result;
 }
 MechSplineParameters load_mech_spline(const nlohmann::json& j) {
     if(j.at("version")!=1)throw std::invalid_argument("Unsupported straight-sided spline definition");
@@ -114,6 +118,10 @@ MechSplineParameters load_mech_spline(const nlohmann::json& j) {
     READ(teeth);READ(minor_diameter);READ(major_diameter);READ(tooth_width);READ(root_radius);
     READ(cutter_radius);READ(tool_offset);READ(internal);READ(catalogue);READ(row);
 #undef READ
+    // The optional bound must be explicit in a saved definition. Its absence
+    // means an unbounded authored tool; creation supplies the enabled default.
+    p.trim_runout=j.value("trim_runout",false);
+    if(j.contains("support_diameter"))p.support_diameter=j.at("support_diameter").get<double>();
     validate_mech_spline(p);return p;
 }
 

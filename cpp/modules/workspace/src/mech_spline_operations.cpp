@@ -5,6 +5,7 @@
 #include <zima/workspace/history_deletion.hpp>
 #include <zima/workspace/history_policy.hpp>
 #include <zima/workspace/part_transactions.hpp>
+#include <zima/workspace/origin_display_operations.hpp>
 #include <zima/workspace/sheet_profile_operations.hpp>
 #include <zima/document/spline_catalog.hpp>
 #include <zima/document/boundary_surface.hpp>
@@ -70,6 +71,7 @@ document::HistoryContainer create_mech_spline() {
     auto parent=document::PartDocument::create_feature_container("pending-spline-tool");
     parent.feature_kind=document::FeatureKind::MechSpline;
     parent.combine_mode=document::CombineMode::Subtract;parent.name="Straight-sided spline";
+    parent.feature.rotation_axis_visible=false;
     return parent;
 }
 
@@ -79,6 +81,7 @@ MechSplineDraft resolve_mech_spline_draft(document::HistoryContainer parent,cons
     auto placement=parent.placement;
     if(!document::resolve_placement(placement,refs))throw std::invalid_argument("Spline placement references are unavailable");
     std::optional<std::pair<V,V>> axis;
+    parent.mech_spline.support_diameter.reset();
     for(const auto& reference:placement.references) {
         if(reference.orientation_only)continue;
         const auto same=[&](const auto& r){return r.owner_id==reference.owner_id&&r.semantic_key==reference.semantic_key&&r.instance_path==reference.instance_path;};
@@ -87,6 +90,7 @@ MechSplineDraft resolve_mech_spline_draft(document::HistoryContainer parent,cons
             if(axis)throw std::invalid_argument("Select one shaft axis for the spline");
             axis={{face->surface->origin,mul(face->surface->axis,reference.flip?-1.:1.)}};
             parent.mech_spline.internal=face->surface->reversed;
+            parent.mech_spline.support_diameter=2.*face->surface->radius;
         } else if(const auto native=std::ranges::find_if(refs.axes,[&](const auto& a){return same(a.reference);});native!=refs.axes.end()) {
             if(axis)throw std::invalid_argument("Select one shaft axis for the spline");
             axis={{native->point,mul(native->direction,reference.flip?-1.:1.)}};
@@ -141,9 +145,21 @@ MechSplineDraft resolve_mech_spline_draft(document::HistoryContainer parent,cons
     return {std::move(parent),std::move(cut),std::move(pattern),std::move(section)};
 }
 
+#include "mech_spline_preview.inc"
+
 std::vector<kernel::ViewerEdge> mech_spline_preview_edges(const MechSplineDraft& draft,
         const document::PartDocument* reference_document) {
     document::PartDocument carrier;carrier.sketches.push_back(draft.section);
+    if(draft.parent.mech_spline.trim_runout)for(std::size_t side=0;side<2;++side)
+        if(draft.cut.feature.effective_side(side).operation==document::FeatureSideOperation::Revolution) {
+            auto straight=draft.cut,rotary=draft.cut;
+            straight.feature.sides[side].operation=document::FeatureSideOperation::None;
+            rotary.feature.sides[1-side].operation=document::FeatureSideOperation::None;
+            auto wire=carrier.feature_preview_edges(straight,{},reference_document);
+            auto rounded=bounded_runout_wire(draft,carrier.feature_preview_edges(rotary,{},reference_document));
+            wire.insert(wire.end(),rounded.begin(),rounded.end());
+            return pattern_mech_spline_preview_edges(draft,wire);
+        }
     return pattern_mech_spline_preview_edges(draft,
         carrier.feature_preview_edges(draft.cut,{},reference_document));
 }
@@ -237,6 +253,7 @@ bool commit_mech_spline(Workspace& live,const kernel::OcctKernel& engine,const s
     auto* state=live.open_part(id);if(!state)throw std::invalid_argument("Spline requires an editable Part Body");
     const auto& before=state->session.document();const auto* existing=before.find_container(parent.id);
     if(existing&&*existing==parent)return false;
+    if(const auto changed=commit_rotation_axis_display_only(live,id,parent))return *changed;
     const auto rollback=existing?state->session.rollback_boundary(parent.id):std::nullopt;
     const auto* input=existing?(rollback&&rollback->input_body?&*rollback->input_body:nullptr):calculated_operation_input(state->session,{});
     if(!input)throw std::invalid_argument("Spline requires calculated input material");

@@ -774,6 +774,15 @@ struct ExtrusionRequest {
     std::string open_profile_end_id;
 };
 
+// Exact coaxial bound of a rotary tool. Finite end caps are never material
+// boundaries; the kernel derives sufficient axial extent from the operand.
+struct CylindricalToolBoundary {
+    Vec3 origin;
+    Vec3 axis{0.,0.,1.};
+    double radius{};
+    bool keep_inside{true};
+};
+
 struct RevolutionRequest {
     ProfileCenterlines centerlines;
     ExtrusionRequest::ProfileLoop outer_profile{
@@ -801,6 +810,7 @@ struct RevolutionRequest {
     // This is transient calculation input; the native Feature owns the target.
     std::optional<ExtrusionLimit> end_limit;
     std::optional<OrderedUpToLimit> ordered_end_limit;
+    std::optional<CylindricalToolBoundary> cylindrical_tool_boundary;
     bool mirror_end_limit{};
     // Feature physical direction is independent of its logical Start/End parent.
     bool feature_direction_reversed{};

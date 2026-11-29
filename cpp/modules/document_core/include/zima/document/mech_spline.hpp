@@ -3,6 +3,7 @@
 #include <zima/sketcher/sketch.hpp>
 #include <nlohmann/json_fwd.hpp>
 #include <string>
+#include <optional>
 
 namespace zima::document {
 
@@ -18,6 +19,10 @@ struct MechSplineParameters {
     // Zero reaches that circle; a positive value crosses a larger shoulder.
     double tool_offset{};
     bool internal{};
+    bool trim_runout{true};
+    // Exact selected cylinder diameter, retained for regeneration and repair.
+    // Axis/Origin placement uses the corresponding nominal section diameter.
+    std::optional<double> support_diameter;
     std::string catalogue, row;
     bool operator==(const MechSplineParameters&) const = default;
 };

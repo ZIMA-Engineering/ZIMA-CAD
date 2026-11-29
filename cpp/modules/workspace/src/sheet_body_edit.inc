@@ -222,7 +222,6 @@ SheetBodyConversion prepare_edited_sheet_from_body(
                 next.bend=generated->bend;
                 next.bend.auxiliary_sketches[1]=retained->bend.auxiliary_sketches[1];
                 next.bend.corner=retained->bend.corner;
-                next.bend.corner_gap=retained->bend.corner_gap;
             } else next.flat=generated->flat;
             auto sketch=*generated_sketch;
             if(!binding.bend)retain_converted_flat_corrections(sketch,*retained_sketch);

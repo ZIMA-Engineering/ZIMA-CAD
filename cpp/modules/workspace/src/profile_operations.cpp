@@ -296,7 +296,8 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
         const auto original_profile = std::ranges::find(before.sketches, sketch_id, &sketcher::Sketch::id);
         if (original_profile != before.sketches.end() &&
             original_profile->serialized() == profile->serialized() &&
-            commit_origin_display_only(live,id,value).has_value()) return;
+            (commit_origin_display_only(live,id,value).has_value()||
+             commit_rotation_axis_display_only(live,id,value).has_value())) return;
     }
     if(feature&&value.feature.type==document::FeatureType::Projection&&
             value.feature.projection.output==document::ProjectionOutput::Surface&&

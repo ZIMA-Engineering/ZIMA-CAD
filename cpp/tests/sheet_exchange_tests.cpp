@@ -1834,7 +1834,7 @@ void contract(bool include_oblique_corners = true) {
                 std::array{0.,1.},std::array{0.,0.}}) {
             auto cornered=converted.document;
             auto* corner_bend=cornered.find_container(*bend);
-            corner_bend->bend.corner=corners;corner_bend->bend.corner_gap=.05;
+            corner_bend->bend.corner=corners;
             const auto cornered_cache=workspace::calculate_part_with_resolved_references(
                 kernel,cornered,&converted.calculated,policy);
             const auto cornered_result=cornered_cache.back().body_outputs.at(body).get();
@@ -2030,8 +2030,7 @@ void contract(bool include_oblique_corners = true) {
             const auto* feature=converted.document.find_container(id);
             if(feature->feature_kind!=document::FeatureKind::Bend)continue;
             ++bends;
-            check(feature->bend.corner==std::array{1.,1.}&&
-                    feature->bend.corner_gap==0,
+            check(feature->bend.corner==std::array{1.,1.},
                 "Converted oblique Bend did not retain zero-gap corner closure");
             const auto sketch=std::ranges::find(
                 converted.document.sketches,feature->bend.sketch_id,
@@ -4327,7 +4326,6 @@ int main(int argc,char** argv) {
                     retained->feature_kind==authored.feature_kind&&
                     retained->container_origin==authored.container_origin&&
                     current.corner==original.corner&&
-                    current.corner_gap==original.corner_gap&&
                     current.sketch_id==original.sketch_id&&
                     current.sheet_attachment==original.sheet_attachment&&
                     current.radius==original.radius&&

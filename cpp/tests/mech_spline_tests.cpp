@@ -13,10 +13,16 @@
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
+#include <Precision.hxx>
+#include <TopExp_Explorer.hxx>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <iomanip>
 #include <numbers>
 #include <stdexcept>
 
@@ -148,6 +154,24 @@ void modeling_case(bool internal,bool rotary,double root_radius,bool shoulder=fa
     auto first=result,last=fresh.back().body_boundaries.at(body).back();
     engine.ensure_body_properties(first);engine.ensure_body_properties(last);near(first.volume,last.volume,1.e-6);
     std::cout<<(internal?"hub":"shaft")<<" rotary="<<rotary<<" root="<<root_radius<<" volume="<<first.volume<<std::endl;
+    if(!internal&&rotary&&root_radius==.2&&!shoulder) {
+        workspace::Workspace live;const auto id=part.document_id;live.add_part(part,results);
+        auto& state=*live.open_part(id);const auto calls=kernel::body_calculation_count.load();
+        for(bool visible:{false,true,false}) {
+            auto edited=*state.session.document().find_container(cut.id);edited.feature.rotation_axis_visible=visible;
+            const auto revision=state.session.revision();
+            workspace::commit_profile(live,engine,id,edited,workspace::ProfileEditMode::Replace);
+            check(state.session.revision()==revision+1&&kernel::body_calculation_count.load()==calls,
+                "Ordinary rotation-axis visibility recalculated geometry or omitted its transaction");
+            check(state.session.undo()&&state.session.redo(),"Ordinary rotation-axis Undo/Redo failed");
+            check(state.session.document().find_container(cut.id)->feature.rotation_axis_visible==visible,
+                "Ordinary rotation-axis Redo lost presentation");
+        }
+        const auto display_file=std::filesystem::path("build/bend-delete-20261129/ordinary-hidden-rotation.prtz");
+        state.session.document().save(display_file,state.session.calculated_boundaries());
+        check(!document::PartDocument::load(display_file).find_container(cut.id)->feature.rotation_axis_visible,
+            "Ordinary rotation-axis visibility did not persist");
+    }
 }
 void compound_case(bool internal,bool rotary) {
     auto part=document::PartDocument::create_default();
@@ -407,7 +431,11 @@ void compound_datum_preview() {
 }
 }
 
+#include "mech_spline_runout_contract.inc"
+
 int main()try {
+    std::filesystem::create_directories("build/bend-delete-20261129");
+    if(std::getenv("ZIMA_VERIFY_SPLINE_RUNOUT_ONLY")){rotary_boundary_contract();return 0;}
     if(std::getenv("ZIMA_VERIFY_SPLINE_PREVIEW_ONLY")){compound_datum_preview();return 0;}
     if(std::getenv("ZIMA_VERIFY_SPLINE_LIFECYCLE_ONLY")){compound_lifecycle();return 0;}
     section_matrix();
@@ -416,6 +444,7 @@ int main()try {
     for(bool internal:{false,true})for(bool rotary:{false,true})compound_case(internal,rotary);
     compound_limits_and_branches();
     modeling_case(false,true,.2,true);compound_lifecycle();compound_datum_preview();
+    rotary_boundary_contract();
     std::cout<<"Straight-sided spline section equations and ordinary Feature/Pattern paths passed\n";
     return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}

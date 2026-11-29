@@ -56,6 +56,9 @@ RevolutionRequest moved(RevolutionRequest request,const gp_Trsf& transform) {
     const auto position=[&](Vec3& p){p=solid_straightening::vector(solid_straightening::point(p).Transformed(transform).XYZ());};
     const auto direction=[&](Vec3& p){p=solid_straightening::vector(gp_Vec(p.x,p.y,p.z).Transformed(transform).XYZ());};
     position(request.axis_point);direction(request.axis_direction);direction(request.profile_normal);
+    if(request.cylindrical_tool_boundary) {
+        position(request.cylindrical_tool_boundary->origin);direction(request.cylindrical_tool_boundary->axis);
+    }
     position(request.centerlines.origin);direction(request.centerlines.normal);
     if(request.end_limit) {
         position(request.end_limit->origin);direction(request.end_limit->normal);

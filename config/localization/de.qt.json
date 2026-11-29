@@ -1,4 +1,8 @@
 {
+  "Show rotation axis": "Drehachse anzeigen",
+  "Trim rotary runout to support cylinder": "Rotationsauslauf am Bezugszylinder begrenzen",
+  "Invalid cylindrical tool boundary": "Ungültige zylindrische Werkzeugbegrenzung",
+  "Cylindrical tool trimming produced no valid solid": "Zylindrische Werkzeugbegrenzung ergab keinen gültigen Volumenkörper",
   "Straight-sided spline": "Keilwellenverzahnung",
   "Spline properties": "Eigenschaften der Keilwellenverzahnung",
   "External spline (shaft)": "Außenverzahnung (Welle)",
@@ -759,9 +763,8 @@
   "První konec": "Erstes Ende",
   "Druhý konec": "Zweites Ende",
   "Uzavření rohu": "Eckenschluss",
-  "Vůle rohu": "Eckspalt",
   "Zakřivený přechod k prodloužení koncového profilu. Zapněte na obou sousedních profilech; vůle ubírá polovinu hodnoty na každém konci.": "Gekrümmter Übergang zur Verlängerung des Endprofils. An beiden benachbarten Profilen aktivieren; der Spalt zieht an jedem Ende die Hälfte seines Werts ab.",
-  "Corner closure requires an angle between 0 and 180 degrees and a gap from 0 to 1 mm.": "Der Eckenschluss erfordert einen Winkel größer als 0° und kleiner als 180° sowie einen Spalt von 0 bis 1 mm.",
+  "Corner closure requires an angle between 0 and 180 degrees.": "Der Eckenschluss erfordert einen Winkel größer als 0° und kleiner als 180°.",
   "Corner closure exceeds the supported sampling limit.": "Der Eckenschluss überschreitet die unterstützte Anzahl von Abtastpunkten.",
   "Parametry souboru": "Dateiparameter",
   "Výkresy": "Zeichnungen",
@@ -3678,5 +3681,6 @@
   "Spline placement references are unavailable": "Die Platzierungsreferenzen der Verzahnung sind nicht verfügbar",
   "Spline references must precede the spline in the active Body": "Die Referenzen müssen im aktiven Körper vor der Verzahnung liegen",
   "Spline requires an editable Part Body": "Die Verzahnung benötigt einen bearbeitbaren Bauteilkörper",
-  "Spline requires calculated input material": "Die Verzahnung benötigt berechnetes Eingangsmaterial"
+  "Spline requires calculated input material": "Die Verzahnung benötigt berechnetes Eingangsmaterial",
+  "No nominal spline size matches the selected cylinder. Choose another series or Custom.": "Keine Nenngröße der Keilwelle passt zum gewählten Zylinder. Wählen Sie eine andere Reihe oder Benutzerdefiniert."
 }

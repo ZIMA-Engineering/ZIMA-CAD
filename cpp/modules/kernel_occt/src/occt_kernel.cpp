@@ -56,6 +56,7 @@
 #include <zima/kernel/solid_straightening.hpp>
 #include <zima/kernel/solid_state_history.hpp>
 #include <zima/kernel/solid_state_ancestry.hpp>
+#include <zima/kernel/boolean_face_ancestry.hpp>
 #include <zima/kernel/surface_shell_identity.hpp>
 
 #include <BRepGProp.hxx>
@@ -4003,6 +4004,7 @@ void validate_revolution(const RevolutionRequest& request) {
 }
 
 #include "revolution_limit.inc"
+void clip_rotary_tool(PrimitiveData&,const CylindricalToolBoundary&,const std::string&,const std::string&);
 PrimitiveData make_revolution_data(
     const RevolutionRequest& original_request, const std::string& owner_id,
     const std::optional<TopoDS_Face>& exact_target=std::nullopt,double tolerance=.001,
@@ -4153,6 +4155,8 @@ PrimitiveData make_revolution_data(
             append_reference_geometry(result.profile_references,std::move(refs));
         }
     }
+    if(request.cylindrical_tool_boundary)
+        clip_rotary_tool(result,*request.cylindrical_tool_boundary,owner_id,request.profile_region_id);
     if (!request.additional_profile_regions.empty()) {
         TopoDS_Compound compound;
         BRep_Builder builder;
@@ -4249,6 +4253,8 @@ std::vector<OwnedFace> complete_boolean_faces(const TopoDS_Shape&,
 std::vector<OwnedVertex> complete_boolean_vertices(const TopoDS_Shape&,
     const std::vector<OwnedFace>&,const std::vector<OwnedEdge>&,
     const std::vector<OwnedVertex>&,const std::string&,std::string_view);
+
+#include "rotary_tool_boundary.inc"
 
 #include "solid_straightening.inc"
 Sweep3DRequest expand_profile_twist(const Sweep3DRequest& source,
@@ -7278,10 +7284,22 @@ BodyResult make_result(
         reference.continuation_group.reset();
         if(const auto index=continuation_faces.FindIndex(face);index>0)
             reference.continuation_group=continuation_groups[static_cast<std::size_t>(index-1)];
-        const std::vector<FaceReference>* merged_side_aliases{};
+        std::vector<FaceReference> requested_aliases;
         if(reference.valid()&&!face_references->reference_for(face).valid())
-            merged_side_aliases=&guide_aliases.at(
+            requested_aliases=guide_aliases.at(
                 static_cast<std::size_t>(guide_alias_faces.FindIndex(face)-1));
+        // A Boolean split keeps explicit source ancestry. Resolve a requested
+        // source against its surviving current fragments, never against the
+        // untrimmed historical face. Keep the operational fragment identities
+        // in the display and native topology unchanged.
+        if(requested_references) {
+            auto ancestor=reference;
+            while(const auto parent=boolean_face_parent(ancestor.semantic_key)) {
+                ancestor.owner_id=parent->first;ancestor.semantic_key=parent->second;
+                if(reference_requested(ancestor))requested_aliases.push_back(ancestor);
+            }
+        }
+        const auto* merged_side_aliases=requested_aliases.empty()?nullptr:&requested_aliases;
         const bool requested_face=reference.valid()&&
             (reference_requested(reference)||(merged_side_aliases&&
                 std::ranges::any_of(*merged_side_aliases,reference_requested)));
@@ -11491,10 +11509,13 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
                         boundary.calculation_errors&&
                     cached_local[local_index].source_fingerprint==
                         boundary.source_fingerprint;
+                const auto published_key=history_fingerprint(
+                    operations,boundaries.size()+1);
                 // The old last slot holds the whole document. If an edit
                 // extends history, publish the local packet at that index.
                 if(unchanged_local&&
-                   boundaries.size()+1<previous_boundaries.size()) {
+                   boundaries.size()+1<previous_boundaries.size()&&
+                   previous_boundaries[boundaries.size()].source_fingerprint==published_key) {
                     // The local evaluator may temporarily restore reference
                     // coverage needed by a later changed suffix. The final
                     // document owns that live coverage in body_boundaries;
@@ -11505,17 +11526,16 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
                     auto published=previous_boundaries[boundaries.size()];
                     published.calculation_provenance=
                         boundary.calculation_provenance;
-                    // Body-only state such as result suppression is absent
-                    // from the local branch fingerprint but belongs to the
-                    // complete history fingerprint. The geometry packet is
-                    // still reusable; its top-level definition stamp is not.
-                    published.source_fingerprint=history_fingerprint(
-                        operations,boundaries.size()+1);
                     boundaries.push_back(std::move(published));
                 } else {
+                    // Family evaluation can replace a branch's local cache
+                    // with a longer matching prefix from another variant.
+                    // That does not replace the old document-level rows:
+                    // after deletion/reordering the same index may still
+                    // contain a different owner's geometry. Publish the
+                    // accepted local row unless both fingerprints match.
                     auto published=boundary;
-                    published.source_fingerprint=history_fingerprint(
-                        operations,boundaries.size()+1);
+                    published.source_fingerprint=published_key;
                     boundaries.push_back(std::move(published));
                 }
             }
@@ -13359,7 +13379,8 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 const std::vector<OwnedFace>& faces, const std::vector<OwnedEdge>& edges,
                 const std::vector<OwnedVertex>& vertices, bool original = false,
                 bool persist = true, bool collect = false,
-                const std::vector<TopoDS_Shape>& hidden = {}, bool calculate_body_properties = true) {
+                const std::vector<TopoDS_Shape>& hidden = {}, bool calculate_body_properties = true,
+                const std::set<HistoryReferenceIdentity>* requested = nullptr) {
                 const bool retain_analysis_solid=calculate_body_properties;
                 calculate_body_properties=calculate_body_properties&&
                     (aggregate_property_demand==AggregatePropertyDemand::All||
@@ -13374,7 +13395,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                     // Later cuts and copies retain the FORM's rational patches.
                     // Their complete properties need the same exact parallel
                     // integration as the FORM itself, not a serial reintegration.
-                    has_forms,&edge_guide_reuse);
+                    has_forms,&edge_guide_reuse,false,requested);
                 if(!eager_face_measurements&&(original||collect)&&!result.kernel_faces.empty()) {
                     BodyResult source;source.kernel_shape=result.kernel_shape;source.kernel_faces=result.kernel_faces;
                     source.source_fingerprint=operation.owner_id;source.physical_properties_current=false;
@@ -13503,14 +13524,14 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 if(context.full_output_boundaries.contains(operation_index+1))
                     return complete_request(make_operation_result(shape,faces,edges,vertices,
                         original,persist,collect,hidden,
-                        calculate_body_properties));
+                        calculate_body_properties,requested_references));
                 const bool compact_this_boundary=compact_dependency_boundaries&&
                     (!final_first_boundaries||retained_final_first_boundaries.contains(
                         operation_index+1));
                 if(!compact_this_boundary||operation_index+1==operations.size())
                     return complete_request(make_operation_result(shape,faces,
                         edges,vertices,original,persist,collect,hidden,
-                        calculate_body_properties));
+                        calculate_body_properties,requested_references));
                 // Keep the current dependency edges and only the exact face,
                 // edge or point identities requested by placement settling.
                 // The live result_shape/owned_topology pair continues the

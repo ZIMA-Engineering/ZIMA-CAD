@@ -766,7 +766,7 @@ void verify(std::filesystem::path directory) {
     const double initial_k=created.at("k_factor");
     near(volume(),40*pi/2*(36-25)/2); // Annular sector: width * angle * (Ro²-Ri²)/2.
     for(const auto extension:{-5.,5.,-3.})for(const auto angle:{60.,90.,120.}) for(const double coefficient:{1.,.25,.5,.75}) {
-        run(host,"bend.set",{{"container",owner},{"first_extension_mm",extension},{"corner_first",coefficient},{"corner_last",0.},{"corner_gap_mm",.05},{"angle_degrees",angle}});
+        run(host,"bend.set",{{"container",owner},{"first_extension_mm",extension},{"corner_first",coefficient},{"corner_last",0.},{"angle_degrees",angle}});
         const auto corner_volume=volume();check(corner_volume>0,"Corner command produced an empty body");
         const auto details=run(host,"bend.get",{{"container",owner}}).data;
         check(details.at("corner_first")==coefficient&&details.at("corner_last")==0.,"Corner command lost independent ends");
@@ -1813,7 +1813,7 @@ int main(int argc,char** argv) {
                                 const bool outer=edge.reference.semantic_key.find(":outer:from:")!=std::string::npos;
                                 max_depth_error=std::max(max_depth_error,std::abs(c.depth-(outer?0:-material.thickness)));
                                 const double theta=c.length/material.neutral_radius;
-                                const double ideal=(extensions[end]-feature.bend.corner_gap*.5)*std::sin(theta)/std::sin(material.angle);
+                                const double ideal=extensions[end]*std::sin(theta)/std::sin(material.angle);
                                 const double actual=(c.along-base)*(end?1:-1);
                                 max_error=std::max(max_error,std::abs(actual-ideal));max_overrun=std::max(max_overrun,actual-ideal);++samples;
                             }

@@ -1476,16 +1476,27 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                     preview_geometry.thread_edges(resolved_preview, body, &opening_preview_axis));
             } else if (resolved_preview.feature_kind == zima::document::FeatureKind::MechSpline) {
                 try {
+                    auto* panel=dialog->mech_spline_panel();
+                    bool cylinder_support=false;
+                    for(const auto& reference:resolved_preview.placement.references)if(reference.use_axis&&!reference.orientation_only) {
+                        const auto face=std::ranges::find_if(primitive_reference_geometry_.triangle_references,[&](const auto& candidate){return
+                            candidate.owner_id==reference.owner_id&&candidate.semantic_key==reference.semantic_key&&candidate.instance_path==reference.instance_path;});
+                        if(face!=primitive_reference_geometry_.triangle_references.end()&&face->surface&&!face->surface_result&&
+                                face->surface->kind==kernel::SurfaceGeometry::Kind::Cylinder) {
+                            cylinder_support=true;
+                            panel->set_support(reference.owner_id+":"+reference.semantic_key+":"+reference.instance_path,
+                                2.*face->surface->radius,face->surface->reversed);
+                            resolved_preview.mech_spline=panel->parameters();break;
+                        }
+                    }
+                    if(!cylinder_support)panel->clear_support();
+                    panel->set_side_derived(cylinder_support);
+                    if(panel->unmatched_support())throw std::invalid_argument(
+                        "No nominal spline size matches the selected cylinder. Choose another series or Custom.");
                     const auto draft=workspace::resolve_mech_spline_draft(resolved_preview,primitive_reference_geometry_);
                     *spline_draft=draft;
                     resolved_preview=draft.parent;
                     dialog->mech_spline_panel()->update_derived(resolved_preview.mech_spline);
-                    dialog->mech_spline_panel()->set_side_derived(std::ranges::any_of(resolved_preview.placement.references,[&](const auto& reference) {
-                        return reference.use_axis&&std::ranges::any_of(primitive_reference_geometry_.triangle_references,[&](const auto& face) {
-                            return face.owner_id==reference.owner_id&&face.semantic_key==reference.semantic_key&&face.instance_path==reference.instance_path&&
-                                face.surface&&face.surface->kind==kernel::SurfaceGeometry::Kind::Cylinder;
-                        });
-                    }));
                     if(document::feature_up_to_requires_exact_preview(draft.cut.feature)) {
                         const auto* owner=workspace_.open_part(owner_id);
                         if(!owner)throw std::invalid_argument("Spline requires an editable Part Body");

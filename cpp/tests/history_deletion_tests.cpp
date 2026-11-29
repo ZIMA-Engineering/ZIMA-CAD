@@ -43,6 +43,48 @@ static bool owns_persisted_history_cache(
         return packet_owns_cache(packet_owns_cache,packet);
     });
 }
+static void verify_replaced_family_prefix() {
+    auto original=document::PartDocument::create_default();
+    document::BodyHistoryGraph graph;static_cast<void>(graph.create_body("Body"));
+    for(int index=0;index<4;++index) {
+        auto feature=test::rectangular_feature(original,{2,3,4});
+        feature.placement.x=5.*index;
+        graph.insert({document::PartHistoryKind::Feature,feature.id});
+        original.history.push_back(feature);
+    }
+    original.set_body_history(graph);original.resolve_constructions();
+    kernel::OcctKernel engine;
+    const auto before=workspace::calculate_part(engine,original);
+    auto shortened=original;const auto removed=original.history[1].id;
+    shortened.erase_history_object(removed);
+    kernel::OcctKernel fresh;
+    const auto shared=workspace::calculate_part(fresh,shortened);
+    // Family variants share a valid local prefix, while their old top-level
+    // packets still describe the previous (longer) authored history.
+    auto mixed=before;mixed.back().body_boundaries=shared.back().body_boundaries;
+    const auto result=workspace::calculate_part(engine,shortened,&mixed);
+    std::vector<kernel::BodyResult> reopened;
+    const auto loaded=document::PartDocument::from_serialized(shortened.serialized(result),&reopened);
+    require(!loaded.find_container(removed)&&reopened.size()==shared.size(),
+        "Family prefix replacement retained a removed feature");
+    for(std::size_t index=0;index<result.size();++index) {
+        require(result[index].mesh.triangle_references==shared[index].mesh.triangle_references&&
+            document::serialize_viewer_reference_geometry(result[index].mesh.original_references)==
+                document::serialize_viewer_reference_geometry(shared[index].mesh.original_references),
+            "Family prefix replacement published another history row's topology");
+    }
+    auto measured=result.back();engine.ensure_body_properties(measured);
+    require(std::abs(measured.volume-72.)<1e-8,
+        "Family prefix replacement changed the independently expected material");
+    workspace::Workspace live;const auto id=shortened.document_id;live.add_part(loaded,reopened);
+    workspace::delete_part_history(live,id,engine,shortened.history[1].id);
+    require(workspace::step_part_document_history(live,id,false)&&
+        live.open_part(id)->session.document().find_container(shortened.history[1].id),
+        "Family prefix deletion Undo lost history");
+    require(workspace::step_part_document_history(live,id,true)&&
+        !live.open_part(id)->session.document().find_container(shortened.history[1].id),
+        "Family prefix deletion Redo retained history");
+}
 static void verify_long_suffix_cacheless_regeneration() {
     auto doc=document::PartDocument::create_default();doc.history={test::rectangular_feature(doc,{20,20,10})};
     auto cut=test::rectangular_feature(doc,{2,2,15});cut.combine_mode=document::CombineMode::Subtract;doc.history.push_back(cut);
@@ -781,6 +823,8 @@ static void verify_missing_profile_chain(const kernel::OcctKernel& kernel) {
 int main() {
     try {
         kernel::OcctKernel kernel;
+        verify_replaced_family_prefix();
+        if(std::getenv("ZIMA_VERIFY_FAMILY_DELETE_PREFIX_ONLY"))return 0;
         if(std::getenv("ZIMA_VERIFY_MISSING_PROFILE_CHAIN_ONLY")) {
             verify_missing_profile_chain(kernel);
             return 0;

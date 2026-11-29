@@ -769,7 +769,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         feature_panel_=new FeatureParameterPanel(this,initial.feature);
         if(initial.feature_kind==zima::document::FeatureKind::MechSpline) {
             setObjectName("mechSplinePropertiesDialog");
-            mech_spline_panel_=new MechSplineParameterPanel(initial.mech_spline,this);
+            mech_spline_panel_=new MechSplineParameterPanel(initial.mech_spline,this,edit_mode);
             form->addRow(mech_spline_panel_);
             mech_spline_panel_->changed=[this]{notify_preview();};
             feature_panel_->set_spline_tool_extents();
@@ -3184,6 +3184,32 @@ bool PrimitivePropertiesDialog::sheet_reference_allowed(std::size_t index,const 
 }
 zima::document::ConstructionReference PrimitivePropertiesDialog::prepare_reference_candidate(
         std::size_t index,zima::document::ConstructionReference reference) const {
+    if(mech_spline_panel_&&index<3&&!entering_whole_origin()) {
+        const auto& geometry=sheet_reference_geometry_;
+        if(index==0) {
+            const auto face=std::ranges::find_if(geometry.triangle_references,[&](const auto& f){return
+                f.owner_id==reference.owner_id&&f.semantic_key==reference.semantic_key&&f.instance_path==reference.instance_path;});
+            if(face!=geometry.triangle_references.end()&&face->surface&&
+                    face->surface->kind==zima::kernel::SurfaceGeometry::Kind::Cylinder) {
+                reference.use_axis=true;reference.use_angle=false;reference.offset=0.;
+                reference.supports_offset=false;reference.orientation_only=false;
+                reference.orientation_drives_rotation=false;reference.orientation_role="position_only";
+            }
+        } else {
+            auto references=placement_->combined_references(3);
+            const bool other_angle=std::ranges::any_of(references,[&](const auto& ref){
+                return ref.use_angle && &ref!=(index<references.size()?&references[index]:nullptr);
+            });
+            if(!other_angle) {
+                auto angular=reference;angular.use_axis=false;angular.use_angle=true;
+                angular.orientation_only=false;angular.orientation_drives_rotation=false;
+                angular.orientation_role="position_only";angular.supports_offset=true;angular.offset=0.;
+                if(const auto frame=zima::document::cylindrical_angle_frame(angular,references,geometry);
+                        frame&&frame->on_axis)reference=std::move(angular);
+            }
+        }
+        return reference;
+    }
     if(mech_groove_panel_&&!entering_whole_origin()) {
         const auto& faces=sheet_reference_geometry_.triangle_references;
         const auto face=std::ranges::find_if(faces,[&](const auto& f){return f.owner_id==reference.owner_id&&

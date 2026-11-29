@@ -1,4 +1,8 @@
 {
+  "Show rotation axis": "Afficher l’axe de rotation",
+  "Trim rotary runout to support cylinder": "Limiter la sortie rotative au cylindre de référence",
+  "Invalid cylindrical tool boundary": "Limite cylindrique de l’outil incorrecte",
+  "Cylindrical tool trimming produced no valid solid": "La limitation cylindrique de l’outil n’a produit aucun solide valide",
   "Straight-sided spline": "Cannelures à flancs parallèles",
   "Spline properties": "Propriétés des cannelures",
   "External spline (shaft)": "Cannelures extérieures (arbre)",
@@ -759,9 +763,8 @@
   "První konec": "Première extrémité",
   "Druhý konec": "Seconde extrémité",
   "Uzavření rohu": "Fermeture du coin",
-  "Vůle rohu": "Jeu du coin",
   "Zakřivený přechod k prodloužení koncového profilu. Zapněte na obou sousedních profilech; vůle ubírá polovinu hodnoty na každém konci.": "Transition courbe vers le prolongement du profil final. Activer sur les deux profils adjacents ; la moitié du jeu est retirée à chaque extrémité.",
-  "Corner closure requires an angle between 0 and 180 degrees and a gap from 0 to 1 mm.": "La fermeture du coin nécessite un angle supérieur à 0° et inférieur à 180° et un jeu de 0 à 1 mm.",
+  "Corner closure requires an angle between 0 and 180 degrees.": "La fermeture du coin nécessite un angle supérieur à 0° et inférieur à 180°.",
   "Corner closure exceeds the supported sampling limit.": "La fermeture du coin dépasse le nombre de points d’échantillonnage pris en charge.",
   "Parametry souboru": "Paramètres du fichier",
   "Výkresy": "Dessins",
@@ -3678,5 +3681,6 @@
   "Spline placement references are unavailable": "Les références de placement des cannelures sont indisponibles",
   "Spline references must precede the spline in the active Body": "Les références doivent précéder les cannelures dans le corps actif",
   "Spline requires an editable Part Body": "Les cannelures nécessitent un corps de pièce modifiable",
-  "Spline requires calculated input material": "Les cannelures nécessitent une matière d’entrée calculée"
+  "Spline requires calculated input material": "Les cannelures nécessitent une matière d’entrée calculée",
+  "No nominal spline size matches the selected cylinder. Choose another series or Custom.": "Aucune taille nominale de cannelure ne correspond au cylindre sélectionné. Choisissez une autre série ou Personnalisé."
 }

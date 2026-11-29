@@ -12525,6 +12525,14 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                         request.axis_direction={-request.axis_direction.x,-request.axis_direction.y,-request.axis_direction.z};
                     }
                     auto prepared=prepare(std::move(request),side);
+                    if(const auto* parent=find_container(container.mech_spline_binding.parent_id);
+                            parent&&parent->feature_kind==FeatureKind::MechSpline&&parent->mech_spline.trim_runout) {
+                        const auto& spline=parent->mech_spline;
+                        prepared.cylindrical_tool_boundary=zima::kernel::CylindricalToolBoundary{
+                            sketch->world_point(0,0),sketch->normal(),
+                            .5*spline.support_diameter.value_or(spline.internal?spline.minor_diameter:spline.major_diameter),
+                            !spline.internal};
+                    }
                     if(settings.rotation_extent==FeatureRotationExtent::UpTo) {
                         if(settings.targets.empty())throw std::runtime_error("Select at least one Feature end reference.");
                         const auto target=resolved_extrusion_end_target(*this,container,settings.targets.front(),allow_persisted_external_target);
@@ -14017,7 +14025,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
                 p.conversion_base_extensions=b.at("conversion_base_extensions").get<std::array<double,2>>();
             if(b.contains("corner_closure")) {
                 const auto& corner=b.at("corner_closure");
-                p.corner=corner.at("ends").get<std::array<double,2>>();p.corner_gap=corner.at("gap");
+                p.corner=corner.at("ends").get<std::array<double,2>>();
                 if(corner.contains("reversed"))for(std::size_t end=0;end<2;++end)
                     if(!corner.at("reversed").at(end).is_null())
                         p.corner_reversed[end]=corner.at("reversed").at(end).get<bool>();
@@ -15554,8 +15562,8 @@ nlohmann::json PartDocument::serialized(
                 {"k_factor_override",p.k_factor_override},{"radius_follows_thickness",p.radius_follows_thickness},
                 {"auxiliary_sketches",p.auxiliary_sketches},
                 {"sheet_attachment",p.sheet_attachment}};
-            if(p.corner[0]||p.corner[1]||p.corner_gap!=.05||p.corner_reversed[0]||p.corner_reversed[1]) {
-                serialized["bend"]["corner_closure"]={{"ends",p.corner},{"gap",p.corner_gap}};
+            if(p.corner[0]||p.corner[1]||p.corner_reversed[0]||p.corner_reversed[1]) {
+                serialized["bend"]["corner_closure"]={{"ends",p.corner}};
                 if(p.corner_reversed[0]||p.corner_reversed[1]) {
                     nlohmann::json directions=nlohmann::json::array({nullptr,nullptr});
                     for(std::size_t end=0;end<2;++end)if(p.corner_reversed[end])directions[end]=*p.corner_reversed[end];

@@ -2,7 +2,7 @@ void verify_corner_direction() {
     using namespace kernel::sheet_material;
     unsigned cases{};
     for(const bool rotated:{false,true})for(const bool reversed:{false,true})
-    for(const double angle:{45.,90.,120.,135.})for(const double gap:{0.,.05}) {
+    for(const double angle:{45.,90.,120.,135.}) {
         auto part=document::PartDocument::create_default();
         auto feature=document::PartDocument::create_sketch_container();
         feature.feature_kind=document::FeatureKind::Bend;
@@ -10,7 +10,7 @@ void verify_corner_direction() {
         static_cast<void>(start.add_segment(reversed?20.:-20.,0,reversed?-20.:20.,0));
         feature.bend.sketch_id=start.id;feature.bend.radius=5;
         feature.bend.thickness=1;feature.bend.thickness_override=true;
-        feature.bend.angle_degrees=angle;feature.bend.corner={true,true};feature.bend.corner_gap=gap;
+        feature.bend.angle_degrees=angle;feature.bend.corner={true,true};
         if(rotated) {
             feature.placement.x=75;feature.placement.y=-31;feature.placement.z=22;
             feature.placement.absolute_rotation_x=31;feature.placement.absolute_rotation_y=22;
@@ -38,7 +38,7 @@ void verify_corner_direction() {
                 const auto delta=sub(point,first);
                 const double s=end?40-dot(delta,along):dot(delta,along);
                 const double h=dot(delta,inward),v=dot(delta,normal);
-                const double magnitude=ends[end]-gap*.5;
+                const double magnitude=ends[end];
                 const double curved=direction.value_or(ends[end]<0)?
                     -magnitude/5*(h-1)-magnitude/5/std::tan(radians)*v:
                     -magnitude/(5*std::sin(radians))*v;
@@ -63,5 +63,5 @@ void verify_corner_direction() {
             ++cases;
         }
     }
-    std::cout<<cases<<" Bend corner plane cases: widening/narrowing, rotations, both endpoint orders, gaps and repeated edits passed\n";
+    std::cout<<cases<<" Bend corner plane cases: widening/narrowing, rotations, both endpoint orders and repeated edits passed\n";
 }

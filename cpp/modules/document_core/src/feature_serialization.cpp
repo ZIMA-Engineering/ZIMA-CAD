@@ -168,6 +168,7 @@ nlohmann::json serialize_feature_parameters(const FeatureParameters& p) {
         {"show_point",p.show_point},{"show_text",p.show_text},
         {"sides",std::move(sides)}};
     if(p.reversed_sides)result["reversed_sides"]=true;
+    if(!p.rotation_axis_visible)result["rotation_axis_visible"]=false;
     if(p.type==FeatureType::Projection)result["projection"]=serialize_projection_parameters(p.projection);
     if(p.type==FeatureType::Wrapping)result["wrapping"]=serialize_wrapping_parameters(p.wrapping);
     return result;
@@ -189,6 +190,7 @@ FeatureParameters load_feature_parameters(const nlohmann::json& source) {
         p.thin_mode=parse(source.at("thin_mode"),thin_modes);
         p.symmetric=source.at("symmetric").get<bool>();
         p.reversed_sides=source.value("reversed_sides",false);
+        p.rotation_axis_visible=source.value("rotation_axis_visible",true);
         p.origin_centerline=source.at("origin_centerline").get<bool>();
         p.centroid_centerline=source.at("centroid_centerline").get<bool>();
         p.individual_centroid_centerlines=source.at("individual_centroid_centerlines").get<bool>();

@@ -1,4 +1,8 @@
 {
+  "Show rotation axis": "Show rotation axis",
+  "Trim rotary runout to support cylinder": "Trim rotary runout to support cylinder",
+  "Invalid cylindrical tool boundary": "Invalid cylindrical tool boundary",
+  "Cylindrical tool trimming produced no valid solid": "Cylindrical tool trimming produced no valid solid",
   "Straight-sided spline": "Straight-sided spline",
   "Spline properties": "Spline properties",
   "External spline (shaft)": "External spline (shaft)",
@@ -759,9 +763,8 @@
   "První konec": "First end",
   "Druhý konec": "Second end",
   "Uzavření rohu": "Corner closure",
-  "Vůle rohu": "Corner gap",
   "Zakřivený přechod k prodloužení koncového profilu. Zapněte na obou sousedních profilech; vůle ubírá polovinu hodnoty na každém konci.": "Curved transition to the end profile extension. Enable on both adjacent profiles; the gap subtracts half its value at each end.",
-  "Corner closure requires an angle between 0 and 180 degrees and a gap from 0 to 1 mm.": "Corner closure requires an angle between 0 and 180 degrees and a gap from 0 to 1 mm.",
+  "Corner closure requires an angle between 0 and 180 degrees.": "Corner closure requires an angle between 0 and 180 degrees.",
   "Corner closure exceeds the supported sampling limit.": "Corner closure exceeds the supported sampling limit.",
   "Parametry souboru": "File parameters",
   "Výkresy": "Drawings",
@@ -3678,5 +3681,6 @@
   "Spline placement references are unavailable": "Spline placement references are unavailable",
   "Spline references must precede the spline in the active Body": "Spline references must precede the spline in the active Body",
   "Spline requires an editable Part Body": "Spline requires an editable Part Body",
-  "Spline requires calculated input material": "Spline requires calculated input material"
+  "Spline requires calculated input material": "Spline requires calculated input material",
+  "No nominal spline size matches the selected cylinder. Choose another series or Custom.": "No nominal spline size matches the selected cylinder. Choose another series or Custom."
 }

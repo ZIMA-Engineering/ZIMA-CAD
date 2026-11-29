@@ -22,6 +22,26 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         }
     };
     try {
+        {
+            document::MechSplineParameters parameters;parameters.catalogue="light";parameters.row="6x26x30x6";
+            MechSplineParameterPanel choices(parameters,&window);
+            choices.set_support("shaft",40.,false);
+            check(choices.parameters().major_diameter==40.&&!choices.parameters().row.empty(),
+                "Spline catalogue did not follow the exact shaft diameter");
+            choices.set_support("hub",36.,true);
+            check(choices.parameters().minor_diameter==36.&&choices.parameters().internal&&!choices.parameters().row.empty(),
+                "Spline catalogue did not follow the exact hub bore");
+            choices.set_support("nonstandard",40.123,false);
+            check(choices.parameters().row.empty()&&choices.findChild<QComboBox*>("mechSplineSize")->count()==0,
+                "Spline catalogue silently selected a nonmatching cylinder size");
+            check(choices.unmatched_support(),"Nonstandard cylinder has no explicit unmatched-size state");
+            choices.clear_support();
+            check(!choices.unmatched_support()&&choices.findChild<QComboBox*>("mechSplineSize")->count()>0,
+                "Removing the cylinder retained its catalogue filter");
+            MechSplineParameterPanel existing(parameters,&window,true);
+            existing.set_support("larger-shoulder",40.,false);
+            check(existing.parameters()==parameters,"Opening spline Properties silently changed an authored size");
+        }
         workspace::Workspace live;kernel::OcctKernel engine;
         auto part=document::PartDocument::create_default();const auto id=part.document_id;
         document::BodyHistoryGraph graph;const auto body=graph.create_body("Spline shaft");part.set_body_history(std::move(graph));
@@ -54,8 +74,13 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
                 candidates.front().owner_id==shaft.id&&candidates.front().semantic_key==cylinder->semantic_key)hit=QPointF(x,y);
         }
         check(hit.has_value(),"Spline support cannot be picked");click(view,*hit);
-        auto* axis_type=dialog->findChild<QComboBox*>("placementReferenceType0");check(axis_type&&axis_type->findData(1)>=0,"Spline cylinder axis choice missing");
-        axis_type->setCurrentIndex(axis_type->findData(1));flush();
+        auto* axis_type=dialog->findChild<QComboBox*>("placementReferenceType0");
+        check(axis_type&&axis_type->currentData().toInt()==1,"Spline first cylinder did not default to its axis");
+        check(dialog->mech_spline_panel()->parameters().major_diameter==30.,"Picked cylinder diameter did not reach the spline catalogue");
+        const auto* sizes=dialog->findChild<QComboBox*>("mechSplineSize");check(sizes&&sizes->count()>0,"Matching spline sizes are missing");
+        for(int row=0;row<sizes->count();++row)
+            check(document::spline_size(dialog->mech_spline_panel()->parameters().catalogue,sizes->itemData(row).toString().toStdString()).major_diameter==30.,
+                "Spline size list contains a different shaft diameter");
         const auto select_plane=[&](const char* semantic) {
             const auto origin=native->session.document().body_history.find(body)->origin().id;
             QTreeWidgetItem* plane=nullptr;
@@ -64,10 +89,20 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
             check(plane,"Spline placement plane missing");for(auto* a=plane->parent();a;a=a->parent())a->setExpanded(true);
             tree->scrollToItem(plane);flush();click(tree->viewport(),tree->visualItemRect(plane).center());
         };
+        select_plane("origin:plane:yz");select_plane("origin:plane:xy");
+        auto placed=dialog->pending_value().placement.references;
+        check(placed.size()>=3&&placed[0].use_axis&&placed[1].use_angle&&!placed[2].use_angle&&
+            !placed[2].orientation_only,"Spline did not infer Angle then distance from the selected planes");
+        dialog->reject();flush();
+        check(window.execute_console_command("documents").data==baseline,"Spline inferred placement Cancel mutated the document");
+        create->trigger();flush();dialog=editor();click(view,*hit);
         select_plane("origin:plane:xy");select_plane("origin:plane:yz");
+        placed=dialog->pending_value().placement.references;
+        check(placed.size()>=3&&placed[0].use_axis&&!placed[1].use_angle&&!placed[1].orientation_only&&
+            placed[2].use_angle,"Spline did not infer distance then Angle from the selected planes");
         check(dialog->set_inline_parameter_value("placement:reference_offset:1",60),"Spline axial distance unavailable");flush();
-        auto* angular=dialog->findChild<QComboBox*>("placementReferenceType2");check(angular&&angular->findData(2)>=0,"Spline Angle choice unavailable");
-        angular->setCurrentIndex(angular->findData(2));flush();
+        auto* angular=dialog->findChild<QComboBox*>("placementReferenceType2");
+        check(angular&&angular->currentData().toInt()==2,"Spline plane did not default to Angle");
         if(auto* lock=dialog->findChild<QAction*>("valueLock:placement:reference_offset:2");lock&&lock->isChecked()){lock->trigger();flush();}
         check(dialog->set_inline_parameter_value("placement:reference_offset:2",37),"Spline Angle value unavailable");flush();
         auto* reverse=dialog->findChild<QComboBox*>("featureSideMode1");check(reverse&&reverse->count()==3,"Spline ordinary reverse side missing");
@@ -81,6 +116,7 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         const auto save=[&]{window.findChild<QAction*>("saveDocumentAction")->trigger();flush();check(!view->mesh().triangles.empty(),"Spline final Body disappeared from the View");return document::PartDocument::load(file);};
         auto persisted=save();const auto* parent=persisted.find_container(parent_id);
         check(parent&&parent->feature_kind==document::FeatureKind::MechSpline,"Spline parent did not persist");
+        check(parent->mech_spline.trim_runout&&!parent->feature.rotation_axis_visible,"Spline runout defaults did not persist");
         check(same_placement(parent->placement,placement),"Spline placement did not persist");
         const auto section=std::ranges::find(persisted.sketches,parent->feature.sketch_id,&sketcher::Sketch::id);
         check(section!=persisted.sketches.end(),"Spline tool section did not persist");
@@ -95,6 +131,26 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         }
         const auto row=[&]()->QTreeWidgetItem* {for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==parent_id&&(*it)->data(0,Qt::UserRole+3)=="part-container")return *it;return nullptr;};
         check(row()&&row()->childCount()>=2,"Spline children not grouped");
+        const auto rotary_axis=[&](const auto& axis){return axis.reference.owner_id==parent_id+":cut"&&axis.reference.semantic_key=="axis:primary";};
+        check(std::ranges::none_of(view->mesh().axes,rotary_axis),"Hidden runout axis is still displayed");
+        check(std::ranges::any_of(view->mesh().original_references.axes,rotary_axis),"Hiding the runout axis removed its reference");
+        calls=kernel::body_calculation_count.load();
+        window.show_tree_item_properties(row());flush();
+        auto* show_axis=editor()->findChild<QCheckBox*>("featureRotationAxis");
+        check(show_axis&&show_axis->isVisible()&&!show_axis->isChecked(),"Common rotation-axis switch missing");
+        show_axis->setChecked(true);editor()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        check(!editor()&&std::ranges::any_of(view->mesh().axes,rotary_axis),"Rotation-axis switch did not show the axis");
+        check(kernel::body_calculation_count.load()==calls,"Rotation-axis display calculated geometry");
+        window.findChild<QAction*>("undoAction")->trigger();flush();
+        check(std::ranges::none_of(view->mesh().axes,rotary_axis),"Axis display Undo failed");
+        window.findChild<QAction*>("redoAction")->trigger();flush();
+        check(std::ranges::any_of(view->mesh().axes,rotary_axis),"Axis display Redo failed");
+        window.findChild<QAction*>("undoAction")->trigger();flush();
+        window.show_tree_item_properties(row());flush();
+        auto* trim=editor()->findChild<QCheckBox*>("mechSplineTrimRunout");
+        check(trim&&trim->isChecked(),"Runout trim switch missing");trim->setChecked(false);flush();
+        editor()->reject();flush();
+        check(save().find_container(parent_id)->mech_spline.trim_runout,"Runout trim Cancel committed");
         calls=kernel::body_calculation_count.load();const auto revision=window.execute_console_command("documents").data;
         window.show_tree_item_properties(row());flush();check(editor(),"Spline Properties cannot reopen");
         editor()->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Spline unchanged OK failed");

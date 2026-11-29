@@ -766,7 +766,7 @@ void verify_attached_history(std::filesystem::path directory) {
     for(const auto corners:{std::array{1.,0.},std::array{1.,1.},
             std::array{0.,1.},std::array{0.,0.},std::array{.25,.75},std::array{.5,.5}}) {
         run(host,"bend.set",{{"container",bend},{"corner_first",corners[0]},
-            {"corner_last",corners[1]},{"corner_gap_mm",.05}});
+            {"corner_last",corners[1]}});
         const auto& result=state->session.calculated_boundaries().back();
         check(result.calculation_errors.empty(),
             "Bend corner closure broke its attached Flat calculation");
