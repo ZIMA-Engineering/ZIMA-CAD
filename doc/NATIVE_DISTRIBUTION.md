@@ -1,5 +1,19 @@
 # Native versioned distribution
 
+Signed Windows [2026112903](releases/2026112903.md#distribution-verification) was
+published at `2026-11-29T15:27:50Z` from immutable source
+`d51317b25840aacfd5eda74aed323d7994d58e51`. It adds straight-sided shaft/hub splines,
+axis Angle placement,
+optional symmetric-dimension prefixes, symmetric construction endpoint inference
+and the verified general Fillet runout case. All 15 mandatory sheet gates,
+shaft/existing FEM checks, native spline matrices, eleven additional packaged GUI
+scenarios, 1,250 factory native loads and signed Windows smoke pass. Anonymous
+downloads, Ed25519 signature, safe extraction, trusted/current updater status and
+the previous 2026112901 update offer pass. The normal local launcher uses the same
+build without stopping the running user application.
+[Publication evidence](verification/20261129-release-2903.json) records the finite
+coverage, corrected symmetry-fixture camera wait and native Linux verification gap.
+
 Signed Windows [2026112901](releases/2026112901.md#distribution-verification) was
 published at `2026-11-29T04:21:28Z` from immutable source
 `e79ca6f0414c17de1e27b32b7fb80115c113bbb8`. It adds editable Sheet Profile children,
