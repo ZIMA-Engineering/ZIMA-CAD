@@ -3,8 +3,8 @@
 The user approved a bounded stabilization round on 2026-11-30. Later the same
 day, a customer request settled the subsequent priority: gears, following the
 [gear modeling roadmap](../GEAR_MODELING_ROADMAP.md). Assembly mechanisms are
-deferred. Publishing and verifying the pending Windows release remains the
-first step.
+deferred. Publishing and verifying Windows 2026113005 was the first step and
+is complete; see the [public acceptance](20261130-windows-3005-public.md).
 
 ## Scope and order
 
@@ -47,5 +47,6 @@ gear implementation before the agreed preceding work is complete.
 
 ## Status
 
-Scope agreed. This document is a plan, not evidence that the post-release round
-has passed. Release verification is recorded separately.
+The bounded round is implemented and verified; see
+[the results and remaining coverage limits](20261130-stabilization-results.md).
+Release verification is recorded separately.

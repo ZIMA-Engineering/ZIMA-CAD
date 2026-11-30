@@ -92,6 +92,7 @@ void verify_unchanged_value_ui(zima::app::DrawingWindow& window,
 }
 } // namespace
 #include "bend_note_ui_contract.hpp"
+#include "mirror_axis_ui_contract.hpp"
 void verify_extrusion_length_ui() {
     using namespace zima;
     for(bool unified:{false,true}) {
@@ -929,6 +930,7 @@ int verify_show_erase_ui() {
         std::cout<<"Actual project: two independent 10mm hole crosses and XZ dimension planes verified\n";
       }
     }
+    verify_mirror_axis_ui();
     verify_bend_note_ui();
     verify_driving_value_ui();
     verify_extrusion_length_ui();

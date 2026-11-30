@@ -146,6 +146,7 @@ drawing_annotation_sources(const Workspace *workspace,
     std::map<std::pair<std::string,std::string>,kernel::ModelEnvelope> axis_frames;
     std::map<std::string,drawing::ThreadDesignation> threads;
     std::vector<symbols::Placement> symbols;
+    std::vector<drawing::ModelSymmetryPlane> symmetry_planes;
   };
   // One read transaction has immutable source inputs. Reuse its prepared local
   // annotations across repeated Parts, before applying each exact occurrence's
@@ -176,6 +177,7 @@ drawing_annotation_sources(const Workspace *workspace,
     std::map<std::pair<std::string,std::string>,kernel::ModelEnvelope> axis_frames;
     std::map<std::string,drawing::ThreadDesignation> threads;
     std::vector<symbols::Placement> native_symbols;
+    std::vector<drawing::ModelSymmetryPlane> symmetry_planes;
     bool part_source=false;
     const auto part_mesh = [&](const document::PartDocument &part,
                                const kernel::ViewerMesh &calculated,
@@ -186,6 +188,29 @@ drawing_annotation_sources(const Workspace *workspace,
             "Annotation source document identity mismatch");
       envelope=kernel::model_envelope(calculated);frames=document::part_annotation_envelopes(part,calculated);layouts=part.dimension_layouts;
       native_symbols=part.symbol_annotations;
+      const auto mirror_plane=[&](const std::string& owner,const document::DerivedCopyParameters& copy,
+                                  const std::string& body_id) {
+        if(copy.pattern||!copy.reference_valid||calculation_errors.contains(owner))return;
+        auto plane=copy.resolved_plane;
+        if(!body_id.empty()) {
+          kernel::ViewerMesh carrier;
+          carrier.vertices={plane.point,kernel::dimension_add(plane.point,plane.normal)};
+          carrier=part.place_body_mesh(std::move(carrier),body_id);
+          plane={carrier.vertices[0],kernel::dimension_sub(carrier.vertices[1],carrier.vertices[0])};
+        }
+        symmetry_planes.push_back({{owner,"mirror:symmetry",{}},plane});
+      };
+      for(const auto& feature:part.history) {
+        if(feature.feature_kind!=document::FeatureKind::DerivedCopy||feature.suppressed||
+            !feature.placement.reference_valid)continue;
+        const auto* body=part.body_owner_for_object(feature.id);
+        if(body&&(body->suppressed||!body->visible))continue;
+        mirror_plane(feature.id,feature.derived_copy,body?body->scope.id:std::string{});
+      }
+      // Whole-Body copies resolve their plane in Part coordinates already.
+      for(const auto& body:part.body_history.bodies())
+        if(body.derived_copy&&!body.suppressed&&body.visible&&body.scope.placement.reference_valid)
+          mirror_plane(body.scope.id,*body.derived_copy,{});
       if(std::ranges::any_of(part.history,[](const auto& feature){return !feature.suppressed&&
           (feature.feature_kind==document::FeatureKind::SheetForm||feature.bend.tooling||feature.line_bend.tooling);})) {
         // Reuse native material-state mathematics. This reads authored data;
@@ -424,6 +449,12 @@ drawing_annotation_sources(const Workspace *workspace,
         if (dimension.reference.owner_id == id && dimension.reference.instance_path.empty())
           mesh.dimensions.push_back(std::move(dimension));
       const auto suppressed = assembly.effectively_suppressed_occurrences();
+      for(const auto& component:assembly.components)
+        if(component.derived_copy&&!component.derived_copy->pattern&&
+            component.derived_copy->reference_valid&&component.copy_placement.reference_valid&&
+            component.visible&&!suppressed.contains(component.occurrence_id))
+          symmetry_planes.push_back({{component.occurrence_id,"mirror:symmetry",{}},
+              component.derived_copy->resolved_plane});
       std::function<void(
           const assembly::PartOccurrence &, assembly::InstancePath,
           std::vector<AnnotationTransform>, std::set<std::string>)>
@@ -490,6 +521,7 @@ drawing_annotation_sources(const Workspace *workspace,
       frames=cached->second.frames;layouts=cached->second.layouts;
       axis_frames=cached->second.axis_frames;threads=cached->second.threads;
       native_symbols=cached->second.symbols;++reused_parts;
+      symmetry_planes=cached->second.symmetry_planes;
     } else if (workspace && workspace->open_part(id))
       part_mesh(workspace->open_part(id)->session.document(),
                 workspace->authoritative_viewer_mesh(id),
@@ -510,7 +542,7 @@ drawing_annotation_sources(const Workspace *workspace,
       assembly_mesh(read_family_assembly(workspace,path,id));
     else
       throw std::runtime_error("Zdroj anotací není dostupný: " + document::path_to_utf8(path));
-    if(part_source)part_seeds.emplace(seed_key,PartSeed{mesh,envelope,frames,layouts,axis_frames,threads,native_symbols});
+    if(part_source)part_seeds.emplace(seed_key,PartSeed{mesh,envelope,frames,layouts,axis_frames,threads,native_symbols,symmetry_planes});
     std::erase_if(mesh.dimensions,
                   [](const auto &d) { return !d.reference.valid(); });
     std::erase_if(mesh.edges, [](const auto &e) {
@@ -568,6 +600,10 @@ drawing_annotation_sources(const Workspace *workspace,
       mesh.vertices.push_back(symbol.frame.origin);
       mesh.vertices.push_back(kernel::dimension_add(symbol.frame.origin,symbol.frame.x));
       mesh.vertices.push_back(kernel::dimension_add(symbol.frame.origin,symbol.frame.y));
+    }
+    for(const auto& symmetry:symmetry_planes) {
+      mesh.vertices.push_back(symmetry.plane.point);
+      mesh.vertices.push_back(kernel::dimension_add(symmetry.plane.point,symmetry.plane.normal));
     }
     for (auto i = placements.rbegin(); i != placements.rend(); ++i) {
       if (i->mirror || i->pattern) {
@@ -627,6 +663,11 @@ drawing_annotation_sources(const Workspace *workspace,
       symbol.frame.y=kernel::dimension_sub(mesh.vertices.at(frame_index++),symbol.frame.origin);
       symbol.frame.validate();
     }
+    for(auto& symmetry:symmetry_planes) {
+      symmetry.plane.point=mesh.vertices.at(frame_index++);
+      symmetry.plane.normal=kernel::dimension_sub(mesh.vertices.at(frame_index++),symmetry.plane.point);
+      symmetry.reference.instance_path=occurrence.encoded();
+    }
     envelope=frames.at({{},occurrence.encoded()});
     for (std::size_t i = 0; i < mesh.dimensions.size(); ++i) {
       mesh.dimensions[i].label_position = mesh.vertices.at(i);
@@ -637,7 +678,7 @@ drawing_annotation_sources(const Workspace *workspace,
     for (auto &a : mesh.axes)
       a.reference.instance_path = occurrence.encoded();
     result.push_back({id, occurrence.encoded(), std::move(mesh.dimensions),
-                      std::move(mesh.edges), std::move(mesh.axes),envelope,std::move(layouts),std::move(frames),std::move(axis_frames),std::move(threads),std::move(native_symbols)});
+                      std::move(mesh.edges), std::move(mesh.axes),envelope,std::move(layouts),std::move(frames),std::move(axis_frames),std::move(threads),std::move(native_symbols),std::move(symmetry_planes)});
     stack.erase(id);
   };
   visit(root, root_path, {}, {});

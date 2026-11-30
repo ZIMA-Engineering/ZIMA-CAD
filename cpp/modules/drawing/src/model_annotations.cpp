@@ -355,7 +355,7 @@ void refresh_model_annotations(DrawingView &view,
       item.kind=ModelAnnotationKind::Symbol;item.model_symbol=symbol;item.unresolved=symbol.unresolved;
       item=project_model_annotation(view,std::move(item));add(std::move(item));
     }
-    for (const auto &axis : source.axes) {
+    const auto add_axis = [&](const kernel::ViewerAxis& axis) {
       ModelAnnotation item;
       item.source = identity(axis.reference);
       item.kind = ModelAnnotationKind::Axis;
@@ -381,6 +381,23 @@ void refresh_model_annotations(DrawingView &view,
       item.model_axis=std::array<kernel::Vec3,2>{a,b};
       item.curves = {{project(a), project(b)}};
       add(std::move(item));
+    };
+    for (const auto &axis : source.axes) add_axis(axis);
+    for (const auto& symmetry : source.symmetry_planes) {
+      const auto normal=kernel::dimension_unit(symmetry.plane.normal);
+      const auto depth=kernel::dimension_unit(view.camera.depth);
+      // A plane has a unique projected line only when it contains the viewing
+      // direction. Use exact plane/camera data and an angular tolerance in rad.
+      constexpr double edge_on_tolerance=1e-8;
+      if(kernel::dimension_dot(normal,normal)<.5 || kernel::dimension_dot(depth,depth)<.5 ||
+          std::abs(kernel::dimension_dot(normal,depth))>edge_on_tolerance)continue;
+      auto direction=kernel::dimension_unit(kernel::dimension_cross(normal,depth));
+      const double horizontal=dot(direction,view.camera.horizontal),vertical=dot(direction,view.camera.vertical);
+      if((std::abs(horizontal)>=std::abs(vertical)?horizontal:vertical)<0)
+        direction=kernel::dimension_scale(direction,-1);
+      kernel::ViewerAxis axis;axis.reference=symmetry.reference;
+      axis.point=symmetry.plane.point;axis.direction=direction;axis.display_length=10;
+      add_axis(axis);
     }
   }
   validate(next);

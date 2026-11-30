@@ -1677,6 +1677,7 @@
   "Osa skici %1": "Sketch axis %1",
   "Osa počátku %1": "Origin axis %1",
   "Osa válce": "Cylinder axis",
+  "Osa zrcadlení": "Mirror symmetry axis",
   "Vyberte pohled ve výkresu.": "Select a drawing view.",
   "Pohled nemá uložené položky. Zavřete nástroj a zvolte Regenerovat pro načtení zdrojových kót a os.": "The view has no stored items. Close the tool and choose Regenerate to load source dimensions and axes.",
   "Nabídnuto: %1 · vybráno: %2 · nevyřešeno: %3": "Offered: %1 · selected: %2 · unresolved: %3",

@@ -10,25 +10,32 @@ taking any action.
 
 - Windows 2026113005 source is committed and pushed at
   `596c29dc1f27beedf53553fed64357f2893bc8f0`, with the matching immutable tag.
-  The local `zima-cad.bat` uses that build. The
-  [public Windows release](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026113005)
+  The [public Windows release](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026113005)
   is published and verified: signature, anonymous download, both updater checks,
   all 1,255 factory native assets and 33 packaged GUI cases passed. See the
   [public acceptance record](../verification/20261130-windows-3005-public.md).
-- The user approved a bounded
-  [stabilization round](../verification/20261130-stabilization-plan.md). A later
+- The bounded
+  [stabilization round](../verification/20261130-stabilization-plan.md) is complete;
+  see [results and coverage limits](../verification/20261130-stabilization-results.md).
+  All 25 native/GUI gates, the corrected Sketch annotation matrix and the six-case
+  SHAFT Pattern/Mirror View/Tree fixture passed. The local `zima-cad.bat` now
+  launches the rebuilt development executable with Mirror symmetry axes.
+  The published 2026113005 archive/tag are unchanged. A later
   customer request settled the next major priority as
   [gear modeling](../GEAR_MODELING_ROADMAP.md), after release and agreed follow-ups:
   spur, helical, bevel, worm and hypoid. Mechanisms are deferred. Preserve the
   recorded profile correction, fixed center distance/mating gear and 14/15-tooth
   pinion requirements, plus the editable blank/tooth-space/Pattern history.
-- The user explicitly deferred
+- The follow-up
   [Mirror symmetry axes through Drawing Show/Erase](../DRAWING_MIRROR_SYMMETRY_AXES.md)
-  to the next version so that 2026113005 is not delayed. This is a required
-  follow-up, not an implemented feature.
+  is implemented for Parts and Assembly occurrences, with native and actual
+  GUI verification. Exact source planes produce ordinary persisted Axis
+  annotations only in eligible edge-on views; no document format changed.
 - Preserve the user's settings, custom bending catalogue, library index and
-  production originals. The known pre-existing Sketch text test failure is
-  recorded in `doc/verification/20261130-bend-note-leaders.md` for investigation.
+  production originals. The pre-existing Sketch text test failure was an
+  incorrect expectation that Save publishes the private Sketch draft. Only
+  the test changed; parent OK/save/reopen and the full annotation drag/dimension
+  matrix now pass. The original failure record remains historical evidence.
 
 The remaining sections below are the historical 2026-11-16 checkpoint. Their
 commit, worktree and release-status descriptions are historical evidence, not

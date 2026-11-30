@@ -1677,6 +1677,7 @@
   "Osa skici %1": "Ось эскиза %1",
   "Osa počátku %1": "Ось начала координат %1",
   "Osa válce": "Ось цилиндра",
+  "Osa zrcadlení": "Ось симметрии",
   "Vyberte pohled ve výkresu.": "Выберите вид чертежа.",
   "Pohled nemá uložené položky. Zavřete nástroj a zvolte Regenerovat pro načtení zdrojových kót a os.": "В виде нет сохранённых элементов. Закройте инструмент и выберите Перестроить для загрузки исходных размеров и осей.",
   "Nabídnuto: %1 · vybráno: %2 · nevyřešeno: %3": "Предложено: %1 · выбрано: %2 · не разрешено: %3",

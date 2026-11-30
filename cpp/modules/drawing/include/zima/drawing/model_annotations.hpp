@@ -11,6 +11,10 @@ inline bool origin_annotation(const ModelAnnotationReference& reference) {
 }
 // Source geometry must already be transformed into the displayed source frame.
 // Each packet supplies its actual owning document and exact occurrence path.
+struct ModelSymmetryPlane {
+  kernel::AxisReference reference;
+  kernel::MirrorPlane plane;
+};
 struct ModelAnnotationSource {
   std::string document_id, instance_path;
   std::vector<kernel::ViewerDimension> dimensions;
@@ -25,6 +29,9 @@ struct ModelAnnotationSource {
   // dimensions are deliberately excluded from Assembly Show/Erase.
   std::map<std::string,ThreadDesignation> threads;
   std::vector<symbols::Placement> symbols;
+  // Transient exact source planes. Each view stores an ordinary Axis snapshot
+  // only when the plane projects edge-on; no document format field is added.
+  std::vector<ModelSymmetryPlane> symmetry_planes;
 };
 ModelAnnotation project_model_annotation(const DrawingView&,ModelAnnotation);
 kernel::ViewerDimension drawing_model_dimension(const DrawingView&,const ModelAnnotation&);
