@@ -24,9 +24,11 @@ are complete. Generated roots, undercut trimming, bounded curve approximation,
 complete OCCT solids and fixed-center pair checks now have finite numerical
 evidence. Native command, GUI, drawing, persistence and placement checks now pass
 on Windows; [acceptance details](verification/20261130-spur-gear-native.md) record
-their scope and limitations. Signed release acceptance remains pending.
-These features are not part of Windows
-2026113005.
+their scope and limitations. Signed Windows 2026113006 is now published;
+[public acceptance](verification/20261201-windows-3006-public.md) covers its
+signature, downloads, factory assets, packaged GUI and both updater checks.
+These features first ship in 2026113006. The next stage is helical gears and
+the editable bending presets below; neither is included in this spur release.
 
 ## Requirements captured from the user
 

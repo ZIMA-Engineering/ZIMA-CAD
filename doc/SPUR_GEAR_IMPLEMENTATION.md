@@ -2,6 +2,10 @@
 
 Date: 2026-11-30. This continues [the numerical research](SPUR_GEAR_RESEARCH.md).
 
+Status, 2026-12-01: the external spur stage is implemented and shipped in signed
+Windows 2026113006. [Public acceptance](verification/20261201-windows-3006-public.md)
+completed the release prerequisite for the approved helical stage below.
+
 ## Confirmed interaction
 
 - Start the gear section in the owning Body's local XY plane. Use its Z direction

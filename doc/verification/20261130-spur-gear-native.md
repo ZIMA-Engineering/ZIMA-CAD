@@ -1,7 +1,8 @@
 # Spur gear integration verification
 
-Status: native and application acceptance passed on Windows. The signed portable
-release and public-download checks remain pending; this is not a release record.
+Status: native and application acceptance passed on Windows. Signed portable
+Windows 2026113006 is published and verified; see the separate
+[public release record](20261201-windows-3006-public.md).
 
 ## Numerical geometry
 
@@ -100,9 +101,10 @@ in the initial preview; no solid calculation is used for preview or selection.
   optional feature type. User settings and custom bending data are excluded
   from the release change.
 
-The packaging recipe now runs the complete gear geometry, compound and GUI gates
-against the committed release source. Final portable signing, packaged-runtime
-acceptance and public-download/updater verification still have to complete.
+The packaging recipe runs the complete gear geometry, compound and GUI gates
+against the committed release source. Portable signing, 34 packaged GUI cases,
+factory assets, public downloads and current/previous updater checks passed for
+2026113006; their exact artifact identity and timings are in the release record.
 
 Final local rerun after the Pattern-frame correction: all four gates passed
 (whole-gear matrix 55.72 s, compound 17.36 s, start-template GUI 57.37 s and gear

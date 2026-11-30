@@ -1,5 +1,20 @@
 # Native versioned distribution
 
+Signed Windows [2026113006](verification/20261201-windows-3006-public.md) was
+published at `2026-11-30T23:02:43Z` from immutable source
+`7cdd653278ce8247f77ccb6a0c16cfd23526f017`. It adds external spur gears with
+generated roots, undercut handling, profile shift, two-sided widths, resulting
+tooth previews and Drawing pitch-circle centerlines, plus the completed
+stabilization round and Mirror symmetry axes. All 15 mandatory sheet gates,
+the FEM/toolbar/Spline/gear gates, 16 additional native/GUI gates, 34 packaged
+GUI cases and 1,255 factory native loads passed. Candidate/signed smoke,
+anonymous downloads, Ed25519 verification, archive/member checks and the
+current 3006/previous 3005 updater checks passed. The normal local launcher
+uses the equivalent 3006 application build; the public acceptance record
+distinguishes its application commit from the packaging-only release commit.
+Native Linux execution is not verified. Helical gears and editable bending
+presets are the next stage, not capabilities of this spur release.
+
 Signed Windows [2026112905](releases/2026112905.md#distribution-verification) was
 published at `2026-11-29T23:01:35Z` from immutable source
 `9f7ab8985ca6b387b42c4d29344c87ee7a6f19ee`. It repairs spline Body history boundaries,

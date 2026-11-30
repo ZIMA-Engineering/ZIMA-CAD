@@ -1,19 +1,23 @@
 # Current Development Handoff
 
-Date: 2026-11-30
+Date: 2026-12-01
 
 This file preserves the current development context across Codex restarts. A
 new chat must read `AGENTS.md` completely and then read this handoff before
 taking any action.
 
-## 2026-11-30 current handoff
+## 2026-12-01 current handoff
 
-- Windows 2026113005 source is committed and pushed at
-  `596c29dc1f27beedf53553fed64357f2893bc8f0`, with the matching immutable tag.
-  The [public Windows release](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026113005)
+- Windows 2026113006 source is committed and pushed at
+  `7cdd653278ce8247f77ccb6a0c16cfd23526f017`, with the matching immutable tag.
+  The [public Windows release](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026113006)
   is published and verified: signature, anonymous download, both updater checks,
-  all 1,255 factory native assets and 33 packaged GUI cases passed. See the
-  [public acceptance record](../verification/20261130-windows-3005-public.md).
+  all 1,255 factory native assets and 34 packaged GUI cases passed. All 15 sheet
+  gates and 16 additional release gates passed. See the
+  [public acceptance record](../verification/20261201-windows-3006-public.md).
+  The local launcher runs application commit `c4353bdb8429f1fc2422b778565e6ec40c58c726`;
+  the later release commit changes only packaging-source refresh. Both identify
+  version 2026113006. The release tag and archive must remain immutable.
 - The bounded
   [stabilization round](../verification/20261130-stabilization-plan.md) is complete;
   see [results and coverage limits](../verification/20261130-stabilization-results.md).
@@ -39,7 +43,8 @@ taking any action.
   Compound command, Parameters/Relations, actual GUI, Drawing pitch-circle axes,
   persistence/Undo, spatial placement and template/library checks now pass on
   Windows. See [native acceptance](../verification/20261130-spur-gear-native.md)
-  for measured results and limits. Signed packaging and publication remain pending.
+  for measured results and limits. Signed 2026113006 packaging and publication
+  are complete, including resulting-outline previews and Drawing pitch circles.
 - The user explicitly approved the spur/helical native-format scope in
   `call_33464d6dbbe344c6b8d6605e6e952d6f`, including the protected Toyota project
   on copies only. Do not request that approval again. All 11 current protected
@@ -50,9 +55,9 @@ taking any action.
   independent two-sided widths, first flank reference point on +X in XZ,
   ordinary placement correction and no extra axis. Only widths are directly
   editable in the View; other gear inputs belong to Parameters/Relations.
-- After completing and verifying spur gears, commit/push, provide the local
-  GUI for user testing and publish the verified signed Windows release before
-  continuing helical gears and the agreed editable bending presets. Internal gears are a later
+- The spur release prerequisite is complete. Continue helical gears and the
+  agreed editable bending presets next, preserving the released spur behavior
+  while the user tests its local GUI. Internal gears are a later
   separate command. The new Fillet/Chamfer investigation on `HZRTJRJZW.prtz` is
   queued after gear work in the [roadmap](../GEAR_MODELING_ROADMAP.md); its root
   cause has not yet been established.
