@@ -1,10 +1,32 @@
 # Current Development Handoff
 
-Date: 2026-11-16
+Date: 2026-11-30
 
 This file preserves the current development context across Codex restarts. A
 new chat must read `AGENTS.md` completely and then read this handoff before
 taking any action.
+
+## 2026-11-30 current handoff
+
+- Windows 2026113005 source is committed and pushed at
+  `596c29dc1f27beedf53553fed64357f2893bc8f0`, with the matching immutable tag.
+  The local `zima-cad.bat` uses that build. Public-package acceptance is still
+  being completed; consult `build/release-3005/` and the current release record
+  before claiming publication.
+- The user approved a bounded
+  [stabilization round](../verification/20261130-stabilization-plan.md) before
+  choosing Assembly mechanisms or further gearing commands.
+- The user explicitly deferred
+  [Mirror symmetry axes through Drawing Show/Erase](../DRAWING_MIRROR_SYMMETRY_AXES.md)
+  to the next version so that 2026113005 is not delayed. This is a required
+  follow-up, not an implemented feature.
+- Preserve the user's settings, custom bending catalogue, library index and
+  production originals. The known pre-existing Sketch text test failure is
+  recorded in `doc/verification/20261130-bend-note-leaders.md` for investigation.
+
+The remaining sections below are the historical 2026-11-16 checkpoint. Their
+commit, worktree and release-status descriptions are historical evidence, not
+the current repository state.
 
 ## Current state and resume protocol
 

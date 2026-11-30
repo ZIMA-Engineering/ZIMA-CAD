@@ -1,0 +1,49 @@
+# Stabilization after Windows 2026113005
+
+The user approved a bounded stabilization round on 2026-11-30 before choosing
+between Assembly mechanisms and additional mechanical gearing commands.
+Publishing and verifying the pending Windows release remains the first step.
+
+## Scope and order
+
+1. Sheets and Drawings: exercise the optional bending catalogue, manual values,
+   per-bend assignments, exact radius measurement and associated Show/Erase
+   notes with leader/shelf presentation. Include source changes, save/reopen,
+   Undo/Redo and unchanged confirmation. Reuse the release evidence where the
+   same inputs and code were already checked.
+2. Mechanics: check Keyway, Groove and straight-sided Spline selection and
+   parameter editing, references to existing solid containers, and Pattern/
+   Mirror source selection in both the View and Tree. Include repair after a
+   lost reference and preserve the last valid frame.
+3. Assembly dependencies: check immediate-owner editing, active nested
+   occurrences, current source-Part display and explicit regeneration. Tab
+   switching and selection must not recalculate geometry or mates.
+
+Investigate the existing Sketch text OK/Cancel test failure documented in
+[the bend-note record](20261130-bend-note-leaders.md). Establish whether it is
+a product defect or an incorrect test expectation before changing either.
+Any Sketch behavior change requires the applicable dimension and repeated-drag
+matrix; the existing failure must not be silently removed from the results.
+
+## Working limits
+
+- Use deterministic fixtures and backed-up copies of available user models.
+  Do not require the user to prepare new examples, convert production originals
+  or repeatedly exercise the test matrix by hand.
+- Fix demonstrated defects with the smallest coherent changes. Preserve the
+  native-document and shared-placement approval boundaries.
+- Record exact equations/reference identities, document revisions, calculation
+  counts and representative complete-operation timings where relevant. Do not
+  infer correctness from appearance or claim a speedup without measurement.
+- Review all five UI languages and relevant Light/Dark presentation. Report
+  Windows evidence and Linux execution gaps separately.
+
+The round ends with a finite result record: verified cases, reproducible
+defects and fixes, remaining limitations, and a concrete proposal for the next
+feature. The scope does not authorize an open-ended refactor or implement
+mechanisms/gears before that decision.
+
+## Status
+
+Scope agreed. This document is a plan, not evidence that the post-release round
+has passed. Release verification is recorded separately.
