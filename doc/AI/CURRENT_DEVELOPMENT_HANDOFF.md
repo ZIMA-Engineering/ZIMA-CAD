@@ -26,6 +26,16 @@ taking any action.
   spur, helical, bevel, worm and hypoid. Mechanisms are deferred. Preserve the
   recorded profile correction, fixed center distance/mating gear and 14/15-tooth
   pinion requirements, plus the editable blank/tooth-space/Pattern history.
+- Initial [spur-gear research](../SPUR_GEAR_RESEARCH.md) now includes primary
+  sources and a standalone standard-C++20 experiment. Verified: fixed-center
+  14/15-tooth pair algebra, five undercut branch intersections with sampled
+  cutter-sweep checks, and bounded involute approximation. The user's final
+  choice is **one accuracy policy**, not selectable quality variants. Full root
+  trimming, whole-solid performance and pair collision checks remain pending;
+  no gear product command or native-format change has been made. Next, develop
+  the general envelope/pair prototype; agree persistence scope before product
+  integration. The user requested **no GUI windows** while others use the PC
+  for a game. Keep research/headless work unobtrusive and defer GUI tests.
 - The follow-up
   [Mirror symmetry axes through Drawing Show/Erase](../DRAWING_MIRROR_SYMMETRY_AXES.md)
   is implemented for Parts and Assembly occurrences, with native and actual

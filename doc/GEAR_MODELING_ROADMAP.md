@@ -15,8 +15,11 @@ Implement in this order:
 4. Worm gear pairs.
 5. Hypoid gear pairs.
 
-Status: requirements recorded; full technical research, design and implementation
-are pending. These features are not part of Windows 2026113005.
+Status: the [initial spur-gear research and numerical experiment](SPUR_GEAR_RESEARCH.md)
+are complete. Pair design, generated roots, five undercut examples and bounded
+involute approximation have numerical evidence. General cutter-envelope
+trimming, complete solids, pair collision checks and product integration remain
+pending. These features are not part of Windows 2026113005.
 
 ## Requirements captured from the user
 
@@ -35,10 +38,16 @@ are pending. These features are not part of Windows 2026113005.
   do not assume that arbitrary gears can be interchanged this way. Profile
   correction and choosing a different integer tooth count are separate inputs
   to investigate together.
-- Support a deliberate choice of modeling detail/accuracy. Distinguish geometric
-  accuracy, a simplified representation and display tessellation. A simplified
-  representation must be explicit and must not silently replace reference
-  geometry or be presented as a verified manufacturing profile.
+- The final 2026-11-30 decision is **one accuracy policy**, replacing the earlier
+  request to investigate two or three selectable levels. Use adaptive curve
+  construction with a measured/bounded error and preserve the same real root
+  and involute definition. Display tessellation and manufacturing tolerance
+  grades remain separate. Do not claim whole-gear performance from the measured
+  inexpensive flank approximation alone.
+- Correct generated roots, undercut, profile correction, center-distance changes
+  and alternative integer tooth counts must belong to one coherent pair-design
+  system. Tooth-count changes must report the changed ratio and test the actual
+  fixed mate, rather than silently changing it or merely resizing a tooth.
 
 ## Requested editable construction for the first spur gear
 
@@ -71,10 +80,13 @@ preserving its authored behavior and exact geometry within explicit tolerances.
   them. Include the appropriate library/template verification and all five UI
   languages. Do not infer this approval from the roadmap decision alone.
 
-An initial source located during clarification is the manufacturer's
-[KG technical catalogue, profile-shifted gear discussion](https://www.kggear.co.jp/en/wp-content/uploads/2025/05/KG5001EN.pdf).
-This pointer is a starting source, not a completed literature review or a
-validated implementation specification.
+The [research report](SPUR_GEAR_RESEARCH.md) records verified primary source
+links, equations, the illustrative fixed-center 14/15 case, a proposed single
+accuracy budget, reproducible C++ evidence and explicit implementation gates.
+The next step is general cutter-envelope trimming and pair validation before
+native document or GUI integration. The user requested no GUI windows during
+the current background research; defer actual GUI checks until that constraint
+is lifted.
 
 Related agreed work:
 [stabilization](verification/20261130-stabilization-plan.md) and
