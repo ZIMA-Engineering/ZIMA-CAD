@@ -241,7 +241,25 @@ class PackageTests(unittest.TestCase):
             (repo / 'change.txt').write_text('new', encoding='utf-8')
             package.git(repo, 'add', '.'); package.git(repo, 'commit', '-qm', 'new')
             current = package.git(repo, 'rev-parse', 'HEAD').decode().strip()
-            package.refresh_source(repo, previous, current, source, root)
+            export = package.export_source
+            temporary_exports = []
+            def export_one_at_a_time(repo, revision, destination):
+                self.assertFalse(any(path.exists() for path in temporary_exports),
+                                 'Only one temporary source export may occupy disk')
+                temporary_exports.append(destination)
+                export(repo, revision, destination)
+            def fail_incoming(repo, revision, destination):
+                if revision == current:
+                    raise OSError('Simulated full disk')
+                export_one_at_a_time(repo, revision, destination)
+            before = package.inventory(source)
+            with patch.object(package, 'export_source', side_effect=fail_incoming):
+                with self.assertRaisesRegex(OSError, 'full disk'):
+                    package.refresh_source(repo, previous, current, source, root)
+            self.assertEqual(package.inventory(source), before)
+            with patch.object(package, 'export_source', side_effect=export_one_at_a_time):
+                package.refresh_source(repo, previous, current, source, root)
+            self.assertFalse(any(path.exists() for path in temporary_exports))
             self.assertEqual((source / 'change.txt').read_text(), 'new')
             self.assertEqual((source / 'stable.txt').stat().st_mtime_ns, stamp)
             (source / 'unknown.txt').write_text('preserve', encoding='utf-8')

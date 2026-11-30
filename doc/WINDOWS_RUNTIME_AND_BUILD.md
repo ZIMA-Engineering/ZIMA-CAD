@@ -27,6 +27,13 @@ preserves file contents/modes and recorded submodules, rejects unsupported entri
 and terminates the producer if extraction fails. It does not relax archive or
 source acceptance gates.
 
+Reusing a release build verifies the existing staged source against its recorded
+commit, then releases that temporary verification tree before exporting the new
+commit. Only one complete temporary source export occupies disk at a time.
+The staged source is not changed if the incoming export fails; unknown or
+modified staged files still block reuse. This avoids the simultaneous old/new
+copies that exhausted the Windows disk during 2026113006 preparation.
+
 The Python application and its Python-only packaging scripts were removed on
 2026-09-15. Their source is available in Git history. Conda and Python are not
 C++ runtime requirements. The current Windows vcpkg manifest selects Qt,

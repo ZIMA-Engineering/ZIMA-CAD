@@ -242,6 +242,11 @@ def refresh_source(repo, previous, commit, source, stage):
         export_source(repo, previous, expected)
         if inventory(source) != inventory(expected):
             raise ValueError('Existing staging source differs from its recorded Git commit')
+    # The old inventory is no longer needed. Release that disposable copy before
+    # exporting the next commit; large factory libraries must not require both
+    # complete temporary source trees at once. Keep the staged source untouched
+    # until the incoming export succeeds.
+    with tempfile.TemporaryDirectory(prefix='refresh-source-', dir=stage) as temporary:
         current = Path(temporary) / 'new'
         export_source(repo, commit, current)
         incoming = {p.relative_to(current): p for p in current.rglob('*') if p.is_file()}
