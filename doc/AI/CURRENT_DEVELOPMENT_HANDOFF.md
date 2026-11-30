@@ -10,9 +10,11 @@ taking any action.
 
 - Windows 2026113005 source is committed and pushed at
   `596c29dc1f27beedf53553fed64357f2893bc8f0`, with the matching immutable tag.
-  The local `zima-cad.bat` uses that build. Public-package acceptance is still
-  being completed; consult `build/release-3005/` and the current release record
-  before claiming publication.
+  The local `zima-cad.bat` uses that build. The
+  [public Windows release](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026113005)
+  is published and verified: signature, anonymous download, both updater checks,
+  all 1,255 factory native assets and 33 packaged GUI cases passed. See the
+  [public acceptance record](../verification/20261130-windows-3005-public.md).
 - The user approved a bounded
   [stabilization round](../verification/20261130-stabilization-plan.md). A later
   customer request settled the next major priority as
