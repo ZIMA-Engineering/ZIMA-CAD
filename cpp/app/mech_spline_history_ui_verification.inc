@@ -63,10 +63,18 @@ int verify_mech_spline_history_ui(QApplication& application,AssemblyWorkspaceWin
         check(save().body_history.find(body_id)->cursor==end,"History GUI Redo failed");
         if(initial.reference_errors.empty()) {
             auto* feature=row(parent.id,"part-container");check(feature,"History GUI spline row missing");
+            check(!feature->data(0,Qt::UserRole+40).toBool(),"Valid spline is falsely red in the Tree");
+            check(window.execute_console_command("regenerate").ok,"Spline GUI regeneration failed");flush();
+            feature=row(parent.id,"part-container");
+            check(feature&&!feature->data(0,Qt::UserRole+40).toBool(),"Valid spline turned red after regeneration");
             window.show_tree_item_properties(feature);flush();
             auto* dialog=dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("mechSplinePropertiesDialog"));
             check(dialog,"History GUI spline Properties missing");
+            for(std::size_t side=0;side<2;++side)
+                check(dialog->pending_value().feature.sides[side].angle_degrees==parent.feature.sides[side].angle_degrees,"Opening Properties replaced an authored runout angle");
             const auto preview=view->transient_edges();check(!preview.empty(),"History GUI spline preview missing");
+            check(std::ranges::any_of(view->mesh().dimensions,[&](const auto& d){return d.reference.owner_id==parent.id&&d.reference.semantic_key=="parameter:spline_major";}),"Existing spline Properties omitted live dimensions");
+            window.grab().save(QString::fromStdWString((directory/"spline-history-properties.png").wstring()));
             dialog->reject();flush();
             const auto before=window.execute_console_command("documents").data;
             const auto calls=kernel::body_calculation_count.load();

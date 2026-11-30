@@ -12,6 +12,7 @@
 #include <zima/document/placement_orientation.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
+#include "../app/part_reference_index.hpp"
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
@@ -194,6 +195,7 @@ void compound_case(bool internal,bool rotary) {
         face.surface->kind==kernel::SurfaceGeometry::Kind::Plane;});
     check(plane!=refs.triangle_references.end(),"Spline specimen plane missing");
     auto spline=workspace::create_mech_spline();spline.placement.z=60;
+    check(spline.feature.sides[0].angle_degrees==45.&&spline.feature.sides[1].angle_degrees==45.,"New spline rotary defaults are not 45 degrees");
     spline.feature.sides[0].length=30;
     spline.feature.sides[1].operation=rotary?document::FeatureSideOperation::Revolution:document::FeatureSideOperation::Extrusion;
     spline.feature.sides[1].length=25;spline.feature.sides[1].angle_degrees=90;
@@ -221,6 +223,23 @@ void compound_case(bool internal,bool rotary) {
         check(BRepCheck_Analyzer(shape).IsValid(),"Spline compound invalid BRep");
     };
     check_current();
+    // Datum identities remain authored references even when their owning
+    // feature is material. They are not faces of its calculated boundary.
+    {
+        auto referenced=state.session.document();
+        auto* parent=referenced.find_container(spline.id);
+        auto& datum=parent->placement.references[1];
+        datum.owner_id=stock.container_origin.id;datum.semantic_key="origin:plane:xy";
+        const auto calls=kernel::body_calculation_count.load();
+        const auto statuses=workspace::cached_history_placement_reference_status(referenced,state.session.calculated_boundaries());
+        const auto& status=statuses.at(spline.id);
+        const auto index=app::part_reference_index(referenced);
+        check(status.missing(datum,index).empty(),"Authored material-feature Origin falsely failed boundary diagnostics");
+        check(!status.requested.contains(datum.owner_id,datum.semantic_key),"Origin was requested from solid topology");
+        datum.semantic_key="origin:plane:missing";
+        check(!status.missing(datum,index).empty(),"Unknown Origin plane passed diagnostics");
+        check(kernel::body_calculation_count.load()==calls,"Tree reference diagnosis calculated material");
+    }
     std::vector<std::string> children;
     for(const auto& c:state.session.document().history)if(c.mech_spline_binding.parent_id==spline.id)children.push_back(c.id);
     check(children.size()==2,"Spline children missing");
@@ -452,6 +471,44 @@ void compound_datum_preview() {
 
 int main()try {
     std::filesystem::create_directories("build/bend-delete-20261129");
+    if(const auto* file=std::getenv("ZIMA_VERIFY_SPLINE_REFERENCE_FILE")) {
+        std::vector<kernel::BodyResult> cache;
+        auto part=document::PartDocument::load(std::filesystem::u8path(file),&cache);
+        const auto parent=std::ranges::find(part.history,document::FeatureKind::MechSpline,&document::HistoryContainer::feature_kind);
+        check(parent!=part.history.end()&&!cache.empty(),"Reference fixture has no calculated spline");
+        const auto calls=kernel::body_calculation_count.load();
+        const auto before=part.serialized();
+        auto statuses=workspace::cached_history_placement_reference_status(part,cache);
+        const auto index=app::part_reference_index(part,cache.back().mesh.original_references);
+        check(statuses.contains(parent->id),"Spline boundary diagnostics missing");
+        const auto& status=statuses.at(parent->id);
+        bool tested_origin=false,tested_surface=false;
+        for(const auto& ref:parent->placement.references) {
+            check(status.missing(ref,index).empty(),"Valid spline reference falsely reported missing");
+            if(ref.semantic_key.starts_with("origin:")) {
+                tested_origin=true;
+                check(!status.requested.contains(ref.owner_id,ref.semantic_key,ref.instance_path),"Origin treated as material topology");
+                auto absent=index;
+                absent.keys.erase({ref.instance_path,ref.owner_id,ref.semantic_key});
+                check(!status.missing(ref,absent).empty(),"Missing Origin was accepted");
+                auto suppressed=part;
+                const auto source=std::ranges::find(suppressed.history,ref.owner_id,[](const auto& feature){return feature.container_origin.id;});
+                check(source!=suppressed.history.end(),"History Origin source missing in fixture");
+                source->suppressed=true;
+                check(!status.missing(ref,app::part_reference_index(suppressed,cache.back().mesh.original_references)).empty(),"Suppressed Origin was accepted");
+            } else {
+                tested_surface=true;
+                check(status.requested.contains(ref.owner_id,ref.semantic_key,ref.instance_path),"Material reference bypassed boundary status");
+                auto missing=status;
+                missing.available.keys.erase({ref.instance_path,ref.owner_id,ref.semantic_key});
+                check(!missing.missing(ref,index).empty(),"Missing boundary surface fell back to final geometry");
+            }
+        }
+        check(tested_origin&&tested_surface,"Reference fixture lacks Origin and material references");
+        check(part.serialized()==before&&kernel::body_calculation_count.load()==calls,"Reference diagnosis modified or calculated the Part");
+        std::cout<<"Spline native Origin and material boundary diagnostics passed\n";
+        return 0;
+    }
     if(const auto* fixture=std::getenv("ZIMA_VERIFY_SPLINE_HISTORY_FILE")){spline_history_cursor(fixture);return 0;}
     if(std::getenv("ZIMA_VERIFY_SPLINE_RUNOUT_ONLY")){rotary_boundary_contract();return 0;}
     if(std::getenv("ZIMA_VERIFY_SPLINE_PREVIEW_ONLY")){compound_datum_preview();return 0;}

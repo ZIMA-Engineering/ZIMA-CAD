@@ -72,6 +72,7 @@ document::HistoryContainer create_mech_spline() {
     parent.feature_kind=document::FeatureKind::MechSpline;
     parent.combine_mode=document::CombineMode::Subtract;parent.name="Straight-sided spline";
     parent.feature.rotation_axis_visible=false;
+    for(auto& side:parent.feature.sides)side.angle_degrees=45.;
     return parent;
 }
 

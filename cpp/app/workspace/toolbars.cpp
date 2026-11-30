@@ -713,7 +713,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             groove->setObjectName("mechGrooveAction");connect(groove,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::MechGroove);});}
         groove->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(groove);
         auto* spline=findChild<QAction*>("mechSplineAction");
-        if(!spline){spline=new QAction(resource_icon("keyway"),tr("Straight-sided spline"),this);
+        if(!spline){spline=new QAction(resource_icon("mech-spline"),tr("Straight-sided spline"),this);
             spline->setObjectName("mechSplineAction");connect(spline,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::MechSpline);});}
         spline->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(spline);
         add_group_separator();add_command(mirror_action_);add_command(pattern_action_);add_symbol_group();return;

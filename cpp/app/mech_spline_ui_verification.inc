@@ -62,6 +62,20 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         check(window.execute_console_command(QString::fromStdString(commands::Json{{"command","body.activate"},{"arguments",{{"body",body}}}}.dump())).ok,"Spline Body activation failed");flush();
         auto* mode=window.findChild<QAction*>("applicationModeAction9");check(mode&&mode->isEnabled(),"Mechanics unavailable");mode->trigger();flush();
         auto* create=window.findChild<QAction*>("mechSplineAction");check(create&&create->isEnabled()&&!create->icon().isNull(),"Spline command/icon unavailable");
+        {
+            const auto palette=application.palette();const auto icon=create->icon();
+            std::array<QImage,3> images;const auto calls=kernel::body_calculation_count.load();
+            for(int i=0;i<3;++i) {
+                auto themed=palette;themed.setColor(QPalette::WindowText,i==1?QColor("#eeeeee"):QColor("#202020"));
+                application.setPalette(themed);flush();
+                images[i]=icon.pixmap(48,48).toImage();
+                check(!images[i].isNull(),"Spline icon missing after theme change");
+                images[i].save(QString::fromStdWString((directory/(i==1?"spline-icon-dark.png":"spline-icon-light.png")).wstring()));
+            }
+            application.setPalette(palette);flush();
+            check(images[0]!=images[1]&&images[0]==images[2],"Spline icon did not follow Light/Dark/Light");
+            check(kernel::body_calculation_count.load()==calls,"Spline icon theme change calculated geometry");
+        }
         auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QWidget*>("modelWorkspace"));auto* tree=window.findChild<QTreeWidget*>("documentTree");check(view&&tree,"Spline workspace missing");
         const auto editor=[&]{return dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("mechSplinePropertiesDialog"));};
         const auto baseline=window.execute_console_command("documents").data;auto calls=kernel::body_calculation_count.load();
@@ -111,9 +125,14 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         check(dialog->set_inline_parameter_value("placement:reference_offset:2",37),"Spline Angle value unavailable");flush();
         auto* reverse=dialog->findChild<QComboBox*>("featureSideMode1");check(reverse&&reverse->count()==3,"Spline ordinary reverse side missing");
         reverse->setCurrentIndex(2);flush();
+        check(dialog->pending_value().feature.sides[1].angle_degrees==45.,"New spline rotary runout did not default to 45 degrees");
         check(dialog->set_inline_parameter_value("side0_length",30)&&dialog->set_inline_parameter_value("side1_angle",90),"Spline length/rotation unavailable");flush();
         check(kernel::body_calculation_count.load()==calls&&!view->transient_edges().empty(),"Spline preview calculated material or omitted wire");
         const auto parent_id=dialog->container_id();const auto placement=dialog->pending_value().placement;
+        const auto has_dimension=[&](const char* key) {
+            return std::ranges::any_of(view->mesh().dimensions,[&](const auto& d){return d.reference.owner_id==parent_id&&d.reference.semantic_key==key;});
+        };
+        check(has_dimension("parameter:side0_length")&&has_dimension("parameter:side1_angle")&&has_dimension("parameter:spline_major"),"Spline creation omitted live dimensions");
         const auto preview_wire=view->transient_edges();
         window.grab().save(QString::fromStdWString((directory/"mech-spline-create.png").wstring()));
         dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Spline OK failed");
@@ -135,6 +154,7 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         }
         const auto row=[&]()->QTreeWidgetItem* {for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==parent_id&&(*it)->data(0,Qt::UserRole+3)=="part-container")return *it;return nullptr;};
         check(row()&&row()->childCount()>=2,"Spline children not grouped");
+        check(!row()->data(0,Qt::UserRole+40).toBool(),"Valid newly created spline is red in the Tree");
         const auto rotary_axis=[&](const auto& axis){return axis.reference.owner_id==parent_id+":cut"&&axis.reference.semantic_key=="axis:primary";};
         check(std::ranges::none_of(view->mesh().axes,rotary_axis),"Hidden runout axis is still displayed");
         check(std::ranges::any_of(view->mesh().original_references.axes,rotary_axis),"Hiding the runout axis removed its reference");
@@ -144,6 +164,7 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         }),"Hidden runout axis is still visible as a Sketch construction line");
         calls=kernel::body_calculation_count.load();
         window.show_tree_item_properties(row());flush();
+        check(has_dimension("parameter:side0_length")&&has_dimension("parameter:side1_angle"),"Spline Properties omitted live dimensions");
         auto* show_axis=editor()->findChild<QCheckBox*>("featureRotationAxis");
         check(show_axis&&show_axis->isVisible()&&!show_axis->isChecked(),"Common rotation-axis switch missing");
         show_axis->setChecked(true);editor()->buttons()->button(QDialogButtonBox::Ok)->click();flush();

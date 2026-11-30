@@ -626,7 +626,13 @@ std::map<std::string,HistoryReferenceStatus> cached_history_placement_reference_
         const auto* feature=document.find_container(consumer);
         if(!feature||!attachment(*feature))continue;
         auto& status=result[consumer];
-        for(const auto& reference:demand.references)status.requested.add(reference);
+        // Origin datums belong to the authored definition, not to a material
+        // boundary. Let the ordinary native reference index validate them,
+        // including missing/suppressed Origins. A missing boundary face must
+        // still use the strict boundary status rather than a historical face.
+        for(const auto& reference:demand.references)
+            if(!reference.semantic_key.starts_with("origin:"))
+                status.requested.add(reference);
         if(calculated.back().calculation_errors.contains(demand.output_owner))continue;
         if(const auto* boundary=find_exact_operation_output(operations,calculated,demand.output_owner))
             status.available.add_geometry(select_boundary_references(*boundary,demand.references));
