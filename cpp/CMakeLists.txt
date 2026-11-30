@@ -303,6 +303,7 @@ add_library(zima_document_core
     modules/document_core/src/sheet_profile.cpp
     modules/document_core/src/mech_keyway.cpp
     modules/document_core/src/mech_spline.cpp
+    modules/document_core/src/mech_gear.cpp
     modules/document_core/src/spline_catalog.cpp
     ${ZIMA_SPLINE_CATALOG_SOURCE}
     modules/document_core/src/mech_groove.cpp
@@ -468,6 +469,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/sheet_transform_operations.cpp
     modules/workspace/src/mech_keyway_operations.cpp
     modules/workspace/src/mech_spline_operations.cpp
+    modules/workspace/src/mech_gear_operations.cpp
     modules/workspace/src/mech_groove_operations.cpp
     modules/workspace/src/sheet_state_operations.cpp
     modules/workspace/src/solid_state_operations.cpp
@@ -739,6 +741,7 @@ add_executable(zima-cad-cpp
     app/render_body_command.cpp app/render_job.cpp app/render_ui_verification.cpp
     app/body_link_ui_verification.cpp
     app/mech_groove_ui_verification.cpp
+    app/mech_gear_ui_verification.cpp
     app/assembly_modes_ui_verification.cpp
     ${ZIMA_WORKSPACE_SOURCES}
     app/command_console.cpp app/console_ui_verification.cpp app/holes_ui_verification.cpp app/edge_treatment_ui_verification.cpp app/rotation_handle_ui_verification.cpp
@@ -1317,6 +1320,7 @@ if(ZIMA_BUILD_TESTS)
         app/application_settings.cpp
         app/document_tools_dialogs.cpp)
     target_sources(zima_cpp_ui_contract_tests PRIVATE app/sketch_properties_dialog.cpp app/bending_tools_editor.cpp)
+    target_sources(zima_cpp_ui_contract_tests PRIVATE app/show_erase_dialog.cpp)
     target_sources(zima_cpp_ui_contract_tests PRIVATE tests/feature_unit_input_contract.cpp)
     target_sources(zima_cpp_ui_contract_tests PRIVATE tests/mech_keyway_ui_contract.cpp)
     target_sources(zima_cpp_ui_contract_tests PRIVATE tests/bending_tools_ui_contract.cpp)
@@ -2194,6 +2198,13 @@ if(ZIMA_BUILD_TESTS)
 
     add_executable(zima_cpp_edge_treatment_command_tests tests/edge_treatment_command_tests.cpp)
     add_executable(zima_cpp_mech_spline_tests tests/mech_spline_tests.cpp)
+    add_executable(zima_cpp_mech_gear_geometry_tests tests/mech_gear_geometry_tests.cpp)
+    target_link_libraries(zima_cpp_mech_gear_geometry_tests PRIVATE zima_workspace TKTopAlgo)
+    target_link_options(zima_cpp_mech_gear_geometry_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
+    add_test(NAME zima_cpp_mech_gear_geometry_tests COMMAND zima_cpp_mech_gear_geometry_tests)
+    add_test(NAME zima_cpp_mech_gear_compound_tests COMMAND zima_cpp_mech_gear_geometry_tests --compound)
+    set_tests_properties(zima_cpp_mech_gear_compound_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 240)
+    set_tests_properties(zima_cpp_mech_gear_geometry_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 240)
     target_link_libraries(zima_cpp_mech_spline_tests PRIVATE zima_workspace TKTopAlgo)
     target_link_options(zima_cpp_mech_spline_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
     add_test(NAME zima_cpp_mech_spline_tests COMMAND zima_cpp_mech_spline_tests)
@@ -3126,6 +3137,12 @@ if(ZIMA_BUILD_TESTS)
         "--working-directory=${CMAKE_BINARY_DIR}/mech-groove-ui-contract")
     set_tests_properties(zima_cpp_mech_groove_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_MECH_GROOVE_WORKSPACE=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 240 LABELS "mandatory;mechanics;gui")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/mech-gear-ui-contract")
+    add_test(NAME zima_cpp_mech_gear_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/mech-gear-ui-contract")
+    set_tests_properties(zima_cpp_mech_gear_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_MECH_GEAR_WORKSPACE=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 240 LABELS "mandatory;mechanics;gui")
     target_link_libraries(zima_cpp_mech_keyway_tests PRIVATE zima_workspace TKTopAlgo)
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/assembly-modes-ui-contract")

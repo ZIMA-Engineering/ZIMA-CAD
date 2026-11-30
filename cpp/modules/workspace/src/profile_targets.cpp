@@ -87,7 +87,7 @@ bool refresh_profile_end_targets(document::PartDocument& part,const std::vector<
         // Body fights the parent's refresh (even a trimmed planar cap can
         // carry a different fallback frame) and never settles.
         if(!feature.mech_keyway_binding.parent_id.empty()||
-                !feature.mech_spline_binding.parent_id.empty())continue;
+                !feature.mech_spline_binding.parent_id.empty()||!feature.mech_gear_binding.parent_id.empty())continue;
         const auto refresh=[&](auto& targets) {
             for(auto& target:targets)try {
                 const auto next=prepare_profile_end_target(part,calculated,feature,target);

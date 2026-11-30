@@ -12,7 +12,7 @@ bool solid_source(const document::HistoryContainer& feature,bool in_body) {
     // positive solids. The in-Body copy evaluator can retain and replay their
     // exact added/removed material phases. A separate Body copy has only one
     // Boolean role, so do not offer a treatment there as an ambiguous source.
-    case Kind::Fillet:case Kind::Chamfer:case Kind::MechKeyway:case Kind::MechSpline:return in_body&&!feature.suppressed;
+    case Kind::Fillet:case Kind::Chamfer:case Kind::MechKeyway:case Kind::MechSpline:case Kind::MechGear:return in_body&&!feature.suppressed;
     default:return !feature.suppressed;
     }
 }

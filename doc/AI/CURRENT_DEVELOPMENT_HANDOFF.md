@@ -23,19 +23,39 @@ taking any action.
   The published 2026113005 archive/tag are unchanged. A later
   customer request settled the next major priority as
   [gear modeling](../GEAR_MODELING_ROADMAP.md), after release and agreed follow-ups:
-  spur, helical, bevel, worm and hypoid. Mechanisms are deferred. Preserve the
+  spur, helical, internal, bevel, worm and hypoid. Mechanisms are deferred. Preserve the
   recorded profile correction, fixed center distance/mating gear and 14/15-tooth
   pinion requirements, plus the editable blank/tooth-space/Pattern history.
 - Initial [spur-gear research](../SPUR_GEAR_RESEARCH.md) now includes primary
   sources and a standalone standard-C++20 experiment. Verified: fixed-center
   14/15-tooth pair algebra, five undercut branch intersections with sampled
   cutter-sweep checks, and bounded involute approximation. The user's final
-  choice is **one accuracy policy**, not selectable quality variants. Full root
-  trimming, whole-solid performance and pair collision checks remain pending;
-  no gear product command or native-format change has been made. Next, develop
-  the general envelope/pair prototype; agree persistence scope before product
-  integration. The user requested **no GUI windows** while others use the PC
-  for a game. Keep research/headless work unobtrusive and defer GUI tests.
+  choice is **one accuracy policy**, not selectable quality variants. Subsequent
+  headless evidence covers bounded generated-root/involute curves (634 accepted
+  cases in a 756-input matrix), complete solids, both flank directions and the
+  fixed-center 14/15 pinions against the same 40-tooth mate. Finite tests are not
+  universal manufacturing or standards certification. Native ordinary
+  blank/cut/Pattern calculation passed nine tooth-count/width combinations.
+  Compound command, Parameters/Relations, actual GUI, Drawing pitch-circle axes,
+  persistence/Undo, spatial placement and template/library checks now pass on
+  Windows. See [native acceptance](../verification/20261130-spur-gear-native.md)
+  for measured results and limits. Signed packaging and publication remain pending.
+- The user explicitly approved the spur/helical native-format scope in
+  `call_33464d6dbbe344c6b8d6605e6e952d6f`, including the protected Toyota project
+  on copies only. Do not request that approval again. All 11 current protected
+  native files matched the manifest and recoverable ZIP by SHA-256. Originals
+  are unchanged. Existing old-format load limitations must remain explicit.
+  The earlier no-GUI restriction was explicitly revoked; GUI testing is allowed.
+  See [implementation scope](../SPUR_GEAR_IMPLEMENTATION.md). Keep local XY,
+  independent two-sided widths, first flank reference point on +X in XZ,
+  ordinary placement correction and no extra axis. Only widths are directly
+  editable in the View; other gear inputs belong to Parameters/Relations.
+- After completing and verifying spur gears, commit/push, provide the local
+  GUI for user testing and publish the verified signed Windows release before
+  continuing helical gears and the agreed editable bending presets. Internal gears are a later
+  separate command. The new Fillet/Chamfer investigation on `HZRTJRJZW.prtz` is
+  queued after gear work in the [roadmap](../GEAR_MODELING_ROADMAP.md); its root
+  cause has not yet been established.
 - The follow-up
   [Mirror symmetry axes through Drawing Show/Erase](../DRAWING_MIRROR_SYMMETRY_AXES.md)
   is implemented for Parts and Assembly occurrences, with native and actual

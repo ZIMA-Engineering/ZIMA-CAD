@@ -13804,7 +13804,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             type != "fillet" && type != "chamfer" &&
             type != "derived_copy" && type != "shell" && type != "twisted_sheet" && type != "sheet_transition" && type != "boundary_surface" && type != "surface_sewing" && type != "surface_thicken" && type != "surface_intersection" && type != "surface_trim" && type != "general_surface" && type != "unbend" && type != "bend_back" && type != "straighten" && type != "restore_shape" &&
             type != "flat" && type != "sheet_from_body" && type != "sheet_profile" && type != "bend" && type != "line_bend" && type != "holes" && type != "hole" && type != "thread" && type != "shaft_thread" &&
-            type != "drill_point" && type != "sheet_form" && type != "loft" && type != "mech_keyway" && type != "mech_groove" && type != "mech_spline") {
+            type != "drill_point" && type != "sheet_form" && type != "loft" && type != "mech_keyway" && type != "mech_groove" && type != "mech_spline" && type != "mech_gear") {
             throw std::runtime_error("Unsupported history feature type");
         }
         HistoryContainer container;
@@ -13835,6 +13835,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             : type == "mech_keyway" ? FeatureKind::MechKeyway
             : type == "mech_groove" ? FeatureKind::MechGroove
             : type == "mech_spline" ? FeatureKind::MechSpline
+            : type == "mech_gear" ? FeatureKind::MechGear
             : type == "unbend" ? FeatureKind::Unbend
             : type == "straighten" ? FeatureKind::Straighten
             : type == "restore_shape" ? FeatureKind::RestoreShape
@@ -13926,6 +13927,18 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
         if(container.feature_kind==FeatureKind::MechSpline) {
             container.mech_spline=load_mech_spline(source.at("mech_spline"));
             container.feature=load_feature_parameters(source.at("spline_tool"));
+        }
+        if(source.contains("mech_gear_binding")) {
+            const auto& binding=source.at("mech_gear_binding");
+            container.mech_gear_binding.parent_id=binding.at("parent_id");
+            container.mech_gear_binding.role=binding.at("role");
+            if(container.mech_gear_binding.parent_id.empty()||container.mech_gear_binding.role.empty()||
+                    !container.mech_keyway_binding.parent_id.empty()||!container.mech_spline_binding.parent_id.empty())
+                throw std::runtime_error("Invalid MECH child binding");
+        }
+        if(container.feature_kind==FeatureKind::MechGear) {
+            container.mech_gear=load_mech_gear(source.at("mech_gear"));
+            container.feature=load_feature_parameters(source.at("gear_widths"));
         }
         if (const auto binding = source.value(
                 "sheet_profile_binding", nlohmann::json{});
@@ -14790,6 +14803,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     document.validate_sheet_profiles();
     document.validate_mech_keyways();
     document.validate_mech_splines();
+    document.validate_mech_gears();
     const auto expected_operations = document.kernel_operations(false, true);
     profile.phase("authored model");
     std::vector<zima::kernel::BodyResult> loaded_boundaries;
@@ -14959,6 +14973,7 @@ nlohmann::json PartDocument::serialized(
     validate_sheet_profiles();
     validate_mech_keyways();
     validate_mech_splines();
+    validate_mech_gears();
     // Recoverable model errors must not prevent saving the authored document.
     // Structural ownership is checked independently below, including failed
     // containers; only calculation-dependent validation may be skipped.
@@ -15353,6 +15368,9 @@ nlohmann::json PartDocument::serialized(
             validate_feature_parameters(container.feature);
             if(container.combine_mode!=CombineMode::Subtract)
                 throw std::invalid_argument("Spline must subtract material");
+        } else if (container.feature_kind == FeatureKind::MechGear) {
+            validate_mech_gear(container.mech_gear);
+            validate_feature_parameters(container.feature);
         } else if (container.feature_kind == FeatureKind::MechGroove) {
             validate_mech_groove(container.mech_groove);
             if(container.combine_mode!=CombineMode::Subtract)
@@ -15392,6 +15410,7 @@ nlohmann::json PartDocument::serialized(
                 : container.feature_kind == FeatureKind::MechKeyway ? "mech_keyway"
                 : container.feature_kind == FeatureKind::MechGroove ? "mech_groove"
                 : container.feature_kind == FeatureKind::MechSpline ? "mech_spline"
+                : container.feature_kind == FeatureKind::MechGear ? "mech_gear"
                 : container.feature_kind == FeatureKind::Bend ? "bend"
                 : container.feature_kind == FeatureKind::LineBend ? "line_bend"
                 : container.feature_kind == FeatureKind::Unbend ? "unbend"
@@ -15513,11 +15532,17 @@ nlohmann::json PartDocument::serialized(
         if(!container.mech_spline_binding.parent_id.empty())
             serialized["mech_spline_binding"]={{"parent_id",container.mech_spline_binding.parent_id},
                 {"role",container.mech_spline_binding.role}};
+        if(!container.mech_gear_binding.parent_id.empty())
+            serialized["mech_gear_binding"]={{"parent_id",container.mech_gear_binding.parent_id},
+                {"role",container.mech_gear_binding.role}};
         if (container.feature_kind == FeatureKind::MechKeyway) {
             serialized["mech_keyway"]=serialize_mech_keyway(container.mech_keyway);
         } else if (container.feature_kind == FeatureKind::MechSpline) {
             serialized["mech_spline"]=serialize_mech_spline(container.mech_spline);
             serialized["spline_tool"]=serialize_feature_parameters(container.feature);
+        } else if (container.feature_kind == FeatureKind::MechGear) {
+            serialized["mech_gear"]=serialize_mech_gear(container.mech_gear);
+            serialized["gear_widths"]=serialize_feature_parameters(container.feature);
         } else if (container.feature_kind == FeatureKind::MechGroove) {
             serialized["mech_groove"]=serialize_mech_groove(container.mech_groove);
         } else if (container.feature_kind == FeatureKind::DerivedCopy) {

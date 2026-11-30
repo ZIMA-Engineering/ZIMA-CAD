@@ -263,6 +263,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     feature->feature_kind==document::FeatureKind::MechKeyway||
                     feature->feature_kind==document::FeatureKind::MechGroove||
                     feature->feature_kind==document::FeatureKind::MechSpline||
+                    feature->feature_kind==document::FeatureKind::MechGear||
                     feature->feature_kind==document::FeatureKind::SheetTransition||
                     feature->feature_kind==document::FeatureKind::Fillet||
                     feature->feature_kind==document::FeatureKind::Chamfer)return true;
@@ -3225,7 +3226,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     else show_parameter_dimensions(id);
                 } else if (selected == properties) {
                     if(!container->mechanics_binding().parent_id.empty())
-                        show_primitive_properties(container->mech_spline_binding.parent_id.empty()?document::FeatureKind::MechKeyway:document::FeatureKind::MechSpline,container->mechanics_binding().parent_id);
+                        show_primitive_properties(!container->mech_gear_binding.parent_id.empty()?document::FeatureKind::MechGear:container->mech_spline_binding.parent_id.empty()?document::FeatureKind::MechKeyway:document::FeatureKind::MechSpline,container->mechanics_binding().parent_id);
                     else if(command_boundary||rip_owner)show_tree_item_properties(item);
                     else if (container->feature_kind ==
                             zima::document::FeatureKind::Sketch) {

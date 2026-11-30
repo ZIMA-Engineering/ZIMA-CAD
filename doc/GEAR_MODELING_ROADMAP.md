@@ -11,15 +11,22 @@ Implement in this order:
 
 1. Cylindrical spur gears with straight teeth.
 2. Cylindrical helical gears.
-3. Bevel gear pairs.
-4. Worm gear pairs.
-5. Hypoid gear pairs.
+3. Internal cylindrical gears, exposed through a separate command sharing the
+   gear parameter system. This addition was requested on 2026-11-30; research
+   generated roots and internal gear/pinion interference independently before
+   implementation. It does not delay the current external spur-gear stage.
+4. Bevel gear pairs.
+5. Worm gear pairs.
+6. Hypoid gear pairs.
 
 Status: the [initial spur-gear research and numerical experiment](SPUR_GEAR_RESEARCH.md)
-are complete. Pair design, generated roots, five undercut examples and bounded
-involute approximation have numerical evidence. General cutter-envelope
-trimming, complete solids, pair collision checks and product integration remain
-pending. These features are not part of Windows 2026113005.
+are complete. Generated roots, undercut trimming, bounded curve approximation,
+complete OCCT solids and fixed-center pair checks now have finite numerical
+evidence. Native command, GUI, drawing, persistence and placement checks now pass
+on Windows; [acceptance details](verification/20261130-spur-gear-native.md) record
+their scope and limitations. Signed release acceptance remains pending.
+These features are not part of Windows
+2026113005.
 
 ## Requirements captured from the user
 
@@ -55,8 +62,11 @@ The user confirmed the intended history: a starting plane, a cylindrical blank,
 one parametric tooth-space removal, and an ordinary circular Pattern around the
 gear axis. Keep the individual features editable. Link Pattern count to tooth
 count and keep the tooth-space definition associated with the gear parameters.
-The specific starting-plane/reference entry remains to be designed using the
-existing shared placement contract; do not hard-code a global plane.
+The section starts in the owning Body's local XY plane, with independent widths
+in both local Z directions. Use the existing shared placement contract; do not
+hard-code a global plane or create an additional construction axis. The first
+tooth's reference-circle flank point defaults to positive X in the existing XZ
+plane. See the [approved implementation scope](SPUR_GEAR_IMPLEMENTATION.md).
 
 Trace the existing mechanical-feature and Pattern implementations before edits.
 Preserve native feature identity, source ownership, preview/inspection, Undo/Redo
@@ -83,11 +93,48 @@ preserving its authored behavior and exact geometry within explicit tolerances.
 The [research report](SPUR_GEAR_RESEARCH.md) records verified primary source
 links, equations, the illustrative fixed-center 14/15 case, a proposed single
 accuracy budget, reproducible C++ evidence and explicit implementation gates.
-The next step is general cutter-envelope trimming and pair validation before
-native document or GUI integration. The user requested no GUI windows during
-the current background research; defer actual GUI checks until that constraint
-is lifted.
+The implemented external spur stage includes cutter-envelope trimming, pair
+validation and native document/GUI integration. The user has approved the native format scope for
+spur and helical gears and explicitly allowed GUI testing again. Internal gears
+are a subsequent addition, not an already implemented capability.
 
 Related agreed work:
 [stabilization](verification/20261130-stabilization-plan.md) and
 [Mirror symmetry axes in Drawing Show/Erase](DRAWING_MIRROR_SYMMETRY_AXES.md).
+
+## Next release with helical gears: editable bending presets
+
+The user explicitly scheduled this work for the release after the external spur
+gear release, together with helical gears (2026-11-30). Preserve all custom
+catalogues and keep manual bending values available.
+
+- Research public manufacturer tooling/press-force charts, starting with the
+  [TRUMPF tooling catalogue](https://www.trumpf.com/filestorage/TRUMPF_Master/Products/Services/01_brochures/TRUMPF-bending-tools-catalog-EN.pdf)
+  and [tooling manual](https://www.trumpf.com/filestorage/TRUMPF_Master/Products/Services/Bending_tools/Manuals/TRUMPF-bending-tools-manual-EN.pdf).
+  These sources have been located, but chart extraction and verification are
+  still pending. Do not equate an available press-force entry with an adequate
+  machine/tool load rating for every bend length and material.
+- Seed fully editable technological groups, thicknesses and named dies, with
+  die opening V, inside radius Ri and K. Allow additional groups and tools.
+- The customer's corrected proposed starting values are construction steel
+  K=0.44, stainless steel K=0.25, aluminium K=0.60, and Ri=sheet thickness.
+  Verify the K convention and the intended applicability before shipping;
+  these are user-suggested starting values, not manufacturer calibration data.
+  Clearly distinguish sourced tooling dimensions from unverified process values.
+- Review existing model-linked bend/tool title-block fields and flat-pattern
+  bend-axis notes (direction, angle, radius and tool). Reuse those contracts,
+  extending only missing behavior with complete localization and verification.
+
+## Follow-up after gear work: Fillet and Chamfer
+
+On 2026-11-30 the user requested investigation of the Fillet and Chamfer in
+`HZRTJRJZW.prtz`, illustrated by
+`codex-clipboard-29048519-0413-4fe9-991e-9b32805a6eca.png`. Locate the saved native
+document and preserve a copy before investigating. The screenshot records the
+reported result but does not establish whether the defect is in the input,
+ZIMA operation preparation or the OCCT result. Reproduce the exact operation,
+check geometric distances, continuity, end treatment, reference identity and
+repeatable regeneration, then assess a ZIMA-owned geometric construction where
+justified. Preserve the working shared contracts and compare correctness and
+complete-operation timings. This is queued after gear work; no kernel
+replacement or correction is claimed to be implemented.

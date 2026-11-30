@@ -17,6 +17,7 @@
 #include <zima/workspace/operation_input.hpp>
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include <zima/workspace/mech_spline_operations.hpp>
+#include <zima/workspace/mech_gear_operations.hpp>
 #include <zima/kernel/mirror_geometry.hpp>
 #include <zima/kernel/pattern_geometry.hpp>
 #include <zima/kernel/transition_edge_display.hpp>
@@ -111,6 +112,21 @@ inline std::vector<kernel::ViewerEdge> authored_feature_wire(
     const auto& input_mesh=input?input->mesh:empty;
     using document::FeatureKind;
     switch(feature->feature_kind) {
+    case FeatureKind::MechGear: {
+        workspace::MechGearDraft draft;draft.parent=*feature;
+        for(const auto& child:doc.history)if(child.mech_gear_binding.parent_id==feature->id) {
+            if(child.mech_gear_binding.role=="blank")draft.blank=child;
+            if(child.mech_gear_binding.role=="cut")draft.cut=child;
+            if(child.mech_gear_binding.role=="pattern")draft.pattern=child;
+        }
+        const auto blank=std::ranges::find(doc.sketches,draft.blank.feature.sketch_id,&sketcher::Sketch::id);
+        const auto cut=std::ranges::find(doc.sketches,draft.cut.feature.sketch_id,&sketcher::Sketch::id);
+        if(blank!=doc.sketches.end()&&cut!=doc.sketches.end()&&draft.pattern.derived_copy.pattern) {
+            draft.sections.blank=*blank;draft.sections.tool=*cut;
+            wire.edges=workspace::mech_gear_preview_edges(draft);
+        }
+        return place(std::move(wire));
+    }
     case FeatureKind::MechSpline: {
         workspace::MechSplineDraft draft;draft.parent=*feature;
         for(const auto& child:doc.history)if(child.mech_spline_binding.parent_id==feature->id) {

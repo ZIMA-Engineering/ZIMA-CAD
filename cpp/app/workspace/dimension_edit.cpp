@@ -3,6 +3,7 @@
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include <zima/workspace/mech_groove_operations.hpp>
 #include <zima/workspace/mech_spline_operations.hpp>
+#include <zima/workspace/mech_gear_operations.hpp>
 #include <zima/document/groove_catalog.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include "../inline_dimension_edit.hpp"
@@ -80,6 +81,9 @@ QString AssemblyWorkspaceWindow::dimension_identifier(
 void AssemblyWorkspaceWindow::edit_dimension_inline(
     const zima::viewer::ViewerCandidate& candidate) {
     if (candidate.semantic_key.starts_with("measurement:")) return;
+    if(candidate.semantic_key.starts_with("parameter:gear_")) {
+        state_->setText(tr("This dimension is not directly editable"));return;
+    }
     if(document::is_sheet_form_internal_dimension(candidate.semantic_key)) {
         const auto* part=workspace_.open_part(workspace_.active_document_id());
         const auto* feature=part?part->session.document().find_container(candidate.owner_id):nullptr;
@@ -797,6 +801,9 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                     positive(container->loft.thickness);
                 } else if (container->feature_kind == FeatureKind::HelicalSweep && key=="pitch") {
                     positive(container->helical.pitch);
+                } else if (container->feature_kind == FeatureKind::MechGear) {
+                    if(key!="side0_length"&&key!="side1_length")throw std::runtime_error("This dimension is not directly editable");
+                    document::assign_gear_parameter(*container,key,next_value);changed=true;
                 } else if (container->feature_kind == FeatureKind::Feature || container->feature_kind == FeatureKind::MechSpline) {
                     if(container->feature_kind==FeatureKind::MechSpline&&key.starts_with("spline_")) {
                         auto& p=container->mech_spline;
@@ -1033,6 +1040,9 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                     kernel_,next.document_id,*dimension_feature,
                     *dimension_feature_sketch));
                 construction_dimension_object_id_=dimension_feature->id;
+            } else if(edited_feature&&edited_feature->feature_kind==document::FeatureKind::MechGear) {
+                static_cast<void>(workspace::commit_mech_gear(workspace_,kernel_,next.document_id,*edited_feature));
+                construction_dimension_object_id_=edited_feature->id;
             } else if(edited_feature&&edited_feature->feature_kind==document::FeatureKind::MechSpline) {
                 static_cast<void>(workspace::commit_mech_spline(workspace_,kernel_,next.document_id,*edited_feature));
                 construction_dimension_object_id_=edited_feature->id;

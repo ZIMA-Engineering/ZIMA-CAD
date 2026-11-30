@@ -716,6 +716,10 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         if(!spline){spline=new QAction(resource_icon("mech-spline"),tr("Straight-sided spline"),this);
             spline->setObjectName("mechSplineAction");connect(spline,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::MechSpline);});}
         spline->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(spline);
+        auto* gear=findChild<QAction*>("mechGearAction");
+        if(!gear){gear=new QAction(resource_icon("mech"),tr("Spur gear"),this);
+            gear->setObjectName("mechGearAction");connect(gear,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::MechGear);});}
+        gear->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(gear);
         add_group_separator();add_command(mirror_action_);add_command(pattern_action_);add_symbol_group();return;
     }
     if (active_application_ == ApplicationMode::Surface) {

@@ -73,6 +73,7 @@ struct HistoryDependencyCollector {
         using document::FeatureKind;
         switch(feature.feature_kind) {
         case FeatureKind::MechSpline:
+        case FeatureKind::MechGear:
             for(std::size_t side=0;side<2;++side) {
                 const auto value=feature.feature.effective_side(side);
                 if(value.operation==document::FeatureSideOperation::Extrusion)

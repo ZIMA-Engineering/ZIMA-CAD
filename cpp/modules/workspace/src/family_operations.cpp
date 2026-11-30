@@ -134,6 +134,7 @@ bool has_feature_solid(const document::HistoryContainer& f) {
         f.feature_kind!=FeatureKind::SheetProfile;
 }
 template<class Doc> void add_feature_references(std::vector<FamilyReference>& out,const Doc& doc,document::HistoryContainer f) {
+    if(!f.mech_gear_binding.parent_id.empty())return;
     if(has_feature_solid(f)||f.feature_kind==FeatureKind::Sketch)out.push_back({{"feature",f.id,{}},f.name,f.name,f.suppressed?"no":"yes"});
     const auto add=[&](const std::string& key,double value) {
         if(f.value_locks.contains(key))return;
@@ -141,7 +142,9 @@ template<class Doc> void add_feature_references(std::vector<FamilyReference>& ou
         const auto name=doc.dimension_identifiers.identifier(f.id,semantic);
         if(!name.empty())out.push_back({{"dimension",f.id,semantic},name,f.name,number(value)});
     };
-    if(primitive_definition(f.feature_kind))for(const auto& [key,value]:primitive_dimensions(f))add(key,value);
+    if(f.feature_kind==FeatureKind::MechGear){
+        for(const auto& p:document::gear_parameter_values(f))if(p.writable)add(p.key,p.value);
+    }else if(primitive_definition(f.feature_kind))for(const auto& [key,value]:primitive_dimensions(f))add(key,value);
     else for(const auto& [key,value]:feature_slots(f))add(key,*value);
     if(f.feature_kind==FeatureKind::Feature&&(f.feature.type==document::FeatureType::Axis||f.feature.type==document::FeatureType::Modeling))
         add("direction",document::feature_direction(f.feature));
@@ -163,6 +166,8 @@ template<class Doc> void add_sketch_references(std::vector<FamilyReference>& out
     }
 }
 void assign_feature(document::HistoryContainer& f,const std::string& key,double value) {
+    if(!f.mech_gear_binding.parent_id.empty())throw std::invalid_argument("The family dimension is not editable.");
+    if(f.feature_kind==FeatureKind::MechGear){document::assign_gear_parameter(f,key,value);return;}
     if(f.feature_kind==FeatureKind::DerivedCopy&&document::assign_pattern_dimension(f.derived_copy,key,value))return;
     if(f.value_locks.contains(key))throw std::invalid_argument("The family dimension is locked.");
     if(f.feature_kind==FeatureKind::Feature&&key=="direction") {
@@ -326,12 +331,20 @@ template<class Doc> std::map<std::string,RelationDimension> dimension_inputs(con
         for(const auto& d:document::pattern_dimension_values(copy))add(owner,"parameter:"+d.key,d.value,d.angular,d.writable,d.count);
     };
     const auto feature=[&](document::HistoryContainer f) {
+        // Generated members are driven exclusively by their gear definition.
+        if(!f.mech_gear_binding.parent_id.empty())return;
+        if(f.feature_kind==FeatureKind::MechGear){
+            for(const auto& p:document::gear_parameter_values(f))add(f.id,"parameter:"+p.key,p.value,
+                p.quantity==document::DimensionQuantity::Angle,p.writable&&!f.value_locks.contains(p.key),
+                p.quantity==document::DimensionQuantity::Scalar);
+            return;
+        }
         if(f.feature_kind==FeatureKind::Feature&&(f.feature.type==document::FeatureType::Axis||f.feature.type==document::FeatureType::Modeling))
             add(f.id,"parameter:direction",document::feature_direction(f.feature),false,!f.value_locks.contains("direction"),true);
         if(f.feature_kind==FeatureKind::DerivedCopy)pattern(f.id,f.derived_copy);
         const auto slot=[&](const std::string& key,double value) {
             const bool angular=key.find("angle")!=std::string::npos||key=="end_rx"||key=="end_ry"||key=="end_rz"||(f.feature_kind==FeatureKind::Revolution&&key=="length_reverse");
-            add(f.id,"parameter:"+key,value,angular,!f.value_locks.contains(key));
+            add(f.id,"parameter:"+key,value,angular,!f.value_locks.contains(key)&&f.mech_gear_binding.parent_id.empty());
         };
         if(primitive_definition(f.feature_kind))for(const auto& [key,value]:primitive_dimensions(f))slot(key,value);
         else for(const auto& [key,value]:feature_slots(f))slot(key,*value);

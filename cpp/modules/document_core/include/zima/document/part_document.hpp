@@ -4,6 +4,7 @@
 #include <zima/document/sweep_precision.hpp>
 #include <zima/document/mech_keyway.hpp>
 #include <zima/document/mech_spline.hpp>
+#include <zima/document/mech_gear.hpp>
 #include <zima/document/mech_groove.hpp>
 #include <zima/document/family_document.hpp>
 #include <zima/document/profile_parameters.hpp>
@@ -53,9 +54,9 @@ enum class NativeCalculatedCacheReuse {
 };
 
 enum class CombineMode { Add, Subtract };
-enum class FeatureKind { Sketch, Extrusion, Revolution, Sweep3D, ImportedStep, Fillet, Chamfer, Shell, Hole, Thread, DrillPoint, ShaftThread, HelicalSweep, Sweep2D, Holes, Bend, LineBend, Flat, SheetFromBody, SheetProfile, TwistedSheet, Unbend, BendBack, DerivedCopy, SheetTransition, Feature, BoundarySurface, Straighten, RestoreShape, SurfaceSewing, GeneralSurface, SurfaceIntersection, SurfaceTrim, SurfaceThicken, SheetForm, Loft, MechKeyway, MechGroove, MechSpline };
+enum class FeatureKind { Sketch, Extrusion, Revolution, Sweep3D, ImportedStep, Fillet, Chamfer, Shell, Hole, Thread, DrillPoint, ShaftThread, HelicalSweep, Sweep2D, Holes, Bend, LineBend, Flat, SheetFromBody, SheetProfile, TwistedSheet, Unbend, BendBack, DerivedCopy, SheetTransition, Feature, BoundarySurface, Straighten, RestoreShape, SurfaceSewing, GeneralSurface, SurfaceIntersection, SurfaceTrim, SurfaceThicken, SheetForm, Loft, MechKeyway, MechGroove, MechSpline, MechGear };
 inline bool is_mechanics_compound(FeatureKind kind) {
-    return kind==FeatureKind::MechKeyway||kind==FeatureKind::MechSpline;
+    return kind==FeatureKind::MechKeyway||kind==FeatureKind::MechSpline||kind==FeatureKind::MechGear;
 }
 [[nodiscard]] inline bool is_solid_state(FeatureKind kind) {
     return kind==FeatureKind::Straighten||kind==FeatureKind::RestoreShape;
@@ -1005,11 +1006,14 @@ struct HistoryContainer {
     MechKeywayParameters mech_keyway;
     MechGrooveParameters mech_groove;
     MechSplineParameters mech_spline;
+    MechGearParameters mech_gear;
     MechKeywayBinding mech_keyway_binding;
     MechKeywayBinding mech_spline_binding;
+    MechKeywayBinding mech_gear_binding;
     // One interaction/dependency contract for generated mechanics children.
     // The existing keyway document representation remains unchanged.
     [[nodiscard]] const MechKeywayBinding& mechanics_binding() const {
+        if(!mech_gear_binding.parent_id.empty())return mech_gear_binding;
         return mech_spline_binding.parent_id.empty()?mech_keyway_binding:mech_spline_binding;
     }
     TwistedSheetParameters twisted_sheet;
@@ -1114,6 +1118,7 @@ public:
     void validate_sheet_profiles() const;
     void validate_mech_keyways() const;
     void validate_mech_splines() const;
+    void validate_mech_gears() const;
     [[nodiscard]] zima::kernel::ViewerMesh place_body_mesh(zima::kernel::ViewerMesh mesh, const std::string& body_id) const;
     [[nodiscard]] const BodyHistory* body_owner_for_object(const std::string& id) const;
     // Returns the live associative owner only while the generated Flat/Bend

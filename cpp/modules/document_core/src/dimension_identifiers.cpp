@@ -142,6 +142,9 @@ void append_dimension_parameters(std::vector<DimensionParameter>& out,
     if(feature.feature_kind==FeatureKind::SheetProfile||!feature.sheet_profile_binding.parent_id.empty())
         add({"side0_length","side1_length","direction","side0_up_to_length_correction","side1_up_to_length_correction"});
     switch (feature.feature_kind) {
+    case FeatureKind::MechGear:
+        for(const auto& p:gear_parameter_values(feature))out.push_back({feature.id,"parameter:"+p.key,feature.name,p.quantity});
+        break;
     case FeatureKind::DerivedCopy:
         append_pattern_dimension_parameters(out,feature.id,feature.name,feature.derived_copy);break;
     case FeatureKind::Sketch:

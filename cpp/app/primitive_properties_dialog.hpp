@@ -39,6 +39,7 @@ class WrappingParameterPanel;
 class MechKeywayParameterPanel;
 class MechGrooveParameterPanel;
 class MechSplineParameterPanel;
+class MechGearParameterPanel;
 class SheetFormPlacementSection;
 
 enum class FeatureUpToTargetDecision {
@@ -61,6 +62,7 @@ public:
     MechKeywayParameterPanel* mech_keyway_panel()const {return mech_keyway_panel_;}
     MechGrooveParameterPanel* mech_groove_panel()const {return mech_groove_panel_;}
     MechSplineParameterPanel* mech_spline_panel()const {return mech_spline_panel_;}
+    MechGearParameterPanel* mech_gear_panel()const {return mech_gear_panel_;}
     void initialize_mech_keyway_placement(const zima::document::Placement&);
     void set_sheet_default_thickness(double value) { sheet_default_thickness_=value; }
     void set_sheet_reference_geometry(zima::kernel::ViewerReferenceGeometry value) { sheet_reference_geometry_=std::move(value); }
@@ -254,6 +256,7 @@ private:
     MechKeywayParameterPanel* mech_keyway_panel_{};
     MechGrooveParameterPanel* mech_groove_panel_{};
     MechSplineParameterPanel* mech_spline_panel_{};
+    MechGearParameterPanel* mech_gear_panel_{};
     std::string sheet_form_body_origin_;
     std::shared_ptr<SheetFormPlacementSection> sheet_form_placement_;
     bool sheet_form_face_entry_{};

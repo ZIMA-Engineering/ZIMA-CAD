@@ -80,6 +80,7 @@ QString feature_icon_name(zima::document::FeatureKind kind) {
         case FeatureKind::MechKeyway: return QStringLiteral("keyway");
         case FeatureKind::MechGroove: return QStringLiteral("groove");
         case FeatureKind::MechSpline: return QStringLiteral("mech-spline");
+        case FeatureKind::MechGear: return QStringLiteral("mech");
         case FeatureKind::TwistedSheet: return QStringLiteral("sheet-twist");
         case FeatureKind::SheetForm: return QStringLiteral("sheet-form");
         case FeatureKind::BoundarySurface: return QStringLiteral("boundary-surface");

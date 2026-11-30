@@ -3,6 +3,7 @@
 #include "mech_keyway_parameter_panel.hpp"
 #include "mech_groove_parameter_panel.hpp"
 #include "mech_spline_parameter_panel.hpp"
+#include "mech_gear_parameter_panel.hpp"
 #include <zima/document/container_origin_display.hpp>
 #include "reference_table_style.hpp"
 #include "sketch_button_style.hpp"
@@ -73,7 +74,7 @@ bool uses_container_placement(zima::document::FeatureKind kind) {
         kind == FeatureKind::ImportedStep || kind == FeatureKind::Hole ||
         kind == FeatureKind::Thread || kind == FeatureKind::SheetTransition || kind == FeatureKind::GeneralSurface ||
         kind == FeatureKind::SheetForm || kind == FeatureKind::Loft || kind == FeatureKind::MechKeyway ||
-        kind == FeatureKind::MechGroove || kind == FeatureKind::MechSpline;
+        kind == FeatureKind::MechGroove || kind == FeatureKind::MechSpline || kind == FeatureKind::MechGear;
 }
 
 namespace {
@@ -118,6 +119,7 @@ QString primitive_properties_title(zima::document::FeatureKind kind) {
         case FeatureKind::MechKeyway: return QObject::tr("Keyway properties");
         case FeatureKind::MechGroove: return QObject::tr("Groove properties");
         case FeatureKind::MechSpline: return QObject::tr("Spline properties");
+        case FeatureKind::MechGear: return QObject::tr("Gear properties");
         case FeatureKind::Feature: return QObject::tr("Vlastnosti prvku");
         case FeatureKind::Extrusion: return QObject::tr("Vlastnosti tažení");
         case FeatureKind::Revolution: return QObject::tr("Vlastnosti rotace");
@@ -190,6 +192,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         initial.feature_kind != zima::document::FeatureKind::MechKeyway &&
         initial.feature_kind != zima::document::FeatureKind::MechGroove &&
         initial.feature_kind != zima::document::FeatureKind::MechSpline &&
+        initial.feature_kind != zima::document::FeatureKind::MechGear &&
         initial.feature_kind != zima::document::FeatureKind::SheetForm) {
         operation_ = new QComboBox(this);
         if (!assembly_cut_mode) operation_->addItem(tr("Přičíst"), "add");
@@ -770,6 +773,11 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         connect(twist_direction_,&QComboBox::currentIndexChanged,this,
             [this](int){notify_preview();});
         lock_sheet_attachment_fields();
+    } else if (initial.feature_kind == zima::document::FeatureKind::MechGear) {
+        setObjectName("mechGearPropertiesDialog");
+        mech_gear_panel_=new MechGearParameterPanel(initial,this);
+        form->addRow(mech_gear_panel_);
+        mech_gear_panel_->changed=[this]{notify_preview();};
     } else if (initial.feature_kind == zima::document::FeatureKind::Feature ||
                initial.feature_kind == zima::document::FeatureKind::MechSpline) {
         setObjectName("featurePropertiesDialog");
@@ -1766,6 +1774,7 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
     if(mech_keyway_panel_)result.mech_keyway=mech_keyway_panel_->parameters();
     if(mech_groove_panel_)result.mech_groove=mech_groove_panel_->parameters();
     if(mech_spline_panel_)result.mech_spline=mech_spline_panel_->parameters();
+    if(mech_gear_panel_)mech_gear_panel_->apply(result);
     if (operation_ != nullptr) {
         result.combine_mode = operation_->currentData().toString() == "subtract"
             ? zima::document::CombineMode::Subtract
@@ -1948,6 +1957,7 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
         result.shell.thickness = shell_thickness_?shell_thickness_->value():0.;
     } else if (result.feature_kind != zima::document::FeatureKind::MechKeyway &&
                result.feature_kind != zima::document::FeatureKind::MechGroove &&
+               result.feature_kind != zima::document::FeatureKind::MechGear &&
                result.feature_kind != zima::document::FeatureKind::ImportedStep &&
                result.feature_kind != zima::document::FeatureKind::SheetForm) {
         const auto mode = treatment_type_->currentData().toString();
@@ -3577,6 +3587,8 @@ bool PrimitivePropertiesDialog::set_feature_angle_from_drag(std::size_t side,dou
 
 bool PrimitivePropertiesDialog::set_inline_parameter_value(
     std::string_view key, double value) {
+    if(mech_gear_panel_&&(key=="side0_length"||key=="side1_length"))
+        return std::isfinite(value)&&value>=0&&mech_gear_panel_->set_width(std::string(key),value);
     const auto set_field = [value](QDoubleSpinBox* field) {
         if (field == nullptr || !field->isEnabled() || field->isReadOnly() || !field->isVisible())
             return false;

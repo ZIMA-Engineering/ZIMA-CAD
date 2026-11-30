@@ -385,11 +385,23 @@ drawing_annotation_sources(const Workspace *workspace,
         append(mesh, std::move(packet));
       }
       for(const auto& feature:part.history) if(!feature.suppressed) {
+        // Generated members share the gear's authoritative dimensions. Exposing
+        // their duplicate extrusion lengths would allow an inconsistent edit.
+        if(!feature.mech_gear_binding.parent_id.empty())continue;
         if(feature.feature_kind==document::FeatureKind::Thread&&feature.thread.enabled)
           threads[feature.id]={feature.thread.designation,feature.thread.nominal_diameter};
         if(feature.feature_kind==document::FeatureKind::ShaftThread)
           threads[feature.id]={feature.shaft_thread.designation,feature.shaft_thread.nominal_diameter};
         auto packet=document::primitive_parameter_dimensions(feature);
+        if(feature.feature_kind==document::FeatureKind::MechGear) {
+          const auto pitch=std::ranges::find_if(packet.dimensions,[](const auto& d){return d.reference.semantic_key=="parameter:gear_reference_diameter";});
+          if(pitch!=packet.dimensions.end()) {
+            // An analytic circle descriptor shares the existing native diameter
+            // frame, but has an independent Show/Erase identity and axis style.
+            auto circle=*pitch;circle.reference.semantic_key="gear:pitch-circle";
+            packet.dimensions.push_back(std::move(circle));
+          }
+        }
         if(feature.feature_kind==document::FeatureKind::MechKeyway&&
             !part.reference_errors.contains(feature.id)&&!calculation_errors.contains(feature.id)) {
           auto references=calculated.original_references;
@@ -431,7 +443,8 @@ drawing_annotation_sources(const Workspace *workspace,
           append(mesh,std::move(packet));
         });
       }
-      if (!occurrence.occurrence_ids.empty()) mesh.dimensions.clear();
+      if (!occurrence.occurrence_ids.empty())
+        std::erase_if(mesh.dimensions,[](const auto& d){return d.reference.semantic_key!="gear:pitch-circle";});
     };
     const auto assembly_mesh = [&](const assembly::AssemblyDocument &assembly) {
       if (assembly.document_id != id)

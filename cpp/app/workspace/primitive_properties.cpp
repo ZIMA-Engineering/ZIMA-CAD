@@ -5,6 +5,8 @@
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include <zima/workspace/mech_groove_operations.hpp>
 #include <zima/workspace/mech_spline_operations.hpp>
+#include <zima/workspace/mech_gear_operations.hpp>
+#include "../mech_gear_parameter_panel.hpp"
 #include "../mech_spline_parameter_panel.hpp"
 #include "../mech_keyway_parameter_panel.hpp"
 #include "../mech_groove_parameter_panel.hpp"
@@ -306,6 +308,8 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             ? zima::document::create_mech_groove()
         : feature_kind == zima::document::FeatureKind::MechSpline
             ? zima::workspace::create_mech_spline()
+        : feature_kind == zima::document::FeatureKind::MechGear
+            ? zima::workspace::create_mech_gear()
         : feature_kind == zima::document::FeatureKind::SheetForm
             ? zima::document::create_sheet_form()
         : feature_kind == zima::document::FeatureKind::Hole
@@ -324,6 +328,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         : zima::document::PartDocument::create_revolution_container(source_sketch_id);
     if(feature_kind==zima::document::FeatureKind::MechKeyway&&!edit_mode)
         initial.mech_keyway.table_id="din6885-1-maedler";
+    if(feature_kind==zima::document::FeatureKind::MechGear&&!edit_mode)initial.name=tr("Spur gear").toStdString();
     if(feature_kind==zima::document::FeatureKind::MechSpline&&!edit_mode) {
         initial.name=tr("Straight-sided spline").toStdString();
         initial.mech_spline.catalogue="light";initial.mech_spline.row="6x26x30x6";
@@ -605,6 +610,12 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             }
             if (committed.feature_kind == zima::document::FeatureKind::MechSpline) {
                 try {static_cast<void>(zima::workspace::commit_mech_spline(workspace_,kernel_,owner_id,std::move(committed)));}
+                catch(const std::exception& error){throw std::runtime_error(tr(error.what()).toStdString());}
+                return;
+            }
+            if (committed.feature_kind == zima::document::FeatureKind::MechGear) {
+                try {static_cast<void>(zima::workspace::commit_mech_gear(workspace_,kernel_,owner_id,std::move(committed),
+                    {tr("Gear blank").toStdString(),tr("Tooth space").toStdString(),tr("Pole").toStdString()}));}
                 catch(const std::exception& error){throw std::runtime_error(tr(error.what()).toStdString());}
                 return;
             }
@@ -1474,6 +1485,18 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                 }
                 viewer_->set_transient_edges(
                     preview_geometry.thread_edges(resolved_preview, body, &opening_preview_axis));
+            } else if (resolved_preview.feature_kind == zima::document::FeatureKind::MechGear) {
+                try {
+                    const auto draft=workspace::resolve_mech_gear_draft(resolved_preview,primitive_reference_geometry_);
+                    resolved_preview=draft.parent;
+                    kernel::ViewerMesh mesh;mesh.edges=workspace::mech_gear_preview_edges(draft);
+                    if(const auto* owner=workspace_.open_part(owner_id)) {
+                        const auto& doc=owner->session.document();const auto* body=doc.body_owner_for_object(draft.parent.id);
+                        const auto body_id=body?body->scope.id:doc.body_history.active_body_id();
+                        if(!body_id.empty())mesh=doc.place_body_mesh(std::move(mesh),body_id);
+                    }
+                    viewer_->set_transient_edges(std::move(mesh.edges));dialog->mech_gear_panel()->set_draft_error("");
+                }catch(const std::exception& error){viewer_->set_transient_edges({});dialog->mech_gear_panel()->set_draft_error(error.what());}
             } else if (resolved_preview.feature_kind == zima::document::FeatureKind::MechSpline) {
                 try {
                     auto* panel=dialog->mech_spline_panel();
@@ -1600,6 +1623,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             origin_preview.kind = (defer_profile_scene_refresh ||
                 resolved_preview.feature_kind == zima::document::FeatureKind::MechGroove ||
                 resolved_preview.feature_kind == zima::document::FeatureKind::MechSpline ||
+                resolved_preview.feature_kind == zima::document::FeatureKind::MechGear ||
                 resolved_preview.feature_kind == zima::document::FeatureKind::MechKeyway)
                 ? zima::document::ConstructionKind::Point
                 : zima::document::ConstructionKind::Axis;

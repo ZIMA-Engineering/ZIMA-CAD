@@ -813,6 +813,21 @@ std::vector<ProjectedMeasurementCurve> projected_measurement_curves(const Drawin
         result.push_back(std::move(c));
     }
     for (const auto &item : view.model_annotations) {
+        if(circular_axis_annotation(item)&&!item.unresolved) {
+            const auto& d=*item.model_dimension;
+            ProjectedMeasurementCurve c;c.source={item.source.owner_id,item.source.semantic_id,item.source.instance_path};
+            if(find_curve(result,c.source))continue;
+            const auto u=kernel::dimension_unit(kernel::dimension_sub(d.witness_second,d.witness_first));
+            const auto v=kernel::dimension_unit(kernel::dimension_cross(d.plane_normal,u));
+            c.axis=true;c.center=project(d.witness_first,view.camera);c.sweep=2*pi;
+            c.cosine_axis=mul(project(u,view.camera),d.value/2);
+            c.sine_axis=mul(project(v,view.camera),d.value/2);
+            c.circular=std::abs(kernel::dimension_dot(kernel::dimension_unit(d.plane_normal),view.camera.depth))>1-1e-7;
+            const auto displayed=axis_annotation_geometry(view,item);
+            if(displayed.curves.empty())continue;c.points=displayed.curves.front();
+            for(std::size_t i=0;i<c.points.size();++i)c.parameters.push_back(double(i)/(c.points.size()-1));
+            result.push_back(std::move(c));continue;
+        }
         if (origin_annotation(item.source) || item.kind != ModelAnnotationKind::Axis || !item.model_axis || item.unresolved)
             continue;
         ProjectedMeasurementCurve c;
@@ -856,7 +871,7 @@ std::vector<std::vector<Point2>> reference_geometry(
             result.push_back(edge.points);
     }
     for (const auto &entry : annotations) {const auto& item=value(entry);
-        if (!origin_annotation(item.source) && item.kind == ModelAnnotationKind::Axis && item.model_axis && item.visible && !item.unresolved &&
+        if (!origin_annotation(item.source) && item.kind == ModelAnnotationKind::Axis && (item.model_axis||circular_axis_annotation(item)) && item.visible && !item.unresolved &&
             kernel::EdgeReference{item.source.owner_id, item.source.semantic_id, item.source.instance_path} == ref)
             for (auto &curve : axis_annotation_geometry(view, item).curves)
                 result.push_back(std::move(curve));

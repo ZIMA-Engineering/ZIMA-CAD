@@ -580,6 +580,9 @@ def package(args):
     run([args.cmake, '--build', build, '--target', 'zima_cpp_mech_spline_tests', '--parallel', str(args.jobs)])
     run([ctest, '--test-dir', build, '-R', '^zima_cpp_mech_spline_(tests|ui_contract)$', '--output-on-failure'],
         env=clean_environment(build))
+    run([args.cmake, '--build', build, '--target', 'zima_cpp_mech_gear_geometry_tests', '--parallel', str(args.jobs)])
+    run([ctest, '--test-dir', build, '-R', '^zima_cpp_mech_gear_(geometry_tests|compound_tests|ui_contract)$', '--output-on-failure', '--no-tests=error'],
+        env=clean_environment(build))
     assembly = Path(tempfile.mkdtemp(prefix='p-', dir=stage))
     root = assembly / 'ZIMA-CAD'; runtime = root / 'windows' / version
     runtime.mkdir(parents=True)

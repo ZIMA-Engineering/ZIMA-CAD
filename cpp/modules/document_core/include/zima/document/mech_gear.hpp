@@ -1,0 +1,30 @@
+#pragma once
+#include <zima/document/gear_parameters.hpp>
+#include <zima/sketcher/sketch.hpp>
+#include <zima/document/dimension_identifiers.hpp>
+#include <nlohmann/json_fwd.hpp>
+
+namespace zima::document {
+struct HistoryContainer;
+using MechGearParameters=gear_geometry::Parameters;
+void validate_mech_gear(const MechGearParameters&);
+[[nodiscard]] nlohmann::json serialize_mech_gear(const MechGearParameters&);
+[[nodiscard]] MechGearParameters load_mech_gear(const nlohmann::json&);
+struct GearParameterValue {
+    std::string key;
+    double value{};
+    DimensionQuantity quantity{DimensionQuantity::Length};
+    bool writable{true};
+};
+[[nodiscard]] std::vector<GearParameterValue> gear_parameter_values(const HistoryContainer&);
+void assign_gear_parameter(HistoryContainer&,const std::string& key,double value);
+
+// Generated native curves retain semantic identities across adaptive refinement.
+// Control poles are implementation data, never independent driving gear inputs.
+struct GearSections {
+    sketcher::Sketch blank,tool;
+    double phase_degrees{},root_end{},flank_start{},curve_error_bound{};
+};
+[[nodiscard]] GearSections gear_sections(const std::string& blank_owner,
+    const std::string& tool_owner,const MechGearParameters&);
+}

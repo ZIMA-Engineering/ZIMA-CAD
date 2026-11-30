@@ -40,6 +40,10 @@ struct AxisAnnotationGeometry {
   Point2 center;
   std::vector<std::vector<Point2>> curves;
 };
+inline bool circular_axis_annotation(const ModelAnnotation& item) {
+  return item.kind==ModelAnnotationKind::Axis&&item.source.semantic_id=="gear:pitch-circle"&&
+      item.model_dimension&&item.model_dimension->kind==kernel::ViewerDimensionKind::Diameter;
+}
 // Displayed axis strokes in view model units, shared by rendering and picking.
 AxisAnnotationGeometry axis_annotation_geometry(const DrawingView &, const ModelAnnotation &);
 void refresh_model_annotations(DrawingView &,

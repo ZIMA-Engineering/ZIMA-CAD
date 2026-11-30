@@ -19,6 +19,9 @@
 #include "drawing_detail_dialog.hpp"
 #include "primitive_properties_dialog.hpp"
 #include "mech_spline_parameter_panel.hpp"
+#include "mech_gear_parameter_panel.hpp"
+#include "show_erase_dialog.hpp"
+#include <QTreeWidget>
 #include "feature_parameter_panel.hpp"
 #include "sweep_station_label.hpp"
 #include "feature_naming.hpp"
@@ -147,6 +150,42 @@ int verify_translations(QApplication& application, QWidget& parent) {
         check(settings.translations.contains("global.language") &&
             !settings.translations.contains("Zamknout hodnotu"), "INI sections were mixed");
         app::apply_application_translations(application, settings);
+        {
+            auto initial=document::PartDocument::create_feature_container("pending-gear-blank");
+            initial.feature_kind=document::FeatureKind::MechGear;
+            for(bool editing:{false,true}) {
+                app::PrimitivePropertiesDialog dialog(initial,editing,false,[](auto){},&parent);
+                check(dialog.windowTitle()==settings.qt_translations.value("Gear properties")&&dialog.mech_gear_panel(),"Gear Properties title/panel missing");
+                const auto pending=dialog.pending_value();
+                check(pending.mech_gear==initial.mech_gear&&pending.feature.sides==initial.feature.sides,"Opening Gear Properties changed its values");
+            }
+            app::MechGearParameterPanel gear(initial,&parent);
+            const auto* form=dynamic_cast<QFormLayout*>(gear.layout());
+            for(const auto& [key,source]:std::array{
+                    std::pair{"gear_module","Module"},std::pair{"gear_teeth","Tooth count"},
+                    std::pair{"gear_pressure_angle","Pressure angle"},std::pair{"gear_shift","Profile shift coefficient"},
+                    std::pair{"side0_length","Width in positive Z"},std::pair{"side1_length","Width in negative Z"},
+                    std::pair{"gear_cutter_depth","Rack cutting depth coefficient"},std::pair{"gear_cutter_radius","Rack tip radius coefficient"},
+                    std::pair{"gear_tip_shortening","Tip shortening coefficient"},std::pair{"gear_thickness_reduction","Reference tooth thickness reduction"}}) {
+                const auto* field=gear.findChild<QWidget*>(key);
+                const auto* label=form?qobject_cast<QLabel*>(form->labelForField(const_cast<QWidget*>(field))):nullptr;
+                check(field&&label&&label->text()==settings.qt_translations.value(source),"Gear parameter label is not localized");
+            }
+            constexpr auto error_key="Undercut removes the complete usable involute";
+            gear.set_draft_error(error_key);
+            check(gear.findChild<QLabel*>("mechGearDraftError")->text()==settings.qt_translations.value(error_key),"Gear draft explanation is not localized");
+            check(gear.findChild<QPushButton*>("gearPairCalculation")->text()==settings.qt_translations.value("Calculate for mating gear…"),"Gear pair entry is not localized");
+            app::MechGearPairDialog pair(initial.mech_gear,[](double){},&parent);
+            check(pair.windowTitle()==settings.qt_translations.value("Fixed-center gear pair"),"Gear pair title is not localized");
+            pair.findChild<QDoubleSpinBox*>("gearCenterDistance")->setValue(1);
+            check(pair.findChild<QLabel*>("gearPairResult")->text()==settings.qt_translations.value("Center distance must exceed the sum of base radii"),"Gear pair validation is not localized");
+            drawing::DrawingView view;view.id="translated-gear-view";
+            drawing::ModelAnnotation circle;circle.kind=drawing::ModelAnnotationKind::Axis;
+            circle.source={"gear-source","gear","gear:pitch-circle",{}};view.model_annotations.push_back(circle);
+            app::ShowEraseDialog show(view,[](const auto&,const auto&,const auto&){},[](const auto&){},&parent);
+            const auto* rows=show.findChild<QTreeWidget*>("showEraseItems");
+            check(rows&&rows->topLevelItemCount()==1&&rows->topLevelItem(0)->text(0)==settings.qt_translations.value("Gear pitch circle"),"Gear pitch circle Show/Erase label is not localized");
+        }
         {
             app::MechSplineParameterPanel spline({},&parent);
             auto* offset=spline.findChild<QDoubleSpinBox*>("mechSplineOffset");

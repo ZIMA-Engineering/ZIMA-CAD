@@ -70,6 +70,24 @@ AxisAnnotationGeometry axis_annotation_geometry(const DrawingView &view, const M
     const auto project = [&](kernel::Vec3 p) {
         return Point2{dot(p, view.camera.horizontal), dot(p, view.camera.vertical)};
     };
+    if(circular_axis_annotation(item)) {
+        const auto& d=*item.model_dimension;
+        const auto center=d.witness_first;
+        const auto u=kernel::dimension_unit(subtract(d.witness_second,center));
+        const auto v=kernel::dimension_unit(cross(d.plane_normal,u));
+        const double radius=d.value/2;
+        if(radius<=0||dot(u,u)<.5||dot(v,v)<.5)return out;
+        out.center=project(center);
+        // Only presentation is sampled; the persisted center, plane and radius
+        // remain exact and are reused by measurement and camera reprojection.
+        const double step=2*std::acos(std::max(-1.,1-.005/(view.scale*radius)));
+        const auto count=static_cast<unsigned>(std::max(64.,std::ceil(2*std::numbers::pi/std::max(step,1e-6))));
+        auto& curve=out.curves.emplace_back();curve.reserve(count+1);
+        for(unsigned i=0;i<count;++i){const double a=2*std::numbers::pi*i/count;
+            curve.push_back(project(kernel::dimension_add(center,kernel::dimension_add(
+                kernel::dimension_scale(u,radius*std::cos(a)),kernel::dimension_scale(v,radius*std::sin(a))))));}
+        curve.push_back(curve.front());return out;
+    }
     Point2 a, b;
     if (item.model_axis) {
         a=project((*item.model_axis)[0]);b=project((*item.model_axis)[1]);
@@ -173,6 +191,11 @@ kernel::ViewerDimension drawing_model_dimension(const DrawingView& view,const Mo
 }
 ModelAnnotation project_model_annotation(const DrawingView& view,ModelAnnotation item) {
   if(origin_annotation(item.source)){item.visible=false;item.curves.clear();return item;}
+    if(circular_axis_annotation(item)) {
+        auto circle=axis_annotation_geometry(view,item);
+        item.curves=std::move(circle.curves);item.text_anchor=circle.center;item.text.clear();
+        item.value=item.model_dimension->value;return item;
+    }
     if(item.model_symbol) {
         if(!std::isfinite(view.scale)||view.scale<=0)throw std::invalid_argument("Invalid symbol view scale");
         auto placed=*item.model_symbol;placed.symbol.visible=true;const auto original=placed.frame;
@@ -327,6 +350,10 @@ void refresh_model_annotations(DrawingView &view,
     for (const auto &d : source.dimensions) {
       ModelAnnotation item;
       item.source = identity(d.reference);
+      if(d.reference.semantic_key=="gear:pitch-circle") {
+        item.kind=ModelAnnotationKind::Axis;item.model_dimension=d;
+        item=project_model_annotation(view,std::move(item));add(std::move(item));continue;
+      }
       item.kind = ModelAnnotationKind::Dimension;
       item.model_dimension=d;item.model_envelope=source.envelope;
       if(auto frame=source.object_frames.find({d.reference.owner_id,d.reference.instance_path});frame!=source.object_frames.end()&&frame->second.valid)item.model_envelope=frame->second;

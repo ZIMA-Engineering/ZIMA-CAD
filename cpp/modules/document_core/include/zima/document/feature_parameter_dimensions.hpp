@@ -7,7 +7,7 @@ namespace zima::document {
 // Read-only parameter annotations shared by modeling inspection and Drawings.
 // Consume resolved placement data without solving references or bodies.
 inline bool has_primitive_parameter_dimensions(FeatureKind kind) {
-    return kind==FeatureKind::Hole||kind==FeatureKind::Thread||
+        return kind==FeatureKind::MechGear||kind==FeatureKind::Hole||kind==FeatureKind::Thread||
         kind==FeatureKind::Loft||kind==FeatureKind::TwistedSheet;
 }
 inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer& feature) {
@@ -116,6 +116,36 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                         zima::kernel::ViewerDimensionKind::Radius;
                 };
                 using zima::document::FeatureKind;
+                if(container->feature_kind==FeatureKind::MechGear) {
+                    const auto values=gear_parameter_values(*container);
+                    const auto value=[&](const char* key){return std::ranges::find(values,std::string(key),&GearParameterValue::key)->value;};
+                    const double r=value("gear_reference_diameter")/2;
+                    unsigned index=0;
+                    for(const auto* key:{"gear_tip_diameter","gear_reference_diameter","gear_base_diameter","gear_root_diameter"}) {
+                        const double d=value(key),a=(135.+30.*index++)*std::numbers::pi/180.;
+                        if(d<=0)continue;
+                        const auto rim=local(d*.5*std::cos(a),d*.5*std::sin(a),0);
+                        kernel::ViewerDimension dimension{origin,rim,origin,rim,d,{container->id,std::string("parameter:")+key,{}},""};
+                        dimension.kind=kernel::ViewerDimensionKind::Diameter;dimension.label_prefix="⌀ ";
+                        dimension.plane_normal=local_vector({0,0,1});dimension.driving=false;
+                        mesh.dimensions.push_back(std::move(dimension));
+                    }
+                    for(unsigned side=0;side<2;++side) {
+                        const char* key=side?"side1_length":"side0_length";const double width=value(key);
+                        if(width<=0)continue;
+                        const double radial=side?-r:r;
+                        linear(key,"",local(radial,0,0),local(radial,0,side?-width:width),{side?-8.:8.,0,0},width);
+                        mesh.dimensions.back().value_lock_key=key;
+                    }
+                    const double degrees=container->mech_gear.pressure_degrees,alpha=degrees*std::numbers::pi/180.;
+                    const double arm=std::max(3.,r*.3);const auto pitch=local(r,0,0);
+                    kernel::ViewerDimension angle{pitch,pitch,local(r,arm,0),
+                        local(r+arm*std::sin(alpha),arm*std::cos(alpha),0),degrees,
+                        {container->id,"parameter:gear_pressure_angle",{}},"","°"};
+                    angle.kind=kernel::ViewerDimensionKind::Angular;angle.sweep_degrees=degrees;
+                    angle.plane_normal=local_vector({0,0,-1});angle.driving=false;
+                    mesh.dimensions.push_back(std::move(angle));
+                }
                 if(container->feature_kind==FeatureKind::TwistedSheet) {
                     const auto& p=container->twisted_sheet;
                     const double width_sign=p.sheet_attachment&&container->placement.references.size()>=3&&

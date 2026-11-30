@@ -20,6 +20,7 @@
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include <zima/workspace/mech_groove_operations.hpp>
 #include <zima/workspace/mech_spline_operations.hpp>
+#include <zima/workspace/mech_gear_operations.hpp>
 #include <zima/workspace/history_policy.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/document/feature_material_wire.hpp>
@@ -1119,8 +1120,11 @@ calculate_part_reference_state(
         const bool has_mech_splines=std::ranges::any_of(document.history,[](const auto& feature){
             return feature.feature_kind==document::FeatureKind::MechSpline&&!feature.suppressed;
         });
+        const bool has_mech_gears=std::ranges::any_of(document.history,[](const auto& feature){
+            return feature.feature_kind==document::FeatureKind::MechGear&&!feature.suppressed;
+        });
         document::HistoryReferenceViews state_views;
-        if(!reuse_reference_resolution||has_sheet_profiles||has_mech_keyways||has_mech_grooves||has_mech_splines) {
+        if(!reuse_reference_resolution||has_sheet_profiles||has_mech_keyways||has_mech_grooves||has_mech_splines||has_mech_gears) {
             auto reference_geometry=construction_resolution_geometry(document,calculated);
             state_views=calculated.empty()?document::HistoryReferenceViews{}:
                 document::solid_state_reference_views(document,calculated.back(),reference_geometry);
@@ -1206,6 +1210,8 @@ calculate_part_reference_state(
             document,construction_resolution_geometry(document,calculated),state_views);
         const bool mech_splines_changed=has_mech_splines&&refresh_mech_splines(
             document,construction_resolution_geometry(document,calculated),state_views);
+        const bool mech_gears_changed=has_mech_gears&&refresh_mech_gears(
+            document,construction_resolution_geometry(document,calculated),state_views);
         phase("profile targets");
         const bool opening_targets_changed=refresh_opening_end_targets(document,calculated);
         phase("opening targets");
@@ -1224,7 +1230,7 @@ calculate_part_reference_state(
                 group_solid_state_cached_operations(document,&calculated),
                 calculated.size());
         };
-        if (!external_references_changed && !drill_points_changed && !profile_targets_changed && !opening_targets_changed && !sheet_profiles_changed && !mech_keyways_changed && !mech_splines_changed &&
+        if (!external_references_changed && !drill_points_changed && !profile_targets_changed && !opening_targets_changed && !sheet_profiles_changed && !mech_keyways_changed && !mech_splines_changed && !mech_gears_changed &&
             attached_flat_profiles()==flat_profiles_before && sketch_frames()==sketch_frames_before &&
             document.history == history_before &&
             document.constructions == constructions_before &&
@@ -1267,7 +1273,7 @@ calculate_part_reference_state(
                 }
                 if(body!=original)document.body_history.update_body(std::move(body));
             }
-            if(has_mech_keyways||has_mech_splines){
+            if(has_mech_keyways||has_mech_splines||has_mech_gears){
                 if(!calculated.empty())for(const auto& feature:document.history) {
                     if(!document::is_mechanics_compound(feature.feature_kind))continue;
                     auto& errors=calculated.back().calculation_errors;
