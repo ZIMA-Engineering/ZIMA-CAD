@@ -14,8 +14,12 @@ taking any action.
   being completed; consult `build/release-3005/` and the current release record
   before claiming publication.
 - The user approved a bounded
-  [stabilization round](../verification/20261130-stabilization-plan.md) before
-  choosing Assembly mechanisms or further gearing commands.
+  [stabilization round](../verification/20261130-stabilization-plan.md). A later
+  customer request settled the next major priority as
+  [gear modeling](../GEAR_MODELING_ROADMAP.md), after release and agreed follow-ups:
+  spur, helical, bevel, worm and hypoid. Mechanisms are deferred. Preserve the
+  recorded profile correction, fixed center distance/mating gear and 14/15-tooth
+  pinion requirements, plus the editable blank/tooth-space/Pattern history.
 - The user explicitly deferred
   [Mirror symmetry axes through Drawing Show/Erase](../DRAWING_MIRROR_SYMMETRY_AXES.md)
   to the next version so that 2026113005 is not delayed. This is a required

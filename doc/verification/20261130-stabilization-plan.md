@@ -1,8 +1,10 @@
 # Stabilization after Windows 2026113005
 
-The user approved a bounded stabilization round on 2026-11-30 before choosing
-between Assembly mechanisms and additional mechanical gearing commands.
-Publishing and verifying the pending Windows release remains the first step.
+The user approved a bounded stabilization round on 2026-11-30. Later the same
+day, a customer request settled the subsequent priority: gears, following the
+[gear modeling roadmap](../GEAR_MODELING_ROADMAP.md). Assembly mechanisms are
+deferred. Publishing and verifying the pending Windows release remains the
+first step.
 
 ## Scope and order
 
@@ -39,9 +41,9 @@ matrix; the existing failure must not be silently removed from the results.
   Windows evidence and Linux execution gaps separately.
 
 The round ends with a finite result record: verified cases, reproducible
-defects and fixes, remaining limitations, and a concrete proposal for the next
-feature. The scope does not authorize an open-ended refactor or implement
-mechanisms/gears before that decision.
+defects and fixes, remaining limitations, and the prerequisites for the agreed
+gear workstream. The scope does not authorize an open-ended refactor or starting
+gear implementation before the agreed preceding work is complete.
 
 ## Status
 
