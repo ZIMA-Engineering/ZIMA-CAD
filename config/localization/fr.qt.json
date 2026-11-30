@@ -1545,6 +1545,7 @@
   "X: %1   Y: %2   Z: %3": "X : %1   Y : %2   Z : %3",
   "Délka: %1": "Longueur : %1",
   "Průměr: %1": "Diamètre : %1",
+  "Poloměr: %1": "Rayon : %1",
   "Obsah: %1": "Aire : %1",
   "Směr osy: %1; %2; %3": "Direction de l’axe : %1; %2; %3",
   "Nekonečná referenční rovina": "Plan de référence infini",

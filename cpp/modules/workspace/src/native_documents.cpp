@@ -5,6 +5,7 @@
 #include <zima/document/body_origin_attachment.hpp>
 #include <zima/document/component_source.hpp>
 #include <zima/document/physical_properties.hpp>
+#include <zima/document/file_path.hpp>
 #include <zima/document/precision.hpp>
 #include <zima/workspace/appearance_operations.hpp>
 #include <zima/workspace/drawing_sources.hpp>
@@ -21,8 +22,8 @@ namespace zima::workspace {
 namespace {
 std::filesystem::path template_path(const std::filesystem::path& requested,
                                     const NativeTemplateSettings& settings) {
-    const auto path=requested.is_absolute()?requested:settings.directory/requested;
-    if(!std::filesystem::exists(path))throw std::runtime_error("Start document template does not exist: "+path.string());
+    const auto path=(requested.is_absolute()?requested:settings.directory/requested).lexically_normal();
+    if(!std::filesystem::exists(document::native_file_io_path(path)))throw std::runtime_error("Start document template does not exist: "+path.string());
     return path;
 }
 }

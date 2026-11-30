@@ -78,7 +78,8 @@ void verify() {
     // Position/zoom do not alter view-local contacts; the caller transforms the cursor.
     view.x+=100;view.y-=100;check();
     // Depth data is read live even when prepared curve inputs remain identical.
-    view=fixture();view.output_source=std::make_shared<zima::kernel::ViewerMesh>();
+    view=fixture();view.display_style=DisplayStyle::VisibleEdges;
+    view.output_source=std::make_shared<zima::kernel::ViewerMesh>();
     for(auto& e:view.projected_edges)e.vertex_depths.assign(e.points.size(),0);
     compare(picker,view,{25,2.5},2,{});
     require(!picker.candidates(view,{25,2.5},2,{}).empty(),"Depth fixture has no visible contact");
@@ -118,6 +119,7 @@ void verify_ancestry_and_axis_crosses() {
 }
 void verify_visible_straight_supports() {
     DrawingView view;view.camera={{1,0,0},{0,1,0},{0,0,1}};
+    view.display_style=DisplayStyle::VisibleEdges;
     view.output_source=std::make_shared<zima::kernel::ViewerMesh>();
     MeasurementGeometry geometry;
     MeasurementCurve curve;curve.source={"source","partially-covered-line",{}};curve.line=true;curve.points={{0,0,0},{20,0,0}};

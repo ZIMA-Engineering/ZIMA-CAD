@@ -1545,6 +1545,7 @@
   "X: %1   Y: %2   Z: %3": "X: %1   Y: %2   Z: %3",
   "Délka: %1": "Länge: %1",
   "Průměr: %1": "Durchmesser: %1",
+  "Poloměr: %1": "Radius: %1",
   "Obsah: %1": "Fläche: %1",
   "Směr osy: %1; %2; %3": "Achsenrichtung: %1; %2; %3",
   "Nekonečná referenční rovina": "Unendliche Referenzebene",

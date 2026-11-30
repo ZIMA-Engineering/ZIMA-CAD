@@ -1,5 +1,7 @@
 #include "../tests/gui_profile_fixture.hpp"
 #include "../tests/profile_solid_fixture.hpp"
+#include "../tests/sheet_bend_measurement_fixture.hpp"
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include "../tests/failed_history_measurement_fixture.hpp"
 #include "measurement_ui_verification.hpp"
 #include "assembly_workspace_window.hpp"
@@ -123,10 +125,39 @@ try{
         check(edge!=edges.end(),"Circular measurement fixture has no exact rim");
         select(viewer::CandidateKind::Edge,edge->reference.instance_path,edge->reference.owner_id,edge->reference.semantic_key);
         const auto label=dialog()->findChild<QLabel*>("measurementInfo1")->text();
-        check(label.contains(QObject::tr("Průměr: %1").arg("10mm"))&&label.contains(QObject::tr("Délka: %1").arg("31,416mm")),"Circular measurement omits its localized diameter or length");
+        check(label.contains(QObject::tr("Poloměr: %1").arg("5mm"))&&label.contains(QObject::tr("Průměr: %1").arg("10mm"))&&label.contains(QObject::tr("Délka: %1").arg("31,416mm")),"Circular measurement omits its localized radius, diameter or length");
         if(qEnvironmentVariableIsSet("ZIMA_MEASUREMENT_CAPTURE"))window.grab().save(qEnvironmentVariable("ZIMA_MEASUREMENT_CAPTURE"));
         dialog()->reject();flush();check(window.execute_console_command("documents").data==before,"Circular measurement inspection changed document revision");
-        std::cout<<"Circular measurement exact diameter, length, localization and unchanged revision passed\n";return 0;
+        for(const auto* unit:{"mm","in"}) {
+            auto sheet=test::sheet_bend_measurement_fixture();sheet.document_units["Length"]=unit;
+            const auto sheet_cache=kernel.evaluate_history(sheet.kernel_operations());
+            const auto sheet_file=directory/(std::string("sheet-radius-")+unit+".prtz");sheet.save(sheet_file,sheet_cache);
+            check(window.open_document_path(QString::fromStdString(sheet_file.string())),"Cannot reopen sheet measurement fixture");
+            flush();view->fit_all();flush();
+            std::map<double,kernel::FaceReference> sides;
+            for(const auto& face:view->mesh().original_references.triangle_references)
+                if(face.surface&&face.surface->kind==kernel::SurfaceGeometry::Kind::Cylinder)
+                    sides.emplace(face.surface->radius,face);
+            check(sides.size()==2&&std::abs(sides.begin()->first-4.)<1e-8&&std::abs(sides.rbegin()->first-7.)<1e-8,
+                "Sheet GUI fixture lost inner/outer cylinder supports");
+            const auto state=window.execute_console_command("documents").data;
+            const auto calculations=kernel::body_calculation_count.load();
+            for(const auto& [radius,face]:sides) {
+                action->trigger();flush();check(dialog(),"Sheet measurement inspector did not open");
+                select(viewer::CandidateKind::Face,face.instance_path,face.owner_id,face.semantic_key);
+                const auto shown=dialog()->findChild<QLabel*>("measurementInfo1")->text();
+                const auto number=[&](double value){return QString::fromStdString(kernel::dimension_number(value/document::length_unit_mm(unit),3))+unit;};
+                check(shown.contains(QObject::tr("Poloměr: %1").arg(number(radius)))&&
+                    shown.contains(QObject::tr("Průměr: %1").arg(number(2*radius))),
+                    "Sheet face inspector omits localized radius/diameter or uses incorrect units");
+                if(const auto capture=qEnvironmentVariable("ZIMA_MEASUREMENT_CAPTURE");!capture.isEmpty()&&std::string(unit)=="mm")
+                    check(window.grab().save(capture+QStringLiteral("-R%1.png").arg(radius)),"Cannot capture sheet measurement inspector");
+                dialog()->reject();flush();
+            }
+            check(window.execute_console_command("documents").data==state&&kernel::body_calculation_count.load()==calculations,
+                "Sheet measurement inspection changed revision or calculated geometry");
+        }
+        std::cout<<"Circular and sheet bend measurement: exact radius/diameter, inner/outer faces, mm/in, localization and unchanged revision passed\n";return 0;
     }
     {
         std::vector<kernel::FaceReference> planar_faces;

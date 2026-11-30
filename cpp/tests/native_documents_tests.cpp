@@ -114,6 +114,40 @@ int main(){
         }
         const auto template_part=document::PartDocument::load(template_root/settings.part_template);
         const auto template_assembly=assembly::AssemblyDocument::load(template_root/settings.assembly_template);
+        {
+            // A custom start file outside the installed template directory can
+            // have a long relative spelling even when its actual path is short.
+            fs::path parents;
+            for(unsigned i=0;i<32;++i)parents/=fs::path("..")/template_root.filename();
+            const auto drawing_name=fs::path("START_DRAWING_en.drwz");
+            const auto drawing_bytes=bytes(template_root/drawing_name);
+            for(bool absolute:{false,true}) {
+                auto aliased=settings;
+                const auto prefix=absolute?template_root/parents:parents;
+                aliased.part_template=prefix/settings.part_template;
+                aliased.assembly_template=prefix/settings.assembly_template;
+                aliased.drawing_template=prefix/drawing_name;
+                require((template_root/aliased.part_template).native().size()>300,
+                    "Template path fixture does not exceed the legacy Windows limit");
+                const auto part=part_from_template(aliased);
+                const auto assembly=assembly_from_template(aliased);
+                const auto drawing=drawing_from_template(aliased);
+                require(part.document_units==template_part.document_units&&
+                        part.body_history.bodies().size()==1&&!part.body_history.active_body_id().empty(),
+                    "Parent-relative Start Part did not retain its units and active Body");
+                require(assembly.document_units==template_assembly.document_units&&assembly.components.empty(),
+                    "Parent-relative Start Assembly changed its units or components");
+                require(!drawing.sheets.empty()&&drawing.sheets.front().views.empty(),
+                    "Parent-relative Start Drawing did not open its empty sheet");
+                auto missing=aliased;missing.part_template=prefix/"missing-start.prtz";
+                fails([&]{static_cast<void>(part_from_template(missing));},
+                    "Parent-relative missing template was accepted");
+            }
+            require(bytes(template_root/settings.part_template)==part_template_bytes&&
+                    bytes(template_root/settings.assembly_template)==assembly_template_bytes&&
+                    bytes(template_root/drawing_name)==drawing_bytes,
+                "Parent-relative template creation modified its source files");
+        }
         const auto check_labels=[](const auto& model) {
             for(const auto& [key,labels]:model.user_parameter_labels)if(labels.contains("cs")) {
                 const auto& label=labels.at("cs");

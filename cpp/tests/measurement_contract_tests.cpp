@@ -1,4 +1,6 @@
 #include "profile_solid_fixture.hpp"
+#include "sheet_bend_measurement_fixture.hpp"
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/measurement/measurement.hpp>
 #include <zima/viewer/measurement.hpp>
 #include <zima/kernel/occt_kernel.hpp>
@@ -290,6 +292,8 @@ try{
             cylindrical_face=true;
             auto measured=measurement::measure_entity(loaded.mesh,{K::Face,face.owner_id,face.semantic_key,face.instance_path});
             require(measured&&measured->values.area&&!measured->values.area->approximate,"Cylinder area marked approximate");
+            require(measured->diameter.has_value(),"Exact cylindrical face diameter missing after reopen");
+            near(*measured->diameter,10.,"Cylindrical face diameter is wrong");
             near(measured->values.area->value,120*std::numbers::pi,"Cylinder area follows tessellation",1e-5);
             require(measured->approximate,"Curved surface distance did not disclose approximation");
             break;
@@ -304,6 +308,66 @@ try{
     part.measurements={saved};
     const auto directory=std::filesystem::temp_directory_path()/part.document_id;
     std::filesystem::create_directories(directory);
+    {
+        auto sheet=test::sheet_bend_measurement_fixture();
+        const auto cache=kernel.evaluate_history(sheet.kernel_operations());
+        require(!cache.empty(),"Sheet measurement fixture did not calculate");
+        std::map<double,kernel::MeasurementReference> sides;
+        for(const auto& face:cache.back().mesh.original_references.triangle_references)
+            if(face.surface&&face.surface->kind==kernel::SurfaceGeometry::Kind::Cylinder)
+                sides.emplace(face.surface->radius,kernel::MeasurementReference{K::Face,face.owner_id,face.semantic_key,face.instance_path});
+        require(sides.size()==2,"Sheet fixture lost inner/outer bend surfaces");
+        near(sides.begin()->first,4.,"Sheet fixture inner radius is wrong");
+        near(sides.rbegin()->first,7.,"Sheet fixture outer radius is wrong");
+        kernel::SavedMeasurement record;record.id="sheet-radius";record.name="Sheet radius";
+        record.after_object_id=sheet.history.back().id;
+        for(const auto& [radius,reference]:sides) {
+            const auto value=measurement::measure_entity(cache.back().mesh,reference);
+            require(value&&value->diameter&&value->values.area,"Sheet bend measurements unavailable");
+            near(*value->diameter,2*radius,"Sheet bend diameter is wrong");
+            near(value->values.area->value,40*radius*std::numbers::pi/2,"Sheet bend area is wrong",1e-6);
+            record.references.push_back(reference);record.values.push_back(value->values);
+        }
+        sheet.measurements={record};sheet.save(directory/"sheet-radius.prtz",cache);
+        std::vector<kernel::BodyResult> reopened_cache;
+        const auto reopened=document::PartDocument::load(directory/"sheet-radius.prtz",&reopened_cache);
+        const auto before=reopened.serialized();const auto calculations=kernel::body_calculation_count.load();
+        for(int repeat=0;repeat<12;++repeat)for(const auto& [radius,reference]:sides) {
+            const auto measured=measurement::measure_entity(reopened_cache.back().mesh,reference);
+            require(measured&&measured->diameter,"Reopened sheet bend lost its exact diameter");
+            near(*measured->diameter,2*radius,"Reopened sheet bend changed its radius");
+        }
+        require(reopened.serialized()==before&&kernel::body_calculation_count.load()==calculations,
+            "Sheet radius inspection changed the document or recalculated geometry");
+        document::DocumentSession history(reopened,reopened_cache);auto cleared=reopened;cleared.measurements.clear();
+        history.commit(cleared,reopened_cache);
+        require(history.undo()&&history.document().measurements==sheet.measurements,"Sheet measurement Undo lost face references");
+        require(history.redo()&&history.document().measurements.empty(),"Sheet measurement Redo failed");
+        require(history.undo(),"Sheet measurement second Undo failed");
+        for(const auto& reference:history.document().measurements.front().references)
+            require(measurement::measure_entity(history.calculated_boundaries().back().mesh,reference)->diameter.has_value(),
+                "Undo lost sheet face diameter");
+    }
+    {
+        // The exact support, not the displayed triangles or circular boundaries,
+        // supplies the radius. Unsupported surfaces must not acquire a diameter.
+        kernel::ViewerMesh sparse;sparse.vertices={{0,0,0},{10,0,0},{0,10,0}};sparse.triangles={0,1,2};
+        kernel::FaceReference face;face.owner_id="sparse-face";face.semantic_key="support";face.instance_path="occurrence";
+        kernel::SurfaceGeometry surface;surface.kind=kernel::SurfaceGeometry::Kind::Cylinder;surface.radius=4.;
+        const kernel::MeasurementReference ref{K::Face,face.owner_id,face.semantic_key,face.instance_path};
+        for(const auto kind:{kernel::SurfaceGeometry::Kind::Cylinder,kernel::SurfaceGeometry::Kind::Plane,
+                kernel::SurfaceGeometry::Kind::Cone,kernel::SurfaceGeometry::Kind::Torus,kernel::SurfaceGeometry::Kind::Sphere}) {
+            surface.kind=kind;face.surface=std::make_shared<const kernel::SurfaceGeometry>(surface);sparse.triangle_references={face};
+            const auto measured=measurement::measure_entity(sparse,ref);
+            require(measured.has_value(),"Sparse face did not resolve");
+            require(measured->diameter.has_value()==(kind==kernel::SurfaceGeometry::Kind::Cylinder),"Noncylindrical face got a cylinder diameter");
+            if(measured->diameter)near(*measured->diameter,8.,"Diameter follows display tessellation");
+        }
+        face.surface.reset();sparse.triangle_references={face};
+        require(!measurement::measure_entity(sparse,ref)->diameter,"Unclassified face got a fabricated diameter");
+        auto wrong=ref;wrong.instance_path="different-occurrence";
+        require(!measurement::measure_entity(sparse,wrong),"Measurement ignored occurrence identity");
+    }
     part.save(directory/"measurement.prtz",bodies);
     std::vector<kernel::BodyResult> restored;
     const auto reloaded=document::PartDocument::load(directory/"measurement.prtz",&restored);
