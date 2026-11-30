@@ -1,4 +1,5 @@
 #include <zima/workspace/bend_operations.hpp>
+#include <zima/workspace/bending_tool_operations.hpp>
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/workspace/origin_display_operations.hpp>
 #include <zima/workspace/operation_input.hpp>
@@ -48,8 +49,10 @@ bool commit_bend(Workspace& live,const kernel::OcctKernel& kernel,const std::str
     document::normalize_container_front_references(feature.placement.references);
     // Reuse an existing calculation for a display-only/no-op edit. A missing
     // body still needs calculation when the user explicitly confirms OK.
-    if(!state->session.calculated_boundaries().empty() && old!=before.sketches.end() && old->serialized()==sketch.serialized())
+    if(!state->session.calculated_boundaries().empty() && old!=before.sketches.end() && old->serialized()==sketch.serialized()) {
+        if(const auto changed=commit_bending_tool_metadata(live,id,feature))return *changed;
         if(const auto changed=commit_origin_display_only(live,id,feature))return *changed;
+    }
     const auto container=feature.id;auto next=before;
     if(existing) {
         *next.find_container(container)=std::move(feature);

@@ -1,3 +1,25 @@
+bool set_keyway_axial_station(PrimitivePropertiesDialog* dialog,
+        const document::PartDocument& source,const kernel::ViewerMesh& input,double distance) {
+    using namespace kernel;
+    const auto pending=dialog->pending_value();const auto& placement=pending.placement;
+    auto geometry=input.original_references;
+    document::history_reference_detail::append(geometry,source.origin_viewer_mesh().original_references);
+    document::history_reference_detail::append(geometry,source.body_origin_reference_geometry());
+    const Vec3 current{placement.x,placement.y,placement.z};
+    const auto axis=dimension_unit(pending.mech_keyway.support.surface->axis);
+    const auto next=dimension_add(current,axis);
+    for(std::size_t index=0;index<placement.references.size();++index) {
+        const auto& reference=placement.references[index];if(reference.use_angle)continue;
+        // Let shared reference measurement handle both authored datum planes
+        // and model faces. Origin planes need not carry a solid surface record.
+        const auto here=document::measure_placement_reference_value(reference,placement.references,geometry,current);
+        const auto there=document::measure_placement_reference_value(reference,placement.references,geometry,next);
+        if(!here||!there||std::abs(std::abs(*there-*here)-1.)>1.e-8)continue;
+        return dialog->set_inline_parameter_value("placement:reference_offset:"+std::to_string(index),
+            (*there-*here)*pending.mech_keyway.axial_direction*distance);
+    }
+    return false;
+}
 void verify_mech_keyway_trials_ui(QApplication& application,AssemblyWorkspaceWindow& window,const std::filesystem::path& directory){
     const auto check=[](bool value,const char* message){if(!value)throw std::runtime_error(message);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
@@ -86,7 +108,18 @@ void verify_mech_keyway_trials_ui(QApplication& application,AssemblyWorkspaceWin
         }else{
             auto* catalogue=dialog->findChild<QComboBox*>("mechKeyCatalogue");catalogue->setCurrentIndex(catalogue->findData("zima-csn-parallel"));flush();
             check(panel->parameters().width==28,"CSN diameter 100 did not select 28 mm");
-            check(dialog->set_inline_parameter_value("mech_offset",10),"Trial offset is not editable");flush();
+            auto* references=dialog->findChild<QTableWidget*>("primitiveReferenceTable");
+            check(references&&references->item(1,1),"Trial axial reference input is missing");
+            click(references->viewport(),references->visualItemRect(references->item(1,1)).center());
+            QTreeWidgetItem* plane=nullptr;
+            const auto origin=native->session.document().body_history.find(body)->origin().id;
+            for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+5)=="origin:plane:xy"&&
+                ((*it)->data(0,Qt::UserRole+6).isValid()?(*it)->data(0,Qt::UserRole+6):(*it)->data(0,Qt::UserRole)).toString().toStdString()==origin){plane=*it;break;}
+            check(plane,"Trial axial datum is missing from Tree");
+            for(auto* ancestor=plane->parent();ancestor;ancestor=ancestor->parent())ancestor->setExpanded(true);
+            tree->scrollToItem(plane);flush();click(tree->viewport(),tree->visualItemRect(plane).center());
+            check(set_keyway_axial_station(dialog,native->session.document(),native->session.calculated_boundaries().back().mesh,10),
+                "Trial shared axial placement is not editable");flush();
         }
         check(!view->transient_edges().empty(),"Repaired trial keyway has no preview");
         window.grab().save(QString::fromStdWString((directory/(std::string(prefix)+"-preview.png")).wstring()));

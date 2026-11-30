@@ -20,6 +20,21 @@ separate from the private browser profile under `config/www/`.
 | `../doc/guides/commands-*.json` | Localized procedures and source evidence for individual native commands |
 
 The five website languages come from `config/localization/metadata.ini`.
+The neutral `/` entry chooses the first supported browser language (`cs`, `en`,
+`de`, `fr`, `ru`), with English as the fallback. A language selected in the
+language menu is remembered and takes precedence on later visits to `/`.
+Explicit localized URLs remain unchanged, including shared guide links and
+offline CAD documentation. Unavailable local storage does not prevent browser
+language selection; without JavaScript the entry falls back to English.
+No IP geolocation service is used.
+
+The header uses the shared ZC + ZIMA-CAD vector lockup, while the home-page
+headline uses the standalone wordmark. Both have light/dark variants sourced
+from `resources/branding/`; regenerate the website after updating those assets.
+Stylesheets, scripts and shared logos use content-versioned URLs. Returning
+visitors therefore receive the matching layout after a deployment even when
+their browser retains an older asset response. Unchanged content keeps its URL.
+
 Navigation, labels and marketing copy are translated in `_source/translations.json`.
 The user guides, screenshot explanations and command procedures are maintained
 in Czech, English, German, French and Russian under the user's explicit guide

@@ -19,6 +19,25 @@ Mechanical Features in usable increments, then Assembly mechanisms. Libraries
 can grow with the corresponding features. A standalone 2D product remains later.
 The user has not selected this order.
 
+## Custom Drawing start templates requested on 2026-11-30
+
+The user approved implementation of personal Start Drawings on 2026-11-30,
+including separate Part, Assembly and Drawing pages in Global Settings.
+
+The implementation uses an ordinary native `.drwz` as the start template,
+selected in global settings. It carries initial sheets, sheet formats, frames,
+title blocks and drawing settings. New drawings receive independent native
+identities and embedded copies of their definitions; later template changes do
+not rewrite existing drawings. Frames and title blocks remain separate editable
+library assets and can still be selected or replaced independently.
+
+Each page offers the start-file path, Browse, Create new and Open for editing.
+The Drawing page also owns initial view orientation, display style, tangent-edge
+style and the choice to open Properties after placement. Projected views retain
+their parent's settings. Factory `START_DRAWING_<locale>.drwz` files embed the
+existing A4 frame and localized title block. Verification is recorded separately;
+this entry is no longer queued future work.
+
 ## Approved MECH naming
 
 The user approved this naming on 2026-11-26 for future implementation. Keep the

@@ -24,10 +24,14 @@ palette-aware SVG renderer and cyan feature accent.
    Parallel keys and Woodruff keys are distinct choices. The user subsequently
    restricted tapered shafts to Woodruff keys only. Do not offer a parallel key
    on an external cone. Verify the circular cutter seat and its depth station.
-3. Select the axial placement style and its reference fields. Shaft placement
-   supports an offset from an end/shoulder face or plane, and symmetric placement
-   about a plane. A midpoint between two end faces is a proposed way of defining
-   that symmetry plane.
+3. Set both axial and circumferential position through Container placement.
+   Its end/shoulder face or datum-plane reference supplies the axial position;
+   the keyway parameters do not add another offset. The lower controls select
+   direction, one-sided/symmetric/two-sided length and end limits. A midpoint
+   between two end faces is a proposed way of defining the symmetry plane.
+   This single-position contract was confirmed on 2026-11-30. Keyway definition
+   version 3 removes the separate axial-offset parameter without a legacy
+   reader or conversion path, as explicitly requested for new documents.
 4. An internal keyway uses the bore, starting face, an orientation reference and
    an Up To end reference. Reuse the existing native feature limit behavior.
    The user subsequently confirmed independent limits on both sides of a

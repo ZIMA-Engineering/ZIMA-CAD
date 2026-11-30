@@ -92,7 +92,7 @@ void ModelingConfirmationAttempt::validate(document::FemCondition& candidate,
 }
 std::vector<kernel::BodyResult> ModelingConfirmationAttempt::calculate(
         document::PartDocument& candidate,const PartCalculationPolicy& policy,
-        const Calculation& calculate) {
+        const Calculation& calculate,const Calculation& recover_calculation) {
     // Nested settling and worker-thread calculations must not acknowledge an
     // intermediate result. The owner-thread outer call owns the attempt.
     struct Restore {
@@ -112,7 +112,17 @@ std::vector<kernel::BodyResult> ModelingConfirmationAttempt::calculate(
     const auto* state=workspace_.open_part(document_id_);
     const auto changed=changed_owners(state->session.document(),candidate);
     auto recover=policy;recover.reject_errors=false;
-    auto calculated=calculate(candidate,recover);
+    std::vector<kernel::BodyResult> calculated;
+    try {calculated=calculate(candidate,recover);}
+    catch(const PartReferenceConvergenceError& error) {
+        if(!recover_calculation||changed.empty())throw;
+        // No settling iterate is a valid result. Keep the authored draft and
+        // its last valid frames; calculate only the input material, with the
+        // pending owners represented by ordinary failed-input operations.
+        candidate=document::PartDocument::from_serialized(input);
+        for(const auto& owner:changed)candidate.reference_errors[owner]=error.what();
+        calculated=recover_calculation(candidate,recover);
+    }
     if(calculated.empty())return calculated;
     std::set<std::string> failures;std::string message;
     for(const auto& [owner,error]:calculated.back().calculation_errors) {

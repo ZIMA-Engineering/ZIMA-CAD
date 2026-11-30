@@ -51,6 +51,7 @@ private:
 };
 
 const QStringList path_keys{
+    QStringLiteral("Bending"),
     QStringLiteral("Materials"), QStringLiteral("Templates"),
     QStringLiteral("Formats"), QStringLiteral("Symbols"), QStringLiteral("Forms"), QStringLiteral("Localization"),
     QStringLiteral("WorkingDirectory"), QStringLiteral("CamMachines"), QStringLiteral("CamTools"), QStringLiteral("CamFixtures")};
@@ -63,6 +64,7 @@ QString path_setting_key(const QString& key) {
 }
 
 const QMap<QString, QString> path_defaults{
+    {QStringLiteral("Bending"), QStringLiteral("lib/01-SHEETMETAL/02-BENDING")},
     {QStringLiteral("Materials"), QStringLiteral("materials")},
     {QStringLiteral("Templates"), QStringLiteral("templates")},
     {QStringLiteral("Formats"), QStringLiteral("formats")},
@@ -98,15 +100,6 @@ QString resolved_path(const QString& config_path, const QString& value) {
     if (portable == "~") return QDir::homePath();
     if (QDir::isAbsolutePath(portable)) return QDir::cleanPath(portable);
     return QDir(QFileInfo(config_path).absolutePath()).absoluteFilePath(portable);
-}
-
-QString next_archive_path(const QString& target) {
-    int version = 1;
-    QString archive;
-    do {
-        archive = QStringLiteral("%1.%2").arg(target).arg(version++);
-    } while (QFileInfo::exists(archive));
-    return archive;
 }
 
 }  // namespace
@@ -172,6 +165,9 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     result.edit_new_sketch_dimension =
         value("Sketcher/EditNewDimension", "true").compare("false", Qt::CaseInsensitive) != 0;
     result.vladimir = value("Application/Vladimir", "YES").compare("NO", Qt::CaseInsensitive) != 0;
+    result.sheet_flat_variant_suffix=value("SheetMetal/FlatVariantSuffix","_flat");
+    result.bending_tables_enabled=value("SheetMetal/UseBendingTables","false")=="true";
+    result.bending_material_group=value("SheetMetal/BendingMaterialGroup","");
     try {
         result.sheet_cut_tolerance=zima::document::sheet_cut_tolerance({
             {"sheet_cut_tolerance",value("SheetMetal/CutTolerance","0.05").toStdString()}});
@@ -202,6 +198,7 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     result.part_template = value("Templates/Part", result.units.value("Length")=="in"?"START_PART_in.prtz":"START_PART_mm.prtz");
     result.assembly_template = value("Templates/Assembly", result.units.value("Length")=="in"?"START_ASSEMBLY_in.asmz":"START_ASSEMBLY_mm.asmz");
     result.skeleton_template = value("Templates/Skeleton", result.units.value("Length")=="in"?"START_SKELETON_in.prtz":"START_SKELETON_mm.prtz");
+    result.drawing_template = value("Templates/Drawing", "START_DRAWING_"+result.language+".drwz");
     for(auto* selected:{&result.part_template,&result.assembly_template,&result.skeleton_template})
         *selected=qpath(distribution::updated_factory_template(
             std::filesystem::u8path(result.resolved_paths.value("Templates").toUtf8().toStdString()),
@@ -209,6 +206,12 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     result.drawing_pdf_directory=value("Drawing/PdfDirectory","pdf");
     result.drawing_dxf_directory=value("Drawing/DxfDirectory","export");
     result.drawing_view_style=value("Drawing/ViewDisplayStyle","hidden_edges");
+    result.drawing_view_orientation=value("Drawing/ViewOrientation","isometric");
+    if(!QStringList{"front","back","left","right","top","bottom","isometric"}.contains(result.drawing_view_orientation))
+        result.drawing_view_orientation="isometric";
+    result.drawing_tangent_edges=value("Drawing/TangentEdges","hidden");
+    if(!QStringList{"visible","thin","hidden"}.contains(result.drawing_tangent_edges))result.drawing_tangent_edges="hidden";
+    result.drawing_view_properties_after_placement=value("Drawing/PropertiesAfterPlacement","true")=="true";
     if (!QStringList{"visible_edges", "hidden_edges", "shaded_with_edges", "shaded"}.contains(result.drawing_view_style))
         result.drawing_view_style = "hidden_edges";
     QFile translations(QDir(result.resolved_paths.value("Localization"))
@@ -400,24 +403,10 @@ static bool save_values(const QString& config_path, const QMap<QString, QVariant
         return false;
     }
 
-    QString archive_path;
-    if (QFileInfo::exists(config_path)) {
-        archive_path = next_archive_path(config_path);
-        if (!QFile::copy(config_path, archive_path)) {
-            if (error != nullptr) {
-                *error = QObject::tr("Nelze vytvořit zálohu konfigurace: %1")
-                             .arg(archive_path);
-            }
-            QFile::remove(temporary_path);
-            return false;
-        }
-    }
-
     QSaveFile replacement(config_path);
     if (!replacement.open(QIODevice::WriteOnly) ||
         replacement.write(contents) != contents.size() ||
         !replacement.commit()) {
-        if (!archive_path.isEmpty()) QFile::remove(archive_path);
         QFile::remove(temporary_path);
         if (error != nullptr) {
             *error = QObject::tr("Konfiguraci nelze atomicky uložit: %1")
@@ -450,6 +439,9 @@ bool ApplicationSettings::save(QString* error) const {
         {"Drawing/PdfDirectory",drawing_pdf_directory},
         {"Drawing/DxfDirectory",drawing_dxf_directory},
         {"Drawing/ViewDisplayStyle",drawing_view_style},
+        {"Drawing/ViewOrientation",drawing_view_orientation},
+        {"Drawing/TangentEdges",drawing_tangent_edges},
+        {"Drawing/PropertiesAfterPlacement",drawing_view_properties_after_placement?"true":"false"},
         {"Application/Language", language}, {"Application/Theme", theme=="dark"?"dark":"light"},
         {"Browser/HomePage",browser.home},{"Browser/OpenOnStartup",browser.open_on_start},
         {"Browser/AskDownloadPath",browser.ask_download_path},
@@ -471,11 +463,14 @@ bool ApplicationSettings::save(QString* error) const {
         {"DocumentNames/RemoveDiacritics", document_naming.remove_diacritics},
         {"DocumentNames/ReplaceSpaces", document_naming.replace_spaces},
         {"SheetMetal/CutTolerance",sheet_cut_tolerance},
+        {"SheetMetal/FlatVariantSuffix",sheet_flat_variant_suffix},
+        {"SheetMetal/UseBendingTables",bending_tables_enabled},
+        {"SheetMetal/BendingMaterialGroup",bending_material_group},
         {"SweepPrecision/Sweep2D",sweep_precision_defaults.sweep2d},
         {"SweepPrecision/Sweep3D",sweep_precision_defaults.sweep3d},
         {"SweepPrecision/HelicalSweep",sweep_precision_defaults.helical},
         {"Templates/Part", part_template}, {"Templates/Assembly", assembly_template},
-        {"Templates/Skeleton", skeleton_template}};
+        {"Templates/Skeleton", skeleton_template}, {"Templates/Drawing", drawing_template}};
     for (auto it = units.cbegin(); it != units.cend(); ++it) common.insert("Units/" + it.key(), it.value());
     QMap<QString, QVariant> paths;
     for (auto it = configured_paths.cbegin(); it != configured_paths.cend(); ++it) {

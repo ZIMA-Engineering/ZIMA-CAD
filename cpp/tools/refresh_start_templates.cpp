@@ -10,6 +10,7 @@
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/placement_edit.hpp>
 #include <zima/workspace/drawing_view_operations.hpp>
+#include <zima/workspace/drawing_operations.hpp>
 #include <zima/drawing/drawing_template.hpp>
 #include <zima/drawing/measurement_dimension.hpp>
 #include <algorithm>
@@ -1619,6 +1620,30 @@ void attach_verified_legacy_part_cache(
 #include "native_geometry_comparison.inc"
 
 int main(int argc,char** argv){try{
+    if(argc==2&&std::string_view(argv[1])=="--create-start-drawings") {
+        using namespace zima;
+        const auto config=std::filesystem::current_path()/"config";
+        const auto title=config/"formats/ZE-TITLE-BLOCK.tblz";
+        const auto family=document::parse_family_table(document::PartDocument::load(title).family_table);
+        for(const auto& [language,label]:std::map<std::string,std::string>{{"cs","List 1"},{"en","Sheet 1"},{"de","Blatt 1"},{"fr","Feuille 1"},{"ru","Лист 1"}}) {
+            const auto target=config/"templates"/("START_DRAWING_"+language+".drwz");
+            if(std::filesystem::exists(target))throw std::runtime_error("Start Drawing already exists: "+target.string());
+            auto document=drawing::DrawingDocument::create_default();
+            document.document_id="start-drawing-"+language;document.name="START_DRAWING_"+language;
+            auto& sheet=document.sheets.front();sheet.id=document.document_id+"-sheet-1";sheet.name=label;
+            workspace::load_drawing_template(document,sheet.id,config/"formats/ZE-DRAWING-FRAME.frmz",false,nullptr,{},"ze-frame-variant-A4");
+            auto upper=language;std::ranges::transform(upper,upper.begin(),[](unsigned char c){return std::toupper(c);});
+            const auto row=std::ranges::find(family.instances,upper,&document::FamilyInstance::name);
+            if(row==family.instances.end())throw std::runtime_error("Missing factory title-block language");
+            workspace::load_drawing_template(document,sheet.id,title,true,nullptr,{},row->id);
+            document.save(target);
+            const auto restored=drawing::DrawingDocument::load(target);
+            if(restored.sheets.front().title_block_images.empty()||restored.sheets.front().frame_lines.empty()||restored.sheets.front().title_block_locale!=language)
+                throw std::runtime_error("Factory Start Drawing readback failed");
+            std::cout<<target.filename().string()<<": saved and reopened\n";
+        }
+        return 0;
+    }
     if(argc==2&&std::string_view(argv[1])=="--verify-semantic-reference-comparison") {
         verify_semantic_reference_comparison();
         std::cout<<"Semantic reference audit accepts added trims and rejects changed identities, sides, axes and existing trims\n";

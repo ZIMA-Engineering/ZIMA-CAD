@@ -635,6 +635,7 @@ BendParameters resolved_bend_parameters(const HistoryContainer& feature,const Sh
     if(!p.k_factor_override)p.k_factor=defaults.k_factor;
     if(p.radius_follows_thickness)p.radius=p.thickness;
     validate_sheet_metal_defaults({p.thickness,p.k_factor});
+    validate_bending_assignment(p.tooling,p.thickness,p.radius,p.k_factor,p.angle_degrees);
     if(!std::isfinite(p.radius)||p.radius<0||p.radius>1000000)
         throw std::invalid_argument("Bend inner radius must be between 0 and 1000000 mm.");
     if(!std::isfinite(p.angle_degrees)||p.angle_degrees<0||p.angle_degrees>180)

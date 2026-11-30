@@ -5,12 +5,20 @@
 Prepare a source Part or Assembly. A Drawing (`.drwz`) stores its source link,
 sheets, views and annotations.
 
+## Start files and view defaults
+
+In **Global Settings > Drawing**, choose a start drawing (`.drwz`) with your sheets, frame and title block. **Browse**, **Create new** and **Open for editing** select or edit the template. Create/Open also saves the settings. A start drawing contains no model sources or views.
+
+Choose the initial Front, Back, Left, Right, Top, Bottom or Isometric view, its display style and tangent edges (thick, thin or hidden). These defaults appear in the placement preview. With **Open properties after placing a view** disabled, a placement click creates the view directly. Escape cancels. Projected views inherit their parent’s settings.
+
+![Start files and view defaults](images/dialogs/en/drawing-settings.png)
+
 ## Steps
 
 1. Choose **File > New**, select **Drawing** in the dialog and enter a name. Confirm **OK** and select the source model, or use **Drawing** in the open source’s Tree header.
 2. Review the sheet format, frame and title block. **Format** changes the active
    sheet; the bottom **+** adds another sheet.
-3. Choose **Insert View** and place the view. Review orientation, scale and display settings in the opened dialog, then confirm **OK**.
+3. Choose **Insert View** and place the view. If Properties opens, review orientation, scale and display settings, then confirm **OK**.
 4. Add required dimensions and text. **Show / hide dimensions…** exposes supported source
    dimensions, axes and auxiliary geometry in a selected view.
 5. Save the Drawing, then use the appropriate export for PDF, current-sheet DXF

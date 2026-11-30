@@ -1813,6 +1813,7 @@ void AssemblyWorkspaceWindow::create_layout() {
     workspace_stack_->setObjectName("workspaceStack");
     workspace_stack_->addWidget(model_workspace_);
     drawing_workspace_ = new DrawingWindow(&workspace_, false);
+    drawing_workspace_->set_view_defaults(application_settings_);
     drawing_workspace_->set_formats_directory(application_settings_.resolved_paths.value("Formats"));
     drawing_workspace_->set_document_changed_handler([this] { refresh_drawing_tree();refresh_tabs();update_document_kind_button();if(const auto* state=workspace_.open_drawing(workspace_.displayed_document_id())){undo_action_->setEnabled(state->can_undo());redo_action_->setEnabled(state->can_redo());} });
     drawing_workspace_->set_properties_handler([this](QDialog* dialog) {
@@ -3111,6 +3112,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* properties = menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
                 edit->setObjectName("editHistoryObject");
                 properties->setObjectName("historyObjectProperties");
+                auto* flat_variant=container->feature_kind==document::FeatureKind::Unbend
+                    ? menu.addAction(resource_icon("family-table"),tr("Vytvořit rozvinutou variantu…")) : nullptr;
+                if(flat_variant)flat_variant->setObjectName("createUnbendFamilyVariantAction");
                 const zima::document::HistoryContainer*
                     sheet_from_body_owner{};
                 const auto* sheet_from_body_binding=
@@ -3237,6 +3241,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                     } else {
                         show_primitive_properties(container->feature_kind, id);
                     }
+                } else if (flat_variant && selected == flat_variant) {
+                    create_unbend_family_variant(id);
                 } else if (transform_sheet && selected == transform_sheet) {
                     try {
                         static_cast<void>(workspace::transform_sheet_feature(workspace_,kernel_,workspace_.active_document_id(),id));

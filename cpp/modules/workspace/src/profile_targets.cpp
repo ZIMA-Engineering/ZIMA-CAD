@@ -82,6 +82,12 @@ bool refresh_profile_end_targets(document::PartDocument& part,const std::vector<
     bool changed=false;
     for(auto& feature:part.history) {
         if(feature.feature_kind!=document::FeatureKind::Extrusion && feature.feature_kind!=document::FeatureKind::Feature)continue;
+        // Compound mechanics owns its cutter's targets and resolves them at
+        // the compound input boundary. Refreshing that child from the final
+        // Body fights the parent's refresh (even a trimmed planar cap can
+        // carry a different fallback frame) and never settles.
+        if(!feature.mech_keyway_binding.parent_id.empty()||
+                !feature.mech_spline_binding.parent_id.empty())continue;
         const auto refresh=[&](auto& targets) {
             for(auto& target:targets)try {
                 const auto next=prepare_profile_end_target(part,calculated,feature,target);

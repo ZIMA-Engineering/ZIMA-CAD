@@ -115,7 +115,7 @@ void install_dialog_button_icons() {
     qApp->installEventFilter(new ButtonIcons(qApp));
 }
 
-static QPixmap branding_pixmap(const QString& path, const QSize& size, qreal scale, bool tall = false);
+static QPixmap branding_pixmap(const QString& path, const QSize& size, qreal scale);
 
 static QIcon raster_resource_icon(const QString& name, bool surface) {
     if (name == "application-logo") {
@@ -261,11 +261,7 @@ QIcon system_application_icon() {
     const auto make_icon = [](const QString& path) {
         QIcon icon;
         for (const int size : {16, 24, 32, 48, 64, 128, 256}) {
-#ifdef Q_OS_WIN
-            icon.addPixmap(branding_pixmap(path,QSize(size,size),1,true));
-#else
             icon.addPixmap(branding_pixmap(path,QSize(size,size),1));
-#endif
         }
         return icon;
     };
@@ -304,11 +300,15 @@ QIcon window_title_icon() {
 }
 
 QImage application_wordmark(const QColor& color) {
-    // The supplied design includes ZC at the left. Keep just the wordmark
-    // and preserve its transparent edges when applying the display color.
-    static const QImage wordmark = QImage(QStringLiteral(":/zima/branding/startup-wordmark.png"))
-        .copy(QRect(775, 229, 1310, 275))
-        .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    static const QImage wordmark = [] {
+        QSvgRenderer renderer(QStringLiteral(":/zima/branding/wordmark-dark.svg"));
+        if (!renderer.isValid()) return QImage{};
+        QImage image(renderer.defaultSize(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        renderer.render(&painter);
+        return image;
+    }();
     if (wordmark.isNull()) return {};
     auto tinted = wordmark;
     QPainter painter(&tinted);
@@ -318,7 +318,7 @@ QImage application_wordmark(const QColor& color) {
     return tinted;
 }
 
-static QPixmap branding_pixmap(const QString& path, const QSize& size, qreal scale, bool tall) {
+static QPixmap branding_pixmap(const QString& path, const QSize& size, qreal scale) {
     QSvgRenderer renderer(path);
     if (!renderer.isValid()) return {};
     QPixmap pixmap((QSizeF(size) * scale).toSize());
@@ -326,7 +326,6 @@ static QPixmap branding_pixmap(const QString& path, const QSize& size, qreal sca
     pixmap.fill(Qt::transparent);
     QSizeF bounds = renderer.viewBoxF().size();
     bounds.scale(size, Qt::KeepAspectRatio);
-    if(tall) {bounds=QSizeF(size.width(),size.height()*0.80);renderer.setAspectRatioMode(Qt::IgnoreAspectRatio);}
     const QRectF target(QPointF((size.width() - bounds.width()) / 2,
                                (size.height() - bounds.height()) / 2), bounds);
     QPainter painter(&pixmap);

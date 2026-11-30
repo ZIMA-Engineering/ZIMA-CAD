@@ -33,7 +33,7 @@ struct MechKeywayParameters {
     KeywayEnd first_end{KeywayEnd::Round}, last_end{KeywayEnd::Round};
     bool internal{};
     double width{10}, key_height{8}, depth{4.7}, length{45};
-    double axial_offset{}, measurement_station{};
+    double measurement_station{};
     int axial_direction{1};
     double first_overrun{}, last_overrun{};
     double bottom_radius{}, woodruff_diameter{28};

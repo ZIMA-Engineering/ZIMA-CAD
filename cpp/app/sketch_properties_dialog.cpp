@@ -1,4 +1,5 @@
 #include "k_factor_calibration.hpp"
+#include "bending_tools_editor.hpp"
 #include "work_plane_selection.hpp"
 #include <zima/document/sketch_placement.hpp>
 #include <zima/document/bend.hpp>
@@ -36,6 +37,18 @@ namespace {
 // plane_reference_ -- distinct from any real owner_id string, matched
 // against a userData() of an empty QString.
 constexpr const char* kNoPlaneReference = "";
+
+void bind_bending_tool_locks(BendingToolPicker* picker,QDoubleSpinBox* radius,
+        QDoubleSpinBox* factor,const std::set<std::string>& locks,bool preserve_radius) {
+    const auto refresh=[picker,&locks,preserve_radius] {
+        picker->setEnabled((preserve_radius||!locks.contains("radius"))&&!locks.contains("k_factor"));
+    };
+    for(auto* field:{radius,factor})if(field)
+        for(auto* action:field->findChildren<QAction*>())
+            if(action->objectName().startsWith("valueLock:"))
+                QObject::connect(action,&QAction::toggled,picker,[refresh](bool){refresh();});
+    refresh();
+}
 
 }  // namespace
 
@@ -499,7 +512,7 @@ bool SketchPropertiesDialog::set_sheet_profile_signed_length(
 void SketchPropertiesDialog::set_bend_mode(zima::document::BendParameters initial,
     const zima::document::SheetMetalDefaults& defaults,std::set<std::string>& locks,
     std::function<void(zima::document::BendParameters)> changed,std::function<void()> edit_sketch,
-    std::function<void(std::size_t)> edit_bend_sketch) {
+    std::function<void(std::size_t)> edit_bend_sketch,document::BendingCatalogue catalogue,QString language,bool preserve_radius) {
     set_internal_title(tr("Vlastnosti ohybu"));setObjectName("bendPropertiesDialog");
     auto pending=std::make_shared<zima::document::BendParameters>(initial);
     bend_pending_=pending;
@@ -543,7 +556,11 @@ void SketchPropertiesDialog::set_bend_mode(zima::document::BendParameters initia
             :pending->radius);
         if(auto* button=findChild<QPushButton*>("bendPathSketchButton"))button->setEnabled(pending->angle_degrees>0);
     };
-    const auto publish=[this,pending,changed,refresh_radius]{refresh_radius();changed(*pending);notify_preview();};
+    const auto publish=[this,pending,changed,refresh_radius,defaults,preserve_radius]{
+        refresh_radius();
+        if(bending_tool_)bending_tool_->set_context(pending->thickness_override||pending->sheet_attachment?pending->thickness:defaults.thickness_mm.value_or(1),
+            bend_radius_->value(),pending->k_factor_override?pending->k_factor:defaults.k_factor,pending->angle_degrees,preserve_radius);
+        changed(*pending);notify_preview();};
     connect(hem,&QCheckBox::toggled,this,[pending,previous,publish](bool enabled){
         if(enabled){*previous=*pending;pending->angle_degrees=180.;pending->radius=0.;pending->radius_follows_thickness=false;}
         else {pending->angle_degrees=previous->angle_degrees;pending->radius=previous->radius;pending->radius_follows_thickness=previous->radius_follows_thickness;}
@@ -601,6 +618,21 @@ void SketchPropertiesDialog::set_bend_mode(zima::document::BendParameters initia
         });
     };
     override_field(true);override_field(false);
+    bending_tool_=new BendingToolPicker(std::move(catalogue),std::move(language),pending->tooling,
+        [this,pending,publish,preserve_radius](auto tool){
+            pending->tooling=tool;
+            if(tool) {
+                if(!preserve_radius){pending->radius=tool->inside_radius_mm;pending->radius_follows_thickness=false;}
+                pending->k_factor=tool->k_factor;pending->k_factor_override=true;
+                auto* override=findChild<QCheckBox*>("bendKFactorOverride");override->setChecked(true);
+                auto* field=findChild<QDoubleSpinBox*>("bendKFactor");const QSignalBlocker block(field);field->setValue(tool->k_factor);field->setEnabled(true);
+            }
+            publish();
+        },this);
+    bending_tool_->set_context(initial.thickness_override||initial.sheet_attachment?initial.thickness:defaults.thickness_mm.value_or(1),
+        bend_radius_->value(),initial.k_factor_override?initial.k_factor:defaults.k_factor,initial.angle_degrees,preserve_radius);
+    bind_bending_tool_locks(bending_tool_,bend_radius_,findChild<QDoubleSpinBox*>("bendKFactor"),locks,preserve_radius);
+    form->addRow(bending_tool_);
     auto* corners=new QWidget(this);auto* corner_layout=new QHBoxLayout(corners);corner_layout->setContentsMargins(0,0,0,0);
     auto* corner_first=field("bendCornerFirst",initial.corner[0],0,1,Quantity::Scalar);
     auto* corner_last=field("bendCornerLast",initial.corner[1],0,1,Quantity::Scalar);
@@ -623,13 +655,17 @@ void SketchPropertiesDialog::set_bend_mode(zima::document::BendParameters initia
         content_layout()->insertWidget(content_layout()->indexOf(sketch_button_)+(stage?1:0),button);
         connect(button,&QPushButton::clicked,this,[edit_bend_sketch,stage]{if(edit_bend_sketch)edit_bend_sketch(stage);});
     }
-    set_bend_parameters_=[this,pending,changed,custom_radius,refresh_radius,corner_first,corner_last](auto value) {
+    set_bend_parameters_=[this,pending,changed,custom_radius,refresh_radius,corner_first,corner_last,defaults,preserve_radius](auto value) {
         *pending=std::move(value);
         const QSignalBlocker first_block(corner_first),last_block(corner_last);
         corner_first->setValue(pending->corner[0]);corner_last->setValue(pending->corner[1]);
         const QSignalBlocker angle(bend_angle_),linked(custom_radius);
         bend_angle_->setValue(pending->angle_degrees);
-        custom_radius->setChecked(!pending->radius_follows_thickness);refresh_radius();changed(*pending);
+        custom_radius->setChecked(!pending->radius_follows_thickness);refresh_radius();
+        bending_tool_->set_selection(pending->tooling);
+        bending_tool_->set_context(pending->thickness_override||pending->sheet_attachment?pending->thickness:defaults.thickness_mm.value_or(1),
+            bend_radius_->value(),pending->k_factor_override?pending->k_factor:defaults.k_factor,pending->angle_degrees,preserve_radius);
+        changed(*pending);
     };
     refresh_radius();
     lock_bend_attachment_fields();
@@ -641,6 +677,7 @@ void SketchPropertiesDialog::set_pending_bend_parameters(zima::document::BendPar
 }
 
 void SketchPropertiesDialog::set_profile_bend_correction_only() {
+    if(bending_tool_)bending_tool_->setEnabled(false);
     set_profile_flat_correction_only();
     sketch_button_->setEnabled(false);
     const std::array<const char*,15> owned{
@@ -679,7 +716,7 @@ void SketchPropertiesDialog::set_line_bend_mode(
         const zima::document::SheetMetalDefaults& defaults,
         std::set<std::string>& locks,
         std::function<void(zima::document::LineBendParameters)> changed,
-        std::function<void()> edit_sketch) {
+        std::function<void()> edit_sketch,document::BendingCatalogue catalogue,QString language) {
     set_internal_title(tr("Vlastnosti ohybu podle čáry"));
     setObjectName("lineBendPropertiesDialog");
     offset_->setValue(0);
@@ -714,7 +751,10 @@ void SketchPropertiesDialog::set_line_bend_mode(
     fixed->setToolTip(tr(
         "Strana je určena ve směru od prvního ke druhému bodu čáry."));
     form->addRow(tr("Pevná strana"),fixed);
-    const auto publish=[this,pending,changed]{changed(*pending);notify_preview();};
+    const auto publish=[this,pending,changed,defaults]{
+        if(bending_tool_)bending_tool_->set_context(pending->thickness_override?pending->thickness:defaults.thickness_mm.value_or(1),
+            pending->radius,pending->k_factor_override?pending->k_factor:defaults.k_factor,pending->angle_degrees,false);
+        changed(*pending);notify_preview();};
     connect(radius,&QDoubleSpinBox::valueChanged,this,
         [pending,publish](double value){pending->radius=value;publish();});
     connect(angle,&QDoubleSpinBox::valueChanged,this,
@@ -764,6 +804,21 @@ void SketchPropertiesDialog::set_line_bend_mode(
             });
     };
     override_field(true);override_field(false);
+    bending_tool_=new BendingToolPicker(std::move(catalogue),std::move(language),pending->tooling,
+        [this,pending,publish,radius](auto tool){
+            pending->tooling=tool;
+            if(tool) {
+                pending->radius=tool->inside_radius_mm;pending->k_factor=tool->k_factor;pending->k_factor_override=true;
+                const QSignalBlocker radius_block(radius);radius->setValue(pending->radius);
+                findChild<QCheckBox*>("lineBendKFactorOverride")->setChecked(true);
+                auto* field=findChild<QDoubleSpinBox*>("lineBendKFactor");const QSignalBlocker block(field);field->setValue(tool->k_factor);field->setEnabled(true);
+            }
+            publish();
+        },this);
+    bending_tool_->set_context(initial.thickness_override?initial.thickness:defaults.thickness_mm.value_or(1),
+        initial.radius,initial.k_factor_override?initial.k_factor:defaults.k_factor,initial.angle_degrees,false);
+    bind_bending_tool_locks(bending_tool_,radius,findChild<QDoubleSpinBox*>("lineBendKFactor"),locks,false);
+    form->addRow(bending_tool_);
     auto* note=new QLabel(tr(
         "Skica musí obsahovat právě jednu běžnou přímou úsečku. Jedna strana plechu zůstane pevná."),this);
     note->setWordWrap(true);form->addRow(note);

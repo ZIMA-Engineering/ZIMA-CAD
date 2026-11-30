@@ -5,12 +5,20 @@
 Bereiten Sie ein Quellbauteil oder eine Quellbaugruppe vor. Eine Zeichnung
 (`.drwz`) speichert ihre Quellenverknüpfung, Blätter, Ansichten und Anmerkungen.
 
+## Startdateien und Ansichtsvorgaben
+
+Wählen Sie unter **Globale Einstellungen > Zeichnung** eine Startzeichnung (`.drwz`) mit eigenen Blättern, Rahmen und Schriftfeld. Mit **Durchsuchen**, **Neu erstellen** und **Zum Bearbeiten öffnen** wählen oder bearbeiten Sie die Vorlage. Erstellen/Öffnen speichert auch die Einstellungen. Eine Startzeichnung enthält keine Modellquellen oder Ansichten.
+
+Wählen Sie Front, Back, Left, Right, Top, Bottom oder Isometrie sowie Darstellungsart und Tangentenkanten (dick, dünn oder verborgen). Diese Vorgaben erscheinen bereits in der Platzierungsvorschau. Ist **Eigenschaften nach dem Platzieren einer Ansicht öffnen** deaktiviert, erstellt der Platzierungsklick die Ansicht direkt. Escape bricht ab. Projektionsansichten übernehmen die Einstellungen ihrer übergeordneten Ansicht.
+
+![Startdateien und Ansichtsvorgaben](../images/dialogs/de/drawing-settings.png)
+
 ## Schritte
 
 1. Wählen Sie **Datei > Neu**, im Dialog **Zeichnung**, und geben Sie einen Namen ein. Bestätigen Sie mit **OK** und wählen Sie das Quellmodell, oder verwenden Sie **Zeichnung** im Baumkopf der geöffneten Quelle.
 2. Prüfen Sie Blattformat, Rahmen und Schriftfeld. **Format** ändert das aktive
    Blatt; das **+** am unteren Rand fügt ein weiteres Blatt hinzu.
-3. Wählen Sie **Ansicht einfügen** und platzieren Sie die Ansicht. Prüfen Sie im geöffneten Dialog Ausrichtung, Maßstab und Darstellungseinstellungen und bestätigen Sie mit **OK**.
+3. Wählen Sie **Ansicht einfügen** und platzieren Sie die Ansicht. Falls sich die Eigenschaften öffnen, prüfen Sie Ausrichtung, Maßstab und Darstellung und bestätigen Sie mit **OK**.
 4. Fügen Sie benötigte Maße und Texte hinzu. **Bemaßungen ein-/ausblenden…** macht
    unterstützte Quellmaße, Achsen und Hilfsgeometrie in einer ausgewählten
    Ansicht sichtbar.

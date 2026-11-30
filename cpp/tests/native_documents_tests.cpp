@@ -19,6 +19,7 @@ void require(bool condition,const char* message){if(!condition)throw std::runtim
 template<class F>void fails(F&& f,const char* message){bool failed=false;try{f();}catch(const std::exception&){failed=true;}require(failed,message);}
 std::string bytes(const std::filesystem::path& path){std::ifstream in(zima::document::native_file_io_path(path),std::ios::binary);return {std::istreambuf_iterator<char>(in),{}};}
 }
+#include "start_drawing_contract.inc"
 int main(){
     using namespace zima;using namespace zima::workspace;namespace fs=std::filesystem;
     try {
@@ -123,6 +124,7 @@ int main(){
         check_labels(template_part);check_labels(template_assembly);
         const auto directory=fs::canonical(fs::temp_directory_path())/("zima-native-documents-"+document::PartDocument::create_default().document_id);
         fs::create_directory(directory);
+        verify_start_drawings(directory,template_root);
         {
             const auto ascii=directory/"native-io-ascii",unicode=directory/fs::path(u8"\u010desk\u00fd adres\u00e1\u0159-\u691c\u67fb");
             fs::create_directories(ascii);fs::create_directories(unicode);

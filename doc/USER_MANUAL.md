@@ -1053,6 +1053,27 @@ The canvas is black with an unfilled white sheet boundary and white geometry.
 
 ### Sheets, frames and title blocks
 
+Global Settings has separate **Part**, **Assembly** and **Drawing** pages for
+start files. Select a native file with **Browse**, create an empty template with
+**Create new**, or use **Open for editing**. Create/Open saves the preferences
+and opens the template as an ordinary document. Save your template edits before
+creating documents from it. Ordinary **Cancel** discards pending preferences.
+
+A Start Drawing (`.drwz`) stores the initial sheets, frames, title blocks, scales
+and line widths. It must not contain model sources or views. The supplied
+`START_DRAWING_<locale>.drwz` files include the A4 frame and localized title block.
+New Document uses the start drawing's format unless another frame is selected.
+Each new drawing owns its embedded definitions; later template edits affect only
+subsequently created drawings. Part and Assembly start files retain their empty
+modeling-history requirement.
+
+The Drawing settings also choose the initial Front/Back/Left/Right/Top/Bottom/
+Isometric camera, display style and tangent-edge style for **Insert view**.
+These defaults are visible during placement. **Open properties after placing a
+view** preserves the Properties confirmation; turning it off creates the view
+on placement click. Escape cancels placement. Projected views inherit their
+parent's camera relationship, scale and display settings.
+
 Bottom sheet tabs provide **+** to add a sheet and **−** to remove the active one;
 the last sheet cannot be removed. **Format** changes only the active sheet.
 A4 is portrait; A3–A0 are landscape, with real paper dimensions in millimeters.
@@ -1077,8 +1098,8 @@ is a sheet-local field. `&document.file_stem`, `&sheet.format`, `&sheet.scale` a
 rather than replacing them with static captions.
 
 Frames/title blocks share the configured **Formats** path, normally
-`config/formats`. **Add Frame/Add Title Block** starts there. Saving archives the
-previous template as `.frmz.1`, `.frmz.2` or corresponding `.tblz` revisions.
+`config/formats`. **Add Frame/Add Title Block** starts there. Saving atomically
+replaces the current native template without creating numbered revisions.
 Inserting a template embeds its definition into that sheet; later library deletion,
 renaming or edits do not alter existing Drawings. Each sheet owns its copy.
 

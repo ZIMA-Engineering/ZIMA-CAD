@@ -2,6 +2,7 @@
 #include <zima/workspace/placement_edit.hpp>
 #include <zima/kernel/axis_display.hpp>
 #include "workspace_internal.hpp"
+#include "../bending_tools_editor.hpp"
 #include "new_document_options.hpp"
 #include "../sketch_profile_wire.hpp"
 
@@ -215,7 +216,12 @@ zima::workspace::NativeTemplateSettings native_template_settings(const Applicati
         std::filesystem::u8path(settings.assembly_template.toStdString()),
         QObject::tr("Těleso 1").toStdString(),settings.sheet_cut_tolerance,
         QObject::tr("List %1").arg(1).toStdString()};
-    configure_new_drawing(result,new_drawing_options(settings));
+    result.drawing_template=std::filesystem::u8path(settings.drawing_template.toStdString());
+    if(settings.bending_tables_enabled) {
+        result.bending_catalogue=read_bending_catalogue(settings.resolved_paths.value("Bending"));
+        result.bending_material_group=settings.bending_material_group.toStdString();
+    }
+    if(result.drawing_template.empty())configure_new_drawing(result,new_drawing_options(settings));
     result.materials_directory=std::filesystem::u8path(settings.resolved_paths.value("Materials").toStdString());
     result.skeleton_template=std::filesystem::u8path(settings.skeleton_template.toStdString());
     result.tool_template=settings.units.value("Length")=="in"?"START_TOOL_in.toolz":"START_TOOL_mm.toolz";

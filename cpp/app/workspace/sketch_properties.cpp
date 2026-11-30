@@ -1,4 +1,5 @@
 #include "workspace_internal.hpp"
+#include "../bending_tools_editor.hpp"
 #include <zima/document/sketch_placement.hpp>
 #include <zima/document/sheet_from_body.hpp>
 #include "../sheet_from_body_dialog.hpp"
@@ -125,6 +126,10 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 const auto defaults=zima::document::sheet_metal_defaults(part->session.document());
                 value.bend.thickness=defaults.thickness_mm.value_or(1);value.bend.k_factor=defaults.k_factor;
                 value.bend.radius_follows_thickness=true;
+                if(defaults.tooling&&document::bending_tool_matches(*defaults.tooling,value.bend.thickness,0,value.bend.angle_degrees,false)) {
+                    value.bend.tooling=defaults.tooling;value.bend.radius=defaults.tooling->inside_radius_mm;
+                    value.bend.radius_follows_thickness=false;value.bend.k_factor=defaults.tooling->k_factor;value.bend.k_factor_override=true;
+                }
                 zima::document::initialize_bend_start_profile(initial,40);
             }
             const auto defaults=zima::document::sheet_metal_defaults(part->session.document());
@@ -147,6 +152,10 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 value.line_bend.k_factor=defaults.k_factor;
                 value.line_bend.radius=
                     defaults.thickness_mm.value_or(1);
+                if(defaults.tooling&&document::bending_tool_matches(*defaults.tooling,value.line_bend.thickness,0,value.line_bend.angle_degrees,false)) {
+                    value.line_bend.tooling=defaults.tooling;value.line_bend.radius=defaults.tooling->inside_radius_mm;
+                    value.line_bend.k_factor=defaults.tooling->k_factor;value.line_bend.k_factor_override=true;
+                }
             }
             initial.name=value.name;
             sketch_feature=std::make_shared<
@@ -425,9 +434,14 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
             }
         } else if(bend_mode) {
             const auto defaults=zima::document::sheet_metal_defaults(part->session.document());
+            zima::document::BendingCatalogue catalogue;
+            try {catalogue=read_bending_catalogue(application_settings_.resolved_paths.value("Bending"));}
+            catch(const std::exception&){dialog->show_submission_error(tr("Cannot read the bending catalogue."));}
             dialog->set_bend_mode(sketch_feature->bend,defaults,
             sketch_feature->value_locks,[sketch_feature](auto p){sketch_feature->bend=std::move(p);},
-            [edit_owned_sketch]{edit_owned_sketch(std::nullopt);},[edit_owned_sketch](auto stage){edit_owned_sketch(stage);});
+            [edit_owned_sketch]{edit_owned_sketch(std::nullopt);},[edit_owned_sketch](auto stage){edit_owned_sketch(stage);},
+            std::move(catalogue),application_settings_.language,
+            part->session.document().sheet_from_body_child_bound(sketch_feature->id));
             if(!sketch_feature->sheet_profile_binding.parent_id.empty()) {
                 const auto* parent=part->session.document().find_container(
                     sketch_feature->sheet_profile_binding.parent_id);
@@ -447,13 +461,17 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 return false;
             };
         } else if(line_bend_mode) {
+            zima::document::BendingCatalogue catalogue;
+            try {catalogue=read_bending_catalogue(application_settings_.resolved_paths.value("Bending"));}
+            catch(const std::exception&){dialog->show_submission_error(tr("Cannot read the bending catalogue."));}
             dialog->set_line_bend_mode(sketch_feature->line_bend,
                 zima::document::sheet_metal_defaults(
                     part->session.document()),
                 sketch_feature->value_locks,
                 [sketch_feature](auto value) {
                     sketch_feature->line_bend=std::move(value);
-                },[edit_owned_sketch]{edit_owned_sketch(std::nullopt);});
+                },[edit_owned_sketch]{edit_owned_sketch(std::nullopt);},
+                std::move(catalogue),application_settings_.language);
         } else if(sheet_profile_mode) {
             dialog->set_sheet_profile_mode(sketch_feature->sheet_profile,
                 zima::document::sheet_metal_defaults(part->session.document()),

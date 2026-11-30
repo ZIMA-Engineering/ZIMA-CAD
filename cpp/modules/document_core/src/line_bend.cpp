@@ -47,6 +47,7 @@ Resolved resolve(const HistoryContainer& feature,const sketcher::Sketch& sketch,
         parameters.thickness:defaults.thickness_mm.value_or(1.);
     const double k_factor=parameters.k_factor_override?
         parameters.k_factor:defaults.k_factor;
+    validate_bending_assignment(parameters.tooling,thickness,parameters.radius,k_factor,parameters.angle_degrees);
     if(!std::isfinite(parameters.radius)||parameters.radius<=0||
             parameters.radius>1000000||
             !std::isfinite(parameters.angle_degrees)||

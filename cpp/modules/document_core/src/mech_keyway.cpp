@@ -126,7 +126,7 @@ void validate_mech_keyway(const MechKeywayParameters& p){
     for(const auto& limit:p.limits)
         if(!std::isfinite(limit.length)||limit.length<0||!std::isfinite(limit.correction))
             throw std::invalid_argument("Invalid keyway axial limit");
-    for(double n:{p.width,p.key_height,p.depth,p.length,p.axial_offset,
+    for(double n:{p.width,p.key_height,p.depth,p.length,
             p.measurement_station,p.first_overrun,p.last_overrun,p.bottom_radius,p.woodruff_diameter,
             p.retaining_diameter,p.retaining_pitch,p.retaining_depth})
         if(!std::isfinite(n))throw std::invalid_argument("Keyway dimensions must be finite");
@@ -151,11 +151,11 @@ nlohmann::json serialize_mech_keyway(const MechKeywayParameters& p){
     auto limits=nlohmann::json::array();
     for(const auto& limit:p.limits)limits.push_back({{"termination",static_cast<int>(limit.termination)},
         {"length",limit.length},{"correction",limit.correction},{"reference",ref(limit.reference)}});
-    return {{"version",2},{"support",ref(p.support)},{"limits",std::move(limits)},
+    return {{"version",3},{"support",ref(p.support)},{"limits",std::move(limits)},
         {"type",static_cast<int>(p.type)},{"position",static_cast<int>(p.position)},{"floor",static_cast<int>(p.floor)},
         {"first_end",static_cast<int>(p.first_end)},{"last_end",static_cast<int>(p.last_end)},
         {"internal",p.internal},{"width",p.width},{"key_height",p.key_height},{"depth",p.depth},{"length",p.length},
-        {"axial_offset",p.axial_offset},{"measurement_station",p.measurement_station},
+        {"measurement_station",p.measurement_station},
         {"axial_direction",p.axial_direction},{"first_overrun",p.first_overrun},{"last_overrun",p.last_overrun},
         {"bottom_radius",p.bottom_radius},{"woodruff_diameter",p.woodruff_diameter},{"table_id",p.table_id},{"table_row_id",p.table_row_id},
         {"width_fit",p.width_fit},{"depth_fit",p.depth_fit},{"depth_upper_tolerance",p.depth_upper_tolerance},{"depth_lower_tolerance",p.depth_lower_tolerance},
@@ -164,7 +164,7 @@ nlohmann::json serialize_mech_keyway(const MechKeywayParameters& p){
         {"show_roughness",p.show_roughness}};
 }
 MechKeywayParameters load_mech_keyway(const nlohmann::json& j){
-    if(!j.contains("version")||j.at("version")!=2)
+    if(!j.contains("version")||j.at("version")!=3)
         throw std::invalid_argument("Unsupported keyway definition version");
     MechKeywayParameters p;p.support=ref(j.at("support"));
     if(j.at("limits").size()!=2)throw std::invalid_argument("Keyway requires two axial limits");
@@ -175,7 +175,7 @@ MechKeywayParameters load_mech_keyway(const nlohmann::json& j){
     p.type=enumeration<KeywayType>(j.at("type"),2);p.position=enumeration<KeywayPosition>(j.at("position"),3);
     p.floor=enumeration<KeywayFloor>(j.at("floor"),2);p.first_end=enumeration<KeywayEnd>(j.at("first_end"),2);p.last_end=enumeration<KeywayEnd>(j.at("last_end"),2);
 #define LOAD(field) j.at(#field).get_to(p.field)
-    LOAD(internal);LOAD(width);LOAD(key_height);LOAD(depth);LOAD(length);LOAD(axial_offset);LOAD(measurement_station);
+    LOAD(internal);LOAD(width);LOAD(key_height);LOAD(depth);LOAD(length);LOAD(measurement_station);
     LOAD(axial_direction);LOAD(first_overrun);LOAD(last_overrun);LOAD(bottom_radius);LOAD(woodruff_diameter);LOAD(table_id);LOAD(table_row_id);
     LOAD(width_fit);LOAD(depth_fit);LOAD(depth_upper_tolerance);LOAD(depth_lower_tolerance);LOAD(retaining_screws);LOAD(retaining_diameter);LOAD(retaining_pitch);
     LOAD(retaining_depth);LOAD(walls_symbol_id);LOAD(floor_symbol_id);LOAD(show_roughness);
@@ -187,7 +187,7 @@ std::array<double,2> keyway_axial_extents(const MechKeywayParameters& p,double r
         const std::array<std::optional<double>,2>& targets){
     validate_mech_keyway(p);
     if(!std::isfinite(reference))throw std::invalid_argument("Invalid keyway reference station");
-    double start=reference+p.axial_direction*p.axial_offset;
+    double start=reference;
     double finish=start+p.axial_direction*p.length;
     if(p.position==KeywayPosition::Symmetric){start-=p.axial_direction*p.length/2;finish-=p.axial_direction*p.length/2;}
     if(p.position==KeywayPosition::TwoSided){
@@ -210,7 +210,7 @@ std::array<double,2> keyway_axial_extents(const MechKeywayParameters& p,double r
     if(p.type==KeywayType::Woodruff&&!p.internal) {
         // Woodruff position is the cutter centre. Length is derived from the
         // selected disc diameter and segment height, not an end-milled slot.
-        const double centre=reference+p.axial_direction*p.axial_offset;
+        const double centre=reference;
         const double half=std::sqrt(p.key_height*(p.woodruff_diameter-p.key_height));
         start=centre-p.axial_direction*half;finish=centre+p.axial_direction*half;
     }
@@ -247,7 +247,7 @@ KeywayCutDefinition keyway_cut_definition(const std::string& owner,const MechKey
         const double min_radius=f.radius+std::min((first-p.measurement_station)*f.slope,(last-p.measurement_station)*f.slope);
         if(min_radius<=0||p.width>=2*min_radius)
             throw std::invalid_argument("Keyway crosses the cone apex or exceeds the support diameter");
-        const double centre=reference+p.axial_direction*p.axial_offset;
+        const double centre=reference;
         const auto section=[&](const std::string& section_owner,double at) {
             const double radius=f.radius+(at-p.measurement_station)*f.slope;
             const double floor=(p.floor==KeywayFloor::ParallelToGenerator?radius:f.radius)+p.depth;

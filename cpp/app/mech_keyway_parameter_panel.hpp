@@ -72,7 +72,6 @@ public:
             [this](int n){pending_.position=static_cast<document::KeywayPosition>(n);});
         direction_=choice("Směr","mechKeyDirection",{"Vpřed","Vzad"},pending_.axial_direction<0?1:0,
             [this](int n){pending_.axial_direction=n?-1:1;});
-        offset_=number("Odsazení","mechKeyOffset",pending_.axial_offset,-1e6,1e6,[this](double n){pending_.axial_offset=n;});
         length_=number("Délka","mechKeyLength",pending_.length,1e-5,1e6,[this](double n){pending_.length=n;});
         for(int i=0;i<2;++i) {
             limits_[i]=choice(i?QT_TR_NOOP("Reverse termination"):QT_TR_NOOP("Forward termination"),i?"mechKeyLimit1":"mechKeyLimit0",{"Délka","Až k..."},int(pending_.limits[i].termination),
@@ -292,7 +291,7 @@ private:
     QFormLayout* form_{};QTableWidget* refs_{};
     std::array<ui::ReferenceCellItem*,3> cells_{};std::array<QWidget*,3> indicators_{};std::array<QToolButton*,3> eyes_{};std::array<bool,3> inspected_{};
     QLabel *side_{},*depth_{},*preview_error_{};QComboBox *size_{},*type_{},*catalogue_{},*position_{},*direction_{},*floor_{},*screws_{};
-    ui::UnitDoubleSpinBox *offset_{},*length_{};
+    ui::UnitDoubleSpinBox *length_{};
     std::array<QComboBox*,2> limits_{},ends_{};
     std::array<ui::UnitDoubleSpinBox*,2> lengths_{},corrections_{},overruns_{};
     std::vector<std::pair<QWidget*,const char*>> labels_;

@@ -8932,7 +8932,7 @@
       "path": "dialogs/cs/groove.png",
       "language": "cs",
       "kind": "native dialog",
-      "sha256": "f66884ac990180f7de933a0f515a89b520384616afc3da36fb665566ca5ef115"
+      "sha256": "32e05a2bd5e12bcdc2668db6521d081bf9b80a7b4fd7edb6d7ed584aabee961f"
     },
     {
       "path": "commands/en/mechGrooveAction.png",
@@ -8947,7 +8947,7 @@
       "path": "dialogs/en/groove.png",
       "language": "en",
       "kind": "native dialog",
-      "sha256": "f53e7442ba5888dd6e5f18ce8b95fb68a2e03534b36c2637503f6334280a4cdc"
+      "sha256": "758acd18b0d4c3e8bac85bbb1db761fb220859844aeb10d858cc515f2f76d1f3"
     },
     {
       "path": "commands/de/mechGrooveAction.png",
@@ -8962,7 +8962,7 @@
       "path": "dialogs/de/groove.png",
       "language": "de",
       "kind": "native dialog",
-      "sha256": "ad98a93f4ae98e3db0db4c723471cae1e0b87931e2d7ce840d3ee7965e9b2a07"
+      "sha256": "f16584722c8ed77001be1e6b3fa367c28adb1e4e5bd7a0b3412295ae43fd062f"
     },
     {
       "path": "commands/fr/mechGrooveAction.png",
@@ -8977,7 +8977,7 @@
       "path": "dialogs/fr/groove.png",
       "language": "fr",
       "kind": "native dialog",
-      "sha256": "f8c261fd84c1f993a1b94d04d9f0f8534f7061242548055ec1b4cb75e74f217b"
+      "sha256": "3b5cb92507401b0a491bba488fc5fa47553040d47052a836884e5eb1a21ffd0e"
     },
     {
       "path": "commands/ru/mechGrooveAction.png",
@@ -8992,7 +8992,97 @@
       "path": "dialogs/ru/groove.png",
       "language": "ru",
       "kind": "native dialog",
-      "sha256": "befecfa14db2824a9dbe38d8be963e510e9c2daa6a6dfac40ec74f0c50516644"
+      "sha256": "3a07c5bccdae369cf66df528a70fee8f8902007e2cab3335cbd171ddb549bbe0"
+    },
+    {
+      "path": "cs/sheet-flat-settings.png",
+      "language": "cs",
+      "kind": "native overview",
+      "sha256": "3291c1e7f3928b7ee47020d2f0c8cd6e1b009614f0bf242e0df40845502a63a3"
+    },
+    {
+      "path": "dialogs/cs/drawing-settings.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "6f7b687ad05cee493022b8bccd4a46733cdec70800ddf5057c7ffb8822e44280"
+    },
+    {
+      "path": "en/sheet-flat-settings.png",
+      "language": "en",
+      "kind": "native overview",
+      "sha256": "e972b879d34db2c26b75f47712fb68db18e4d06a084fddb402102b946fe37a9a"
+    },
+    {
+      "path": "dialogs/en/drawing-settings.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "57a6122919378f97fbbc7766b45ecb3358df7948d1b7b1150adc81abd95abb77"
+    },
+    {
+      "path": "de/sheet-flat-settings.png",
+      "language": "de",
+      "kind": "native overview",
+      "sha256": "b38193f024c3f2019511ade6c489e84a0df3170aea649b5ee84ed169a87ab68d"
+    },
+    {
+      "path": "dialogs/de/drawing-settings.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "5098ba25d7baa295aceda27cc05752510dc88e77e5ca9f04c97190c048a1840b"
+    },
+    {
+      "path": "fr/sheet-flat-settings.png",
+      "language": "fr",
+      "kind": "native overview",
+      "sha256": "9ca2900fcb7bcaf8d99d5bc78d3d7e0a12311e942a5efad3082c1a4a2a202ec1"
+    },
+    {
+      "path": "dialogs/fr/drawing-settings.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "28e5f75ce719ff1eb62482dbcb140fe1391376679d93061354be46cd5972a928"
+    },
+    {
+      "path": "ru/sheet-flat-settings.png",
+      "language": "ru",
+      "kind": "native overview",
+      "sha256": "26117123289b3581c0e85349d2a1c4b03228736aeb6e832f79a894b376647876"
+    },
+    {
+      "path": "dialogs/ru/drawing-settings.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "88c85eb1e403f137528e303b1b6630dc6d8ffa92e0a7cae0e72e4c4a8e3b2cf5"
+    },
+    {
+      "path": "cs/bending-tools.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "dc2d4de9c5423149c0438cf991b30335f33f9d1c262c750aec765d2794a58af7"
+    },
+    {
+      "path": "en/bending-tools.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "caec0a22407760932ef76e0e0dd0b2b1736ad2b3369195956ff403013f36756c"
+    },
+    {
+      "path": "de/bending-tools.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "d1a424ddf5b9460e4dc97a63c6f51a2909d2e7ad2fe799c7179693693e5f7a7a"
+    },
+    {
+      "path": "fr/bending-tools.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "785145a8b8e4ddb24346e7c9e027a6ee08186207579aab42fba6a3d4d1951d2f"
+    },
+    {
+      "path": "ru/bending-tools.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "3d34fc0fb8793ce0c70fad1e9c8a2f413644de57919ec920a216e590cd8f16cf"
     }
   ]
 }

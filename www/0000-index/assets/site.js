@@ -4,6 +4,9 @@
   const root = document.documentElement;
   const read = key => { try { return localStorage.getItem(key); } catch { return null; } };
   const write = (key, value) => { try { localStorage.setItem(key, value); } catch { /* Offline/private mode. */ } };
+  document.querySelectorAll('.languages a[hreflang]').forEach(link => {
+    link.addEventListener('click', () => write('zima-site-language', link.hreflang));
+  });
   root.dataset.theme = read('zima-site-theme') === 'light' ? 'light' : 'dark';
   document.querySelector('.theme-toggle')?.addEventListener('click', () => {
     root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';

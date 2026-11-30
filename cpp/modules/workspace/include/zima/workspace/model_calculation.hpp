@@ -5,8 +5,16 @@
 #include <optional>
 #include <set>
 #include <functional>
+#include <stdexcept>
 
 namespace zima::workspace {
+
+class PartReferenceConvergenceError final : public std::runtime_error {
+public:
+    static constexpr const char* message =
+        "Part placement references did not converge during regeneration";
+    PartReferenceConvergenceError() : std::runtime_error(message) {}
+};
 
 // Owner-thread scope for dispatching only calculation on private candidate data.
 // The runner waits for completion; Workspace commits stay on their caller thread.

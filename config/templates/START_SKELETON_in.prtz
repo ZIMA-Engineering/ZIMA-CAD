@@ -3,6 +3,7 @@ items=
 
 [Document]
 appearance={"bodies":{},"body":{"color":"#4D000000","metallic":0.0,"roughness":0.55},"groups":[],"owners":{}}
+bending_tool_default=null
 body_color=#4D000000
 body_history={"active":"","bodies":[],"booleans":[],"cursor":0,"order":[]}
 body_properties=[]

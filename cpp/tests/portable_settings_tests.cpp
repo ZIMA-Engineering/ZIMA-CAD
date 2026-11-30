@@ -118,12 +118,17 @@ int main(int argc, char** argv) {
         require(settings.sheet_cut_tolerance==.025&&cli.documents.templates.sheet_cut_tolerance==.025,
             "GUI/CLI Sheet Cut default layers differ");
         const auto platform_before = read(root + "/config/" + platform + "/config.ini");
+        require(settings.sheet_flat_variant_suffix=="_flat","Missing flat variant suffix default");
+        settings.sheet_flat_variant_suffix="_developed";
         settings.language = "fr";settings.sheet_cut_tolerance=.075;settings.vladimir=false; QString error;
         require(settings.drawing_view_style=="hidden_edges"&&settings.drawing_pdf_directory=="pdf"&&settings.drawing_dxf_directory=="export","Drawing defaults are missing");
         settings.drawing_pdf_directory="output/pdf";settings.drawing_dxf_directory="output/dxf";settings.drawing_view_style="shaded_with_edges";
+        settings.drawing_template="custom-start.drwz";settings.drawing_view_orientation="top";
+        settings.drawing_tangent_edges="thin";settings.drawing_view_properties_after_placement=false;
         if (!settings.save(&error)) throw std::runtime_error("portable save failed: " + error.toStdString());
         require(read(factory) == factory_bytes, "save modified factory defaults");
-        require(read(root + "/config/config.ini.1").contains("Language=de"), "previous user configuration was not backed up");
+        require(QDir(root+"/config").entryList({"config.ini.*"},QDir::Files).isEmpty(),
+            "Saving configuration created a numbered backup");
         require(read(root + "/config/" + platform + "/config.ini") == platform_before, "unchanged paths were materialized");
         QSettings saved(root + "/config/config.ini", QSettings::IniFormat);
         require(saved.value("Application/Language") == "fr" && !saved.contains("Paths/Localization"), "save pinned version paths");
@@ -132,6 +137,28 @@ int main(int argc, char** argv) {
         require(saved.value("SweepPrecision/Sweep2D").toDouble()==.001&&saved.value("SweepPrecision/HelicalSweep").toDouble()==.1,
             "Sweep defaults were not saved");
         const auto drawing_settings=zima::app::ApplicationSettings::load(root+"/Projects",exe);
+        require(drawing_settings.sheet_flat_variant_suffix=="_developed","Flat variant suffix did not survive save/reload");
+        {
+            require(zima::browser::official_url()=="https://zima-cad.org","Factory browser home is not zima-cad.org");
+            const auto project_b=root+"/ProjectB",without_config=root+"/WithoutConfig";
+            require(QDir().mkpath(project_b)&&QDir().mkpath(without_config),"Cannot create project configuration fixtures");
+            QSettings local(project_b+"/config.ini",QSettings::IniFormat);
+            local.setValue("SheetMetal/FlatVariantSuffix","_laser");
+            local.setValue("Drawing/ViewOrientation","back");local.setValue("Browser/HomePage","https://example.invalid/custom");local.sync();
+            const auto b=zima::app::ApplicationSettings::load(project_b,exe);
+            const auto fallback=zima::app::ApplicationSettings::load(without_config,exe);
+            require(b.sheet_flat_variant_suffix=="_laser"&&fallback.sheet_flat_variant_suffix=="_developed",
+                "Flat variant suffix did not follow project override/global fallback");
+            require(b.drawing_view_orientation=="back"&&b.drawing_tangent_edges==settings.drawing_tangent_edges&&
+                b.browser.home=="https://example.invalid/custom","Project configuration did not override and inherit global values");
+            require(fallback.drawing_view_orientation==settings.drawing_view_orientation&&
+                fallback.browser.home==settings.browser.home,"Missing project config did not restore global values");
+        }
+        require(drawing_settings.drawing_template=="custom-start.drwz"&&drawing_settings.drawing_view_orientation=="top"&&
+            drawing_settings.drawing_tangent_edges=="thin"&&!drawing_settings.drawing_view_properties_after_placement,
+            "Drawing template and first-view preferences did not survive reload");
+        require(zima::cli::load_settings(std::filesystem::u8path(exe.toStdString()),std::filesystem::u8path((root+"/Projects").toStdString()),{}).documents.templates.drawing_template=="custom-start.drwz",
+            "GUI and CLI use different Drawing templates");
         require(drawing_settings.drawing_pdf_directory=="output/pdf"&&drawing_settings.drawing_dxf_directory=="output/dxf"&&drawing_settings.drawing_view_style=="shaded_with_edges","Drawing settings did not survive reload");
         auto invalid_directory=settings;invalid_directory.drawing_pdf_directory=root;
         const auto before_invalid_directory=read(settings.config_path);
@@ -142,6 +169,10 @@ int main(int argc, char** argv) {
             "Invalid Sheet Cut default modified configuration");
         settings.configured_paths["Templates"] = "new-templates";
         require(settings.save(&error), "platform save failed");
+        require(settings.save(&error), "repeated configuration save failed");
+        require(QDir(root+"/config").entryList({"config.ini.*"},QDir::Files).isEmpty()&&
+            QDir(root+"/config/"+platform).entryList({"config.ini.*"},QDir::Files).isEmpty(),
+            "Repeated common/platform configuration saves created backups");
         settings = zima::app::ApplicationSettings::load(root + "/Projects", exe);
         require(QDir::cleanPath(settings.resolved_paths["Templates"]) == root + "/config/new-templates", "edited path moved after save");
         auto failing = settings;

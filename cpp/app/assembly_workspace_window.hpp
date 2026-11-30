@@ -2,6 +2,7 @@
 
 #include <QPointer>
 #include <zima/commands/dispatcher.hpp>
+#include <zima/document/engineering_metadata.hpp>
 #include "sketch_inference_policy.hpp"
 
 #include <zima/workspace/model_calculation.hpp>
@@ -950,7 +951,9 @@ private:
     void manage_materials(const QString& initial_path = {});
     void edit_relations();
     void edit_family_table();
-    void edit_family_table_for_document(std::string document_id);
+    void edit_family_table_for_document(std::string document_id,
+        std::optional<zima::document::FamilyTable> draft=std::nullopt);
+    void create_unbend_family_variant(const std::string& unbend);
     void update_family_selection();
     void update_relation_selection();
     bool accept_relation_dimension(const zima::viewer::ViewerCandidate&);

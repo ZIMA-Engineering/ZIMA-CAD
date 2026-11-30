@@ -9,6 +9,7 @@
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/document/bend.hpp>
 #include <zima/kernel/mirror_geometry.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <cstdlib>
 #include <zima/workspace/bend_operations.hpp>
 #include <zima/workspace/history_operations.hpp>
@@ -268,6 +269,78 @@ void bend_state_test(const kernel::OcctKernel& kernel,const fs::path& directory)
     auto bad=table;bad.instances.front().values["Developed"]="2";bool rejected=false;
     try {static_cast<void>(workspace::set_family_table(live,id,bad));}catch(const std::exception&){rejected=true;}
     require(rejected,"Invalid Family presence accepted");
+}
+void unbend_family_draft_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    workspace::Workspace live;auto part=document::PartDocument::create_default();part.name="bracket";
+    auto bend=document::PartDocument::create_sketch_container();bend.feature_kind=document::FeatureKind::Bend;bend.name="Bend";
+    auto sketch=sketcher::Sketch::create_default();sketch.owner_container_id=bend.id;
+    static_cast<void>(sketch.add_segment(0,0,40,0));bend.bend.sketch_id=sketch.id;
+    auto unfold=document::PartDocument::create_sketch_container();unfold.feature_kind=document::FeatureKind::Unbend;unfold.name="Unbend";
+    auto back=document::PartDocument::create_sketch_container();back.feature_kind=document::FeatureKind::BendBack;back.name="Bend Back";
+    part.history={bend,unfold,back};part.sketches={sketch};part.resolve_constructions();
+    const auto id=part.document_id;const auto path=directory/"unbend-family.prtz";
+    live.add_part(part,kernel.evaluate_history(part.kernel_operations()),path);
+    document::FamilyTable initial;initial.columns={"Unbend"};initial.bindings["Unbend"]={"feature",bend.id,{}};
+    initial.instances={{"bracket_flat",{{"Unbend","yes"}}}};
+    initial.instances.front().labels={{"cs","Konzola"}};
+    static_cast<void>(workspace::set_family_table(live,id,initial));initial=workspace::family_table(live,id);
+    const auto before=live.open_part(id)->session.document().serialized();
+    const auto revision=live.open_part(id)->session.revision(),calls=kernel::body_calculation_count.load();
+    auto draft=workspace::prepare_unbend_family_table(live,id,unfold.id,"bracket_flat");
+    require(live.open_part(id)->session.revision()==revision&&live.open_part(id)->session.document().serialized()==before&&
+        kernel::body_calculation_count.load()==calls,"Preparing/cancelling a flat variant changed or calculated the document");
+    require(draft.instances.front()==initial.instances.front()&&draft.instances.back().name=="bracket_flat_2"&&
+        draft.columns==std::vector<std::string>{"Unbend","Unbend (2)"}&&draft.instances.back().values.at("Unbend (2)")=="yes",
+        "Flat variant draft overwrote an existing row/column or failed to enable Unbend");
+    require(workspace::set_family_table(live,id,draft),"Flat variant did not commit");
+    const auto committed=workspace::family_table(live,id);
+    require(live.open_part(id)->session.undo()&&workspace::family_table(live,id)==initial,"Flat variant did not undo in one transaction");
+    require(live.open_part(id)->session.redo()&&workspace::family_table(live,id)==committed,"Flat variant redo lost row identity");
+    require(kernel::body_calculation_count.load()==calls,"Flat variant metadata/Undo/Redo calculated material");
+    const auto member=workspace::open_family_instance(live,kernel,id,"bracket_flat_2",false);
+    const auto& model=live.open_part(member)->session.document();
+    require(model.history.size()==3&&model.history[1].id==unfold.id&&model.history[2].id==back.id&&
+        !model.find_container(unfold.id)->suppressed&&!model.find_container(back.id)->suppressed,
+        "Flat variant rearranged or suppressed downstream history");
+    require(std::abs(volume(kernel,live,id)-volume(kernel,live,member))<1e-8,"Ordinary downstream Bend Back calculation changed");
+    const auto inherited=workspace::prepare_unbend_family_table(live,member,unfold.id,"derived_flat");
+    require(inherited.columns==committed.columns&&inherited.instances.back().values==committed.instances.back().values,
+        "Draft from a Family member lost its overrides or duplicated the selected column");
+    bool rejected=false;
+    try{static_cast<void>(workspace::prepare_unbend_family_table(live,id,bend.id,"bad"));}catch(const std::invalid_argument&){rejected=true;}
+    require(rejected&&workspace::family_table(live,id)==committed,"Non-Unbend draft changed the Family table");
+    const auto* generic=live.open_part(id);generic->session.document().save(path,generic->session.calculated_boundaries());
+    std::vector<kernel::BodyResult> cache;const auto cold=document::PartDocument::load(path,&cache);
+    const auto reopened=workspace::family_part_source(cold,cache,member);
+    require(document::parse_family_table(cold.family_table)==committed&&reopened.history[2].id==back.id&&
+        !reopened.find_container(back.id)->suppressed,"Flat variant native reopen changed table or downstream history");
+    auto drawing=drawing::DrawingDocument::create_default();drawing.source_document_id=id;drawing.source_path=path;
+    workspace::select_family_drawing_source(drawing,live,drawing.sheets.front().id,member);
+    require(drawing.sheets.front().selected_source_document_id==member,"Flat variant cannot be selected for a Drawing");
+    // A downstream feature retaining an unresolved geometry reference uses the
+    // ordinary permissive history calculation, without any shortcut repair.
+    auto broken=part;
+    auto failed=document::PartDocument::create_fillet_container({{bend.id,"missing-edge",{}}});
+    broken.history.push_back(failed);
+    workspace::Workspace unresolved;
+    unresolved.add_part(broken,workspace::calculate_part_with_resolved_references(kernel,broken));
+    auto broken_draft=workspace::prepare_unbend_family_table(unresolved,id,unfold.id,"unresolved_flat");
+    static_cast<void>(workspace::set_family_table(unresolved,id,std::move(broken_draft)));
+    const auto broken_id=workspace::open_family_instance(unresolved,kernel,id,"unresolved_flat",false);
+    const auto* broken_member=unresolved.open_part(broken_id);
+    require(!broken_member->session.document().find_container(failed.id)->suppressed&&
+        broken_member->session.document().find_container(failed.id)->edge_treatment==failed.edge_treatment&&
+        broken_member->session.calculated_boundaries().back().calculation_errors.contains(failed.id),
+        "Flat variant hid/repaired a broken downstream reference instead of retaining its calculation error");
+    static_cast<void>(workspace::regenerate_part(unresolved,kernel,broken_id));
+    require(unresolved.open_part(broken_id)->session.calculated_boundaries().back().calculation_errors.contains(failed.id),
+        "Explicit regeneration lost the failed downstream definition");
+    const auto broken_path=directory/"unresolved-family.prtz";const auto* broken_generic=unresolved.open_part(id);
+    broken_generic->session.document().save(broken_path,broken_generic->session.calculated_boundaries());
+    const auto cold_broken=document::PartDocument::load(broken_path,&cache);
+    const auto cold_member=workspace::family_part_source(cold_broken,cache,broken_id);
+    require(cold_member.find_container(failed.id)&&cache.back().calculation_errors.contains(failed.id),
+        "Native reopen lost the unresolved Family member and its error");
 }
 void component_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     workspace::Workspace live;auto part=document::PartDocument::create_default();part.name="Family component";
@@ -688,4 +761,4 @@ void family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     auto opened=host.execute({{"command","document.family.open"},{"arguments",{{"document",id},{"instance","Long"}}}});if(!opened.ok)throw std::runtime_error(opened.code+": "+opened.message);require(opened.data.at("document")==variant,"CLI did not open the same family instance");
 }
 }
-int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);mirror_family_test(kernel,dir);if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")){fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);bend_state_test(kernel,dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";}require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);mirror_family_test(kernel,dir);if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")){fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);bend_state_test(kernel,dir);unbend_family_draft_test(kernel,dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";}require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

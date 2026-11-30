@@ -3,6 +3,8 @@
 #include <zima/document/part_document.hpp>
 #include <zima/document/placement_orientation.hpp>
 #include <zima/workspace/mech_groove_operations.hpp>
+#include <zima/workspace/mech_spline_operations.hpp>
+#include <zima/workspace/mech_keyway_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/modeling_confirmation.hpp>
@@ -18,16 +20,21 @@
 #include <QTemporaryDir>
 #include <cmath>
 #include <iostream>
+#include <iomanip>
 #include <numbers>
 #include <set>
+#include <BRepBndLib.hxx>
+#include <Bnd_Box.hxx>
 
 namespace {
 using namespace zima;
 void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 void near(double a,double b,const char* message){check(std::abs(a-b)<1e-6,message);}
 double volume(const std::vector<kernel::BodyResult>& cache,const std::string& body) {
-    check(!cache.empty()&&cache.back().calculation_errors.empty(),"Groove calculation failed");
-    GProp_GProps p;BRepGProp::VolumeProperties(kernel::read_calculated_body_shape(cache.back().body_outputs.at(body)),p);
+    check(!cache.empty(),"Groove calculation returned no boundaries");
+    if(!cache.back().calculation_errors.empty())throw std::runtime_error(
+        "Groove calculation failed: "+cache.back().calculation_errors.begin()->second);
+    GProp_GProps p;BRepGProp::VolumeProperties(kernel::read_calculated_body_shape(cache.back().body_outputs.at(body)),p,1e-12);
     return p.Mass();
 }
 double removed(const document::MechGrooveParameters& p) {
@@ -58,6 +65,9 @@ void material_probes(const kernel::BodyResult& calculated,const std::string& bod
         check(classifier.State()==(in_groove?TopAbs_OUT:TopAbs_IN),"Groove material is at the wrong radial or axial position");
     }
 }
+#include "mech_groove_settling_contract.inc"
+#include "mech_groove_compound_input_contract.inc"
+#include "mech_groove_periodic_input_contract.inc"
 void native_case(bool internal,document::GrooveProfile kind,bool rotated,bool plane_first,bool placed_body=false) {
     kernel::OcctKernel engine;
     auto part=document::PartDocument::create_default();
@@ -200,6 +210,8 @@ void native_case(bool internal,document::GrooveProfile kind,bool rotated,bool pl
         check(workspace::part_history_dependency_closure(placed->session.document(),source.id,true).contains(groove.id),
             "Whole-Origin groove lost its source suppression/deletion dependency");
     }
+    if(!internal&&!rotated&&!plane_first&&!placed_body&&kind==document::GrooveProfile::Rectangular)
+        settling_confirmation(part,cache,loaded,cold,*loaded.find_container(groove.id),body);
     if(!rotated&&!plane_first) {
         auto catalogue=*state.session.document().find_container(groove.id);
         catalogue.mech_groove.catalogue=kind==document::GrooveProfile::Circular?
@@ -286,6 +298,8 @@ void native_case(bool internal,document::GrooveProfile kind,bool rotated,bool pl
 }
 int main() {
     try {
+        periodic_input_case();
+        compound_input_case();
         for(const bool internal:{false,true})for(const auto profile:{document::GrooveProfile::Rectangular,document::GrooveProfile::Circular})
             for(const bool rotated:{false,true})for(const bool plane_first:{false,true})native_case(internal,profile,rotated,plane_first);
         for(const bool internal:{false,true})for(const auto profile:{document::GrooveProfile::Rectangular,document::GrooveProfile::Circular})

@@ -328,6 +328,7 @@ add_library(zima_document_core
     modules/document_core/src/named_views.cpp
     modules/document_core/src/metadata.cpp
     modules/document_core/src/sheet_metal_defaults.cpp
+    modules/document_core/src/bending_tools.cpp
     modules/document_core/src/engineering_metadata.cpp
     modules/document_core/src/material_library.cpp
     modules/document_core/src/thread_catalog.cpp
@@ -750,6 +751,7 @@ add_executable(zima-cad-cpp
     app/construction_properties_dialog.cpp
     app/orientation_dialog.cpp
     app/sketch_properties_dialog.cpp
+    app/bending_tools_editor.cpp
     app/import_options_dialog.cpp
     app/export_options_dialog.cpp
     app/sketch_bspline_properties_dialog.cpp
@@ -862,6 +864,7 @@ if(UNIX AND NOT APPLE)
 endif()
 
 add_executable(zima-cad-drawing-harness
+    app/bending_tools_editor.cpp
     app/document_tools_dialogs.cpp
     app/main_drawing.cpp app/drawing_window.cpp app/sketch_text_properties_dialog.cpp app/show_erase_dialog.cpp app/file_dialog.cpp app/application_settings.cpp
     tests/drawing_ui_contract.cpp tests/show_erase_ui_contract.cpp tests/measurement_dimension_ui_contract.cpp tests/drawing_balloon_ui_contract.cpp
@@ -1313,13 +1316,15 @@ if(ZIMA_BUILD_TESTS)
         app/file_dialog.cpp app/resource_icon.cpp app/zima_resources.qrc
         app/application_settings.cpp
         app/document_tools_dialogs.cpp)
-    target_sources(zima_cpp_ui_contract_tests PRIVATE app/sketch_properties_dialog.cpp)
+    target_sources(zima_cpp_ui_contract_tests PRIVATE app/sketch_properties_dialog.cpp app/bending_tools_editor.cpp)
     target_sources(zima_cpp_ui_contract_tests PRIVATE tests/feature_unit_input_contract.cpp)
     target_sources(zima_cpp_ui_contract_tests PRIVATE tests/mech_keyway_ui_contract.cpp)
+    target_sources(zima_cpp_ui_contract_tests PRIVATE tests/bending_tools_ui_contract.cpp)
     target_sources(zima_cpp_ui_contract_tests PRIVATE app/sketch_dimension_properties_dialog.cpp)
     target_sources(zima_cpp_ui_contract_tests PRIVATE app/sketch_bspline_properties_dialog.cpp)
     target_sources(zima_cpp_ui_contract_tests PRIVATE app/sketch_text_properties_dialog.cpp)
     target_include_directories(zima_cpp_ui_contract_tests PRIVATE app)
+    target_compile_options(zima_cpp_ui_contract_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
     if(MSVC)
         # The combined dialog/translation fixtures exceed the default Windows stack.
         target_link_options(zima_cpp_ui_contract_tests PRIVATE /STACK:8388608)
@@ -1330,6 +1335,9 @@ if(ZIMA_BUILD_TESTS)
     set_target_properties(zima_cpp_ui_contract_tests PROPERTIES AUTORCC ON)
     add_test(NAME zima_cpp_ui_contract_tests COMMAND zima_cpp_ui_contract_tests)
     add_test(NAME zima_cpp_mech_keyway_ui_contract COMMAND zima_cpp_ui_contract_tests)
+    add_test(NAME zima_cpp_bending_tools_ui_contract COMMAND zima_cpp_ui_contract_tests)
+    set_tests_properties(zima_cpp_bending_tools_ui_contract PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_BENDING_TOOLS_ONLY=1" LABELS "mandatory;sheet-tools" TIMEOUT 120)
     set_tests_properties(zima_cpp_mech_keyway_ui_contract PROPERTIES
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." ENVIRONMENT "ZIMA_VERIFY_MECH_KEYWAY_ONLY=1")
     set_tests_properties(zima_cpp_ui_contract_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
@@ -3092,6 +3100,11 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_sheet_cut_wire_preview_tests COMMAND zima_cpp_sheet_cut_wire_preview_tests)
     set_tests_properties(zima_cpp_sheet_cut_wire_preview_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_executable(zima_cpp_bend_command_tests tests/bend_command_tests.cpp)
+    add_executable(zima_cpp_bending_tools_tests tests/bending_tools_tests.cpp)
+    target_link_libraries(zima_cpp_bending_tools_tests PRIVATE zima_workspace TKTopAlgo Qt6::Core)
+    target_compile_options(zima_cpp_bending_tools_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_test(NAME zima_cpp_bending_tools_tests COMMAND zima_cpp_bending_tools_tests)
+    set_tests_properties(zima_cpp_bending_tools_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;sheet-tools")
     add_executable(zima_cpp_sheet_profile_tests tests/sheet_profile_tests.cpp)
     add_executable(zima_cpp_mech_keyway_tests tests/mech_keyway_tests.cpp)
     add_executable(zima_cpp_mech_groove_tests tests/mech_groove_tests.cpp)

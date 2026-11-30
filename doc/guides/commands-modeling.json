@@ -2762,7 +2762,7 @@
         "prerequisites": "Aktivujte upravitelné běžné těleso a režim Mechanika.",
         "steps": [
           "Vyberte skutečnou válcovou nebo kuželovou podporu a příslušnou řadu či typ pera.",
-          "Obvodovou polohu nastavte úhlem v Umístění kontejneru a určete osové umístění; náboje vyžadují nezávislé cíle Až k na obou stranách.",
+          "Obvodovou i osovou polohu nastavte v Umístění kontejneru. Dole určete směr, délku a ukončení; náboje vyžadují nezávislé cíle Až k na obou stranách.",
           "Ověřte navrženou velikost a dostupné volby a potvrďte OK."
         ],
         "result": "Řízená drážka sleduje podporu a katalogové rozměry.",
@@ -2774,7 +2774,7 @@
         "prerequisites": "Activate an editable ordinary Body and the Mechanics mode.",
         "steps": [
           "Select the actual cylindrical or conical support and choose an applicable key series/type.",
-          "Set the circumferential position with the angle in Container placement and set the axial placement; hubs require independent Up To targets on both sides.",
+          "Set both circumferential and axial position in Container placement. Use the lower controls for direction, length and end limits; hubs require independent Up To targets on both sides.",
           "Review the proposed size and enabled options, then confirm OK."
         ],
         "result": "A managed keyway follows its support and catalogue dimensions.",
@@ -2786,7 +2786,7 @@
         "prerequisites": "Aktivieren Sie einen bearbeitbaren gewöhnlichen Körper und den Modus Mechanik.",
         "steps": [
           "Wählen Sie die tatsächliche zylindrische oder konische Trägerfläche und eine passende Keilreihe/-art.",
-          "Stellen Sie die Umfangsposition mit dem Winkel in der Containerplatzierung und die axiale Position ein; Naben benötigen unabhängige Bis-zu-Ziele auf beiden Seiten.",
+          "Stellen Sie Umfangsposition und axiale Position in der Containerplatzierung ein. Die unteren Felder bestimmen Richtung, Länge und Endbegrenzungen; Naben benötigen unabhängige Bis-zu-Ziele auf beiden Seiten.",
           "Prüfen Sie vorgeschlagene Größe und verfügbare Optionen und bestätigen Sie OK."
         ],
         "result": "Die verwaltete Nut folgt ihrer Trägerfläche und den Katalogmaßen.",
@@ -2798,7 +2798,7 @@
         "prerequisites": "Activez un corps ordinaire modifiable et le mode Mécanique.",
         "steps": [
           "Sélectionnez le support cylindrique ou conique réel et une série/type de clavette admissible.",
-          "Réglez la position angulaire dans le placement du conteneur et définissez la position axiale ; les moyeux exigent deux cibles Jusqu’à indépendantes.",
+          "Réglez les positions angulaire et axiale dans le placement du conteneur. Les commandes inférieures définissent la direction, la longueur et les limites ; les moyeux exigent deux cibles Jusqu’à indépendantes.",
           "Vérifiez taille proposée et options disponibles, puis validez par OK."
         ],
         "result": "La rainure gérée suit son support et les dimensions du catalogue.",
@@ -2810,7 +2810,7 @@
         "prerequisites": "Активируйте редактируемое обычное тело и режим «Механика».",
         "steps": [
           "Выберите фактическую цилиндрическую или коническую поверхность и допустимую серию либо тип шпонки.",
-          "Задайте угловое положение в размещении контейнера и настройте осевое положение; ступицы требуют независимых целей До с обеих сторон.",
+          "Задайте угловое и осевое положение в размещении контейнера. Нижние поля определяют направление, длину и границы; ступицы требуют независимых целей До с обеих сторон.",
           "Проверьте предложенный размер и доступные параметры, затем нажмите OK."
         ],
         "result": "Управляемый паз следует опорной поверхности и размерам каталога.",

@@ -166,8 +166,8 @@ int main(int argc,char** argv) {
             int first=image.height(),last=-1;
             for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x)
                 if(image.pixelColor(x,y).alpha()>100){first=std::min(first,y);last=std::max(last,y);}
-            check(last-first+1>image.height()*0.68&&last-first+1<=image.height()*0.85,
-                "Registered application icon has incorrect vertical proportions");
+            check(last-first+1>image.height()*0.45&&last-first+1<=image.height()*0.60,
+                "Registered application icon stretched the upright ZC proportions");
         }
         const QIcon executable_icon(QFileInfo(__FILE__).absolutePath()+
             "/../app/windows/app-icon.ico");

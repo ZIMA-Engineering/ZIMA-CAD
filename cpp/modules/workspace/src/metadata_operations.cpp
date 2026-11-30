@@ -111,7 +111,9 @@ SettingsChange set_file_settings(Workspace& live,const kernel::OcctKernel& kerne
         const bool cut_tolerance_changed=document::sheet_cut_tolerance(before.precision)!=document::sheet_cut_tolerance(values.precision);
         auto next=part->session.document();convert_relation_units(next,values.units);next.document_units=std::move(values.units);next.document_precision=std::move(values.precision);
         if(values.sheet_metal)document::set_sheet_metal_defaults(next,*values.sheet_metal);
-        bool calculate=before.sheet_metal!=values.sheet_metal&&std::ranges::any_of(next.history,[](const auto& feature) {
+        const bool material_changed=before.sheet_metal&&values.sheet_metal&&
+            (before.sheet_metal->thickness_mm!=values.sheet_metal->thickness_mm||before.sheet_metal->k_factor!=values.sheet_metal->k_factor);
+        bool calculate=material_changed&&std::ranges::any_of(next.history,[](const auto& feature) {
             return feature.feature_kind==document::FeatureKind::Flat||feature.feature_kind==document::FeatureKind::Bend||
                 feature.feature_kind==document::FeatureKind::LineBend||
                 (feature.feature_kind==document::FeatureKind::Revolution&&feature.revolution.sheet_metal);

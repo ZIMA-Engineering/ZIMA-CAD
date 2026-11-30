@@ -220,6 +220,9 @@ SheetBodyConversion prepare_edited_sheet_from_body(
             auto next=*retained;next.placement=generated->placement;
             if(binding.bend) {
                 next.bend=generated->bend;
+                next.bend.k_factor=retained->bend.k_factor;
+                next.bend.k_factor_override=retained->bend.k_factor_override;
+                next.bend.tooling=retained->bend.tooling;
                 next.bend.auxiliary_sketches[1]=retained->bend.auxiliary_sketches[1];
                 next.bend.corner=retained->bend.corner;
             } else next.flat=generated->flat;

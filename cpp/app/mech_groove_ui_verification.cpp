@@ -7,6 +7,7 @@
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/document/placement_orientation.hpp>
+#include <zima/ui/operation_activity.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include <QApplication>
 #include <QAction>
@@ -76,6 +77,32 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
             auto* tree=window.findChild<QTreeWidget*>("documentTree");check(view&&tree,"Groove workspace is unavailable");
             const auto editor=[&]{return dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("mechGroovePropertiesDialog"));};
             const auto save=[&]{window.findChild<QAction*>("saveDocumentAction")->trigger();flush();return document::PartDocument::load(file);};
+            const auto settling_retry=[&](PrimitivePropertiesDialog* dialog) {
+                auto* activity=ui::OperationActivity::find(dialog);
+                check(activity,"Groove confirmation activity is unavailable");
+                const auto started=activity->started,finished=activity->finished;
+                std::unique_ptr<workspace::CalculationExecutionScope> fault;
+                const auto restore=qScopeGuard([&]{fault.reset();activity->started=started;activity->finished=finished;});
+                unsigned runs{};bool inject{};
+                activity->started=[&]{inject=true;fault=std::make_unique<workspace::CalculationExecutionScope>([&](auto action){
+                    ++runs;if(inject){inject=false;throw workspace::PartReferenceConvergenceError();}action();
+                });};
+                activity->finished=[&]{fault.reset();};
+                const auto before=window.execute_console_command("documents").data;
+                const auto failed_id=dialog->container_id();const auto frame=dialog->pending_value().placement;
+                click(dialog->buttons()->button(QDialogButtonBox::Ok),dialog->buttons()->button(QDialogButtonBox::Ok)->rect().center());
+                check(editor()&&window.execute_console_command("documents").data==before,
+                    "First settling failure closed Properties or changed the live document");
+                const auto calls=kernel::body_calculation_count.load();const auto executions=runs;
+                dialog->grab().save(QString::fromStdWString((directory/"groove-settling-first-ok.png").wstring()));
+                click(dialog->buttons()->button(QDialogButtonBox::Ok),dialog->buttons()->button(QDialogButtonBox::Ok)->rect().center());
+                check(!editor()&&runs==executions&&kernel::body_calculation_count.load()==calls,
+                    "Second settling failure stayed open or repeated calculation");
+                const auto unresolved=save();
+                check(unresolved.find_container(failed_id)&&unresolved.reference_errors.contains(failed_id)&&
+                    unresolved.find_container(failed_id)->placement==frame,
+                    "Second settling OK lost its unresolved Tree definition or frame");
+            };
             if(!internal&&!circular) {
                 const auto before=window.execute_console_command("documents").data;
                 create->trigger();flush();auto* failed=editor();check(failed,"Failed Groove creation did not open");
@@ -97,6 +124,13 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
                 create->trigger();flush();auto* dialog=editor();check(dialog&&dialog->mech_groove_panel(),"Groove properties did not open");
                 check(!dialog->findChild<QWidget*>("primitiveRotation")&&!dialog->findChild<QWidget*>("primitiveOrientationTable"),"Groove exposes redundant angular placement");
                 auto* panel=dialog->mech_groove_panel();
+                auto* origin_button=dialog->findChild<QPushButton*>("containerOriginSelectionButton");
+                auto* default_button=dialog->findChild<QPushButton*>("containerDefaultOriginButton");
+                auto* reference_table=dialog->findChild<QTableWidget*>("primitiveReferenceTable");
+                check(origin_button&&default_button&&reference_table&&
+                    origin_button->mapTo(dialog,QPoint{}).y()>reference_table->mapTo(dialog,reference_table->rect().bottomLeft()).y()&&
+                    default_button->mapTo(dialog,QPoint{}).y()==origin_button->mapTo(dialog,QPoint{}).y(),
+                    "Groove Origin actions are not below the reference table");
                 check_catalogues(panel);
                 panel->findChild<QComboBox*>("mechGrooveProfile")->setCurrentIndex(circular?1:0);flush();
                 const auto pick_plane=[&] {
@@ -186,7 +220,15 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
                 } else {
                     feature_id=dialog->container_id();
                     dialog->grab().save(QString::fromStdWString((directory/(file.stem().string()+"-properties.png")).wstring()));
-                    dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Groove OK did not close");
+                    if(!internal&&!circular) {
+                        settling_retry(dialog);
+                        window.findChild<QAction*>("undoAction")->trigger();flush();
+                        check(!save().find_container(feature_id),"Settling creation did not undo in one step");
+                        window.findChild<QAction*>("redoAction")->trigger();flush();
+                        check(save().reference_errors.contains(feature_id),"Settling creation Redo lost its failure");
+                        check(window.execute_console_command("regenerate").ok,"Settling creation did not repair on regeneration");flush();
+                    } else {dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();}
+                    check(!editor(),"Groove OK did not close");
                 }
             }
             auto persisted=save();const auto* feature=persisted.find_container(feature_id);

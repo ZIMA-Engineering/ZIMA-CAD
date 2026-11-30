@@ -64,6 +64,7 @@ public:
         drawing_format_=new QComboBox(this);
         drawing_format_->setObjectName("newDocumentDrawingFormat");
         drawing_format_->setAccessibleName(QObject::tr("Formát výkresu"));
+        drawing_format_->addItem(QObject::tr("Podle startovacího výkresu"),QString{});
         if(std::ranges::none_of(drawing_options.formats,[](const auto& format){return format.format==drawing::SheetFormat::A4;}))
             drawing_format_->addItem("A4",QString{});
         for(const auto& format:drawing_options.formats)drawing_format_->addItem(format.label,format.selection_key());

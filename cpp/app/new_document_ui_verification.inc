@@ -21,6 +21,21 @@ int verify_new_document_options(QApplication& application) {
             config.setValue("Templates/Part","START_PART_"+length+".prtz");
             config.setValue("Templates/Skeleton","START_SKELETON_"+length+".prtz");
             config.setValue("Templates/Assembly","START_ASSEMBLY_"+length+".asmz");
+            config.setValue("Templates/Drawing","START_DRAWING_"+language+".drwz");
+            config.setValue("Drawing/ViewOrientation","isometric");config.setValue("Drawing/TangentEdges","hidden");
+            config.setValue("Drawing/PropertiesAfterPlacement",true);
+            if(language=="cs") {
+                document::BendingCatalogue catalogue;
+                catalogue.groups.push_back({"ui-steel","Test steel",{},{1}});
+                document::BendingToolRecord tool;tool.id="ui-v8";tool.group_id="ui-steel";tool.group_name="Test steel";
+                tool.name="UI die V8";tool.thickness_mm=1;tool.opening_mm=8;tool.inside_radius_mm=1;tool.k_factor=.44;tool.preferred=true;
+                catalogue.tools.push_back(tool);
+                const auto tools_directory=directory.filePath("bending");check(QDir().mkpath(tools_directory),"Cannot create test tool directory");
+                QFile tools(QDir(tools_directory).filePath("bending-tools.json"));check(tools.open(QIODevice::WriteOnly),"Cannot save test tool catalogue");
+                tools.write(QByteArray::fromStdString(document::serialize_bending_catalogue(catalogue)));tools.close();
+                config.setValue("Paths/Bending",tools_directory);config.setValue("SheetMetal/UseBendingTables",true);
+                config.setValue("SheetMetal/BendingMaterialGroup","ui-steel");
+            }
             if(const auto templates=qEnvironmentVariable("ZIMA_VERIFY_START_TEMPLATE_DIRECTORY");!templates.isEmpty())
                 config.setValue("Paths/Templates",templates);
             for(const auto* key:{"Uppercase","RemoveDiacritics","ReplaceSpaces"})config.setValue(QString("DocumentNames/")+key,false);
@@ -30,6 +45,36 @@ int verify_new_document_options(QApplication& application) {
                 window.findChild<QAction*>("globalSettingsAction")->trigger();flush();
                 auto* options=window.findChild<QDialog*>("globalSettingsDialog");check(options,"Naming settings missing");
                 const auto loaded=app::ApplicationSettings::load(directory.path());
+                auto* tabs=options->findChild<QTabWidget*>("globalSettingsSections");
+                for(const auto* page:{"globalPartSettings","globalAssemblySettings","globalDrawingSettings"})
+                    check(tabs&&tabs->indexOf(options->findChild<QWidget*>(page))>=0,"Document settings page is missing");
+                for(const auto* kind:{"Part","Assembly","Skeleton","Drawing"}) {
+                    check(options->findChild<QComboBox*>(QString("global")+kind+"Template")&&
+                        options->findChild<QPushButton*>(QString("browse")+kind+"Template")&&
+                        options->findChild<QPushButton*>(QString("create")+kind+"Template")&&
+                        options->findChild<QPushButton*>(QString("open")+kind+"Template"),"Start-file actions are missing");
+                }
+                tabs->setCurrentWidget(options->findChild<QWidget*>("globalDrawingSettings"));flush();
+                auto* orientation=options->findChild<QComboBox*>("globalDrawingViewOrientation");
+                auto* tangent=options->findChild<QComboBox*>("globalDrawingTangentEdges");
+                auto* after=options->findChild<QCheckBox*>("globalDrawingPropertiesAfterPlacement");
+                check(orientation&&orientation->count()==7&&orientation->currentData()=="isometric"&&tangent&&tangent->currentData()=="hidden"&&after&&after->isChecked(),
+                    "First-view preferences did not load defaults");
+                orientation->setCurrentIndex(orientation->findData("top"));tangent->setCurrentIndex(tangent->findData("thin"));after->setChecked(false);
+                check(after->text()==loaded.qt_translations.value(QString::fromUtf8("Po umístění pohledu otevřít vlastnosti")),"First-view setting is not translated");
+                const auto capture=QDir::current().filePath("build/global-drawing-"+language+".png");
+                check(options->grab().save(capture),"Cannot capture document settings");
+                if(language=="cs"&&!accept) {
+                    auto appearance=loaded;
+                    for(const auto* theme:{"light","dark","light"}) {
+                        appearance.theme=QString::fromLatin1(theme);app::apply_application_appearance(application,appearance);flush();
+                        check(orientation->currentData()=="top"&&tangent->currentData()=="thin"&&!after->isChecked(),
+                            "A live theme change reset pending Drawing preferences");
+                        check(options->grab().save(QDir::current().filePath(QString("build/global-drawing-cs-")+theme+".png")),
+                            "Cannot capture Drawing preferences after a theme change");
+                    }
+                    app::apply_application_appearance(application,loaded);flush();
+                }
                 for(const auto& pair : {std::pair{"globalNamesUppercase","Převádět názvy na velká písmena"},
                         std::pair{"globalNamesRemoveDiacritics","Odstraňovat diakritiku z názvů"},
                         std::pair{"globalNamesReplaceSpaces","Nahrazovat mezery v názvech podtržítkem"}}) {
@@ -41,6 +86,8 @@ int verify_new_document_options(QApplication& application) {
                 if(accept)options->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();else options->reject();
                 flush();
                 const auto saved=app::ApplicationSettings::load(directory.path());
+                check(saved.drawing_view_orientation==(accept?"top":"isometric")&&saved.drawing_tangent_edges==(accept?"thin":"hidden")&&
+                    saved.drawing_view_properties_after_placement!=accept,"First-view settings OK/Cancel failed");
                 check(saved.document_naming.uppercase==accept&&saved.document_naming.remove_diacritics==accept&&saved.document_naming.replace_spaces==accept,"Naming OK/Cancel persistence failed");
             }
             window.findChild<QAction*>("newDocumentAction")->trigger();flush();
@@ -208,6 +255,16 @@ int verify_new_document_options(QApplication& application) {
             const auto model=document::PartDocument::load(std::filesystem::u8path(directory.filePath("model.prtz").toStdString()));
             check(model.document_units.at("Length")==length.toStdString()&&model.document_units.at("Angle")=="rad","New document ignored configured units in favor of template units");
             check(model.history.empty()&&model.body_history.bodies().size()==1&&!model.body_history.active_body_id().empty(),"New Part template context changed");
+            if(language=="cs") {
+                check(model.bending_tool_default&&model.bending_tool_default->name=="UI die V8"&&
+                    document::sheet_metal_defaults(model).k_factor==.44,"New Part ignored project bending defaults");
+                window.findChild<QAction*>("globalSettingsAction")->trigger();flush();
+                auto* settings=window.findChild<QDialog*>("globalSettingsDialog");
+                auto* enabled=settings->findChild<QCheckBox*>("globalUseBendingTables");
+                auto* group=settings->findChild<QComboBox*>("globalBendingMaterialGroup");
+                check(enabled&&enabled->isChecked()&&group&&group->currentData()=="ui-steel","Bending defaults did not reopen in Global Settings");
+                enabled->setChecked(false);settings->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            }
             check(!model.user_parameters.contains("general_tolerance")&&!model.user_parameters.contains("tolerancing"),"Drawing tolerances leaked into new Part parameters");
             window.findChild<QToolButton*>("documentKindButton")->click();flush();
             check_drawing(drawing::SheetFormat::A4,"model");
@@ -216,6 +273,7 @@ int verify_new_document_options(QApplication& application) {
             const auto sheet=document::PartDocument::load(std::filesystem::u8path(directory.filePath("sheet.prtz").toStdString()));
             check(sheet.document_units.at("Length")==length.toStdString()&&sheet.document_units.at("Angle")=="rad","New document ignored configured units in favor of template units");
             check(sheet.history.empty()&&sheet.body_history.bodies().size()==1,"Sheet Metal choice changed the Part model");
+            check(!sheet.bending_tool_default,"Disabled bending tables assigned a default tool");
             create("part","reference",2);
             check(window.findChild<QToolButton*>("modelingModeButton")->isChecked(),"Skeleton must use Modeling");
             check(QFileInfo::exists(directory.filePath("reference_skeleton.prtz")),"Skeleton filename suffix is missing");
@@ -297,6 +355,7 @@ int verify_new_document_options(QApplication& application) {
             check_drawing(drawing::SheetFormat::A4,"assembly");
             create("drawing","chosen-format",0,true);
             check_drawing(drawing::SheetFormat::A3,"chosen-format");
+            #include "start_file_ui_verification.inc"
             check(window.close(),"New Document tests left unsaved changes");
         }
         {

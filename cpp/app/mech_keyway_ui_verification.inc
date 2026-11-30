@@ -67,7 +67,11 @@ int verify_mech_keyway_workspace_ui(QApplication& application,AssemblyWorkspaceW
         check(std::abs(document::placement_reference_display_value(angular_placement.references[2])-37)<1e-8&&
             std::hypot(angular_placement.x-initial_placement.x,angular_placement.y-initial_placement.y)>1,
             "MECH shared placement angle did not move its Origin around the shaft");
-        check(dialog->set_inline_parameter_value("mech_offset",5),"MECH offset field unavailable");flush();
+        check(!dialog->findChild<QWidget*>("mechKeyOffset")&&!dialog->set_inline_parameter_value("mech_offset",5),
+            "MECH still exposes a second axial position");
+        check(set_keyway_axial_station(dialog,native->session.document(),native->session.calculated_boundaries().back().mesh,5),
+            "MECH shared axial placement is not editable");flush();
+        const auto placed=dialog->pending_value().placement;
         check(kernel::body_calculation_count.load()==calls,"MECH picking/preview calculated a solid");
         window.grab().save(QString::fromStdWString((directory/"mech-keyway-create.png").wstring()));
         check(dialog->grab().save(QString::fromStdWString((directory/"mech-keyway-dialog.png").wstring())),"Cannot capture keyway properties");
@@ -75,20 +79,20 @@ int verify_mech_keyway_workspace_ui(QApplication& application,AssemblyWorkspaceW
         window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
         auto persisted=document::PartDocument::load(file);const auto* parent=persisted.find_container(parent_id);
         check(parent&&parent->feature_kind==document::FeatureKind::MechKeyway,"MECH did not persist the logical owner");
-        check(parent->placement==angular_placement,"MECH angular placement did not persist");
+        check(parent->placement==placed,"MECH angular/axial placement did not persist");
         check(parent->mech_keyway.width==10&&parent->mech_keyway.length==45,"MECH catalogue size/length differs from preview");
         const auto row=[&]()->QTreeWidgetItem*{for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==parent_id&&(*it)->data(0,Qt::UserRole+3)=="part-container")return *it;return nullptr;};
         check(row()&&row()->childCount()>=2,"MECH native children are not grouped in Tree");
         calls=kernel::body_calculation_count.load();
         window.show_tree_item_properties(row());flush();dialog=editor();
-        check(dialog&&dialog->pending_value().placement==angular_placement,"MECH reopening changed angular placement");
+        check(dialog&&dialog->pending_value().placement==placed,"MECH reopening changed angular/axial placement");
         for(double angle:{-90.,.01,180.}){
             check(dialog->set_inline_parameter_value("placement:reference_offset:2",angle),"MECH repeated angle edit failed");flush();
             check(std::abs(document::placement_reference_display_value(dialog->pending_value().placement.references[2])-angle)<1e-8,"MECH angle edit was lost");
         }
         dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
         window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
-        check(document::PartDocument::load(file).find_container(parent_id)->placement==angular_placement&&
+        check(document::PartDocument::load(file).find_container(parent_id)->placement==placed&&
             kernel::body_calculation_count.load()==calls,"MECH angular preview/Cancel changed material or placement");
         window.show_tree_item_properties(row());flush();dialog=editor();
         check(dialog&&dialog->set_inline_parameter_value("placement:reference_offset:2",90),"MECH angle edit cannot reopen");flush();
@@ -98,7 +102,7 @@ int verify_mech_keyway_workspace_ui(QApplication& application,AssemblyWorkspaceW
         check(document::placement_reference_display_value(document::PartDocument::load(file).find_container(parent_id)->placement.references[2])==90,"MECH edited angle did not persist");
         window.findChild<QAction*>("undoAction")->trigger();flush();
         window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
-        check(document::PartDocument::load(file).find_container(parent_id)->placement==angular_placement,"MECH angular Undo lost placement");
+        check(document::PartDocument::load(file).find_container(parent_id)->placement==placed,"MECH angular Undo lost placement");
         window.findChild<QAction*>("redoAction")->trigger();flush();
         window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
         check(document::placement_reference_display_value(document::PartDocument::load(file).find_container(parent_id)->placement.references[2])==90,"MECH angular Redo lost placement");
@@ -194,7 +198,7 @@ int verify_mech_keyway_workspace_ui(QApplication& application,AssemblyWorkspaceW
         auto* key_type=dialog->findChild<QComboBox*>("mechKeyType");check(key_type,"MECH key type control missing");
         key_type->setCurrentIndex(int(document::KeywayType::Woodruff));flush();
         check(dialog->set_inline_parameter_value("placement:reference_offset:2",0)&&
-            dialog->set_inline_parameter_value("mech_offset",25),"Woodruff placement edit failed");flush();
+            set_keyway_axial_station(dialog,native->session.document(),native->session.calculated_boundaries().back().mesh,25),"Woodruff placement edit failed");flush();
         dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Rotated Woodruff OK failed");
         window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
         const auto woodruff=document::PartDocument::load(file);

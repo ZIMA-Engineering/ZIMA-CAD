@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/document/bending_tools.hpp>
 #include <map>
 #include <optional>
 #include <string>
@@ -9,6 +10,7 @@ class PartDocument;
 struct SheetMetalDefaults {
     std::optional<double> thickness_mm;
     double k_factor{0.5};
+    std::optional<BendingToolRecord> tooling;
     bool operator==(const SheetMetalDefaults&) const = default;
 };
 void validate_sheet_metal_defaults(const SheetMetalDefaults&);

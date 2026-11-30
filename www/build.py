@@ -162,9 +162,9 @@ def build(check=False):
     def guide_route(slug, lang):
         return f"0300-documentation/{slug}/0000-index/index_{lang}.html"
 
-    for name in ("site.css", "site.js"):
+    for name in ("site.css", "site.js", "language.js"):
         put("0000-index/assets/" + name, (WEB / "_source" / name).read_bytes())
-    for name in ("zc-dark.svg", "zc-light.svg", "app-icon.svg"):
+    for name in ("lockup-dark.svg", "lockup-light.svg", "wordmark-dark.svg", "wordmark-light.svg", "app-icon.svg"):
         put("0000-index/assets/" + name, (ROOT / "resources/branding" / name).read_bytes())
     for path in images:
         put(path.relative_to(WEB).as_posix(), path.read_bytes())
@@ -198,19 +198,23 @@ def build(check=False):
     for section in ("gallery", "download"):
         put(routes[section] + "/metadata.ini", metadata({lang: translations[lang][section] for lang in languages}, section))
 
+    def asset(name, page):
+        path = "0000-index/assets/" + name
+        version = hashlib.sha256(outputs[path]).hexdigest()[:16]
+        return local(path, page) + "?v=" + version
+
     def shell(page, language, title, content, active="", article=False):
         t = translations[language]
-        assets = local("0000-index/assets", page)
         navigation = "".join(f'<a href="{local(route(key, language), page)}"' + (' aria-current="page"' if key == active else '') + f'>{escape(t[key])}</a>' for key in routes)
         language_links = "".join(f'<a lang="{lang}" hreflang="{lang}" href="{escape(Path(page).name.replace("index_" + language, "index_" + lang))}"' + (' aria-current="true"' if lang == language else '') + f'>{escape(name)}</a>' for lang, name in languages.items())
         alternates = "".join(f'<link rel="alternate" hreflang="{lang}" href="{canonical}/{page.replace("index_" + language, "index_" + lang)}">' for lang in languages)
         return f'''<!doctype html>
 <html lang="{language}" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{escape(title)} · ZIMA-CAD</title><meta name="description" content="{escape(t['intro'])}"><meta name="color-scheme" content="dark light">
-<link rel="canonical" href="{canonical}/{page}">{alternates}<link rel="icon" href="{assets}/app-icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="{assets}/site.css"><script defer src="{assets}/site.js"></script></head>
+<link rel="canonical" href="{canonical}/{page}">{alternates}<link rel="icon" href="{asset('app-icon.svg', page)}" type="image/svg+xml">
+<link rel="stylesheet" href="{asset('site.css', page)}"><script defer src="{asset('site.js', page)}"></script></head>
 <body><a class="skip" href="#content">{escape(t['skip'])}</a>
-<header class="site-header"><div class="header-inner"><a class="brand" href="{local(route('home', language), page)}" aria-label="ZIMA-CAD"><img class="logo-dark" src="{assets}/zc-dark.svg" alt="" width="82" height="39"><img class="logo-light" src="{assets}/zc-light.svg" alt="" width="82" height="39"><span>ZIMA-CAD</span></a>
+<header class="site-header"><div class="header-inner"><a class="brand" href="{local(route('home', language), page)}" aria-label="ZIMA-CAD"><img class="logo-dark" src="{asset('lockup-dark.svg', page)}" alt="" width="3606" height="524"><img class="logo-light" src="{asset('lockup-light.svg', page)}" alt="" width="3606" height="524"></a>
 <button class="menu-toggle" aria-expanded="false" aria-controls="main-nav" aria-label="{escape(t['menu'])}">☰</button><nav id="main-nav" aria-label="{escape(t['menu'])}">{navigation}</nav>
 <div class="header-tools"><button class="theme-toggle" aria-label="{escape(t['theme'])}" title="{escape(t['theme'])}">◐</button><details class="languages"><summary aria-label="{escape(t['language'])}"><span aria-hidden="true">◎</span> {language.upper()}<span class="chevron"></span></summary><div>{language_links}</div></details></div></div></header>
 <main id="content"{' class="guide-page"' if article else ''}>{content}</main>
@@ -286,7 +290,7 @@ def build(check=False):
 
     # Only explicitly selected documentation is published. Relative source links
     # remain links to the repository rather than copying internal project data.
-    def render_markdown(source):
+    def render_markdown(source, page):
         text = source.read_text(encoding="utf-8")
         def rewrite(match):
             label, target = match.group(1), match.group(2)
@@ -296,6 +300,15 @@ def build(check=False):
             resolved = (source.parent / unquote(parsed.path)).resolve()
             if not resolved.is_relative_to(ROOT):
                 raise ValueError("Documentation link outside repository")
+            if match.start() > 0 and text[match.start() - 1] == "!":
+                image_root = ROOT / "doc/guides/images"
+                assert resolved.is_relative_to(image_root) and resolved.is_file(), f"Missing guide image: {target}"
+                assert resolved.suffix.lower() == ".png", f"Unsupported guide image: {target}"
+                data = resolved.read_bytes()
+                assert data.startswith(b"\x89PNG\r\n\x1a\n"), f"Invalid guide PNG: {target}"
+                output = "0300-documentation/images/" + resolved.relative_to(image_root).as_posix()
+                put(output, data)
+                return f'[{label}]({local(output, page)})'
             url = links['Repository'] + "/blob/" + quote(config['Website']['SourceRef'], safe="/") + "/" + quote(resolved.relative_to(ROOT).as_posix(), safe="/")
             if parsed.fragment:
                 url += "#" + parsed.fragment
@@ -317,7 +330,11 @@ def build(check=False):
         dots = "".join(f'<button class="slide-dot" aria-label="{escape(caption(path, t))}" aria-pressed="{"true" if not i else "false"}"></button>' for i, path in enumerate(images))
         controls = f'<div class="slideshow-controls"><button class="slide-prev" aria-label="{escape(t["previous"])}">‹</button><div class="slide-dots">{dots}</div><button class="slide-next" aria-label="{escape(t["next"])}">›</button><button class="slide-pause" data-play="{escape(t["play"])}" data-pause="{escape(t["pause"])}" aria-label="{escape(t["pause"])}">Ⅱ</button></div>' if len(images) > 1 else ""
         capability = "".join(f'<a href="{local(guide_route(slug, lang), page)}"><span class="cap-icon" aria-hidden="true">{symbol}</span>{escape(t[key])}</a>' for key, slug, symbol in [("modeling","feature","◇"),("sheet","sheet-metal","⌁"),("drawing","drawings","▤"),("fem","fem","▦"),("cam","cam","⌖"),("render","render","◉")])
-        content = f'''<section class="hero"><div class="hero-copy"><h1>{t['headline']}</h1><p class="lead">{escape(t['intro'])}</p><ul class="benefits">{"".join("<li>" + escape(t["benefit" + str(i)]) + "</li>" for i in range(1,6))}</ul><div class="hero-actions"><a class="button primary" href="{local(route('download',lang),page)}">{escape(t['get'])}</a><a class="button secondary" href="{links['YouTube']}"><span aria-hidden="true">▷</span>{escape(t['video'])}</a></div><p class="hero-note">Open Source · C++ · Qt · OpenCASCADE</p></div><div class="showcase" data-interval="{int(config['Website']['SlideInterval'])}"><div class="slides">{slides}</div>{controls}</div></section><nav class="capabilities" aria-label="{escape(t['guides'])}">{capability}</nav><section class="home-links"><a href="{local(route('gallery',lang),page)}"><h2>{escape(t['gallery'])}</h2><p>{escape(t['galleryText'])}</p><span>{escape(t['explore'])}</span></a><a href="{local(route('guides',lang),page)}"><h2>{escape(t['guides'])}</h2><p>{escape(t['guidesText'])}</p><span>{escape(t['allGuides'])}</span></a></section>'''
+        headline = t['headline'].replace('<span class="product-name">ZIMA-CAD</span>',
+            '<span class="product-name" aria-label="ZIMA-CAD">'
+            f'<img class="logo-dark" src="{asset("wordmark-dark.svg", page)}" alt="" width="1632" height="224">'
+            f'<img class="logo-light" src="{asset("wordmark-light.svg", page)}" alt="" width="1632" height="224"></span>')
+        content = f'''<section class="hero"><div class="hero-copy"><h1>{headline}</h1><p class="lead">{escape(t['intro'])}</p><ul class="benefits">{"".join("<li>" + escape(t["benefit" + str(i)]) + "</li>" for i in range(1,6))}</ul><div class="hero-actions"><a class="button primary" href="{local(route('download',lang),page)}">{escape(t['get'])}</a><a class="button secondary" href="{links['YouTube']}"><span aria-hidden="true">▷</span>{escape(t['video'])}</a></div><p class="hero-note">Open Source · C++ · Qt · OpenCASCADE</p></div><div class="showcase" data-interval="{int(config['Website']['SlideInterval'])}"><div class="slides">{slides}</div>{controls}</div></section><nav class="capabilities" aria-label="{escape(t['guides'])}">{capability}</nav><section class="home-links"><a href="{local(route('gallery',lang),page)}"><h2>{escape(t['gallery'])}</h2><p>{escape(t['galleryText'])}</p><span>{escape(t['explore'])}</span></a><a href="{local(route('guides',lang),page)}"><h2>{escape(t['guides'])}</h2><p>{escape(t['guidesText'])}</p><span>{escape(t['allGuides'])}</span></a></section>'''
         put(page, shell(page, lang, "ZIMA-CAD", content, "home"))
         page = route("gallery", lang)
         figures = "".join(f'<figure class="gallery-item">{media(path)}<figcaption>{escape(caption(path,t))}</figcaption></figure>' for path in images)
@@ -339,7 +356,7 @@ def build(check=False):
                     descriptions.append(f'<li id="marker-{index}"><button data-marker="{index}" aria-pressed="false"><span class="step-number">{index}</span><span><strong>{escape(marker["title"])}</strong><span>{escape(marker["body"])}</span></span></button></li>')
                 image_url = local("0300-documentation/images/" + lang + "/" + info['image'], page)
                 visual = f'<section class="visual-guide" lang="{lang}"><h2>{escape(t["visual"])}</h2><div class="annotated-image"><button class="image-open" aria-label="{escape(t["fullscreen"])}"><img src="{image_url}" alt="{escape(translated["alt"])}"></button>{"".join(markers)}</div><ol class="marker-list">{"".join(descriptions)}</ol></section>'
-            article = render_markdown(guide_sources[lang][slug])
+            article = render_markdown(guide_sources[lang][slug], page)
             content = f'<div class="guide-heading"><a href="{local(route("guides",lang),page)}">{escape(t["allGuides"])}</a><h1>{escape(name)}</h1><p class="language-note">{escape(t["screenshotNote"])}</p></div>{visual}<article class="guide-copy" lang="{lang}">{article}</article>'
             put(page, shell(page, lang, name, content, "guides", True))
             put(f'0300-documentation/{slug}/0000-index/metadata.ini', metadata({key: translations[key][slug.replace("-", "_")] for key in languages}, slug))
@@ -351,8 +368,10 @@ def build(check=False):
         content = f'<section class="download-page"><p class="eyebrow">ZIMA-CAD</p><h1>{escape(t["downloadTitle"])}</h1><p class="lead">{escape(t["downloadText"])}</p><div class="hero-actions"><a class="button primary" href="{links["Releases"]}">{escape(t["releases"])}</a><a class="button secondary" href="{links["Repository"]}">{escape(t["source"])}</a></div><div class="download-details"><span>GPL-3.0-or-later</span><span>Windows / Linux</span></div></section>'
         put(page, shell(page, lang, t['download'], content, "download"))
 
-    # Default landing page is useful without scripting, including file:// use.
-    put("index.html", f'<!doctype html><html lang="{default}"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=0000-index/index_{default}.html"><title>ZIMA-CAD</title></head><body><a href="0000-index/index_{default}.html">ZIMA-CAD</a></body></html>')
+    # Only the neutral entry route chooses a language. Explicit localized URLs
+    # remain stable for shared links, search engines and offline CAD guides.
+    language_links = " · ".join(f'<a href="0000-index/index_{lang}.html" lang="{lang}" hreflang="{lang}">{escape(name)}</a>' for lang, name in languages.items())
+    put("index.html", f'<!doctype html><html lang="{default}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script defer src="{asset("language.js", "index.html")}"></script><noscript><meta http-equiv="refresh" content="0;url=0000-index/index_{default}.html"></noscript><title>ZIMA-CAD</title></head><body>{language_links}</body></html>')
     put("robots.txt", f'User-agent: *\nAllow: /\nSitemap: {canonical}/sitemap.xml\n')
     put("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + ''.join(f'<url><loc>{canonical}/{escape(path)}</loc></url>' for path in outputs if path.endswith('.html') and path != 'index.html') + '</urlset>')
     for source in ("0000-index/metadata.ini", "0300-documentation/0000-index/metadata.ini"):

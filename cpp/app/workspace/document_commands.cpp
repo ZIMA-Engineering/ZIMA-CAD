@@ -757,7 +757,22 @@ void AssemblyWorkspaceWindow::edit_family_table() {
     edit_family_table_for_document(workspace_.active_document_id());
 }
 
-void AssemblyWorkspaceWindow::edit_family_table_for_document(std::string document_id) {
+void AssemblyWorkspaceWindow::create_unbend_family_variant(const std::string& unbend) {
+    if(properties_dialog_){properties_dialog_->raise();return;}
+    const auto id=workspace_.active_document_id();
+    const auto* part=workspace_.open_part(id);if(!part)return;
+    const auto& doc=part->session.document();
+    const auto base=!doc.family.parent_id.empty()||part->path.empty()
+        ? QString::fromStdString(doc.name) : QString::fromUtf8(part->path.stem().u8string().c_str());
+    try {
+        auto draft=workspace::prepare_unbend_family_table(workspace_,id,unbend,
+            (base+application_settings_.sheet_flat_variant_suffix).toStdString());
+        edit_family_table_for_document(id,std::move(draft));
+    } catch(const std::exception& error){state_->setText(tr(error.what()));}
+}
+
+void AssemblyWorkspaceWindow::edit_family_table_for_document(std::string document_id,
+        std::optional<document::FamilyTable> draft) {
     if (properties_dialog_ != nullptr) { properties_dialog_->raise(); return; }
     if(workspace::is_symbol_document(workspace_,document_id)) {
         auto* dialog=new SymbolFamilyDialog(workspace::edited_symbol_definition(workspace_,document_id),
@@ -774,6 +789,7 @@ void AssemblyWorkspaceWindow::edit_family_table_for_document(std::string documen
     if (const auto* part = workspace_.open_part(id)) { const auto& d = part->session.document(); name = QString::fromStdString(d.name); data.family_table = d.family_table; }
     else if (const auto* assembly = workspace_.open_assembly(id)) { const auto& d = assembly->session.document(); name = QString::fromStdString(d.name); data.family_table = d.family_table; }
     else return;
+    if(draft)data.family_table=document::serialize_family_table(*draft);
     auto* dialog = new FamilyTableDialog(name, std::move(data), [this, id](DocumentToolData values) {
         static_cast<void>(zima::workspace::set_family_table(workspace_,id,zima::document::parse_family_table(values.family_table)));
         refresh_tabs();
@@ -803,6 +819,7 @@ void AssemblyWorkspaceWindow::edit_family_table_for_document(std::string documen
         tree_->setProperty("commandSelectionActive",false);preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
     });
     dialog->show();update_family_selection();
+    if(draft&&!draft->instances.empty())dialog->select_instance(draft->instances.back().name);
 }
 
 void AssemblyWorkspaceWindow::update_family_selection() {

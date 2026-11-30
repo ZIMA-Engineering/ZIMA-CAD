@@ -1096,6 +1096,8 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
         {"history_cursor", 0},
         {"calculated_boundaries", nlohmann::json::array()},
     };
+    const auto tooling=nlohmann::json::parse(ini_value(ini,"Document","bending_tool_default","null"));
+    if(!tooling.is_null())root["bending_tool_default"]=tooling;
     const auto copy_section = [&](const char* section_name, const char* root_name) {
         const auto found = ini.find(section_name);
         if (found == ini.end()) return;
@@ -1267,6 +1269,7 @@ NativeCalculatedCachePtr write_part_ini(
         {"symbol_editor_definition",root.at("symbol_editor_definition").dump()},
         {"form_outward",root.value("form_outward",false)?"true":"false"},
         {"form_corner_finish",root.value("form_corner_finish",false)?"true":"false"},
+        {"bending_tool_default",root.value("bending_tool_default",nlohmann::json(nullptr)).dump()},
         {"body_properties", root.at("body_properties").dump()},
         {"dimension_layouts", root.value("dimension_layouts",nlohmann::json::array()).dump()},
         {"dimension_identifiers", root.at("dimension_identifiers").dump()},
@@ -13746,6 +13749,8 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
         collect_failed(calculated_cache.at("final"));
     document.document_id = root.at("document_id").get<std::string>();
     document.name = root.at("name").get<std::string>();
+    if(root.contains("bending_tool_default")&&!root.at("bending_tool_default").is_null())
+        document.bending_tool_default=parse_bending_tool(root.at("bending_tool_default").dump());
     document.reference_errors=root.at("reference_errors").get<decltype(document.reference_errors)>();
     document.removed_reference_states=root.value("removed_reference_states",decltype(document.removed_reference_states){});
     document.body_history = BodyHistoryGraph::from_serialized(root.at("body_history").dump());
@@ -14031,6 +14036,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             const auto& b=source.at("bend");auto& p=container.bend;
             p.sketch_id=b.at("sketch_id");p.radius=b.at("radius");p.angle_degrees=b.at("angle");
             p.thickness=b.at("thickness");p.k_factor=b.at("k_factor");
+            if(b.contains("tooling"))p.tooling=parse_bending_tool(b.at("tooling").dump());
             p.thickness_override=b.at("thickness_override");p.k_factor_override=b.at("k_factor_override");
             p.radius_follows_thickness=b.at("radius_follows_thickness");
             if(b.contains("conversion_base_extensions"))
@@ -14062,6 +14068,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             p.thickness_override=b.at("thickness_override");
             p.k_factor_override=b.at("k_factor_override");
             p.fixed_side=b.at("fixed_side");
+            if(b.contains("tooling"))p.tooling=parse_bending_tool(b.at("tooling").dump());
         } else if (container.feature_kind == FeatureKind::Holes) {
             container.holes.sketch_id = source.at("sketch_id");
             container.holes.diameter = source.at("diameter");
@@ -15584,6 +15591,7 @@ nlohmann::json PartDocument::serialized(
             }
             if(p.conversion_base_extensions)
                 serialized["bend"]["conversion_base_extensions"]=*p.conversion_base_extensions;
+            if(p.tooling)serialized["bend"]["tooling"]=nlohmann::json::parse(serialize_bending_tool(*p.tooling));
         } else if (container.feature_kind == FeatureKind::LineBend) {
             const auto& p=container.line_bend;
             serialized["line_bend"]={{"sketch_id",p.sketch_id},
@@ -15593,6 +15601,7 @@ nlohmann::json PartDocument::serialized(
                 {"thickness_override",p.thickness_override},
                 {"k_factor_override",p.k_factor_override},
                 {"fixed_side",p.fixed_side}};
+            if(p.tooling)serialized["line_bend"]["tooling"]=nlohmann::json::parse(serialize_bending_tool(*p.tooling));
         } else if (container.feature_kind == FeatureKind::Holes) {
             serialized["sketch_id"] = container.holes.sketch_id;
             serialized["diameter"] = container.holes.diameter;
@@ -16171,6 +16180,7 @@ nlohmann::json PartDocument::serialized(
         {"surface_wire_visibility", surface_wire_visibility},
         {"history_cursor", std::min(history_cursor, effective_order.size())},
     };
+    if(bending_tool_default)root["bending_tool_default"]=nlohmann::json::parse(serialize_bending_tool(*bending_tool_default));
     root["history"]=std::move(serialized_history);
     root["sketches"]=std::move(serialized_sketches);
     root["constructions"]=std::move(serialized_constructions);

@@ -2284,11 +2284,22 @@ DrawingWindow::DrawingWindow(
     zima::workspace::Workspace* workspace, bool create_initial_document)
     : workspace_(workspace) {
     setWindowTitle(tr("ZIMA-CAD – Výkres")); resize(1180, 760);
-    formats_directory_ = ApplicationSettings::load().resolved_paths.value("Formats");
+    const auto settings=ApplicationSettings::load();
+    formats_directory_ = settings.resolved_paths.value("Formats");set_view_defaults(settings);
     create_actions(); create_layout();
     if(create_initial_document) new_document();
 }
 
+void DrawingWindow::set_view_defaults(const ApplicationSettings& settings) {
+    const QStringList orientations{"front","back","left","right","top","bottom","isometric"};
+    default_view_orientation_=static_cast<drawing::ViewOrientation>(std::max<qsizetype>(0,orientations.indexOf(settings.drawing_view_orientation)));
+    const auto& style=settings.drawing_view_style;
+    default_view_style_=style=="visible_edges"?drawing::DisplayStyle::VisibleEdges:
+        style=="shaded"?drawing::DisplayStyle::Shaded:style=="shaded_with_edges"?drawing::DisplayStyle::ShadedWithEdges:drawing::DisplayStyle::HiddenEdges;
+    default_tangent_edges_=settings.drawing_tangent_edges=="visible"?drawing::TangentEdgeStyle::Visible:
+        settings.drawing_tangent_edges=="thin"?drawing::TangentEdgeStyle::Thin:drawing::TangentEdgeStyle::Hidden;
+    properties_after_placement_=settings.drawing_view_properties_after_placement;
+}
 void DrawingWindow::set_formats_directory(const QString& directory) {
     formats_directory_ = directory;
 }
@@ -2870,11 +2881,8 @@ void DrawingWindow::insert_view() {
         auto projection=std::make_shared<zima::workspace::DrawingProjection>(workspace_,path_);
         if(document_.document_id!=drawing_id)return;
         sheet=document_.find_sheet(sheet_id);if(!sheet)return;
-        auto view=zima::drawing::DrawingDocument::create_view(source_id,source_path,{},
-            zima::drawing::ViewOrientation::Isometric);
-        const auto style=ApplicationSettings::load().drawing_view_style;
-        view.display_style=style=="visible_edges"?drawing::DisplayStyle::VisibleEdges:
-            style=="shaded"?drawing::DisplayStyle::Shaded:style=="shaded_with_edges"?drawing::DisplayStyle::ShadedWithEdges:drawing::DisplayStyle::HiddenEdges;
+        auto view=zima::drawing::DrawingDocument::create_view(source_id,source_path,{},default_view_orientation_);
+        view.display_style=default_view_style_;view.tangent_edge_style=default_tangent_edges_;
         for(const auto& existing:sheet->views)if(existing.source_document_id==source_id){view.output_source=existing.output_source;view.measurement_geometry=existing.measurement_geometry;break;}
         view.name=workspace::next_drawing_view_name(document_,tr("Pohled").toStdString());
         view.scale=sheet->default_scale; view.use_sheet_scale=true;
@@ -2886,8 +2894,11 @@ void DrawingWindow::insert_view() {
                 projection->project(pending,{.interactive=true,.placement_only=true});return pending;
             },canvas_);
         }
-        canvas_->begin_placement(std::move(view), [this,projection](auto placed) {
-            show_view_properties(std::move(placed),true,projection);
+        canvas_->begin_placement(std::move(view), [this,projection,sheet_id,drawing_id,properties=properties_after_placement_](auto placed) {
+            if(document_.document_id!=drawing_id||!document_.find_sheet(sheet_id))return;
+            if(properties)show_view_properties(std::move(placed),true,projection);
+            else try {commit_view(std::move(placed),sheet_id,true,projection.get());start_selection();}
+                catch(const std::exception& error){start_selection();set_status_message(tr(error.what()));}
         }, [this] { start_selection(); });
         set_status_message(tr("Vložit pohled: klikněte na místo na listu. Esc zruší vložení."));
     } catch (const std::exception& error) {

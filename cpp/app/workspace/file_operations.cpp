@@ -439,10 +439,28 @@ void AssemblyWorkspaceWindow::save_active_document_as() {
 
 void AssemblyWorkspaceWindow::change_working_directory(const std::filesystem::path& path,bool required) {
     static_cast<void>(required);
+    const bool changed=working_directory_.lexically_normal()!=path.lexically_normal();
     working_directory_=path;
     setProperty("instanceWorkingDirectory",QString::fromStdString(document::path_to_utf8(path)));
     const QString directory=QString::fromStdString(document::path_to_utf8(path));
     for(const auto& [id,page]:file_manager_tabs_)page->set_working_directory(directory);
+    if(changed) {
+        // Load the new project's overrides over global defaults. Never carry
+        // the preceding project's values into a directory without config.ini.
+        auto next=ApplicationSettings::load(directory);
+        // Existing UI keeps one language until the ordinary restart flow.
+        next.language=application_settings_.language;
+        next.translations=application_settings_.translations;
+        next.qt_translations=application_settings_.qt_translations;
+        application_settings_=std::move(next);
+        drawing_workspace_->set_formats_directory(application_settings_.resolved_paths.value("Formats"));
+        drawing_workspace_->set_view_defaults(application_settings_);
+        command_guidance_->set_guidance_enabled(application_settings_.vladimir);
+        if(browser_runtime_)browser_runtime_->configure(application_settings_.browser);
+        apply_application_appearance(*qApp,application_settings_);
+        apply_application_font(*qApp,application_settings_);
+        reload_file_managers();
+    }
 }
 
 void AssemblyWorkspaceWindow::set_working_directory() {
@@ -689,7 +707,9 @@ void AssemblyWorkspaceWindow::show_global_settings(bool system_setup,bool first_
     dialog->browser_clear_cookies=[this]{ensure_browser_runtime();browser_runtime_->profile();browser_runtime_->clear_cookies();};
     dialog->browser_clear_cache=[this]{ensure_browser_runtime();browser_runtime_->profile();browser_runtime_->clear_cache();};
     global_settings_dialog_ = dialog;
-    connect(dialog, &QDialog::accepted, this, [this] {
+    connect(dialog, &QDialog::accepted, this, [this,dialog] {
+        const auto template_path=dialog->template_to_open();
+        const auto previous_working_directory=application_settings_.configured_paths.value("WorkingDirectory");
         auto next = ApplicationSettings::load(
             QFileInfo(application_settings_.config_path).absolutePath());
         const bool language_changed = next.language != application_settings_.language;
@@ -705,12 +725,14 @@ void AssemblyWorkspaceWindow::show_global_settings(bool system_setup,bool first_
         reload_file_managers();
         if(browser_runtime_)browser_runtime_->configure(application_settings_.browser);
         drawing_workspace_->set_formats_directory(application_settings_.resolved_paths.value("Formats"));
+        drawing_workspace_->set_view_defaults(application_settings_);
         if (!language_changed) apply_application_translations(*qApp, application_settings_);
         apply_application_appearance(*qApp, application_settings_);
         apply_application_font(*qApp, application_settings_);
         const QString configured =
             application_settings_.resolved_paths.value("WorkingDirectory");
-        if (!configured.trimmed().isEmpty() && QFileInfo(configured).isDir()) {
+        if (application_settings_.configured_paths.value("WorkingDirectory")!=previous_working_directory&&
+                !configured.trimmed().isEmpty() && QFileInfo(configured).isDir()) {
             change_working_directory(std::filesystem::u8path(QFileInfo(configured).absoluteFilePath().toStdString()),true);
             refresh_delete_file_actions();
         }
@@ -718,6 +740,8 @@ void AssemblyWorkspaceWindow::show_global_settings(bool system_setup,bool first_
             // Update installation already owns process shutdown and restart.
             if (UpdateService::get()->phase() != "waiting") request_language_restart();
         });
+        if(!template_path.isEmpty()&&!language_changed)
+            QTimer::singleShot(0,this,[this,template_path]{static_cast<void>(open_document_path(template_path));});
     });
     connect(dialog, &QObject::destroyed, this, [this] {
         global_settings_dialog_ = nullptr;

@@ -4,7 +4,7 @@
 
 namespace zima::browser {
 inline QString official_url() {
-    return QStringLiteral("https://zima-engineering.cz/05-Software/01-ZIMA-CAD/0000-index/index_cs.html");
+    return QStringLiteral("https://zima-cad.org");
 }
 inline bool allowed_url(const QUrl& url) {
     return url.isValid() && !url.host().isEmpty() && url.userInfo().isEmpty()

@@ -282,6 +282,21 @@ void compound_limits_and_branches() {
         auto limit=original;limit.feature.sides[0].extrusion_extent=document::EndCondition::UpTo;
         document::ExtrusionParameters::EndTarget target;target.reference=*cap;limit.feature.sides[0].targets={target};
         check(workspace::commit_mech_spline(live,engine,id,limit),"Spline Up To did not commit");
+        {
+            auto unchanged=state.session.document();const auto history=unchanged.history;
+            auto equivalent=state.session.calculated_boundaries();
+            auto& geometry=equivalent.back().mesh.original_references;
+            // Cyclically rotate each triangle: the exact same planar face
+            // must not overwrite the compound's authoritative input target.
+            for(std::size_t i=0;i+2<geometry.triangles.size();i+=3)
+                std::rotate(geometry.triangles.begin()+i,geometry.triangles.begin()+i+1,geometry.triangles.begin()+i+3);
+            const auto* cutter=unchanged.find_container(original.id+":cut");
+            const auto& requested=cutter->feature.sides[0].targets.front();
+            const auto altered=workspace::resolve_profile_end_target(unchanged,equivalent,cutter->id,requested);
+            check(altered!=requested,"Compound target regression did not vary the final-face fallback frame");
+            check(!workspace::refresh_profile_end_targets(unchanged,equivalent)&&unchanged.history==history,
+                "Final-body target refresh overwrote a compound-owned input target");
+        }
         check(BRepCheck_Analyzer(shape()).IsValid(),"Spline Up To invalid");probe(110,false);probe(119,false);
         for(double correction:{-10.,-20.,0.}) {
             limit=*state.session.document().find_container(original.id);limit.feature.sides[0].up_to.length_correction=correction;

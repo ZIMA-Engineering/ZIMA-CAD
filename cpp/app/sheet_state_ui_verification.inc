@@ -65,6 +65,8 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
             graph.insert({document::PartHistoryKind::Feature,feature.id});part.set_body_history(graph);part.resolve_constructions();
             kernel::OcctKernel kernel;const auto calculated=kernel.evaluate_history(part.kernel_operations());
             const auto fixture=directory/(context?"sheet-state-context":"sheet-state-part");std::filesystem::create_directories(fixture);
+            QSettings fixture_settings(QString::fromStdString((fixture/"config.ini").string()),QSettings::IniFormat);
+            fixture_settings.setValue("SheetMetal/FlatVariantSuffix","_flat");fixture_settings.sync();
             const auto path=fixture/"source.prtz";part.save(path,calculated);
             auto assembly=assembly::AssemblyDocument::create_default();std::string active_path,passive_path;
             auto open_path=path;
@@ -457,6 +459,49 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
             check(std::ranges::none_of(view->mesh().axes,[&](const auto& axis){return axis.reference.instance_path==active_path&&axis.reference.semantic_key.starts_with("sheet-bend-line:from:");}),"View retained a flat bend line after Bend Back.");
             check(window.active_occurrence_path_for_test()==active_path,"Sheet state changed the active occurrence.");
             if(context)check(std::ranges::any_of(view->mesh().triangle_references,[&](const auto& face){return face.instance_path==passive_path;}),"Sheet state hid the passive Assembly context.");
+            // The selected Unbend is followed by a live Bend Back. Creating a
+            // Family draft must neither require the last history row nor alter it.
+            const auto before_family=window.execute_console_command("documents").data;
+            const auto family_calls=kernel::body_calculation_count.load();
+            QElapsedTimer family_timer;family_timer.start();
+            const auto open_flat_variant=[&]() {
+                QTreeWidgetItem* row{};
+                for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="part-container"&&
+                    (*it)->data(0,Qt::UserRole).toString().toStdString()==state_id&&tree_path(*it)==active_path){row=*it;break;}
+                check(row,"Unbend row disappeared before creating a flat variant");tree->scrollToItem(row);flush();
+                bool offered=false;
+                QTimer::singleShot(0,&window,[&] {
+                    if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+                        for(auto* entry:menu->actions())if(entry->objectName()=="createUnbendFamilyVariantAction") {
+                            offered=entry->isEnabled()&&!entry->icon().isNull();menu->setActiveAction(entry);
+                            QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);return;
+                        }menu->close();
+                    }
+                });
+                tree->customContextMenuRequested(tree->visualItemRect(row).center());flush();
+                check(offered,"Non-final Unbend has no flat variant context action");
+                auto* family=dynamic_cast<app::FamilyTableDialog*>(window.findChild<QDialog*>("familyTableDialog"));
+                check(family&&family->isVisible(),"Flat variant did not open the shared Family Table");
+                auto* table=family->findChild<QTableWidget*>("familyTableTable");
+                check(table->item(1,1)->text()=="source_flat"&&table->currentRow()==1,"Flat variant did not use the filename/suffix or select the draft row");
+                auto* enabled=qobject_cast<QComboBox*>(table->cellWidget(1,4));
+                check(enabled&&enabled->currentData().toString()=="yes","Draft did not enable the selected Unbend");
+                return family;
+            };
+            auto* family=open_flat_variant();
+            check(kernel::body_calculation_count.load()==family_calls&&window.execute_console_command("documents").data==before_family,
+                "Opening a flat variant draft calculated or committed material");
+            family->reject();flush();
+            check(window.execute_console_command("documents").data==before_family,"Flat variant Cancel changed the document");
+            family=open_flat_variant();family->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!window.findChild<QDialog*>("familyTableDialog")&&kernel::body_calculation_count.load()==family_calls,
+                "Flat variant OK failed or calculated material");
+            const auto stored=window.execute_console_command(QString::fromStdString(commands::Json{{"command","document.family.get"},
+                {"arguments",{{"document",part.document_id}}}}.dump()));
+            check(stored.ok&&stored.data.at("table").at("instances")[0].at("name")=="source_flat",
+                "Flat variant OK did not store the prepared row");
+            std::cout<<"Flat variant GUI (Assembly context="<<context<<"): menu, two drafts, Cancel and OK "
+                <<family_timer.elapsed()<<" ms, zero material calculations\n";
             // Fixture teardown must not enter the unrelated unsaved-document prompt.
             window.hide();flush();
         }

@@ -1,4 +1,5 @@
 #include "k_factor_calibration.hpp"
+#include "bending_tools_editor.hpp"
 #include "document_tools_dialogs.hpp"
 #include "relation_text_editor.hpp"
 #include "numeric_expression_edit.hpp"
@@ -353,6 +354,22 @@ FileSettingsDialog::FileSettingsDialog(
         auto* calibration=new KFactorCalibration(k_factor_,[this]{return thickness_->value();},[test_angle]{return test_angle->value();},sheet);
         sheet_form->addRow(tr("Correction"),calibration);
         sheet_form->addRow(tr("Test bend angle"),test_angle);
+        document::BendingCatalogue catalogue;
+        try {catalogue=read_bending_catalogue(settings.resolved_paths.value("Bending"));}
+        catch(const std::exception&){show_submission_error(tr("Cannot read the bending catalogue."));}
+        auto* tools=new BendingToolPicker(std::move(catalogue),settings.language,
+            data_.sheet_metal->tooling,[this](auto tool){
+                data_.sheet_metal->tooling=tool;
+                if(tool)k_factor_->setValue(tool->k_factor);
+            },sheet);
+        const auto refresh_tools=[this,tools,test_angle] {
+            tools->set_context(thickness_->value(),tools->selection()?tools->selection()->inside_radius_mm:0,
+                k_factor_->value(),test_angle->value(),false);
+        };
+        connect(thickness_,&QDoubleSpinBox::valueChanged,tools,refresh_tools);
+        connect(k_factor_,&QDoubleSpinBox::valueChanged,tools,refresh_tools);
+        connect(test_angle,&QDoubleSpinBox::valueChanged,tools,refresh_tools);
+        refresh_tools();sheet_form->addRow(tools);
         const auto refresh_calibration_units=[this,sheet,test_angle,calibration] {
             QVariantMap values;for(const auto& [key,combo]:units_)values.insert(QString::fromStdString(key),combo->currentText());
             sheet->setProperty("zimaDocumentUnits",values);calibration->refresh_units();test_angle->set_quantity(zima::ui::InputQuantity::Angle);
@@ -756,6 +773,11 @@ void FamilyTableDialog::choose_reference(const zima::workspace::FamilyReference&
     columns_[active_column_]=std::move(selected);refresh_references();if(entry_changed)entry_changed();
 }
 void FamilyTableDialog::end_entry(){active_column_=-1;inspected_.clear();refresh_references();if(entry_changed)entry_changed();}
+void FamilyTableDialog::select_instance(const std::string& name) {
+    for(int row=1;row<table_->rowCount();++row)if(table_->item(row,1)->text().toStdString()==name) {
+        table_->setCurrentCell(row,1);table_->scrollToItem(table_->item(row,1));return;
+    }
+}
 std::vector<zima::document::FamilyColumn> FamilyTableDialog::inspected_references() const {
     std::vector<zima::document::FamilyColumn> result;for(const auto i:inspected_)if(columns_[i])result.push_back(columns_[i]->binding);return result;
 }

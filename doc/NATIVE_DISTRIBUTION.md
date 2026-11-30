@@ -1750,7 +1750,11 @@ new factory directory: extraction creates its parents without requiring any
 corresponding directory in the previous version or shared user configuration.
 See the [finite Windows verification](verification/20261020-factory-source-updates.md).
 
-Existing numbered INI backups (`config.ini.1`, `.2`, ...) are preserved. Before
+Ordinary configuration saves atomically replace the current INI file and do not
+create numbered backups (`config.ini.1`, `.2`, ...), as requested on 2026-11-30.
+Native start templates use the same replacement-only save path as ordinary Parts
+and Assemblies. Existing numbered copies are not required runtime data; remove
+them only as an explicitly requested cleanup. Before
 any future configuration format conversion, the updater must create a complete
 snapshot under `.updates/config-backups/<old-build>/<transaction>/`, with a file
 inventory and hashes. Restore must be explicit and preserve edits made since

@@ -1,0 +1,152 @@
+{
+  "format": "zima-bending-catalogue",
+  "version": 1,
+  "groups": [
+    {
+      "id": "steel",
+      "name": "Structural steel",
+      "labels": {
+        "en": "Structural steel",
+        "cs": "Konstrukční ocel",
+        "de": "Baustahl",
+        "fr": "Acier de construction",
+        "ru": "Конструкционная сталь"
+      },
+      "thicknesses": [
+        0.3,
+        0.5,
+        0.8,
+        1,
+        1.2,
+        1.5,
+        2,
+        2.5,
+        3,
+        4,
+        5,
+        6,
+        8,
+        10,
+        12,
+        15
+      ]
+    },
+    {
+      "id": "stainless",
+      "name": "Stainless steel",
+      "labels": {
+        "en": "Stainless steel",
+        "cs": "Nerezová ocel",
+        "de": "Edelstahl",
+        "fr": "Acier inoxydable",
+        "ru": "Нержавеющая сталь"
+      },
+      "thicknesses": [
+        0.3,
+        0.5,
+        0.8,
+        1,
+        1.2,
+        1.5,
+        2,
+        2.5,
+        3,
+        4,
+        5,
+        6,
+        8,
+        10,
+        12,
+        15
+      ]
+    },
+    {
+      "id": "aluminum",
+      "name": "Aluminum",
+      "labels": {
+        "en": "Aluminum",
+        "cs": "Hliník",
+        "de": "Aluminium",
+        "fr": "Aluminium",
+        "ru": "Алюминий"
+      },
+      "thicknesses": [
+        0.3,
+        0.5,
+        0.8,
+        1,
+        1.2,
+        1.5,
+        2,
+        2.5,
+        3,
+        4,
+        5,
+        6,
+        8,
+        10,
+        12,
+        15
+      ]
+    },
+    {
+      "id": "copper",
+      "name": "Copper",
+      "labels": {
+        "en": "Copper",
+        "cs": "Měď",
+        "de": "Kupfer",
+        "fr": "Cuivre",
+        "ru": "Медь"
+      },
+      "thicknesses": [
+        0.3,
+        0.5,
+        0.8,
+        1,
+        1.2,
+        1.5,
+        2,
+        2.5,
+        3,
+        4,
+        5,
+        6,
+        8,
+        10,
+        12,
+        15
+      ]
+    },
+    {
+      "id": "brass",
+      "name": "Brass",
+      "labels": {
+        "en": "Brass",
+        "cs": "Mosaz",
+        "de": "Messing",
+        "fr": "Laiton",
+        "ru": "Латунь"
+      },
+      "thicknesses": [
+        0.3,
+        0.5,
+        0.8,
+        1,
+        1.2,
+        1.5,
+        2,
+        2.5,
+        3,
+        4,
+        5,
+        6,
+        8,
+        10,
+        12,
+        15
+      ]
+    }
+  ],
+  "tools": []
+}

@@ -1,4 +1,5 @@
 #include <zima/document/feature_parameter_dimensions.hpp>
+#include <zima/sketcher/text_geometry.hpp>
 #include <zima/document/feature_length_dimensions.hpp>
 #include <zima/document/holes.hpp>
 #include <zima/document/sheet_form_definition.hpp>
@@ -14,6 +15,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
+#include <charconv>
+#include <numbers>
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/document/part_document.hpp>
 #include <zima/document/feature_sketches.hpp>
@@ -22,6 +25,33 @@
 #include <zima/workspace/workspace.hpp>
 namespace zima::workspace {
 namespace {
+symbols::Placement bending_tool_symbol(const document::PartDocument& part,
+        const document::HistoryContainer& feature,const kernel::SheetMaterialDefinition& region,
+        const document::BendingToolRecord& tool) {
+  using namespace kernel::sheet_material;
+  const auto number=[](double value){char buffer[64];const auto r=std::to_chars(buffer,buffer+sizeof(buffer),value,std::chars_format::general,8);return std::string(buffer,r.ptr);};
+  auto sketch=sketcher::Sketch::create_default();sketch.id="bend-note-sketch:"+region.owner_id;
+  sketcher::SketchText text;text.id=sketch.id+":text";text.height=3.5;text.anchor_y=3.5;
+  text.value=number(std::abs(region.angle)*180/std::numbers::pi)+"° · Ri "+number(tool.inside_radius_mm)+
+      " · "+tool.name+" · V"+number(tool.opening_mm);
+  if(!tool.punch.empty())text.value+=" / "+tool.punch;
+  text.modeling_geometry=false;text.drawing_keep_readable=true;
+  text.anchor_point_id=text.id+":anchor";
+  auto anchor=sketcher::Sketch::create_point(text.anchor_x,text.anchor_y);
+  anchor.id=text.anchor_point_id;anchor.construction=true;sketch.points.push_back(std::move(anchor));
+  sketcher::rebuild_text_contours(text,true);sketch.add_text(std::move(text));
+  symbols::Definition definition;definition.id="bend-note-definition:"+region.owner_id;
+  definition.name=feature.name;definition.default_variant="default";
+  definition.variants["default"].sketches={sketch.id};definition.sketches={std::move(sketch)};
+  symbols::Placement result;result.symbol.id="bend-note:"+region.owner_id;
+  result.symbol.definition=definition.serialized();result.symbol.variant="default";
+  const Coordinate middle{0,region.angle*region.neutral_radius/2,region.thickness_sign<0?-region.thickness:0};
+  const auto axes=basis(region,middle);result.frame={point(region,middle),axes[0],axes[1]};
+  kernel::ViewerMesh carrier;carrier.vertices={result.frame.origin,add(result.frame.origin,result.frame.x),add(result.frame.origin,result.frame.y)};
+  if(const auto* body=part.body_owner_for_object(feature.id))carrier=part.place_body_mesh(std::move(carrier),body->scope.id);
+  result.frame={carrier.vertices[0],sub(carrier.vertices[1],carrier.vertices[0]),sub(carrier.vertices[2],carrier.vertices[0])};
+  result.unresolved=!feature.placement.reference_valid;result.validate();return result;
+}
 symbols::Placement form_symbol(const document::PartDocument& part,
         const document::HistoryContainer& feature,const kernel::SheetMaterialDefinition& material) {
   using namespace kernel::sheet_material;
@@ -155,7 +185,8 @@ drawing_annotation_sources(const Workspace *workspace,
             "Annotation source document identity mismatch");
       envelope=kernel::model_envelope(calculated);frames=document::part_annotation_envelopes(part,calculated);layouts=part.dimension_layouts;
       native_symbols=part.symbol_annotations;
-      if(std::ranges::any_of(part.history,[](const auto& feature){return !feature.suppressed&&feature.feature_kind==document::FeatureKind::SheetForm;})) {
+      if(std::ranges::any_of(part.history,[](const auto& feature){return !feature.suppressed&&
+          (feature.feature_kind==document::FeatureKind::SheetForm||feature.bend.tooling||feature.line_bend.tooling);})) {
         // Reuse native material-state mathematics. This reads authored data;
         // it neither loads source files nor asks OCCT to reconstruct geometry.
         std::map<std::string,std::vector<kernel::HistoryOperation>> bodies;
@@ -164,6 +195,16 @@ drawing_annotation_sources(const Workspace *workspace,
           const auto* body=part.body_history.find(body_id);
           if(body&&(body->suppressed||!body->visible))continue;
           const auto state=kernel::sheet_material::regions_before(operations,operations.size());
+          for(const auto& region:state.regions) {
+            if(region.kind!=kernel::SheetMaterialDefinition::Kind::Cylinder&&region.kind!=kernel::SheetMaterialDefinition::Kind::Cone)continue;
+            const auto* feature=part.find_container(region.feature_owner_id.empty()?region.owner_id:region.feature_owner_id);
+            if(!feature||feature->suppressed)continue;
+            const auto& tool=feature->feature_kind==document::FeatureKind::Bend?feature->bend.tooling:feature->line_bend.tooling;
+            if(!tool)continue;
+            auto note=bending_tool_symbol(part,*feature,region,*tool);
+            note.unresolved=note.unresolved||calculation_errors.contains(feature->id);
+            native_symbols.push_back(std::move(note));
+          }
           for(const auto& region:state.regions)if(region.kind==kernel::SheetMaterialDefinition::Kind::Form) {
             const auto* source=kernel::sheet_material::form_source_operation(operations,
                 region.feature_owner_id.empty()?region.owner_id:

@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/document/bending_tools.hpp>
 #include <cmath>
 #include <zima/document/sweep_precision.hpp>
 #include <zima/document/mech_keyway.hpp>
@@ -858,6 +859,7 @@ struct BendParameters {
     bool thickness_override{};
     bool k_factor_override{};
     bool radius_follows_thickness{};
+    std::optional<BendingToolRecord> tooling;
     bool operator==(const BendParameters&) const = default;
 };
 
@@ -874,6 +876,7 @@ struct LineBendParameters {
     bool thickness_override{};
     bool k_factor_override{};
     int fixed_side{1};
+    std::optional<BendingToolRecord> tooling;
     bool operator==(const LineBendParameters&) const = default;
 };
 
@@ -1062,6 +1065,7 @@ struct GeneralSurfaceBoundary {
 
 class PartDocument {
 public:
+    std::optional<BendingToolRecord> bending_tool_default;
     DimensionIdentifiers dimension_identifiers;
     [[nodiscard]] std::vector<DimensionParameter> dimension_parameters() const;
     void synchronize_dimension_identifiers();

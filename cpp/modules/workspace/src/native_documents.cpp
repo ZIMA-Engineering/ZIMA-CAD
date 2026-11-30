@@ -1,4 +1,5 @@
 #include <zima/workspace/native_documents.hpp>
+#include <zima/document/metadata.hpp>
 #include <zima/assembly/file_relocation.hpp>
 #include <zima/drawing/file_relocation.hpp>
 #include <zima/document/body_origin_attachment.hpp>
@@ -48,6 +49,13 @@ document::PartDocument part_from_template(const NativeTemplateSettings& settings
     char tolerance[64];const auto encoded=std::to_chars(tolerance,tolerance+sizeof(tolerance),settings.sheet_cut_tolerance);
     if(encoded.ec!=std::errc{})throw std::invalid_argument("Cannot encode Sheet Cut tolerance.");
     document.document_precision["sheet_cut_tolerance"]={tolerance,encoded.ptr};
+    auto defaults=document::sheet_metal_defaults(document);
+    for(const auto& tool:settings.bending_catalogue.tools)
+        if(tool.preferred&&tool.group_id==settings.bending_material_group&&
+            document::bending_tool_matches(tool,defaults.thickness_mm.value_or(1),0,90,false)) {
+            defaults.tooling=tool;defaults.k_factor=tool.k_factor;
+            document::set_sheet_metal_defaults(document,defaults);break;
+        }
     return document;
 }
 document::PartDocument tool_from_template(const NativeTemplateSettings& settings) {
@@ -71,6 +79,20 @@ assembly::AssemblyDocument assembly_from_template(const NativeTemplateSettings& 
     return document;
 }
 drawing::DrawingDocument drawing_from_template(const NativeTemplateSettings& settings) {
+    if(!settings.drawing_template.empty()) {
+        auto document=drawing::DrawingDocument::load(template_path(settings.drawing_template,settings));
+        if(!document.data_sources().empty()||!document.source_document_id.empty()||!document.source_path.empty())
+            throw std::runtime_error("Start Drawing must not contain model sources or views.");
+        for(const auto& sheet:document.sheets)
+            if(!sheet.views.empty()||!sheet.dimensions.empty()||!sheet.balloons.empty()||
+               !sheet.bom_rows.empty()||!sheet.bom_source_document_id.empty()||
+               !sheet.selected_source_document_id.empty()||!sheet.symbol_contacts.empty())
+                throw std::runtime_error("Start Drawing must not contain model sources or views.");
+        document.document_id=drawing::DrawingDocument::create_default().document_id;
+        if(!settings.drawing_frame_template.empty())
+            load_drawing_template(document,document.sheets.front().id,settings.drawing_frame_template,false,nullptr,{},settings.drawing_frame_variant);
+        return document;
+    }
     auto document=drawing::DrawingDocument::create_default();
     auto& sheet=document.sheets.front();
     sheet.name=settings.first_sheet_name;

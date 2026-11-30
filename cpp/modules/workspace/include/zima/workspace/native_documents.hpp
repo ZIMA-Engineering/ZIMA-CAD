@@ -17,6 +17,9 @@ struct NativeTemplateSettings {
     std::filesystem::path skeleton_template{"START_SKELETON_mm.prtz"};
     std::filesystem::path tool_template{"START_TOOL_mm.toolz"};
     std::string cutting_body_name{"Cutting portion"},shank_body_name{"Shank"};
+    std::filesystem::path drawing_template;
+    document::BendingCatalogue bending_catalogue;
+    std::string bending_material_group;
 };
 // Uses the existing body-origin attachment contract unchanged.
 [[nodiscard]] document::PartDocument part_from_template(const NativeTemplateSettings& settings);

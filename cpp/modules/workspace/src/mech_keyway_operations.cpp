@@ -399,9 +399,8 @@ std::vector<kernel::ViewerDimension> mech_keyway_dimensions(const MechKeywayDraf
     dimensions.back().unit_suffix=p.width_fit;
     linear("length",point(draft.cut.nominal_start,f.radius,0),point(draft.cut.nominal_end,f.radius,0),
         std::abs(draft.cut.nominal_end-draft.cut.nominal_start),dimension_scale(f.tangent,12),!disc&&p.position!=document::KeywayPosition::TwoSided);
-    linear("offset",origin,dimension_add(origin,dimension_scale(axis,p.axial_offset)),p.axial_offset,dimension_scale(f.radial,f.radius+16),true);
     if(p.position==document::KeywayPosition::TwoSided){
-        const auto centre=dimension_add(origin,dimension_scale(axis,p.axial_offset));
+        const auto centre=origin;
         for(std::size_t i=0;i<2;++i){
             const double station=i?draft.cut.nominal_start:draft.cut.nominal_end;
             const auto end=point(station,0,0);
@@ -495,7 +494,7 @@ MechKeywayDraft resolve_mech_keyway_draft(document::HistoryContainer parent,
         // The cutter centre is authored independently of its catalogue size.
         // Resolve the size there before validating the disc-derived extents;
         // a newly selected Woodruff type still carries the previous dimensions.
-        p.measurement_station=reference+p.axial_direction*p.axial_offset;
+        p.measurement_station=reference;
     } else {
         const auto extents=document::keyway_axial_extents(p,reference,targets);
         p.measurement_station=(extents[0]+extents[1])/2;
@@ -506,8 +505,7 @@ MechKeywayDraft resolve_mech_keyway_draft(document::HistoryContainer parent,
     auto definition=document::keyway_cut_definition(cut_id,p,frame,reference,targets);
     std::optional<document::Placement> cut_placement;
     if(p.internal||p.type==document::KeywayType::Parallel) {
-        const auto profile_station=reference+(p.internal?p.axial_direction*p.axial_offset:0.);
-        cut_placement=keyway_profile_placement(parent,surface,frame,profile_station,refs,p.internal);
+        cut_placement=keyway_profile_placement(parent,surface,frame,reference,refs,p.internal);
         rebase_keyway_profile(definition.profile,*cut_placement);
     }
     return {std::move(parent),std::move(frame),std::move(definition),std::move(cut_placement)};

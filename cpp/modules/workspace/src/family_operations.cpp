@@ -489,7 +489,7 @@ template<class Doc> Doc merge_member(const Doc& base,const Doc& before,Doc next)
 }
 std::vector<kernel::BodyResult> evaluated_part(document::PartDocument& next,
     const std::vector<kernel::BodyResult>& previous,const kernel::OcctKernel& kernel,
-    const std::vector<kernel::BodyResult>* shared=nullptr) {
+    const std::vector<kernel::BodyResult>* shared=nullptr,bool reject_errors=true) {
     const auto operations=group_solid_state_cached_operations(next,&previous);
     bool exact=previous.size()==operations.size();
     for(std::size_t i=0;exact&&i<previous.size();++i)exact=previous[i].source_fingerprint==kernel::history_fingerprint(operations,i+1);
@@ -527,11 +527,11 @@ std::vector<kernel::BodyResult> evaluated_part(document::PartDocument& next,
                 current.insert_or_assign(body,candidate->second);
         }
     }
-    auto calculated=calculate_part_with_resolved_references(kernel,next,&input,{true});
+    auto calculated=calculate_part_with_resolved_references(kernel,next,&input,{reject_errors});
     const auto resolved=group_solid_state_cached_operations(next,&calculated);
     exact=calculated.size()==resolved.size();
     for(std::size_t i=0;exact&&i<calculated.size();++i)exact=calculated[i].source_fingerprint==kernel::history_fingerprint(resolved,i+1);
-    if(!exact)calculated=calculate_part(kernel,next,&calculated,{true});
+    if(!exact)calculated=calculate_part(kernel,next,&calculated,{reject_errors});
     return calculated;
 }
 std::set<std::string> evaluated_rows(const document::FamilyDocument& family) {
@@ -747,7 +747,10 @@ std::string open_family_instance(Workspace& live,const kernel::OcctKernel& kerne
         document::PartDocument next;std::vector<kernel::BodyResult> cache;
         if(const auto found=family.evaluated.find(row->id);found!=family.evaluated.end())next=document::PartDocument::from_serialized(*found->second,&cache);
         else {
-            next=member(source->session.document(),table,*row);cache=evaluated_part(next,{},kernel);
+            // Opening an authored row is ordinary document calculation. Keep
+            // unresolved downstream definitions visible for repair; this does
+            // not relax the strict checks used when committing Family edits.
+            next=member(source->session.document(),table,*row);cache=evaluated_part(next,{},kernel,nullptr,false);
             document::DocumentSession prepared(next,cache);next=prepared.document();
             family.evaluated[row->id]=std::make_shared<const nlohmann::json>(next.serialized(cache));
             source->session.update_family_evaluated(std::move(family));

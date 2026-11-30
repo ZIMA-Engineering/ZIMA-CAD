@@ -1,0 +1,213 @@
+#include <zima/document/bending_tools.hpp>
+#include <zima/document/bend.hpp>
+#include <zima/document/line_bend.hpp>
+#include <zima/workspace/bend_operations.hpp>
+#include <zima/workspace/line_bend_operations.hpp>
+#include <zima/workspace/drawing_sources.hpp>
+#include <zima/workspace/drawing_annotation_operations.hpp>
+#include <zima/workspace/model_calculation.hpp>
+#include <zima/workspace/sheet_exchange_operations.hpp>
+#include <zima/kernel/calculated_body_shape.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/kernel/sheet_material.hpp>
+#include <BRepCheck_Analyzer.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
+#include <QTemporaryDir>
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <numbers>
+
+namespace {
+using namespace zima;
+void check(bool result,const char* message){if(!result)throw std::runtime_error(message);}
+void near(double a,double b,double tolerance=1e-6){check(std::abs(a-b)<=tolerance,"Bending tool geometry mismatch");}
+template<class F> void rejects(F&& f){bool rejected=false;try{f();}catch(const std::exception&){rejected=true;}check(rejected,"Invalid bending tool was accepted");}
+document::BendingToolRecord tool() {
+    document::BendingToolRecord t;t.id="shop-dc01-15-v12";t.group_id="steel";t.group_name="Structural steel";
+    t.name="OZU352";t.punch="P01";t.thickness_mm=1.5;t.opening_mm=12;t.inside_radius_mm=1.5;
+    t.k_factor=.44;t.minimum_angle=45;t.maximum_angle=120;t.preferred=true;return t;
+}
+double volume(const std::vector<kernel::BodyResult>& cache) {
+    check(!cache.empty()&&cache.back().calculation_errors.empty(),"Bending tool calculation failed");
+    const auto shape=kernel::read_calculated_body_shape(cache.back());
+    check(BRepCheck_Analyzer(shape).IsValid(),"Bending tool produced an invalid solid");
+    GProp_GProps p;BRepGProp::VolumeProperties(shape,p,1e-12);return p.Mass();
+}
+void catalogue() {
+    const auto t=tool();document::BendingCatalogue c;
+    c.groups.push_back({"steel","Structural steel",{{"cs","Konstrukční ocel"}},{1,1.5,2}});c.tools={t};
+    check(document::parse_bending_catalogue(document::serialize_bending_catalogue(c))==c,"Catalogue round trip changed data");
+    check(document::parse_bending_tool(document::serialize_bending_tool(t))==t,"Tool snapshot changed data");
+    check(document::bending_tool_matches(t,1.5,1.5,90),"Compatible tool was rejected");
+    check(!document::bending_tool_matches(t,2,1.5,90),"Wrong thickness was offered");
+    check(!document::bending_tool_matches(t,1.5,2,90),"Source radius mismatch was accepted");
+    check(document::bending_tool_matches(t,1.5,2,90,false),"New bend cannot choose a different radius");
+    check(!document::bending_tool_matches(t,1.5,1.5,130),"Unsupported bend angle was offered");
+    document::validate_bending_assignment(t,1.5,1.5,.44,90);
+    rejects([&]{document::validate_bending_assignment(t,1.5,1.5,.5,90);});
+    for(int invalid=0;invalid<5;++invalid) {
+        auto bad=c;
+        if(invalid==0)bad.tools[0].k_factor=1.1;
+        if(invalid==1)bad.tools[0].opening_mm=0;
+        if(invalid==2)bad.tools[0].thickness_mm=3;
+        if(invalid==3){auto second=t;second.id="second";bad.tools.push_back(second);}
+        if(invalid==4)bad.groups.front().thicknesses.push_back(1.5);
+        rejects([&]{document::validate_bending_catalogue(bad);});
+    }
+}
+void bend(bool line_bend) {
+    auto part=document::PartDocument::create_default();static_cast<void>(part.body_history.create_body("Bending table test"));
+    const auto t=tool();document::set_sheet_metal_defaults(part,{1.5,.5,t});
+    kernel::OcctKernel engine;std::vector<kernel::BodyResult> initial;
+    if(line_bend) {
+        auto flat=document::PartDocument::create_sketch_container();flat.feature_kind=document::FeatureKind::Flat;
+        auto profile=sketcher::Sketch::create_default();profile.owner_container_id=flat.id;
+        static_cast<void>(profile.add_rectangle(-15,-20,15,20));flat.flat.sketch_id=profile.id;
+        flat.flat.direction=document::ExtrusionDirection::Reverse;
+        part.insert_history_entry(document::PartHistoryKind::Feature,flat.id);part.history.push_back(flat);part.sketches.push_back(profile);
+        initial=workspace::calculate_part_with_resolved_references(engine,part);
+    }
+    workspace::Workspace live;live.add_part(part,initial);auto& session=live.open_part(part.document_id)->session;
+    auto feature=document::PartDocument::create_sketch_container();auto sketch=sketcher::Sketch::create_default();
+    sketch.owner_container_id=feature.id;
+    if(line_bend) {
+        feature.feature_kind=document::FeatureKind::LineBend;feature.line_bend.sketch_id=sketch.id;
+        feature.line_bend.segment_id=sketch.add_segment(-15,0,15,0);
+        auto& p=feature.line_bend;p.radius=1.5;p.angle_degrees=90;p.k_factor_override=true;p.k_factor=.44;p.tooling=t;
+    } else {
+        feature.feature_kind=document::FeatureKind::Bend;feature.bend.sketch_id=sketch.id;
+        document::initialize_bend_start_profile(sketch,30);
+        auto& p=feature.bend;p.radius=1.5;p.radius_follows_thickness=false;p.angle_degrees=90;
+        p.k_factor_override=true;p.k_factor=.44;p.tooling=t;
+    }
+    const auto commit=[&](auto value) {return line_bend?workspace::commit_line_bend(live,engine,part.document_id,std::move(value),sketch):
+        workspace::commit_bend(live,engine,part.document_id,std::move(value),sketch);};
+    check(commit(feature),"Tool-backed bend did not commit");feature=*session.document().find_container(feature.id);
+    const double solid_volume=volume(session.calculated_boundaries());
+    if(!line_bend)near(solid_volume,30*std::numbers::pi/4*(3*3-1.5*1.5));
+    const auto definition=session.document().serialized();auto count=kernel::body_calculation_count.load();
+    check(!commit(feature),"Unchanged bend created a transaction");check(kernel::body_calculation_count.load()==count,"Unchanged bend recalculated");
+    auto renamed=feature;
+    if(line_bend)renamed.line_bend.tooling->name="Shop die 352";else renamed.bend.tooling->name="Shop die 352";
+    check(commit(renamed),"Tool label edit did not commit");check(kernel::body_calculation_count.load()==count,"Tool label edit recalculated geometry");
+    check(session.undo()&&session.document().serialized()==definition,"Tool label Undo failed");check(session.redo(),"Tool label Redo failed");
+    auto incompatible=*session.document().find_container(feature.id);
+    if(line_bend)incompatible.line_bend.radius=2;else incompatible.bend.radius=2;
+    const auto before=session.document().serialized();rejects([&]{commit(incompatible);});
+    check(session.document().serialized()==before,"Rejected tool mismatch changed the document");
+    const auto operations=session.document().kernel_operations();
+    const auto regions=kernel::sheet_material::regions_before(operations,operations.size());
+    bool found=false;for(const auto& region:regions.regions)if(region.kind==kernel::SheetMaterialDefinition::Kind::Cylinder) {
+        near(region.neutral_radius,1.5+.44*1.5);found=true;
+    }
+    check(found,"No calculated bend material region");
+    count=kernel::body_calculation_count.load();
+    const auto annotations=workspace::drawing_annotation_sources(&live,part.document_id,{});
+    bool note=false;for(const auto& source:annotations)for(const auto& symbol:source.symbols) {
+        if(symbol.symbol.id.starts_with("bend-note:")) {
+            check(symbol.symbol.definition.find("Shop die 352")!=std::string::npos&&symbol.symbol.definition.find("V12")!=std::string::npos,"Drawing lost the tool label");note=true;
+        }
+    }
+    check(note,"Drawing did not expose a bending tool note");check(kernel::body_calculation_count.load()==count,"Drawing annotation calculated geometry");
+    QTemporaryDir dir;check(dir.isValid(),"Cannot create bending test directory");
+    const auto file=std::filesystem::path(dir.path().toStdString())/"bending.prtz";
+    auto sheet=drawing::DrawingDocument::create_default();
+    auto view=drawing::DrawingDocument::create_view(part.document_id,file,
+        session.calculated_boundaries().back().mesh,drawing::ViewOrientation::Front);
+    drawing::refresh_model_annotations(view,annotations);
+    const auto note_at=std::ranges::find_if(view.model_annotations,[](const auto& item){
+        return item.model_symbol&&item.model_symbol->symbol.id.starts_with("bend-note:");});
+    check(note_at!=view.model_annotations.end()&&!note_at->visible,"Tool note was not offered by Show/Erase");
+    const auto reference=note_at->source;
+    sheet.sheets.front().views={view};
+    workspace::ShowEraseRequest show;show.view=view.id;show.kinds={drawing::ModelAnnotationKind::Symbol};show.selected={reference};
+    check(workspace::show_erase_drawing_annotations(sheet,{show}),"Show/Erase did not show the tool note");
+    auto& shown=sheet.sheets.front().views.front();
+    auto& note_annotation=*std::ranges::find(shown.model_annotations,reference,&drawing::ModelAnnotation::source);
+    check(note_annotation.visible&&!drawing::project_model_annotation(shown,note_annotation).curves.empty(),"Tool note has no rendered text contours");
+    note_annotation.paper_handles["text"]={63,29};
+    drawing::refresh_model_annotations(shown,annotations);
+    const auto drawing_file=file.parent_path()/"bending.drwz";sheet.save(drawing_file);
+    auto reopened_drawing=drawing::DrawingDocument::load(drawing_file);
+    check(reopened_drawing.sheets.front().views.front().model_annotations==shown.model_annotations,"Drawing reopening changed the embedded tool note");
+    show.mode=drawing::ShowEraseMode::Erase;show.selection=drawing::ShowEraseSelection::RemoveSelected;
+    check(workspace::show_erase_drawing_annotations(reopened_drawing,{show}),"Show/Erase did not erase the tool note");
+    check(kernel::body_calculation_count.load()==count,"Drawing tool note persistence recalculated a solid");
+    session.document().save(file,session.calculated_boundaries());std::vector<kernel::BodyResult> cache;
+    auto reopened=document::PartDocument::load(file,&cache);
+    check(reopened.bending_tool_default==t,"Part default tool was not embedded");
+    check(*reopened.find_container(feature.id)==*session.document().find_container(feature.id),"Native reopening lost the assigned tool");
+    near(volume(cache),solid_volume);kernel::OcctKernel cold;
+    cache=workspace::calculate_part_with_resolved_references(cold,reopened);near(volume(cache),solid_volume);
+    for(const auto kind:{document::FeatureKind::Unbend,document::FeatureKind::BendBack}) {
+        auto state=document::PartDocument::create_sketch_container();state.feature_kind=kind;state.sheet_state.all=true;
+        reopened.insert_history_entry(document::PartHistoryKind::Feature,state.id);reopened.history.push_back(state);
+        cache=workspace::calculate_part_with_resolved_references(cold,reopened,&cache);check(!cache.back().calculation_errors.size(),"Tool-backed Unbend/Bend Back failed");
+        if(kind==document::FeatureKind::Unbend&&!line_bend)near(volume(cache),30*1.5*(1.5+.44*1.5)*std::numbers::pi/2);
+        workspace::Workspace shown_state;shown_state.add_part(reopened,cache);
+        const auto state_notes=workspace::drawing_annotation_sources(&shown_state,part.document_id,{});
+        bool retained_note=false;
+        for(const auto& source:state_notes)for(const auto& symbol:source.symbols)
+            if(symbol.symbol.id.starts_with("bend-note:")) {
+                check(symbol.symbol.definition.find("90°")!=std::string::npos&&
+                    symbol.symbol.definition.find("Shop die 352")!=std::string::npos,
+                    "Sheet state lost the manufacturing angle or tool note");
+                retained_note=true;
+            }
+        check(retained_note,"Unbend/Bend Back lost the drawing tool note");
+    }
+    auto manual=*session.document().find_container(feature.id);
+    if(line_bend)manual.line_bend.tooling.reset();else manual.bend.tooling.reset();
+    count=kernel::body_calculation_count.load();check(commit(manual),"Manual mode did not commit");
+    check(kernel::body_calculation_count.load()==count,"Removing tool metadata recalculated unchanged geometry");near(volume(session.calculated_boundaries()),solid_volume);
+    std::cout<<(line_bend?"Line Bend":"Bend")<<" tool assignment, native persistence, drawing, states and transactions passed\n";
+}
+void source_body() {
+    for(bool compatible:{false,true}) {
+        auto part=document::PartDocument::create_default();static_cast<void>(part.body_history.create_body("Source sheet"));
+        auto t=tool();if(!compatible)t.inside_radius_mm=2;
+        document::set_sheet_metal_defaults(part,{1.5,.5,t});
+        auto profile=sketcher::Sketch::create_default();
+        static_cast<void>(profile.add_segment(0,0,20,0));
+        static_cast<void>(profile.add_arc(20,3,20,0,23,3));
+        static_cast<void>(profile.add_segment(23,3,23,20));
+        static_cast<void>(profile.add_segment(23,20,21.5,20));
+        static_cast<void>(profile.add_segment(21.5,20,21.5,3));
+        static_cast<void>(profile.add_arc(20,3,21.5,3,20,1.5,false,1e-6,true));
+        static_cast<void>(profile.add_segment(20,1.5,0,1.5));
+        static_cast<void>(profile.add_segment(0,1.5,0,0));
+        auto solid=document::PartDocument::create_feature_container(profile.id);profile.owner_container_id=solid.id;
+        solid.feature.sides[0].length=30;part.insert_history_entry(document::PartHistoryKind::Feature,solid.id);
+        part.history.push_back(solid);part.sketches.push_back(profile);
+        kernel::OcctKernel engine;auto input=workspace::calculate_part_with_resolved_references(engine,part);
+        const auto& faces=input.back().mesh.original_references.triangle_references;
+        const auto seed=std::ranges::find_if(faces,[](const auto& f){return f.surface&&f.surface->kind==kernel::SurfaceGeometry::Kind::Plane&&
+            std::abs(f.surface->origin.y)<1e-7&&std::abs(f.surface->axis.y)>.99;});
+        check(seed!=faces.end(),"Source sheet face is missing");
+        auto converted=workspace::prepare_sheet_from_body(part,input,*seed,1.5,engine);
+        const auto bend=std::ranges::find(converted.document.history,document::FeatureKind::Bend,&document::HistoryContainer::feature_kind);
+        check(bend!=converted.document.history.end(),"Sheet from Body did not create a bend");
+        near(bend->bend.radius,1.5);check(bend->bend.tooling.has_value()==compatible,"Sheet from Body assigned an incompatible tool");
+        if(!compatible)continue;
+        near(bend->bend.k_factor,.44);check(bend->bend.k_factor_override,"Converted bend did not adopt tool K");
+        const auto bend_id=bend->id;workspace::Workspace live;live.add_part(converted.document,converted.calculated);
+        auto& session=live.open_part(part.document_id)->session;
+        auto edited=*session.document().find_container(bend_id);edited.bend.tooling->name="Per-bend die";
+        edited.bend.tooling->k_factor=.42;edited.bend.k_factor=.42;
+        const auto sketch=*std::ranges::find(session.document().sketches,edited.bend.sketch_id,&sketcher::Sketch::id);
+        check(workspace::commit_bend(live,engine,part.document_id,edited,sketch),"Bound bend tool override did not commit");
+        check(session.undo()&&session.redo(),"Bound bend tooling Undo/Redo failed");
+        auto reopened=document::PartDocument::from_serialized(session.document().serialized());
+        reopened.find_container(solid.id)->feature.sides[0].length=35;
+        kernel::OcctKernel cold;const auto cache=workspace::calculate_part_with_resolved_references(cold,reopened);
+        check(cache.back().calculation_errors.empty(),"Source edit failed with a bound tool override");
+        const auto* retained=reopened.find_container(bend_id);
+        check(retained&&retained->bend.tooling&&retained->bend.tooling->name=="Per-bend die","Source regeneration lost per-bend tooling");
+        near(retained->bend.radius,1.5);near(retained->bend.k_factor,.42);
+    }
+    std::cout<<"Sheet from Body radius compatibility, per-bend override and source regeneration passed\n";
+}
+}
+int main(){try{catalogue();bend(false);bend(true);source_body();return 0;}catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

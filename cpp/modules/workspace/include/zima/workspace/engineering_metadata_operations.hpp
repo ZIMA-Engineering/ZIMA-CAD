@@ -13,5 +13,9 @@ struct RelationData {
 [[nodiscard]] document::MaterialData material_data(const Workspace&,const std::string&);
 [[nodiscard]] bool set_material_data(Workspace&,const std::string&,document::MaterialData);
 [[nodiscard]] document::FamilyTable family_table(const Workspace&,const std::string&);
+// Prepare a private Family draft. Only the selected Unbend presence is changed;
+// history order, downstream operations and the current document remain untouched.
+[[nodiscard]] document::FamilyTable prepare_unbend_family_table(
+    const Workspace&,const std::string& document,const std::string& unbend,std::string name);
 [[nodiscard]] bool set_family_table(Workspace&,const std::string&,document::FamilyTable);
 }

@@ -31,6 +31,12 @@ using namespace kernel::sheet_material;
 using V=kernel::Vec3;
 using Face=kernel::FaceReference;
 constexpr double join_tolerance=.05;
+void assign_conversion_bending_tool(document::HistoryContainer& feature,const document::SheetMetalDefaults& defaults) {
+    auto& p=feature.bend;
+    if(defaults.tooling&&document::bending_tool_matches(*defaults.tooling,p.thickness,p.radius,p.angle_degrees)) {
+        p.tooling=defaults.tooling;p.k_factor=defaults.tooling->k_factor;p.k_factor_override=true;
+    }
+}
 // Automatic conversion keeps its authored outer-skin convention. Interactive
 // Flat attachment also accepts the opposite skin, without changing which
 // reference an existing conversion algorithm chooses for a reproduced wall.
@@ -2823,6 +2829,7 @@ static SheetBodyConversion prepare_sheet_from_body_impl(const document::PartDocu
                 outline(placed,mesh,node.face);
                 bind_flat_outline_to_attachment(placed,0,false);
             } else {
+                assign_conversion_bending_tool(next.history.back(),document::sheet_metal_defaults(next));
                 document::prepare_bend_sketches(next.history.back(),placed,
                     document::sheet_metal_defaults(next));
                 const auto end=sketcher::Sketch::from_serialized(
@@ -3010,6 +3017,7 @@ static SheetBodyConversion prepare_sheet_from_body_impl(const document::PartDocu
                 imported_step_source&&!imported_corner_fallback_used?
                     0.:thickness,!imported_step_source);
         }else {
+            assign_conversion_bending_tool(next.history.back(),document::sheet_metal_defaults(next));
             document::prepare_bend_sketches(next.history.back(),placed,document::sheet_metal_defaults(next));
             // The imported cylinder may widen or narrow between its two
             // generatrices. Preserve that end span with the native Bend's
@@ -3220,6 +3228,7 @@ static SheetBodyConversion prepare_sheet_from_body_impl(const document::PartDocu
                     document::SheetFromBodyEdgeRole::Exit}}));
         next.resolve_constructions(geometry);
         auto& placed_bend=next.sketches.back();
+        assign_conversion_bending_tool(next.history.back(),document::sheet_metal_defaults(next));
         document::prepare_bend_sketches(next.history.back(),placed_bend,
             document::sheet_metal_defaults(next));
         const auto preview=document::bend_preview(next.history.back(),
@@ -4036,6 +4045,9 @@ bool refresh_sheet_from_body_associations(
                 // the native output Sketch owns the user's delta/constraints.
                 next.bend.auxiliary_sketches[1]=current->bend.auxiliary_sketches[1];
                 next.bend.corner=current->bend.corner;
+                next.bend.k_factor=current->bend.k_factor;
+                next.bend.k_factor_override=current->bend.k_factor_override;
+                next.bend.tooling=current->bend.tooling;
             }
             std::string sketch_data=generated_sketch->serialized();
             replace_generated_identity(sketch_data,replacements);

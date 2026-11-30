@@ -274,6 +274,15 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         // These body operations have no Origin input. Also prevent the
         // workspace's generic dialog binding from adding the action later.
         setProperty("originSelectionBound", true);
+    } else if(initial.feature_kind==zima::document::FeatureKind::MechGroove) {
+        // Groove has position-only placement, so the shared section has no
+        // orientation row. Keep its ordinary Origin actions below references,
+        // in the same position as the other placed feature dialogs.
+        auto* row=new QHBoxLayout;
+        row->addStretch(1);
+        row->addWidget(zima::ui::create_origin_selection_button(this));
+        content_layout()->insertLayout(
+            content_layout()->indexOf(placement_->reference_table())+1,row);
     } else {
         static_cast<void>(ensure_origin_selection_button());
     }
@@ -3587,7 +3596,7 @@ bool PrimitivePropertiesDialog::set_inline_parameter_value(
         return set_field(field);
     }
     if(mech_keyway_panel_&&key.starts_with("mech_")) {
-        const char* name=key=="mech_length"?"mechKeyLength":key=="mech_offset"?"mechKeyOffset":
+        const char* name=key=="mech_length"?"mechKeyLength":
             key=="mech_forward_length"?"mechKeyLength0":key=="mech_reverse_length"?"mechKeyLength1":
             key=="mech_forward_correction"?"mechKeyCorrection0":key=="mech_reverse_correction"?"mechKeyCorrection1":nullptr;
         auto* field=name?mech_keyway_panel_->findChild<QDoubleSpinBox*>(name):nullptr;

@@ -1,4 +1,5 @@
 #include <zima/workspace/line_bend_operations.hpp>
+#include <zima/workspace/bending_tool_operations.hpp>
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/workspace/origin_display_operations.hpp>
 #include <zima/workspace/operation_input.hpp>
@@ -63,9 +64,11 @@ bool commit_line_bend(Workspace& live,const kernel::OcctKernel& kernel,
     document::normalize_container_front_references(feature.placement.references);
     if(!state->session.calculated_boundaries().empty()&&
             old!=before.sketches.end()&&
-            old->serialized()==sketch.serialized())
+            old->serialized()==sketch.serialized()) {
+        if(const auto changed=commit_bending_tool_metadata(live,id,feature))return *changed;
         if(const auto changed=commit_origin_display_only(live,id,feature))
             return *changed;
+    }
     const auto container=feature.id;auto next=before;
     if(existing) {
         *next.find_container(container)=std::move(feature);

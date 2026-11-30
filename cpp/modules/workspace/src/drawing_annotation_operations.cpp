@@ -139,7 +139,7 @@ bool show_erase_drawing_annotations(drawing::DrawingDocument& document,const std
         if((request.mode!=drawing::ShowEraseMode::Show&&request.mode!=drawing::ShowEraseMode::Erase)||
            (request.selection!=drawing::ShowEraseSelection::KeepSelected&&request.selection!=drawing::ShowEraseSelection::RemoveSelected))
             throw DrawingOperationError("invalid_arguments","Invalid Show/Erase mode or selection.");
-        for(const auto kind:request.kinds)if(kind<drawing::ModelAnnotationKind::Dimension||kind>drawing::ModelAnnotationKind::Construction)
+        for(const auto kind:request.kinds)if(kind<drawing::ModelAnnotationKind::Dimension||kind>drawing::ModelAnnotationKind::Symbol)
             throw DrawingOperationError("invalid_arguments","Invalid drawing annotation kind.");
         drawing::ShowEraseSession session(*view);const auto offered=session.candidates(request.mode,request.kinds);
         for(const auto& reference:request.selected)if(std::ranges::find(offered,reference)==offered.end())

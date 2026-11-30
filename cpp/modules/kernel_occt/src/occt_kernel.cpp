@@ -6425,31 +6425,23 @@ public:
 void persist_surface_topology(const TopoDS_Shape& shape,const std::vector<OwnedFace>& faces,
         const std::vector<OwnedEdge>& edges,const std::vector<OwnedVertex>& vertices,BodyResult& result,
         const std::vector<TopoDS_Shape>* hidden=nullptr,std::vector<std::string>* hidden_locators=nullptr,
-        bool clean_unused_pcurves=false,ExactSurfaceCaptureCache* shared_surfaces=nullptr) {
+        ExactSurfaceCaptureCache* shared_surfaces=nullptr) {
     ExactSurfaceCaptureCache local_surfaces;
     auto& exact_surfaces=shared_surfaces?*shared_surfaces:local_surfaces;
-    // Result edges can still be shared with earlier history/preview inputs.
-    // A p-curve unused here may be required by a face in that other Body.
-    // Strip unused representations only from private serialization topology;
-    // curves, surfaces and mesh data remain shared and are not recalculated.
-    BRepBuilderAPI_Copy archive_copy;
-    TopoDS_Shape archive_shape=shape;
-    if(clean_unused_pcurves) {
-        archive_copy.Perform(shape,false,false);
-        archive_shape=archive_copy.Shape();
-        BRepTools::RemoveUnusedPCurves(archive_shape);
-    }
-    const auto archived=[&](const TopoDS_Shape& source) {
-        return clean_unused_pcurves?archive_copy.ModifiedShape(source):source;
-    };
+    // Archive the exact topology without rebuilding its edge representations.
+    // BRepBuilderAPI_Copy can discard a second periodic p-curve on an edge
+    // shared by opposite cylinder parameterizations. The copied solid can
+    // remain BRepCheck-valid yet lose remote material in a subsequent Boolean.
+    // Keep the source p-curves (including representations used by earlier
+    // boundaries); serialization must neither alter nor simplify shared input.
     BRepTools_ShapeSet archive(false,false);
-    archive.SetFormatNb(TopTools_FormatVersion_CURRENT);archive.Add(archive_shape);
+    archive.SetFormatNb(TopTools_FormatVersion_CURRENT);archive.Add(shape);
     const auto bind=[&](const auto& owned,TopAbs_ShapeEnum kind,auto& bindings) {
         std::vector<typename std::decay_t<decltype(bindings)>::value_type> captured;
         captured.reserve(owned.size());
         NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> members;TopExp::MapShapes(shape,kind,members);
         for(const auto& item:owned)if(item.reference.valid()&&members.Contains(item.shape)) {
-            std::ostringstream address;archive.Write(archived(item.shape),address);
+            std::ostringstream address;archive.Write(item.shape,address);
             captured.push_back({address.str(),item.reference});
             if constexpr(std::is_same_v<std::decay_t<decltype(item.reference)>,FaceReference>) {
                 auto& reference=captured.back().reference;
@@ -6471,10 +6463,10 @@ void persist_surface_topology(const TopoDS_Shape& shape,const std::vector<OwnedF
         NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> members;TopExp::MapShapes(shape,TopAbs_EDGE,members);
         hidden_locators->clear();
         for(const auto& edge:*hidden)if(members.Contains(edge)) {
-            std::ostringstream address;archive.Write(archived(edge),address);hidden_locators->push_back(address.str());
+            std::ostringstream address;archive.Write(edge,address);hidden_locators->push_back(address.str());
         }
     }
-    std::ostringstream stream;archive.Write(stream);archive.Write(archive_shape,stream);result.kernel_shape=stream.str();
+    std::ostringstream stream;archive.Write(stream);archive.Write(shape,stream);result.kernel_shape=stream.str();
 }
 
 PrimitiveData bound_face_geometry(const BodyResult& body,bool curve_ancestry=false,
@@ -7161,7 +7153,7 @@ BodyResult make_result(
         // Reuse one archive for all owned kinds; inspection never rebuilds it.
         if(!owned_faces.empty())
             persist_surface_topology(shape,owned_faces,owned_edges,owned_vertices,result,
-                nullptr,nullptr,persist_kernel_shape,&exact_surfaces);
+                nullptr,nullptr,&exact_surfaces);
         else result.kernel_shape = serialize_kernel_shape(shape);
     }
     profile("BRep persistence");

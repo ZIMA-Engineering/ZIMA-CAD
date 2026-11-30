@@ -11,7 +11,7 @@ void keyway_confirmation(){
     graph.update_body(body);part.set_body_history(graph);
     auto cache=workspace::calculate_part_with_resolved_references(kernel,part);
     auto owner=workspace::create_mech_keyway();owner.mech_keyway.table_id="din6885-1-maedler";
-    owner.mech_keyway.axial_offset=20;owner.mech_keyway.length=60;
+    owner.mech_keyway.length=60;
     auto refs=cache.back().mesh.original_references;kernel::FaceReference end;
     for(const auto& face:refs.triangle_references)if(face.surface){
         if(face.surface->kind==kernel::SurfaceGeometry::Kind::Cylinder){owner.mech_keyway.support=face;
@@ -19,6 +19,7 @@ void keyway_confirmation(){
         if(face.surface->kind==kernel::SurfaceGeometry::Kind::Plane&&std::abs(face.surface->origin.z)<1e-8)end=face;
     }
     workspace::initialize_mech_keyway_placement(owner,refs,end);
+    keyway_station(owner,refs,20);
     for(bool edit:{false,true}){
         workspace::Workspace live;live.add_part(part,cache);live.activate(part.document_id);
         auto* state=live.open_part(part.document_id);

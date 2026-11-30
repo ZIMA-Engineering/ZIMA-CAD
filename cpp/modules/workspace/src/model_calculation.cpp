@@ -954,6 +954,11 @@ calculate_part_reference_state(
     zima::document::PartDocument& document,
     const std::vector<zima::kernel::BodyResult>* previous,
     const PartCalculationPolicy& policy) {
+    // An acknowledged settling failure is retried only by explicit calculation.
+    // Other source/preparation errors keep their established repair lifecycle.
+    std::erase_if(document.reference_errors,[](const auto& error) {
+        return error.second==PartReferenceConvergenceError::message;
+    });
     if(policy.edited_document_id==document.document_id&&
             policy.edited_history_limit&&
             *policy.edited_history_limit<document.history.size())
@@ -1275,8 +1280,7 @@ calculate_part_reference_state(
         }
         incremental_source = &calculated;
     }
-    throw std::runtime_error(
-        "Part placement references did not converge during regeneration");
+    throw PartReferenceConvergenceError();
 }
 
 std::vector<kernel::BodyResult> calculate_part_with_resolved_references(
@@ -1285,6 +1289,8 @@ std::vector<kernel::BodyResult> calculate_part_with_resolved_references(
     if(auto* attempt=ModelingConfirmationAttempt::current();attempt&&attempt->applies(document)) {
         auto result=attempt->calculate(document,policy,[&](auto& input,const auto& effective) {
             return calculate_part_with_resolved_references(kernel,input,previous,effective);
+        },[&](auto& input,const auto& effective) {
+            return calculate_part(kernel,input,previous,effective);
         });
         if(!attempt->accepted())validate_part_calculation(document,result,policy);
         return result;

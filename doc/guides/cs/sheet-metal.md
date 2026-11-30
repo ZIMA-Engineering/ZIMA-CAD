@@ -30,3 +30,47 @@ rozpoznávání nespadá.
 
 Viz [plechy](../../SHEET_METAL.md), [stavy plechu](../../SHEET_STATE_DEVELOPMENT.md)
 a [převod a DXF](../../SHEET_EXCHANGE.md).
+
+## Rozvinuté varianty pro výkresy
+
+Klikněte pravým tlačítkem na libovolný **Rozvin** ve stromu a zvolte
+**Vytvořit rozvinutou variantu…**. Otevře se běžná Family Table s novým řádkem
+a zapnutým vybraným Rozvinem. Upravte případně název a potvrďte **OK**;
+**Zrušit** návrh zahodí. Existující řádky zůstanou zachované. Při shodném názvu
+se nabídne další číslo.
+
+V **Globálním nastavení → Plechy** nastavte **Příponu názvu rozvinuté varianty**.
+Výchozí `_flat` vytvoří ze souboru `konzola.prtz` název `konzola_flat`.
+Konfigurace pracovního adresáře má přednost před globální hodnotou. Variantu
+potom vyberete jako zdroj výkresu běžným postupem přes Family Table.
+
+Rozvin nemusí být poslední. Navazující operace si ponechají definice i stav
+potlačení a normálně se vypočítají. Pozdější Ohnout zpět může výsledek znovu
+ohnout; neplatné návaznosti zůstanou chybami výpočtu, které řeší uživatel.
+
+![Nastavení názvu rozvinuté varianty](../images/cs/sheet-flat-settings.png)
+
+## Volitelné tabulky ohýbání
+
+V **Globální nastavení → Plechy** otevřete **Upravit tabulky ohýbání…**. Vyberte
+nebo přidejte technologickou skupinu materiálu, tloušťky a nástroje ověřené ve
+vaší dílně. Skupiny jsou nezávislé na fyzikálním materiálu dílu. Řádek obsahuje
+název matrice, rozevření V, vnitřní poloměr Ri, K-faktor, rozsah úhlů a volitelně
+výrobce, razník a poznámku. Vnější poloměr je Ri + tloušťka plechu. Samotná
+matrice neurčuje univerzální K-faktor; dodané skupiny neobsahují smyšlené kalibrace.
+
+Pro každou skupinu a tloušťku lze označit jeden výchozí nástroj. Zapnutí tabulek
+a volba skupiny v globálním nastavení nastaví výchozí údaje nových dílů.
+**Vlastnosti plechu…** určují výchozí nástroj dílu; ve vlastnostech jednotlivého
+ohybu nebo ohybu podle čáry lze vybrat jiný vhodný nástroj. **Ruční hodnoty**
+zachovají aktuální čísla pro ruční úpravy. U **Plechu z tělesa** se nabízejí jen
+nástroje odpovídající zdrojovému poloměru. Volba mění K a výrobní poznámku,
+zdrojový poloměr zachová.
+
+**OK** editoru uloží katalog, **Zrušit** zahodí jeho změny. Přiřazené údaje se
+ukládají také přímo do dílu; pozdější změna katalogu existující modely automaticky
+nezmění. Ve výkresu přes **Zobrazit/Skrýt → Symboly** zobrazíte úhel ohybu, Ri,
+matrici a V, také u rozvinuté varianty. Tabulka nepočítá sílu lisu, odpružení ani
+kolize stroje.
+
+![Editor tabulek s ukázkovými údaji dílny](../images/cs/bending-tools.png)

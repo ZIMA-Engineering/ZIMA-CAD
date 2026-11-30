@@ -37,14 +37,32 @@ template<class F> void rejected(F f,std::source_location source=std::source_loca
 }
 kernel::SurfaceGeometry cylinder(bool inside=false){kernel::SurfaceGeometry s;
     s.kind=kernel::SurfaceGeometry::Kind::Cylinder;s.radius=17.5;s.reversed=inside;return s;}
+void keyway_station(document::HistoryContainer& parent,const kernel::ViewerReferenceGeometry& refs,double distance) {
+    using namespace kernel;
+    auto& reference=parent.placement.references.at(1);
+    const auto plane=std::ranges::find_if(refs.triangle_references,[&](const auto& face){return
+        face.owner_id==reference.owner_id&&face.semantic_key==reference.semantic_key&&face.surface;});
+    check(plane!=refs.triangle_references.end(),"Keyway fixture axial plane is unavailable");
+    const auto normal=dimension_unit(plane->surface->axis);
+    const auto axis=dimension_unit(parent.mech_keyway.support.surface->axis);
+    const Vec3 current{parent.placement.x,parent.placement.y,parent.placement.z};
+    const auto on_plane=dimension_sub(current,dimension_scale(normal,
+        dimension_dot(dimension_sub(current,plane->surface->origin),normal)));
+    const auto wanted=dimension_add(on_plane,dimension_scale(axis,parent.mech_keyway.axial_direction*distance));
+    const auto value=document::measure_placement_reference_value(reference,parent.placement.references,refs,wanted);
+    check(value.has_value(),"Keyway fixture axial offset is unavailable");reference.offset=*value;
+    check(document::resolve_placement(parent.placement,refs),"Keyway fixture placement failed");
+}
 void placement_orientation(const document::HistoryContainer& source,const kernel::ViewerReferenceGeometry& refs){
     using namespace kernel;
     const auto calls=body_calculation_count.load();
     {
         const auto draft=workspace::resolve_mech_keyway_draft(source,"preview",refs);
         const auto dimensions=workspace::mech_keyway_dimensions(draft);
-        check(std::ranges::none_of(dimensions,[](const auto& value){return value.reference.semantic_key=="parameter:mech_angle";}),
-            "Keyway still exposes an independent angular dimension");
+        check(std::ranges::none_of(dimensions,[](const auto& value){return value.reference.semantic_key=="parameter:mech_angle"||value.reference.semantic_key=="parameter:mech_offset";}),
+            "Keyway still exposes an independent placement dimension");
+        const auto stored=document::serialize_mech_keyway(draft.parent.mech_keyway);
+        check(stored.at("version")==3&&!stored.contains("axial_offset"),"Keyway still persists a second axial position");
         const auto& p=draft.parent.placement;const auto& surface=*draft.parent.mech_keyway.support.surface;
         auto expected=dimension_sub(Vec3{p.x,p.y,p.z},surface.origin);
         expected=dimension_sub(expected,dimension_scale(draft.frame.axis,dimension_dot(expected,draft.frame.axis)));
@@ -157,8 +175,8 @@ void shaft_frame_matrix(){
             } else if(surface.kind==SurfaceGeometry::Kind::Plane&&
                     std::abs(dimension_dot(surface.origin,axis)-(reverse?80.:0.))<1e-7)end=binding.reference;
         }
-        parent.mech_keyway.axial_offset=10;
         workspace::initialize_mech_keyway_placement(parent,input->mesh.original_references,end);
+        keyway_station(parent,input->mesh.original_references,10);
         const auto draft=workspace::resolve_mech_keyway_draft(parent,"plane-preview",input->mesh.original_references);
         near(dimension_dot(draft.cut.profile.resolved_normal,draft.frame.radial),1.,"Shaft local XY is not tangent to its surface");
         near(std::abs(dimension_dot(draft.cut.profile.resolved_y_axis,axis)),1.,"Shaft local Y does not follow the shaft axis");
@@ -205,7 +223,7 @@ void definitions(){
     check(document::keyway_cut_definition("cut",p,f,5).profile.arcs.empty(),"Two open ends");
     check(document::load_mech_keyway(document::serialize_mech_keyway(p))==p,"Typed definition roundtrip");
     auto encoded=document::serialize_mech_keyway(p);
-    check(encoded.at("version")==2&&!encoded.contains("angular_offset"),"Keyway persists an independent angle");
+    check(encoded.at("version")==3&&!encoded.contains("angular_offset"),"Keyway persists an independent angle");
     encoded.erase("version");
     rejected([&]{static_cast<void>(document::load_mech_keyway(encoded));});
     encoded["version"]=1;
@@ -244,10 +262,10 @@ void measurements(){
 void woodruff(){
     auto cone=cylinder();cone.kind=kernel::SurfaceGeometry::Kind::Cone;cone.radius=10;cone.semi_angle=.1;
     document::MechKeywayParameters p;p.type=document::KeywayType::Woodruff;
-    p.width=4;p.key_height=7.5;p.woodruff_diameter=19;p.depth=5;p.axial_offset=20;p.measurement_station=20;
+    p.width=4;p.key_height=7.5;p.woodruff_diameter=19;p.depth=5;p.measurement_station=20;
     const double radians=35*std::numbers::pi/180;
     auto f=document::keyway_frame(cone,{std::cos(radians),std::sin(radians),0},20);
-    auto cut=document::keyway_cut_definition("cut",p,f,0);
+    auto cut=document::keyway_cut_definition("cut",p,f,20);
     near(cut.forward+cut.reverse,4,"Woodruff cutter width");
     near(cut.profile.circles.front().radius,9.5,"Woodruff cutter radius");
     near(cut.nominal_end-cut.nominal_start,2*std::sqrt(7.5*11.5),"Woodruff chord");
@@ -273,7 +291,7 @@ void native_cut(){
     auto calculated=kernel.evaluate_history(part.kernel_operations());
     check(!calculated.empty()&&calculated.back().calculation_errors.empty(),"Shaft calculation");
     auto refs=calculated.back().mesh.original_references;
-    auto owner=workspace::create_mech_keyway();owner.mech_keyway.axial_offset=5;
+    auto owner=workspace::create_mech_keyway();
     kernel::FaceReference axial_plane;
     for(const auto& face:refs.triangle_references)if(face.surface){
         if(face.surface->kind==kernel::SurfaceGeometry::Kind::Cylinder){owner.mech_keyway.support=face;owner.mech_keyway.internal=face.surface->reversed;
@@ -282,6 +300,7 @@ void native_cut(){
             axial_plane=face;
     }
     workspace::initialize_mech_keyway_placement(owner,refs,axial_plane);
+    keyway_station(owner,refs,5);
     placement_orientation(owner,refs);
     {
         const auto original=workspace::resolve_mech_keyway_draft(owner,"preview",refs);
@@ -335,8 +354,9 @@ void native_cut(){
     check(again.serialized()==encoded,"Unchanged preparation changed native identities");
     {
         auto second=workspace::create_mech_keyway();second.mech_keyway=owner.mech_keyway;
-        second.mech_keyway.axial_offset=65;second.mech_keyway.length=25;
+        second.mech_keyway.length=25;
         workspace::initialize_mech_keyway_placement(second,refs,axial_plane);
+        keyway_station(second,refs,65);
         auto pair=workspace::prepare_mech_keyway(restored,second,refs);
         const auto unchanged=workspace::prepare_mech_keyway(pair,*pair.find_container(owner.id),refs);
         check(unchanged.serialized()==pair.serialized(),"Preparing the first of two keyways reordered unchanged history or Sketches");
@@ -344,7 +364,7 @@ void native_cut(){
         auto pair_result=workspace::calculate_part_with_resolved_references(kernel,pair,nullptr,policy);
         const auto cold=document::PartDocument::from_serialized(pair.serialized(pair_result));
         for(const double offset:{60.,65.,62.}){
-            auto changed=*pair.find_container(second.id);changed.mech_keyway.axial_offset=offset;
+            auto changed=*pair.find_container(second.id);keyway_station(changed,refs,offset);
             pair=workspace::prepare_mech_keyway(pair,changed,refs);
             pair_result=workspace::calculate_part_with_resolved_references(kernel,pair,&pair_result,policy);
             check(pair_result.back().calculation_errors.empty(),"Successive second-keyway edits did not converge");
@@ -516,7 +536,7 @@ void native_variants(){
         check(!base.empty()&&base.back().calculation_errors.empty(),"Variant support failed");
         auto parent=workspace::create_mech_keyway();auto& p=parent.mech_keyway;
         kernel::FaceReference axial_plane;
-        p.internal=bore;p.depth=bore?3.3:4.7;p.axial_offset=20;
+        p.internal=bore;p.depth=bore?3.3:4.7;
         const auto* input=workspace::calculated_operation_input(part,base,{});
         check(input!=nullptr,"Variant input boundary missing");
         for(const auto& face:input->mesh.original_references.triangle_references)if(face.surface) {
@@ -544,6 +564,7 @@ void native_variants(){
         }
         workspace::Workspace live;live.add_part(part,base);
         workspace::initialize_mech_keyway_placement(parent,input->mesh.original_references,axial_plane);
+        keyway_station(parent,input->mesh.original_references,20);
         placement_orientation(parent,input->mesh.original_references);
         if(std::string_view(variant)=="bore"||std::string_view(variant)=="cone-bore-generator"||
                 std::string_view(variant)=="woodruff"||std::string_view(variant)=="cone"||std::string_view(variant)=="open-first"){
@@ -553,7 +574,7 @@ void native_variants(){
             refs=part.construction_reference_geometry_for(body_id,std::move(refs));
             for(double angle:{0.,90.,-90.,37.})for(bool reverse:{false,true}){
                 std::cout<<"Placement matrix "<<variant<<": angle "<<angle<<", reverse "<<reverse<<'\n';
-                auto placed=parent;placed.mech_keyway.axial_offset=0;
+                auto placed=parent;
                 placed.placement.references[1].offset=-20;
                 document::ConstructionReference azimuth;
                 azimuth.owner_id=body.origin().id;azimuth.semantic_key="origin:plane:yz";

@@ -36,7 +36,8 @@ public:
     using Calculation = std::function<std::vector<kernel::BodyResult>(
         document::PartDocument&, const PartCalculationPolicy&)>;
     std::vector<kernel::BodyResult> calculate(document::PartDocument&,
-        const PartCalculationPolicy&, const Calculation&);
+        const PartCalculationPolicy&, const Calculation&,
+        const Calculation& recover_calculation = {});
     [[nodiscard]] static ModelingConfirmationAttempt* current();
     // Metadata-owned FEM geometry uses the same dialog acknowledgement and
     // source-generation guard without calculating or copying a CAD Body.
