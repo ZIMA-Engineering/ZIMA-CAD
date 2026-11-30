@@ -77,9 +77,15 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
     if(sources.empty()){derived_copy_assembly_preview_.reset();state_->setText(tr("Nejprve vytvořte zdrojový solid, těleso nebo vložte komponentu."));return;}
     const auto prefix=workspace_.active_occurrence_path();
     const auto source_id=[this,document_id,prefix,sources](const viewer::ViewerCandidate& candidate)->std::string {
-        if(workspace_.open_part(document_id)) {
+        if(const auto* part=workspace_.open_part(document_id)) {
             if(candidate.instance_path!=prefix)return {};
-            if(sources.contains(candidate.owner_id))return candidate.owner_id;
+            // View hits the generated cutter; Tree already supplies its
+            // authored mechanics parent. Both select the same complete source,
+            // subject to this command's existing history/Body availability.
+            const auto* feature=part->session.document().find_container(candidate.owner_id);
+            const auto& owner=feature&&!feature->mechanics_binding().parent_id.empty()
+                ?feature->mechanics_binding().parent_id:candidate.owner_id;
+            if(sources.contains(owner))return owner;
             return {};
         }
         const auto path=assembly::InstancePath::decode(candidate.instance_path),parent=assembly::InstancePath::decode(prefix);
@@ -126,6 +132,9 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
         // These temporary container-display markers never become topology
         // references and are discarded when reference input changes/ends.
         const bool source_input=dialog->is_source_input(row);
+        // Whole-source picking uses the same cached authored preview as
+        // ordinary feature inspection, including all mechanics children.
+        viewer_->set_geometry_editing_presentation(!source_input);
         if(!source_input&&has_copy_source_offers(viewer_->mesh())){dialog->changed();return;}
         if(source_input&&!has_copy_source_offers(viewer_->mesh())) {
             auto mesh=viewer_->mesh();
