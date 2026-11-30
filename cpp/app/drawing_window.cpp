@@ -1192,6 +1192,9 @@ public:
             if(key.kind==AnnotationKind::Caption||key.kind==AnnotationKind::SectionLabel||key.kind==AnnotationKind::DetailLabel)
                 properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"),this,[this,key]{select_view_for_test(key.view);if(edit_action_)edit_action_->trigger();});
             if(key.kind==AnnotationKind::Model)for(const auto& view:sheet_->views)if(view.id==key.view)
+                for(const auto& item:view.model_annotations)if(model_annotation_key(item.source)==key.id&&item.model_symbol&&item.model_symbol->symbol.id.starts_with("bend-note:"))
+                    properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti"),this,[this,key]{if(dimension_properties_)dimension_properties_(key.view,key.id);});
+            if(key.kind==AnnotationKind::Model)for(const auto& view:sheet_->views)if(view.id==key.view)
                 for(const auto& item:view.model_annotations)if(model_annotation_key(item.source)==key.id&&item.kind==drawing::ModelAnnotationKind::Dimension) {
                     properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti kóty…"),this,[this,key]{if(dimension_properties_)dimension_properties_(key.view,key.id);});
                     if(!item.unresolved&&item.model_dimension&&item.model_dimension->driving&&!item.model_dimension->locked&&item.model_dimension->display_text_override.empty())
@@ -3308,10 +3311,12 @@ void DrawingWindow::select_model_annotation(const std::string& view,const std::s
     select_view(view);canvas_->select_model(view,key);
 }
 void DrawingWindow::edit_model_dimension_value(const std::string& view_id,const std::string& key,QPointF point) {
-    if(view_dialog_||!workspace_)return;
+    if(view_dialog_)return;
     const auto* view=document_.find_view(view_id);if(!view)return;
     const auto found=std::ranges::find_if(view->model_annotations,[&](const auto& a){return model_annotation_key(a.source)==key;});
-    if(found==view->model_annotations.end()||!found->model_dimension)return;
+    if(found==view->model_annotations.end())return;
+    if(found->model_symbol&&found->model_symbol->symbol.id.starts_with("bend-note:")){edit_model_dimension(view_id,key);return;}
+    if(!workspace_||!found->model_dimension)return;
     const auto& dimension=*found->model_dimension;
     if(found->unresolved||!dimension.driving||dimension.locked||!dimension.display_text_override.empty()) {
         set_status_message(tr("Tato kóta je pouze pro čtení."));return;
@@ -3355,7 +3360,30 @@ void DrawingWindow::edit_model_dimension(const std::string& view_id,const std::s
     if(view_dialog_)return;
     const auto* view=document_.find_view(view_id);if(!view)return;
     const auto item=std::ranges::find_if(view->model_annotations,[&](const auto& a){return model_annotation_key(a.source)==key;});
-    if(item==view->model_annotations.end()||!item->model_dimension)return;
+    if(item==view->model_annotations.end())return;
+    if(item->model_symbol&&item->model_symbol->symbol.id.starts_with("bend-note:")) {
+        const auto reference=item->source;const auto drawing_id=document_.document_id;
+        auto* dialog=new SymbolAttachmentDialog(*item->model_symbol,[this,view_id,reference,drawing_id](const auto& presentation){
+            if(document_.document_id!=drawing_id)throw std::runtime_error(tr("Dokument již není aktivní.").toStdString());
+            if(workspace::set_drawing_bend_note_presentation(document_,view_id,reference,presentation)) {
+                sync_workspace_document();if(changed_handler_)changed_handler_();
+            }
+        },window(),true);
+        dialog->set_model_owned_presentation();view_dialog_=dialog;
+        const QPointer<SymbolAttachmentDialog> guarded(dialog);
+        dialog->changed=[this,guarded,original=*view,reference]{
+            if(!guarded)return;auto pending=original;
+            workspace::set_drawing_bend_note_presentation(pending,reference,guarded->pending_placement());
+            canvas_->set_preview(pending);
+        };
+        connect(dialog,&QDialog::finished,this,[this,guarded,view_id]{
+            canvas_->set_preview({});canvas_->start_selection();
+            if(view_dialog_==guarded){view_dialog_.clear();if(properties_handler_)properties_handler_(nullptr);}
+            refresh(false);canvas_->select_view_for_test(view_id);
+        });
+        if(properties_handler_)properties_handler_(dialog);dialog->show();dialog->changed();update_action_states();return;
+    }
+    if(!item->model_dimension)return;
     auto* owner=qobject_cast<QMainWindow*>(window());
     auto properties_dimension=*item->model_dimension;
     if(properties_dimension.kind==kernel::ViewerDimensionKind::Diameter&&

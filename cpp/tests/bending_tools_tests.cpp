@@ -127,7 +127,26 @@ void bend(bool line_bend) {
     auto& shown=sheet.sheets.front().views.front();
     auto& note_annotation=*std::ranges::find(shown.model_annotations,reference,&drawing::ModelAnnotation::source);
     check(note_annotation.visible&&!drawing::project_model_annotation(shown,note_annotation).curves.empty(),"Tool note has no rendered text contours");
-    note_annotation.paper_handles["text"]={63,29};
+    check(note_annotation.model_symbol->leader,"Generated bend note has no leader");
+    const auto original_note=*note_annotation.model_symbol;
+    check(!workspace::set_drawing_bend_note_presentation(sheet,view.id,reference,original_note),"Unchanged note presentation was committed");
+    for(bool leader:{false,true})for(bool short_shelf:{false,true})for(auto ending:{symbols::LeaderEnding::Arrow,symbols::LeaderEnding::Triangle,symbols::LeaderEnding::Dot}) {
+        auto presentation=original_note;presentation.leader=leader;presentation.short_shelf=short_shelf;
+        presentation.leader_ending=ending;presentation.shelf_length=4;
+        workspace::set_drawing_bend_note_presentation(sheet,view.id,reference,presentation);
+        drawing::refresh_model_annotations(shown,annotations);
+        const auto& persisted=workspace::drawing_annotation(sheet,view.id,reference);
+        check(persisted.model_symbol->leader==leader&&persisted.model_symbol->short_shelf==short_shelf&&
+            persisted.model_symbol->leader_ending==ending&&persisted.model_symbol->shelf_length==4,
+            "Source refresh lost bend note leader/shelf presentation");
+        check(persisted.model_symbol->frame==original_note.frame&&persisted.model_symbol->symbol.definition==original_note.symbol.definition,
+            "Bend note presentation changed its source contact or text");
+    }
+    const auto before_invalid=shown.model_annotations;auto invalid=original_note;invalid.shelf_length=-1;
+    rejects([&]{workspace::set_drawing_bend_note_presentation(sheet,view.id,reference,invalid);});
+    check(shown.model_annotations==before_invalid,"Invalid note presentation changed the Drawing");
+    workspace::set_drawing_bend_note_presentation(sheet,view.id,reference,original_note);
+    std::ranges::find(shown.model_annotations,reference,&drawing::ModelAnnotation::source)->paper_handles["text"]={63,29};
     drawing::refresh_model_annotations(shown,annotations);
     const auto drawing_file=file.parent_path()/"bending.drwz";sheet.save(drawing_file);
     auto reopened_drawing=drawing::DrawingDocument::load(drawing_file);

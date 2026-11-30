@@ -38,7 +38,7 @@ public:
         scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);
         auto* editor=new QWidget(scroll);editor_layout_=new QVBoxLayout(editor);editor_layout_->setContentsMargins(0,0,0,0);
         editor_layout_->setSizeConstraint(QLayout::SetMinAndMaxSize);scroll->setWidget(editor);content_layout()->addWidget(scroll,1);
-        auto* form=new QFormLayout;editor_layout_->addLayout(form);
+        auto* form=new QFormLayout;presentation_form_=form;editor_layout_->addLayout(form);
         editor_layout_->addStretch();
         form->addRow(tr("Symbol"),new QLabel(QString::fromStdString(definition_.name),this));
         variant_=new QComboBox(this);variant_->setObjectName("symbolVariant");
@@ -79,6 +79,12 @@ public:
     }
     void set_anchor(double x,double y) {const QSignalBlocker a(values_[0]),b(values_[1]);values_[0]->setValue(x);values_[1]->setValue(y);update_preview();}
     void set_preview_callback(std::function<void(const Instance&)> callback) {preview_=std::move(callback);update_preview();}
+    void set_source_owned_presentation() {
+        for(auto* field:std::array<QWidget*,6>{variant_,automatic_,values_[0],values_[1],values_[2],values_[3]}) {
+            field->hide();if(auto* label=presentation_form_->labelForField(field))label->hide();
+        }
+        for(const auto& [key,row]:field_rows_){row->hide();if(field_labels_[key])field_labels_[key]->hide();}
+    }
 protected:
     // Model symbols use authoring units; sheet annotation positions remain paper mm/degrees.
     static QDoubleSpinBox* coordinate_input(ui::InputQuantity quantity,QWidget* parent,bool sheet) {
@@ -140,6 +146,7 @@ protected:
         commit_(std::move(value));return true;
     }
 private:
+    QFormLayout* presentation_form_{};
     QString field_label(const std::string& key) const { return symbol_field_name(definition_,key); }
     QString variant_label(const std::string& key) const {
         if(key.find('/')!=std::string::npos)return symbol_variant_name(definition_,key);

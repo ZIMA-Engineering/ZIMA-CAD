@@ -31,5 +31,11 @@ const drawing::ModelAnnotation& drawing_annotation(const drawing::DrawingDocumen
 // Shared Properties commit: validate/project a private annotation before replacing it.
 bool set_drawing_annotation_layout(drawing::DrawingDocument&,const std::string& view,
     const drawing::ModelAnnotationReference&,const kernel::DimensionLayout&);
+// Generated bend notes retain their source text/contact and edit only the
+// existing symbol leader/shelf presentation stored in the Drawing.
+bool set_drawing_bend_note_presentation(drawing::DrawingDocument&,const std::string& view,
+    const drawing::ModelAnnotationReference&,const symbols::Placement&);
+bool set_drawing_bend_note_presentation(drawing::DrawingView&,
+    const drawing::ModelAnnotationReference&,const symbols::Placement&);
 
 }

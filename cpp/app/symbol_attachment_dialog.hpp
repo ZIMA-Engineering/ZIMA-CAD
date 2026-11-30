@@ -83,6 +83,10 @@ public:
     bool active()const{return active_;}
     bool inspected()const{return inspected_;}
     void set_attachment_editable(bool editable){attachment_editable_=editable;if(!editable)active_=false;refresh();}
+    void set_model_owned_presentation() {
+        model_owned_=true;set_attachment_editable(false);set_source_owned_presentation();
+        table_->hide();origin_[0]->parentWidget()->hide();perpendicular_->hide();refresh();
+    }
     void end_entry(){active_=inspected_=false;refresh();notify();}
     void set_planar_placement(symbols::Placement value){placement_=std::move(value);active_=false;refresh();notify();}
     void set_surface(const kernel::FaceReference& face,const std::string& document,kernel::Vec3 contact) {
@@ -91,10 +95,10 @@ public:
     }
 private:
     bool submit() override {
-        if(sheet_&&(!placement_.reference||placement_.unresolved))return false;
+        if(sheet_&&!model_owned_&&(!placement_.reference||placement_.unresolved))return false;
         return SymbolDialog::submit();
     }
-    symbols::Placement placement_;bool active_{},inspected_{},sheet_{},attachment_editable_{true};
+    symbols::Placement placement_;bool active_{},inspected_{},sheet_{},attachment_editable_{true},model_owned_{};
     QTableWidget* table_{};ui::ReferenceCellItem* field_{};QWidget* indicator_{};QToolButton* eye_{};
     QComboBox* shelf_mode_{};QDoubleSpinBox* shelf_length_{};
     QCheckBox* leader_{},*perpendicular_{};QLabel* unresolved_{};std::array<QDoubleSpinBox*,3> origin_{};
@@ -115,7 +119,7 @@ private:
         const auto& p=placement_.frame.origin;const std::array values{p.x,p.y,p.z};
         for(std::size_t i=0;i<3;++i){const QSignalBlocker blocked(origin_[i]);origin_[i]->setValue(values[i]);origin_[i]->setEnabled(!placement_.reference);}
         unresolved_->setVisible(placement_.unresolved);
-        buttons()->button(QDialogButtonBox::Ok)->setEnabled(!sheet_||(placement_.reference&&!placement_.unresolved));
+        buttons()->button(QDialogButtonBox::Ok)->setEnabled(model_owned_||!sheet_||(placement_.reference&&!placement_.unresolved));
     }
 };
 }

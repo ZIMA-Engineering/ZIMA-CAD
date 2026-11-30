@@ -45,6 +45,7 @@ symbols::Placement bending_tool_symbol(const document::PartDocument& part,
   definition.variants["default"].sketches={sketch.id};definition.sketches={std::move(sketch)};
   symbols::Placement result;result.symbol.id="bend-note:"+region.owner_id;
   result.symbol.definition=definition.serialized();result.symbol.variant="default";
+  result.leader=true;result.symbol.x=15;result.symbol.y=5;
   const Coordinate middle{0,region.angle*region.neutral_radius/2,region.thickness_sign<0?-region.thickness:0};
   const auto axes=basis(region,middle);result.frame={point(region,middle),axes[0],axes[1]};
   kernel::ViewerMesh carrier;carrier.vertices={result.frame.origin,add(result.frame.origin,result.frame.x),add(result.frame.origin,result.frame.y)};

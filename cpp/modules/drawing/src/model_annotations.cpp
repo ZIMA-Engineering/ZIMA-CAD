@@ -302,6 +302,14 @@ void refresh_model_annotations(DrawingView &view,
         throw std::invalid_argument("Annotation source changed kind");
       item.visible = old->visible;
       item.paper_handles = old->paper_handles;
+      // The generated Bend text and contact follow the source model; its
+      // existing embedded symbol fields retain the Drawing's presentation.
+      if(item.model_symbol&&old->model_symbol&&item.model_symbol->symbol.id.starts_with("bend-note:")) {
+        item.model_symbol->leader=old->model_symbol->leader;
+        item.model_symbol->leader_ending=old->model_symbol->leader_ending;
+        item.model_symbol->short_shelf=old->model_symbol->short_shelf;
+        item.model_symbol->shelf_length=old->model_symbol->shelf_length;
+      }
       item.view_layout=old->view_layout;
       item.handle_camera_horizontal=old->handle_camera_horizontal;item.handle_camera_vertical=old->handle_camera_vertical;
       item=project_model_annotation(view,std::move(item));

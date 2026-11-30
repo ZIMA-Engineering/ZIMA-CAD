@@ -109,6 +109,26 @@ bool set_drawing_annotation_layout(drawing::DrawingDocument& document,const std:
     *target=std::move(value);
     return true;
 }
+bool set_drawing_bend_note_presentation(drawing::DrawingDocument& document,const std::string& view_id,
+    const drawing::ModelAnnotationReference& reference,const symbols::Placement& presentation) {
+    static_cast<void>(drawing_annotation(document,view_id,reference));
+    return set_drawing_bend_note_presentation(*document.find_view(view_id),reference,presentation);
+}
+bool set_drawing_bend_note_presentation(drawing::DrawingView& view,
+    const drawing::ModelAnnotationReference& reference,const symbols::Placement& presentation) {
+    const auto target=std::ranges::find(view.model_annotations,reference,&drawing::ModelAnnotation::source);
+    if(target==view.model_annotations.end())return false;
+    const auto& original=*target;
+    if(!original.model_symbol||!original.model_symbol->symbol.id.starts_with("bend-note:"))return false;
+    auto value=original;auto& symbol=*value.model_symbol;
+    symbol.leader=presentation.leader;symbol.leader_ending=presentation.leader_ending;
+    symbol.short_shelf=presentation.short_shelf;symbol.shelf_length=presentation.shelf_length;
+    symbol.validate();
+    if(symbol==*original.model_symbol)return false;
+    value=drawing::project_model_annotation(view,std::move(value));
+    *target=std::move(value);
+    return true;
+}
 bool set_drawing_annotation_visibility(drawing::DrawingDocument& document,const std::vector<AnnotationVisibility>& values) {
     std::set<std::pair<std::string,drawing::ModelAnnotationReference>> seen;
     std::vector<std::pair<drawing::ModelAnnotation*,bool>> changes;
