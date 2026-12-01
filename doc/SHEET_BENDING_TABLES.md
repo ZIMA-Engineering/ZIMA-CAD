@@ -28,7 +28,11 @@ project/global configuration resolution applies to its configured path.
 Groups are separate from the physical material database. Factory groups cover
 structural steel, stainless steel, aluminium, copper and brass; users may add
 their own. Factory thickness lists are conveniences, not manufacturing limits.
-No calibrated tools are supplied as fabricated factory data. A new tool needs
+No calibrated tools are supplied as fabricated factory data. **Add starter
+presets** adds 96 explicitly estimated rows for steel, stainless steel and
+aluminum to the editor's private draft. Existing records, names and preferred
+tools remain unchanged; repeated insertion is idempotent. Cancel discards the
+insertion and OK saves ordinary editable catalogue records. A new tool needs
 an authored name and V opening before saving. Rows include manufacturer, punch,
 angle interval and a note. One preferred row is permitted per group/thickness.
 The editor orders thicknesses numerically and tool rows by V opening and name.
@@ -68,3 +72,37 @@ use native sheet regions and stable feature identities, not display tessellation
 This feature does not calculate press tonnage, machine collisions, springback,
 minimum flange length or a CNC program. The row's accepted angle interval is
 authored by the shop; no interpolation of unmeasured tool data is performed.
+
+## Starter preset provenance and limits
+
+The published [Wilson Tool air-bending chart, B332F, March 2019](https://wilsontool.com/en-us/resources/air-bending-force-chart)
+supplies thickness-dependent V-opening guidelines and a list of metric openings.
+The generator takes the first two listed openings at or above the applicable
+guideline. These are starting estimates, **not an exhaustive compatibility
+matrix or rated tool products**. No force, capacity, flange length or catalog
+radius is copied into the native tool definition. The source chart distinguishes
+soft and heat-treated aluminum and describes an 88-degree included-angle case;
+its guideline does not calibrate our initial 90-degree model bend.
+
+The user-requested workshop defaults are K = 0.44 for structural steel, 0.25
+for stainless steel and 0.6 for aluminum; Ri equals the sheet thickness. They
+are explicitly not attributed to the manufacturer. The material group alone
+does not identify alloy, temper, grain direction or strength. The catalog
+contains no automatically preferred starter. Users select, name and calibrate
+the actual die/punch combination; all numeric fields remain editable. Starter
+notes are translated into the current language when inserted and subsequently
+become ordinary user-editable record content. Selected notes are visible in
+the Bend tool picker as well as in the library editor.
+
+The [TRUMPF tool overview, page 6](https://www.trumpf.com/filestorage/TRUMPF_Master/Products/Services/01_brochures/TRUMPF-bending-tools-brochure-EN.pdf)
+was also reviewed: its recommended force charts distinguish 450 N/mm2 steel
+and 700 N/mm2 stainless steel and do not provide calibrated K values. We do
+not extrapolate those charts into a claimed universal aluminum compatibility
+matrix or present their die-shoulder radius as the resulting inner bend radius.
+
+Reproduce the tracked data with `python tools/generate-bending-starter-presets.py`.
+The generator reads committed group labels, never the developer's personal
+`bending-tools.json`. `starter-presets.json` is also embedded as an application
+resource, making insertion available with a custom catalogue directory. Only
+explicit editor OK writes that directory. Native Part snapshots and the
+physical-material catalog are unchanged; no document schema changes are made.

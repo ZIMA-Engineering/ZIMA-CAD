@@ -3796,5 +3796,10 @@
   "Gear curve precision could not be reached": "Не удалось достичь точности кривой зуба",
   "Gear curve derivative bound is not finite": "Оценка производной кривой зуба не является конечной",
   "Gear pitch circle": "Делительная окружность зубчатого колеса",
-  "Gear pitch line %1": "Делительная линия зубчатого колеса %1"
+  "Gear pitch line %1": "Делительная линия зубчатого колеса %1",
+  "Add starter presets": "Добавить исходные настройки",
+  "Add estimated steel, stainless steel and aluminum tools. Existing records stay unchanged. Save with OK.": "Добавляет ориентировочные инструменты для стали, нержавеющей стали и алюминия. Существующие записи сохраняются. Сохраните кнопкой OK.",
+  "Cannot read the bending starter presets.": "Не удалось прочитать исходные настройки гибки.",
+  "Each row describes a material/thickness/tool combination. Starter presets are estimates to calibrate in your workshop. Ri is the inner radius; the outer radius is Ri + thickness. K is not a universal die property.": "Каждая строка описывает сочетание материала, толщины и инструмента. Исходные значения являются оценочными и требуют калибровки в вашей мастерской. Ri — внутренний радиус; наружный радиус равен Ri + толщина. K не является универсальным свойством матрицы.",
+  "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.": "Исходная оценка: V следует рекомендациям Wilson Tool. Ri = толщина и K — редактируемые настройки мастерской, а не калибровка изготовителя. Проверьте сплав, инструменты и пробный гиб."
 }

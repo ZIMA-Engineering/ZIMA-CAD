@@ -3796,5 +3796,10 @@
   "Gear curve precision could not be reached": "Nepodařilo se dosáhnout přesnosti křivky ozubení",
   "Gear curve derivative bound is not finite": "Mez derivace křivky ozubení není konečná",
   "Gear pitch circle": "Roztečná kružnice ozubeného kola",
-  "Gear pitch line %1": "Roztečná čára ozubeného kola %1"
+  "Gear pitch line %1": "Roztečná čára ozubeného kola %1",
+  "Add starter presets": "Přidat výchozí předvolby",
+  "Add estimated steel, stainless steel and aluminum tools. Existing records stay unchanged. Save with OK.": "Přidá orientační nástroje pro ocel, nerez a hliník. Stávající záznamy zachová. Uložte tlačítkem OK.",
+  "Cannot read the bending starter presets.": "Nelze načíst výchozí předvolby ohýbání.",
+  "Each row describes a material/thickness/tool combination. Starter presets are estimates to calibrate in your workshop. Ri is the inner radius; the outer radius is Ri + thickness. K is not a universal die property.": "Každý řádek popisuje kombinaci materiálu, tloušťky a nástroje. Výchozí předvolby jsou orientační a vyžadují doladění ve vaší dílně. Ri je vnitřní poloměr; vnější poloměr je Ri + tloušťka. K není univerzální vlastností matrice.",
+  "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.": "Výchozí odhad: V vychází z doporučení Wilson Tool. Ri = tloušťka a K jsou upravitelné dílenské předvolby, nikoli kalibrace výrobce. Ověřte slitinu, nástroje a zkušební ohyb."
 }

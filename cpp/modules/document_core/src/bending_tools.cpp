@@ -84,4 +84,23 @@ BendingCatalogue parse_bending_catalogue(const std::string& text) {
     for(const auto& t:j.at("tools"))c.tools.push_back(decode(t));
     validate_bending_catalogue(c);return c;
 }
+void add_missing_bending_tools(BendingCatalogue& target,const BendingCatalogue& source) {
+    validate_bending_catalogue(target);validate_bending_catalogue(source);
+    auto next=target;
+    for(const auto& group:source.groups) {
+        auto found=std::ranges::find(next.groups,group.id,&BendingMaterialGroup::id);
+        if(found==next.groups.end())next.groups.push_back(group);
+        else for(double thickness:group.thicknesses)
+            if(std::ranges::find(found->thicknesses,thickness)==found->thicknesses.end())found->thicknesses.push_back(thickness);
+    }
+    for(auto tool:source.tools) {
+        if(std::ranges::find(next.tools,tool.id,&BendingToolRecord::id)!=next.tools.end())continue;
+        tool.group_name=std::ranges::find(next.groups,tool.group_id,&BendingMaterialGroup::id)->name;
+        if(tool.preferred&&std::ranges::any_of(next.tools,[&](const auto& other){
+            return other.preferred&&other.group_id==tool.group_id&&other.thickness_mm==tool.thickness_mm;
+        }))tool.preferred=false;
+        next.tools.push_back(std::move(tool));
+    }
+    validate_bending_catalogue(next);target=std::move(next);
+}
 }

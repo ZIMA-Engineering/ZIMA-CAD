@@ -36,4 +36,6 @@ void validate_bending_assignment(const std::optional<BendingToolRecord>&,double 
 [[nodiscard]] BendingToolRecord parse_bending_tool(const std::string&);
 [[nodiscard]] std::string serialize_bending_catalogue(const BendingCatalogue&);
 [[nodiscard]] BendingCatalogue parse_bending_catalogue(const std::string&);
+// Add missing records only. Existing names, values, preferences and IDs win.
+void add_missing_bending_tools(BendingCatalogue&, const BendingCatalogue&);
 }

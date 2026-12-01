@@ -3796,5 +3796,10 @@
   "Gear curve precision could not be reached": "La précision de la courbe de denture n’a pas pu être atteinte",
   "Gear curve derivative bound is not finite": "La borne de dérivée de la courbe de denture n’est pas finie",
   "Gear pitch circle": "Cercle primitif de la roue dentée",
-  "Gear pitch line %1": "Ligne primitive de la roue dentée %1"
+  "Gear pitch line %1": "Ligne primitive de la roue dentée %1",
+  "Add starter presets": "Ajouter les préréglages initiaux",
+  "Add estimated steel, stainless steel and aluminum tools. Existing records stay unchanged. Save with OK.": "Ajouter des outils indicatifs pour l’acier, l’inox et l’aluminium. Les données existantes sont conservées. Enregistrer avec OK.",
+  "Cannot read the bending starter presets.": "Impossible de lire les préréglages de pliage.",
+  "Each row describes a material/thickness/tool combination. Starter presets are estimates to calibrate in your workshop. Ri is the inner radius; the outer radius is Ri + thickness. K is not a universal die property.": "Chaque ligne décrit une combinaison matière/épaisseur/outil. Les préréglages sont des estimations à étalonner dans votre atelier. Ri est le rayon intérieur ; le rayon extérieur est Ri + épaisseur. K n’est pas une propriété universelle de la matrice.",
+  "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.": "Estimation initiale : V suit le guide d’ouverture de Wilson Tool. Ri = épaisseur et K sont des valeurs d’atelier modifiables, non un étalonnage du fabricant. Vérifier l’alliage, les outils et un pli d’essai."
 }

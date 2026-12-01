@@ -56,6 +56,17 @@ void catalogue() {
         if(invalid==4)bad.groups.front().thicknesses.push_back(1.5);
         rejects([&]{document::validate_bending_catalogue(bad);});
     }
+    auto incoming=c;incoming.groups.front().name="Changed factory label";
+    incoming.groups.front().thicknesses.push_back(3);
+    incoming.tools.front().k_factor=.25;
+    auto extra=t;extra.id="extra";extra.name="V16";extra.opening_mm=16;incoming.tools.push_back(extra);
+    incoming.tools.front().preferred=false;
+    document::add_missing_bending_tools(c,incoming);
+    check(c.tools.front()==t&&c.groups.front().name=="Structural steel","Preset merge overwrote authored data");
+    check(c.tools.size()==2&&!c.tools.back().preferred&&c.tools.back().group_name==c.groups.front().name,
+        "Preset merge replaced the preferred tool or group name");
+    const auto once=c;document::add_missing_bending_tools(c,incoming);
+    check(c==once,"Repeated preset import duplicated or changed tools");
 }
 void bend(bool line_bend) {
     auto part=document::PartDocument::create_default();static_cast<void>(part.body_history.create_body("Bending table test"));

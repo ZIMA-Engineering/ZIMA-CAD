@@ -61,6 +61,28 @@ int verify_bending_tools_ui(QApplication& application,QWidget& parent) {
         check(commits==1&&app::read_bending_catalogue(directory.path())==saved,"Editor Cancel changed the catalogue");
     }
     auto alternative=saved.tools.front();alternative.id="alternative";alternative.name="Other die";alternative.inside_radius_mm=2;alternative.preferred=false;saved.tools.push_back(alternative);
+    {
+        const auto original=saved;
+        app::BendingToolsEditor editor(saved,"en",[&](const auto& c){saved=c;++commits;},&parent);
+        child<QPushButton>(editor,"bendingAddPresets")->click();
+        child<QPushButton>(editor,"bendingAddPresets")->click();
+        editor.buttons()->button(QDialogButtonBox::Cancel)->click();
+        check(saved==original&&commits==1,"Cancelled presets changed the catalogue");
+        app::BendingToolsEditor accepted(saved,"en",[&](const auto& c){saved=c;++commits;},&parent);
+        child<QPushButton>(accepted,"bendingAddPresets")->click();
+        child<QPushButton>(accepted,"bendingAddPresets")->click();
+        accepted.buttons()->button(QDialogButtonBox::Ok)->click();
+        check(commits==2&&saved.tools.size()==original.tools.size()+96,"Starter presets missing or duplicated");
+        check(saved.tools[0]==original.tools[0]&&saved.tools[1]==original.tools[1],"Presets overwrote workshop tools");
+        for(const auto& t:saved.tools)if(t.id.starts_with("zc-starter-v1:")) {
+            check(t.inside_radius_mm==t.thickness_mm&&!t.preferred&&t.minimum_angle==90&&t.maximum_angle==90,"Starter radius/angle/default contract changed");
+            check(t.k_factor==(t.group_id=="steel"?.44:t.group_id=="stainless"?.25:.6),"Starter K defaults changed");
+            check(t.note.find("https://wilsontool.com/")!=std::string::npos,"Starter lost source provenance");
+        }
+        app::write_bending_catalogue(directory.path(),saved);
+        check(app::read_bending_catalogue(directory.path())==saved,"Starter catalogue round trip failed");
+        saved=original;
+    }
     QDir().mkpath("build/bending-tools-ui");
     for(const auto* language:{"cs","en","de","fr","ru"})for(const auto* theme:{"light","dark"}) {
         app::ApplicationSettings settings;settings.language=language;settings.theme=theme;
@@ -70,6 +92,13 @@ int verify_bending_tools_ui(QApplication& application,QWidget& parent) {
         app::apply_application_translations(application,settings);app::apply_application_appearance(application,settings);
         app::BendingToolsEditor editor(saved,language,[](const auto&){},&parent);editor.show();application.processEvents();
         check(child<QPushButton>(editor,"bendingAddTool")->text()==settings.qt_translations.value("Add tool"),"Bending editor is not localized");
+        check(child<QPushButton>(editor,"bendingAddPresets")->text()==settings.qt_translations.value("Add starter presets"),"Preset action is not localized");
+        child<QPushButton>(editor,"bendingAddPresets")->click();
+        auto* groups=child<QComboBox>(editor,"bendingMaterialGroups");groups->setCurrentIndex(groups->findData("steel"));
+        auto* preset_table=child<QTableWidget>(editor,"bendingToolsTable");
+        check(preset_table->rowCount()==2,"Localized preset rows are missing");
+        const auto preset_note=qobject_cast<QLineEdit*>(preset_table->cellWidget(0,9))->text();
+        check(preset_note.startsWith(settings.qt_translations.value("Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.")),"Preset note is not localized");
         check(parent.rect().contains(editor.geometry()),"Bending editor is outside its parent");
         editor.grab().save(QString("build/bending-tools-ui/editor-%1-%2.png").arg(language,theme));editor.close();
     }

@@ -3796,5 +3796,10 @@
   "Gear curve precision could not be reached": "Die Genauigkeit der Zahnkurve konnte nicht erreicht werden",
   "Gear curve derivative bound is not finite": "Die Ableitungsschranke der Zahnkurve ist nicht endlich",
   "Gear pitch circle": "Teilkreis des Zahnrads",
-  "Gear pitch line %1": "Teillinie des Zahnrads %1"
+  "Gear pitch line %1": "Teillinie des Zahnrads %1",
+  "Add starter presets": "Startvorlagen hinzufügen",
+  "Add estimated steel, stainless steel and aluminum tools. Existing records stay unchanged. Save with OK.": "Geschätzte Werkzeuge für Stahl, Edelstahl und Aluminium hinzufügen. Vorhandene Einträge bleiben unverändert. Mit OK speichern.",
+  "Cannot read the bending starter presets.": "Die Biegestartvorlagen können nicht gelesen werden.",
+  "Each row describes a material/thickness/tool combination. Starter presets are estimates to calibrate in your workshop. Ri is the inner radius; the outer radius is Ri + thickness. K is not a universal die property.": "Jede Zeile beschreibt eine Kombination aus Material, Dicke und Werkzeug. Startvorlagen sind in Ihrer Werkstatt zu kalibrierende Schätzwerte. Ri ist der Innenradius; der Außenradius ist Ri + Dicke. K ist keine universelle Matrizeneigenschaft.",
+  "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.": "Startschätzung: V folgt der Öffnungsempfehlung von Wilson Tool. Ri = Dicke und K sind bearbeitbare Werkstattvorgaben, keine Herstellerkalibrierung. Legierung und Werkzeuge prüfen und eine Probebiegung durchführen."
 }

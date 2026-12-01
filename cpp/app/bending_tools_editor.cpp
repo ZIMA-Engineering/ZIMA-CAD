@@ -69,6 +69,7 @@ void BendingToolPicker::refresh() {
             .arg(selected_->inside_radius_mm+thickness_,0,'g',9).arg(selected_->k_factor,0,'g',9);
         if(!document::bending_tool_matches(*selected_,thickness_,radius_,angle_)||std::abs(selected_->k_factor-k_factor_)>1e-7)
             text+=QStringLiteral("\n")+tr("The selected bending tool does not match this bend. Select a compatible tool or use manual values.");
+        if(!selected_->note.empty())text+=QStringLiteral("\n")+QString::fromStdString(selected_->note);
     } else if(choices_.empty())text=tr("No compatible tools. Manual values remain available.");
     if(preserve_radius_)text+=QStringLiteral("\n")+tr("Sheet from Body keeps the source radius. Tool selection changes K and the manufacturing note only.");
     description_->setText(text.trimmed());
@@ -112,7 +113,7 @@ BendingToolsEditor::BendingToolsEditor(document::BendingCatalogue initial,QStrin
     new_thickness_row->addWidget(new_thickness_,1);auto* add_thickness=new QPushButton(tr("Add thickness"),this);
     add_thickness->setObjectName("bendingAddThickness");new_thickness_row->addWidget(add_thickness);
     form->addRow(tr("New thickness"),new_thickness_row);content_layout()->addLayout(form);
-    auto* note=new QLabel(tr("Each row describes a tested material/thickness/tool combination. Ri is the inner radius; the outer radius is Ri + thickness. K is not a universal die property."),this);
+    auto* note=new QLabel(tr("Each row describes a material/thickness/tool combination. Starter presets are estimates to calibrate in your workshop. Ri is the inner radius; the outer radius is Ri + thickness. K is not a universal die property."),this);
     note->setWordWrap(true);content_layout()->addWidget(note);
     table_=new QTableWidget(0,11,this);table_->setObjectName("bendingToolsTable");
     table_->setHorizontalHeaderLabels({tr("Default"),tr("Die / tool"),tr("Manufacturer"),tr("V opening"),
@@ -120,12 +121,16 @@ BendingToolsEditor::BendingToolsEditor(document::BendingCatalogue initial,QStrin
     table_->setColumnHidden(10,true);table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setSelectionMode(QAbstractItemView::SingleSelection);table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     table_->setColumnWidth(0,65);for(int i:{3,4,5,6,7})table_->setColumnWidth(i,110);
+    for(int i=0;i<9;++i)table_->setColumnWidth(i,std::max(table_->columnWidth(i),
+        table_->fontMetrics().horizontalAdvance(table_->horizontalHeaderItem(i)->text())+20));
     table_->horizontalHeader()->setSectionResizeMode(9,QHeaderView::Stretch);
     table_->setMinimumHeight(180);content_layout()->addWidget(table_,1);
     auto* actions=new QHBoxLayout;
     auto* add=new QPushButton(tr("Add tool"),this);add->setObjectName("bendingAddTool");actions->addWidget(add);
     auto* copy=new QPushButton(tr("Duplicate tool"),this);copy->setObjectName("bendingDuplicateTool");actions->addWidget(copy);
     auto* remove=new QPushButton(tr("Remove tool"),this);remove->setObjectName("bendingRemoveTool");actions->addWidget(remove);
+    auto* presets=new QPushButton(tr("Add starter presets"),this);presets->setObjectName("bendingAddPresets");actions->addWidget(presets);
+    presets->setToolTip(tr("Add estimated steel, stainless steel and aluminum tools. Existing records stay unchanged. Save with OK."));
     actions->addStretch(1);content_layout()->addLayout(actions);
     connect(groups_,&QComboBox::currentIndexChanged,this,[this]{refresh_thicknesses();});
     connect(thicknesses_,&QComboBox::currentIndexChanged,this,[this]{refresh_tools();});
@@ -148,6 +153,17 @@ BendingToolsEditor::BendingToolsEditor(document::BendingCatalogue initial,QStrin
     connect(remove,&QPushButton::clicked,this,[this]{if(table_->currentRow()<0)return;
         const auto id=table_->item(table_->currentRow(),10)->text().toStdString();
         std::erase_if(pending_.tools,[&](const auto& t){return t.id==id;});refresh_tools();});
+    connect(presets,&QPushButton::clicked,this,[this]{
+        try {
+            QFile file(":/zima/bending-starter-presets.json");
+            if(!file.open(QIODevice::ReadOnly))throw std::runtime_error("Cannot read the bending starter presets.");
+            auto source=document::parse_bending_catalogue(file.readAll().toStdString());
+            const auto note=tr("Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.");
+            for(auto& tool:source.tools)tool.note=note.toStdString()+"\nhttps://wilsontool.com/en-us/resources/air-bending-force-chart";
+            const auto selected=groups_->currentData().toString().toStdString();
+            document::add_missing_bending_tools(pending_,source);refresh_groups(selected);
+        }catch(const std::exception& error){show_submission_error(tr(error.what()));}
+    });
     refresh_groups();
 }
 document::BendingMaterialGroup* BendingToolsEditor::group() {
@@ -188,7 +204,9 @@ void BendingToolsEditor::refresh_tools() {
         });
         const auto text=[&](int column,std::string document::BendingToolRecord::*member){
             auto* edit=new QLineEdit(QString::fromStdString(t.*member),table_);table_->setCellWidget(row,column,edit);
+            edit->setCursorPosition(0);edit->setToolTip(edit->text());
             select_on_focus(edit);
+            connect(edit,&QLineEdit::textChanged,edit,&QLineEdit::setToolTip);
             connect(edit,&QLineEdit::textChanged,this,[id,get,member](const QString& value){get(id).*member=value.trimmed().toStdString();});};
         text(1,&document::BendingToolRecord::name);text(2,&document::BendingToolRecord::manufacturer);
         text(8,&document::BendingToolRecord::punch);text(9,&document::BendingToolRecord::note);

@@ -3796,5 +3796,10 @@
   "Gear curve precision could not be reached": "Gear curve precision could not be reached",
   "Gear curve derivative bound is not finite": "Gear curve derivative bound is not finite",
   "Gear pitch circle": "Gear pitch circle",
-  "Gear pitch line %1": "Gear pitch line %1"
+  "Gear pitch line %1": "Gear pitch line %1",
+  "Add starter presets": "Add starter presets",
+  "Add estimated steel, stainless steel and aluminum tools. Existing records stay unchanged. Save with OK.": "Add estimated steel, stainless steel and aluminum tools. Existing records stay unchanged. Save with OK.",
+  "Cannot read the bending starter presets.": "Cannot read the bending starter presets.",
+  "Each row describes a material/thickness/tool combination. Starter presets are estimates to calibrate in your workshop. Ri is the inner radius; the outer radius is Ri + thickness. K is not a universal die property.": "Each row describes a material/thickness/tool combination. Starter presets are estimates to calibrate in your workshop. Ri is the inner radius; the outer radius is Ri + thickness. K is not a universal die property.",
+  "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.": "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend."
 }
