@@ -1,5 +1,24 @@
 # File Manager
 
+## Queued: metadata presets and directory prototypes
+
+Requested on 2026-12-01, after the current bending/helical-gear delivery:
+
+- Store named, reusable metadata presets under the File Manager configuration
+  in `config`. Include a factory example named **CAD file**, based on the user's
+  existing home-directory field structure after read-only inspection. Do not
+  copy private paths, values or browser data into factory defaults.
+- Directory Properties must allow loading/assigning a selected preset and
+  reviewing its pending field definitions before confirmation. Preserve existing
+  directory values unless an explicit selected-field replacement is confirmed.
+- New Directory must offer an optional named directory prototype. Define which
+  metadata, subdirectories and template files it creates, and keep the ordinary
+  empty-directory path available. Reuse shared property/reference controls and
+  complete all five localizations.
+
+This is a recorded follow-up, not implemented functionality. Establish the exact
+metadata/prototype storage contract by tracing the existing File Manager first.
+
 ZIMA-CAD provides a native File Manager as a top-level application tab. Each
 File Manager tab keeps its own selected source, current directory, navigation
 history, view, filters and checked items. Opening another directory in a new tab

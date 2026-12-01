@@ -3801,5 +3801,18 @@
   "Add estimated steel, stainless steel and aluminum tools. Existing records stay unchanged. Save with OK.": "Geschätzte Werkzeuge für Stahl, Edelstahl und Aluminium hinzufügen. Vorhandene Einträge bleiben unverändert. Mit OK speichern.",
   "Cannot read the bending starter presets.": "Die Biegestartvorlagen können nicht gelesen werden.",
   "Each row describes a material/thickness/tool combination. Starter presets are estimates to calibrate in your workshop. Ri is the inner radius; the outer radius is Ri + thickness. K is not a universal die property.": "Jede Zeile beschreibt eine Kombination aus Material, Dicke und Werkzeug. Startvorlagen sind in Ihrer Werkstatt zu kalibrierende Schätzwerte. Ri ist der Innenradius; der Außenradius ist Ri + Dicke. K ist keine universelle Matrizeneigenschaft.",
-  "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.": "Startschätzung: V folgt der Öffnungsempfehlung von Wilson Tool. Ri = Dicke und K sind bearbeitbare Werkstattvorgaben, keine Herstellerkalibrierung. Legierung und Werkzeuge prüfen und eine Probebiegung durchführen."
+  "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.": "Startschätzung: V folgt der Öffnungsempfehlung von Wilson Tool. Ri = Dicke und K sind bearbeitbare Werkstattvorgaben, keine Herstellerkalibrierung. Legierung und Werkzeuge prüfen und eine Probebiegung durchführen.",
+  "Normal module": "Normalmodul",
+  "Normal pressure angle": "Normaleingriffswinkel",
+  "Helix angle (+ right / − left)": "Schrägungswinkel (+ rechts / − links)",
+  "Cylindrical gear": "Stirnrad",
+  "Invalid fixed-center gear pair": "Ungültiges Zahnradpaar mit festem Achsabstand",
+  "Mating helix angle: %1° (parallel axes)": "Schrägungswinkel des Gegenrads: %1° (parallele Achsen)",
+  "Both gears use the same normal module and normal pressure angle, with equal helix angles of opposite hand. The mating gear keeps its tooth count and profile shift. This calculates nominal zero-backlash geometry; tooth thinning adds backlash.": "Beide Räder haben denselben Normalmodul und Normaleingriffswinkel sowie gleich große, entgegengesetzte Schrägungswinkel. Zähnezahl und Profilverschiebung des Gegenrads bleiben erhalten. Berechnet wird die spielfreie Nenngeometrie; Zahndickenabnahme fügt Spiel hinzu.",
+  "Invalid bounded screw surface input": "Ungültige Eingabe für die Schraubfläche",
+  "Screw surface requires positive rational weights": "Die Schraubfläche erfordert positive rationale Gewichte",
+  "Screw surface exceeds its bounded construction capacity": "Die Schraubfläche überschreitet die Berechnungskapazität bei geforderter Genauigkeit",
+  "Screw surface lost endpoint derivative continuity": "Die stetige Verbindung der Schraubfläche konnte nicht erhalten werden",
+  "Screw surface cannot meet the requested tolerance": "Die Schraubfläche kann die geforderte Toleranz nicht einhalten",
+  "Gear preview exceeds the display point budget; reduce the width or helix angle.": "Die Verzahnungsvorschau überschreitet das Punktelimit; verringern Sie die Breite oder den Schrägungswinkel."
 }

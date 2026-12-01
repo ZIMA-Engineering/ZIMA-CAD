@@ -1,5 +1,5 @@
 #pragma once
-// Experimental constant-pitch screw surface; independent of ZIMA history/UI.
+// Constant-pitch screw surface with an explicit rotational approximation bound.
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <NCollection_Array2.hxx>
@@ -10,7 +10,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace zima::research {
+namespace zima::kernel::bounded_screw {
 struct ScrewSurface {
     Handle(Geom_BSplineSurface) surface;
     double error_bound{};
@@ -23,11 +23,12 @@ inline ScrewSurface screw_surface(const Handle(Geom_BSplineCurve)& curve,
             !std::isfinite(angle)||!std::isfinite(tolerance)||tolerance<=0)
         throw std::invalid_argument("Invalid bounded screw surface input");
     const gp_Vec direction(axis.Direction());
-    double radius=0;
+    double radius=0,magnitude=std::max({1.,std::abs(axis.Location().X()),std::abs(axis.Location().Y()),std::abs(axis.Location().Z()),std::abs(length)});
     for(int u=1;u<=curve->NbPoles();++u) {
         if(!std::isfinite(curve->Weight(u))||curve->Weight(u)<=0)
             throw std::invalid_argument("Screw surface requires positive rational weights");
         radius=std::max(radius,gp_Vec(axis.Location(),curve->Pole(u)).Crossed(direction).Magnitude());
+        magnitude=std::max({magnitude,std::abs(curve->Pole(u).X()),std::abs(curve->Pole(u).Y()),std::abs(curve->Pole(u).Z())});
     }
     radius=std::max(radius,common_radius);
     unsigned degree=5;
@@ -73,9 +74,14 @@ inline ScrewSurface screw_surface(const Handle(Geom_BSplineCurve)& curve,
         curve->Multiplicities(),multiplicities,curve->Degree(),degree,false,false);
     // Both first and second derivatives agree at each join. Remove redundant
     // knots without refitting the authored section or changing its U identity.
-    const double rounding=std::max(1.,radius)*1e-12;
+    const double rounding=std::max(magnitude,radius)*1e-12;
     for(unsigned j=2;j<=intervals;++j)
-        if(!surface->RemoveVKnot(j,(degree+1)/2,rounding))throw std::runtime_error("Screw surface lost endpoint derivative continuity");
-    return {surface,motion_bound(degree,angle*step)+rounding*intervals,intervals,degree};
+        // C2 is sufficient for the kernel. Removing all analytically redundant
+        // high-order knots magnifies roundoff for large angular spans.
+        if(!surface->RemoveVKnot(j,degree-2,rounding))throw std::runtime_error("Screw surface lost endpoint derivative continuity");
+    const double bound=motion_bound(degree,angle*step)+rounding*intervals;
+    if(!std::isfinite(bound)||bound>tolerance)
+        throw std::runtime_error("Screw surface cannot meet the requested tolerance");
+    return {surface,bound,intervals,degree};
 }
 }

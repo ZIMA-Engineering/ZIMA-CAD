@@ -21,6 +21,8 @@
 #include <BRepBndLib.hxx>
 #include <Bnd_Box.hxx>
 #include <TopExp_Explorer.hxx>
+#include <BRep_Tool.hxx>
+#include <TopoDS.hxx>
 #include <chrono>
 #include <iostream>
 #include <iomanip>
@@ -198,6 +200,22 @@ void gear_axis_matrix(){
 }
 void section_matrix(){
     const auto calls=kernel::body_calculation_count.load();
+    // SDP/SI Elements of Metric Gear Technology, normal-system Table 6-2:
+    // mn=3, z1=12, z2=60, beta=30 deg, a=125, alpha_n=20 deg.
+    Parameters normal;normal.module=3;normal.teeth=12;normal.helix_degrees=30;
+    const auto published=fixed_center_pair(normal,60,0,125);
+    near(published.shift,.09809,5e-6);near(published.operating_pressure_degrees,23.1126,5e-5);
+    for(unsigned z:{14u,15u})for(double beta:{-25.,25.}){
+        Parameters first;first.teeth=z;first.helix_degrees=beta;
+        const auto pair=fixed_center_pair(first,40,0,61);
+        const double alpha_n=first.pressure_degrees*pi/180,cb=std::cos(beta*pi/180);
+        const double alpha_t=std::atan(std::tan(alpha_n)/cb),working=pair.operating_pressure_degrees*pi/180;
+        near(61*std::cos(working),first.module*(z+40)*std::cos(alpha_t)/(2*cb));
+        near(std::tan(working)-working,std::tan(alpha_t)-alpha_t+2*std::tan(alpha_n)*pair.shift/(z+40));
+        near(fixed_center_pair(first,40,.2,61).shift,pair.shift-.2);
+        near(fixed_center_pair(first,40,0,first.module*(z+40)/(2*cb)).shift,0);
+        first.module*=10;near(fixed_center_pair(first,40,0,610).shift,pair.shift);
+    }
     for(unsigned teeth:{14u,15u}){
         Parameters first;first.teeth=teeth;const auto pair=fixed_center_pair(first,40,0,55.3);
         near(pair.shift,teeth==14?.704663418630:.153030689777,1e-10);near(pair.ratio,40./teeth);
@@ -259,6 +277,13 @@ void section_matrix(){
         for(std::size_t i=0;i<sections.tool.bsplines.size();++i)
             check(sections.tool.bsplines[i].id==edited.tool.bsplines[i].id,"Parameter edit changed semantic root/flank identity");
     }
+    auto excessive=workspace::create_mech_gear();excessive.mech_gear.helix_degrees=45;
+    auto excessive_draft=workspace::resolve_mech_gear_draft(excessive,{});
+    excessive_draft.parent.feature.sides[0].length=1e15;
+    bool capacity_rejected=false;
+    try {static_cast<void>(workspace::mech_gear_preview_edges(excessive_draft));}
+    catch(const std::invalid_argument& error){capacity_rejected=std::string(error.what()).starts_with("Gear preview exceeds");}
+    check(capacity_rejected,"Excessive helical preview was not rejected before integer narrowing/allocation");
     check(kernel::body_calculation_count.load()==calls,"Native gear sections called OCCT");
 }
 void solid_case(unsigned teeth,double shift,double positive,double negative,double expected_volume){
@@ -300,6 +325,97 @@ void solid_case(unsigned teeth,double shift,double positive,double negative,doub
     auto reloaded=fresh.back().body_boundaries.at(body).back();engine.ensure_body_properties(reloaded);near(reloaded.volume,result.volume,1e-6);
     std::cout<<"native,"<<teeth<<','<<positive<<','<<negative<<','<<result.volume<<','
         <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count()<<'\n'<<std::flush;
+}
+void helical_case(double beta,double positive,double negative,bool placed=false){
+    auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Helical specimen");
+    auto gear=workspace::create_mech_gear();gear.mech_gear.teeth=14;gear.mech_gear.helix_degrees=beta;
+    if(placed){gear.placement.x=14;gear.placement.y=-7;gear.placement.z=3;
+        gear.placement.rotation_offset_x=31;gear.placement.rotation_offset_y=-23;gear.placement.rotation_offset_z=17;}
+    for(unsigned side=0;side<2;++side){auto& settings=gear.feature.sides[side];const auto width=side?negative:positive;
+        settings.operation=width?document::FeatureSideOperation::Extrusion:document::FeatureSideOperation::None;if(width)settings.length=width;}
+    part=workspace::prepare_mech_gear(part,gear,{});
+    const auto dimensions=document::primitive_parameter_dimensions(*part.find_container(gear.id));
+    for(const auto* key:{"parameter:gear_pressure_angle","parameter:gear_helix_angle"}){
+        const auto angle=std::ranges::find_if(dimensions.dimensions,[&](const auto& d){return d.reference.semantic_key==key;});
+        check(angle!=dimensions.dimensions.end()&&!angle->driving,"Helical angular datum is missing or driving");
+        const auto u=kernel::dimension_unit(kernel::dimension_sub(angle->line_first,angle->witness_first));
+        const auto v=kernel::dimension_unit(kernel::dimension_sub(angle->line_second,angle->witness_first));
+        near(kernel::dimension_dot(u,v),std::cos(angle->value*pi/180));
+        near(kernel::dimension_dot(angle->plane_normal,u),0);near(kernel::dimension_dot(angle->plane_normal,v),0);
+    }
+    kernel::OcctKernel engine;workspace::PartCalculationPolicy policy;policy.publish_complete_history=true;
+    const auto start=std::chrono::steady_clock::now();
+    auto results=workspace::calculate_part_with_resolved_references(engine,part,nullptr,policy);
+    if(!results.empty())for(const auto& [id,error]:results.back().calculation_errors)std::cerr<<id<<": "<<error<<'\n';
+    check(!results.empty()&&results.back().calculation_errors.empty(),"Helical native blank/cut/Pattern failed");
+    auto result=results.back().body_boundaries.at(body).back();const auto shape=kernel::read_calculated_body_shape(result);
+    unsigned solids=0;for(TopExp_Explorer it(shape,TopAbs_SOLID);it.More();it.Next())++solids;
+    check(solids==1&&BRepCheck_Analyzer(shape).IsValid(),"Helical native gear is not one valid solid");
+    engine.ensure_body_properties(result);
+    // Independent section integration and screw error bound are checked by the
+    // research oracle. This fixture catches a missing tooth/unchanged cylinder.
+    near(result.volume,7361.38021405*(positive+negative)/10.,.001);
+    const auto& placement=part.find_container(gear.id)->placement;
+    const auto frame=kernel::annotation_frame({placement.x,placement.y,placement.z},{placement.rotation_x,placement.rotation_y,placement.rotation_z});
+    double low=1e100,high=-1e100;
+    for(TopExp_Explorer it(shape,TopAbs_VERTEX);it.More();it.Next()){
+        const auto p=BRep_Tool::Pnt(TopoDS::Vertex(it.Current()));
+        const auto z=kernel::dimension_dot(kernel::dimension_sub({p.X(),p.Y(),p.Z()},frame.origin),frame.axes[2]);
+        low=std::min(low,z);high=std::max(high,z);}
+    near(low,-negative,1e-7);near(high,positive,1e-7);
+    const auto directory=std::filesystem::path("build/helical-20261201/native");std::filesystem::create_directories(directory);
+    const auto path=directory/(std::to_string(beta)+"-"+std::to_string(positive)+(placed?"-placed":"")+".prtz");
+    part.save(path,results);auto reopened=document::PartDocument::load(path);
+    // A DerivedCopy does not persist the unused Feature payload inherited by
+    // its construction helper. Compare every authored history field instead.
+    check(reopened.serialized().at("history")==part.serialized().at("history"),"Helical native definitions changed on reopening");
+    for(const auto& item:part.history)check(reopened.find_container(item.id)->placement==item.placement,"Helical frame changed on reopening");
+    kernel::OcctKernel cold;
+    auto fresh=workspace::calculate_part_with_resolved_references(cold,reopened,nullptr,policy);
+    check(!fresh.empty()&&fresh.back().calculation_errors.empty(),"Helical cold regeneration failed");
+    auto replay=fresh.back().body_boundaries.at(body).back();cold.ensure_body_properties(replay);near(replay.volume,result.volume,1e-6);
+    const auto identities=[](const auto& mesh){std::set<std::tuple<std::string,std::string,std::string>> keys;
+        for(const auto& ref:mesh.triangle_references)keys.insert({ref.owner_id,ref.semantic_key,ref.instance_path});
+        for(const auto& edge:mesh.edges)keys.insert({edge.reference.owner_id,edge.reference.semantic_key,edge.reference.instance_path});
+        return keys;};
+    check(identities(replay.mesh)==identities(result.mesh),"Helical cold regeneration changed face/edge reference identities");
+    std::cout<<"helical-native,"<<beta<<','<<positive<<','<<negative<<','<<placed<<','<<result.volume<<','
+        <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n'<<std::flush;
+}
+void helical_failure_case(){
+    auto part=document::PartDocument::create_default();static_cast<void>(part.body_history.create_body("Multi-turn rejection"));
+    const auto id=part.document_id;workspace::Workspace live;live.add_part(part,{});kernel::OcctKernel engine;
+    auto& state=*live.open_part(id);const auto before=state.session.document().serialized();const auto revision=state.session.revision();
+    auto gear=workspace::create_mech_gear();gear.mech_gear.teeth=8;gear.mech_gear.helix_degrees=45;
+    gear.feature.sides[0].length=200;gear.feature.sides[1].operation=document::FeatureSideOperation::Extrusion;gear.feature.sides[1].length=100;
+    workspace::ModelingConfirmation confirmation;std::uint64_t calls=0;
+    for(bool first:{true,false}){
+        workspace::ModelingConfirmationAttempt attempt(confirmation,live,id);bool rejected=false;
+        try{static_cast<void>(workspace::commit_mech_gear(live,engine,id,gear));}catch(const std::exception&){rejected=true;}
+        check(rejected==first,"Unstable multi-turn gear bypassed failed confirmation");
+        if(first){check(state.session.revision()==revision&&state.session.document().serialized()==before,"Failed helical calculation changed the document");calls=kernel::body_calculation_count.load();}
+        else check(kernel::body_calculation_count.load()==calls,"Acknowledged failed helical calculation repeated OCCT");
+    }
+    // Kernel failure belongs to the actual tooth-space child. Reference errors
+    // describe source/preparation failures and are not the kernel error store.
+    const auto& calculated=state.session.calculated_boundaries();
+    check(!calculated.empty()&&calculated.back().calculation_errors.contains(gear.id+":cut"),"Unstable helical cut is not marked unresolved");
+    const auto path=std::filesystem::path("build/helical-20261201/native/unresolved.prtz");
+    state.session.document().save(path,calculated);
+    std::vector<kernel::BodyResult> saved;
+    auto reopened=document::PartDocument::load(path,&saved);
+    check(reopened.find_container(gear.id)&&reopened.find_container(gear.id)->mech_gear==gear.mech_gear&&
+        !saved.empty()&&saved.back().calculation_errors==calculated.back().calculation_errors,"Unresolved helical definition/error did not persist");
+    check(state.session.undo(),"Undo of unresolved helical gear is unavailable");
+    auto undone=state.session.document().serialized(),expected=before;
+    // The shared Undo contract retains allocated dimension identities to avoid
+    // reusing a displayed identifier after branching history.
+    for(const auto* key:{"dimension_identifiers","calculation_definition_fingerprint"}){undone.erase(key);expected.erase(key);}
+    check(undone==expected,"Undo of unresolved helical gear did not restore the document");
+    check(state.session.redo()&&state.session.calculated_boundaries().back().calculation_errors.contains(gear.id+":cut"),"Redo lost the unresolved helical cut");
+    kernel::OcctKernel cold;auto regenerated=workspace::calculate_part_with_resolved_references(cold,reopened);
+    check(!regenerated.empty()&&regenerated.back().calculation_errors.contains(gear.id+":cut"),"Regeneration silently accepted the unstable helical cut");
+    std::cout<<"PASS unstable multi-turn rejection, private first failure, cached unresolved confirmation, Undo/Redo and save/reopen/regeneration.\n";
 }
 void compound_case(){
     auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Compound gear");
@@ -563,6 +679,12 @@ void compound_case(){
 }
 }
 int main(int argc,char** argv){try{
+    if(argc>1&&std::string(argv[1])=="--helical"){
+        for(double beta:{25.,-25.})for(auto widths:{std::array<double,2>{7,3},{0,10}})helical_case(beta,widths[0],widths[1]);
+        for(double beta:{25.,-25.})helical_case(beta,7,3,true);
+        helical_failure_case();
+        std::cout<<"PASS helical native blank/cut/Pattern, both hands and signed widths, save/reopen and cold regeneration.\n";return 0;
+    }
     std::cout<<std::setprecision(12);section_matrix();pitch_circle_matrix();pitch_cylinder_matrix();gear_axis_matrix();
     if(argc>1&&std::string(argv[1])=="--compound"){compound_case();return 0;}
     for(auto widths:{std::array<double,2>{10,0},{0,10},{7,3}}){

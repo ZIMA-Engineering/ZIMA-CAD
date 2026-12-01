@@ -3801,5 +3801,18 @@
   "Add estimated steel, stainless steel and aluminum tools. Existing records stay unchanged. Save with OK.": "Ajouter des outils indicatifs pour l’acier, l’inox et l’aluminium. Les données existantes sont conservées. Enregistrer avec OK.",
   "Cannot read the bending starter presets.": "Impossible de lire les préréglages de pliage.",
   "Each row describes a material/thickness/tool combination. Starter presets are estimates to calibrate in your workshop. Ri is the inner radius; the outer radius is Ri + thickness. K is not a universal die property.": "Chaque ligne décrit une combinaison matière/épaisseur/outil. Les préréglages sont des estimations à étalonner dans votre atelier. Ri est le rayon intérieur ; le rayon extérieur est Ri + épaisseur. K n’est pas une propriété universelle de la matrice.",
-  "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.": "Estimation initiale : V suit le guide d’ouverture de Wilson Tool. Ri = épaisseur et K sont des valeurs d’atelier modifiables, non un étalonnage du fabricant. Vérifier l’alliage, les outils et un pli d’essai."
+  "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.": "Estimation initiale : V suit le guide d’ouverture de Wilson Tool. Ri = épaisseur et K sont des valeurs d’atelier modifiables, non un étalonnage du fabricant. Vérifier l’alliage, les outils et un pli d’essai.",
+  "Normal module": "Module normal",
+  "Normal pressure angle": "Angle de pression normal",
+  "Helix angle (+ right / − left)": "Angle d’hélice (+ droite / − gauche)",
+  "Cylindrical gear": "Roue dentée cylindrique",
+  "Invalid fixed-center gear pair": "Paire d’engrenages à entraxe fixe non valide",
+  "Mating helix angle: %1° (parallel axes)": "Angle d’hélice de la roue conjuguée : %1° (axes parallèles)",
+  "Both gears use the same normal module and normal pressure angle, with equal helix angles of opposite hand. The mating gear keeps its tooth count and profile shift. This calculates nominal zero-backlash geometry; tooth thinning adds backlash.": "Les deux roues ont le même module normal et le même angle de pression normal, avec des angles d’hélice égaux de sens opposés. La roue conjuguée conserve son nombre de dents et son déport. Le calcul détermine la géométrie nominale sans jeu ; la réduction d’épaisseur des dents ajoute du jeu.",
+  "Invalid bounded screw surface input": "Données de surface hélicoïdale non valides",
+  "Screw surface requires positive rational weights": "La surface hélicoïdale exige des poids rationnels positifs",
+  "Screw surface exceeds its bounded construction capacity": "La surface hélicoïdale dépasse la capacité de calcul à la précision demandée",
+  "Screw surface lost endpoint derivative continuity": "La continuité des raccords de la surface hélicoïdale n’a pas pu être conservée",
+  "Screw surface cannot meet the requested tolerance": "La surface hélicoïdale ne peut pas respecter la tolérance demandée",
+  "Gear preview exceeds the display point budget; reduce the width or helix angle.": "L’aperçu de la denture dépasse la limite de points ; réduisez la largeur ou l’angle d’hélice."
 }

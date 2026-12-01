@@ -3801,5 +3801,18 @@
   "Add estimated steel, stainless steel and aluminum tools. Existing records stay unchanged. Save with OK.": "Přidá orientační nástroje pro ocel, nerez a hliník. Stávající záznamy zachová. Uložte tlačítkem OK.",
   "Cannot read the bending starter presets.": "Nelze načíst výchozí předvolby ohýbání.",
   "Each row describes a material/thickness/tool combination. Starter presets are estimates to calibrate in your workshop. Ri is the inner radius; the outer radius is Ri + thickness. K is not a universal die property.": "Každý řádek popisuje kombinaci materiálu, tloušťky a nástroje. Výchozí předvolby jsou orientační a vyžadují doladění ve vaší dílně. Ri je vnitřní poloměr; vnější poloměr je Ri + tloušťka. K není univerzální vlastností matrice.",
-  "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.": "Výchozí odhad: V vychází z doporučení Wilson Tool. Ri = tloušťka a K jsou upravitelné dílenské předvolby, nikoli kalibrace výrobce. Ověřte slitinu, nástroje a zkušební ohyb."
+  "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.": "Výchozí odhad: V vychází z doporučení Wilson Tool. Ri = tloušťka a K jsou upravitelné dílenské předvolby, nikoli kalibrace výrobce. Ověřte slitinu, nástroje a zkušební ohyb.",
+  "Normal module": "Normálný modul",
+  "Normal pressure angle": "Normálný úhel záběru",
+  "Helix angle (+ right / − left)": "Úhel šroubovice (+ pravé / − levé)",
+  "Cylindrical gear": "Čelní ozubené kolo",
+  "Invalid fixed-center gear pair": "Neplatná dvojice kol s pevnou vzdáleností os",
+  "Mating helix angle: %1° (parallel axes)": "Úhel šroubovice protikola: %1° (rovnoběžné osy)",
+  "Both gears use the same normal module and normal pressure angle, with equal helix angles of opposite hand. The mating gear keeps its tooth count and profile shift. This calculates nominal zero-backlash geometry; tooth thinning adds backlash.": "Obě kola mají stejný normálný modul a normálný úhel záběru, shodnou velikost úhlu šroubovice a opačný směr. Protikolo zachová počet zubů i korekci. Výpočet určuje jmenovitou geometrii bez vůle; zmenšení tloušťky zubů přidává vůli.",
+  "Invalid bounded screw surface input": "Neplatné zadání šroubové plochy",
+  "Screw surface requires positive rational weights": "Šroubová plocha vyžaduje kladné racionální váhy",
+  "Screw surface exceeds its bounded construction capacity": "Šroubová plocha překračuje kapacitu výpočtu s požadovanou přesností",
+  "Screw surface lost endpoint derivative continuity": "Nepodařilo se zachovat plynulost spojení šroubové plochy",
+  "Screw surface cannot meet the requested tolerance": "Šroubovou plochu nelze vytvořit s požadovanou tolerancí",
+  "Gear preview exceeds the display point budget; reduce the width or helix angle.": "Náhled ozubení překračuje limit zobrazovaných bodů; zmenšete šířku nebo úhel šroubovice."
 }

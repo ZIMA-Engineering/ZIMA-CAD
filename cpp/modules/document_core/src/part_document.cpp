@@ -12474,7 +12474,32 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                             "Cíle obou větví Až k musí ležet na opačných stranách roviny skici.");
                 }
             }
-            if(p.planar_surface()) {
+            const auto* gear=find_container(container.mech_gear_binding.parent_id);
+            if(gear&&gear->feature_kind==FeatureKind::MechGear&&
+                    container.mech_gear_binding.role=="cut"&&gear->mech_gear.helix_degrees!=0) {
+                auto profile=prepare(body_profile_request(*sketch,1.,ExtrusionDirection::Forward,
+                    ProfileResultType::Solid,p.thin_thickness,p.thin_mode),0);
+                zima::kernel::Sweep3DRequest screw;
+                screw.linear_tolerance=boolean_tolerance;
+                zima::kernel::Sweep3DRequest::Section section;
+                section.profile_id=sketch->id;section.point_id="gear:screw:origin";
+                section.profile_normal=sketch->normal();
+                section.profile.region_id=profile.profile_region_id;
+                section.profile.outer_boundary_id=profile.outer_boundary_id;
+                section.profile.outer_profile=profile.outer_profile;
+                section.profile.outer_edge_source_ids=profile.outer_edge_source_ids;
+                section.profile.outer_vertex_source_ids=profile.outer_vertex_source_ids;
+                screw.sections.push_back(std::move(section));
+                const auto& g=gear->mech_gear;
+                const double beta=g.helix_degrees*std::numbers::pi/180.;
+                const double radius=.5*g.module*g.teeth/std::cos(beta);
+                const auto width=[&](unsigned side){return p.sides[side].operation==FeatureSideOperation::None?0.:p.sides[side].length;};
+                screw.gear_screw=zima::kernel::Sweep3DRequest::GearScrew{sketch->world_point(0,0),
+                    width(0),width(1),std::tan(beta)/radius,
+                    radius+g.module*(1+g.shift-g.tip_shortening),g.module*.05,
+                    std::min(.001,.0005*g.module)*.25};
+                group.children.push_back(std::move(screw));
+            } else if(p.planar_surface()) {
                 auto request=extrusion_request(*sketch,1.,
                     ExtrusionDirection::Forward,true);
                 request.surface_result=true;

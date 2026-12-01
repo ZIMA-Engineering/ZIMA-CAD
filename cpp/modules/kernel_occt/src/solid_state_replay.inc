@@ -69,6 +69,7 @@ RevolutionRequest moved(RevolutionRequest request,const gp_Trsf& transform) {
 Sweep3DRequest moved(Sweep3DRequest request,const gp_Trsf& transform) {
     const auto position=[&](Vec3& p){p=solid_straightening::vector(solid_straightening::point(p).Transformed(transform).XYZ());};
     const auto direction=[&](Vec3& p){p=solid_straightening::vector(gp_Vec(p.x,p.y,p.z).Transformed(transform).XYZ());};
+    if(request.gear_screw)position(request.gear_screw->origin);
     if(request.twist&&request.twist->axis_point)position(*request.twist->axis_point);
     if(request.twist){position(request.twist->centerlines.origin);direction(request.twist->centerlines.normal);}
     if(request.profile_references) {

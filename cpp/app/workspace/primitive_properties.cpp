@@ -328,7 +328,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         : zima::document::PartDocument::create_revolution_container(source_sketch_id);
     if(feature_kind==zima::document::FeatureKind::MechKeyway&&!edit_mode)
         initial.mech_keyway.table_id="din6885-1-maedler";
-    if(feature_kind==zima::document::FeatureKind::MechGear&&!edit_mode)initial.name=tr("Spur gear").toStdString();
+    if(feature_kind==zima::document::FeatureKind::MechGear&&!edit_mode)initial.name=tr("Cylindrical gear").toStdString();
     if(feature_kind==zima::document::FeatureKind::MechSpline&&!edit_mode) {
         initial.name=tr("Straight-sided spline").toStdString();
         initial.mech_spline.catalogue="light";initial.mech_spline.row="6x26x30x6";

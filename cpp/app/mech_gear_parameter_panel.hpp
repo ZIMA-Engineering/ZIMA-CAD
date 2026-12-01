@@ -18,12 +18,13 @@ public:
         :QWidget(parent),pending_(initial) {
         setObjectName("mechGearParameters");
         form_=new QFormLayout(this);form_->setContentsMargins(0,0,0,0);
-        number(QT_TR_NOOP("Module"),"gear_module",ui::InputQuantity::Length,1e-5,1e6,.1);
+        number(QT_TR_NOOP("Normal module"),"gear_module",ui::InputQuantity::Length,1e-5,1e6,.1);
         auto* teeth=new QSpinBox(this);teeth->setObjectName("gear_teeth");teeth->setRange(2,1000);
         teeth->setValue(static_cast<int>(initial.mech_gear.teeth));add(QT_TR_NOOP("Tooth count"),teeth);
         teeth->setEnabled(!initial.value_locks.contains("gear_teeth"));
         connect(teeth,&QSpinBox::valueChanged,this,[this](int n){pending_.mech_gear.teeth=static_cast<unsigned>(n);notify();});
-        number(QT_TR_NOOP("Pressure angle"),"gear_pressure_angle",ui::InputQuantity::Angle,0.001,89.999);
+        number(QT_TR_NOOP("Normal pressure angle"),"gear_pressure_angle",ui::InputQuantity::Angle,0.001,89.999);
+        number(QT_TR_NOOP("Helix angle (+ right / − left)"),"gear_helix_angle",ui::InputQuantity::Angle,-89.999,89.999);
         number(QT_TR_NOOP("Profile shift coefficient"),"gear_shift",ui::InputQuantity::Scalar,-100,100,.05);
         number(QT_TR_NOOP("Width in positive Z"),"side0_length",ui::InputQuantity::Length,0,1e6);
         number(QT_TR_NOOP("Width in negative Z"),"side1_length",ui::InputQuantity::Length,0,1e6);

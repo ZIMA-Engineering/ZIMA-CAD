@@ -138,13 +138,25 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                         mesh.dimensions.back().value_lock_key=key;
                     }
                     const double degrees=container->mech_gear.pressure_degrees,alpha=degrees*std::numbers::pi/180.;
+                    const double beta=container->mech_gear.helix_degrees*std::numbers::pi/180.;
+                    const double cb=std::cos(beta),sb=std::sin(beta);
                     const double arm=std::max(3.,r*.3);const auto pitch=local(r,0,0);
-                    kernel::ViewerDimension angle{pitch,pitch,local(r,arm,0),
-                        local(r+arm*std::sin(alpha),arm*std::cos(alpha),0),degrees,
+                    // The authored pressure angle is normal to the tooth's
+                    // pitch-cylinder helix, not the transverse XY angle.
+                    kernel::ViewerDimension angle{pitch,pitch,local(r,arm*cb,-arm*sb),
+                        local(r+arm*std::sin(alpha),arm*std::cos(alpha)*cb,-arm*std::cos(alpha)*sb),degrees,
                         {container->id,"parameter:gear_pressure_angle",{}},"","°"};
                     angle.kind=kernel::ViewerDimensionKind::Angular;angle.sweep_degrees=degrees;
-                    angle.plane_normal=local_vector({0,0,-1});angle.driving=false;
+                    angle.plane_normal=local_vector({0,-sb,-cb});angle.driving=false;
+                    if(beta!=0)angle.label_prefix="αₙ ";
                     mesh.dimensions.push_back(std::move(angle));
+                    if(beta!=0){
+                        kernel::ViewerDimension helix{pitch,pitch,local(r,0,arm),local(r,arm*sb,arm*cb),
+                            container->mech_gear.helix_degrees,{container->id,"parameter:gear_helix_angle",{}},"","°"};
+                        helix.kind=kernel::ViewerDimensionKind::Angular;helix.sweep_degrees=container->mech_gear.helix_degrees;
+                        helix.plane_normal=local_vector({-1,0,0});helix.driving=false;helix.label_prefix="β ";
+                        mesh.dimensions.push_back(std::move(helix));
+                    }
                 }
                 if(container->feature_kind==FeatureKind::TwistedSheet) {
                     const auto& p=container->twisted_sheet;

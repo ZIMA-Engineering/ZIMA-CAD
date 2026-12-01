@@ -852,6 +852,14 @@ struct StepRequest {
 };
 
 struct Sweep3DRequest {
+    // Derived from a native gear's exact XY profile and signed widths. The
+    // section rotates about the authored gear axis, never its area centroid.
+    struct GearScrew {
+        Vec3 origin;
+        double positive_width{},negative_width{},radians_per_length{};
+        double tip_radius{},overrun{},surface_tolerance{};
+    };
+    std::optional<GearScrew> gear_screw;
     struct Twist {
         double length{100},angle_degrees{90};
         bool smooth{true};

@@ -35,23 +35,26 @@ taking any action.
   the unchanged `zima-cad.bat`. It still has development version 2026113006; this
   is not another signed release. The user saved and closed the app for this build
   but may now reopen it. Personal settings/catalogue/index hashes are preserved.
-- Helical gears and editable bending presets remain the active next release
-  scope. [Helical research](../HELICAL_GEAR_RESEARCH.md) records normal/transverse
-  equations, primary references and a bounded screw-motion experiment: 56 valid
-  profiles, 1,132,540 comparisons, maximum motion error 0.000244547482027 mm within
-  a 0.00025 mm budget, 79.64 ms research runtime. The subsequent standalone
-  [helical solid experiment](../verification/20261201-helical-solid-research.md)
-  constructs complete cutters and wheel solids, but found Boolean failures for
-  some multi-span surfaces and has not met the production performance/pair gates.
-  The clean degree-9 wide-gear run also failed the tighter volume oracle once
-  diagnostic Common/Cut operations were disabled (`solid-tight-volume.log`).
-  Earlier passing diagnostic runs do not establish standalone correctness.
-  It is not enabled in the product. The existing generic Twist rotates about the profile
-  centroid and uses five-degree section spacing, so it must not be enabled for
-  gear cuts without an explicit gear-center axis and verified surface accuracy.
-  The normal helical command guard, UI and pair calculator remain unchanged.
-  Bending-preset chart extraction and catalogue preparation remain pending;
-  preserve the user's edited `bending-tools.json`.
+- Editable bending presets are committed and pushed in `075b1698c`: 96 editable
+  workshop estimates, three material groups, idempotent explicit import and all
+  five UI languages. The user's catalogue remains separate and unchanged. See
+  [verification](../verification/20261201-bending-starter-presets.md).
+- Helical product integration passed [Windows native/GUI acceptance](../verification/20261201-helical-native.md)
+  for 2026120101 (four final gates, 252.53 s); signed packaging remains pending.
+  The normal-system pair calculator, signed helix input, bounded screw surfaces,
+  ordinary blank/cut/Pattern history and read-only angular dimensions are in the
+  current change. No additional native persistence fields were introduced.
+  [Research evidence](../verification/20261201-helical-solid-research.md) covers
+  complete normal/wide wheels and fixed-center 14/15-tooth pairs. An extreme
+  four-turn wheel still fails OCCT intersection and must remain unresolved;
+  diagnostic retries did not establish a valid result. The failed-confirmation,
+  persistence and Undo/Redo regression passes. Release acceptance must complete
+  before publication. Keep the generic Twist unchanged.
+- The user requested reusable File Manager directory metadata presets (including
+  a "CAD file" example based on the home-directory schema), selection in Directory
+  Properties and optional prototypes in New Directory. This is queued after the
+  current release; see [captured scope](../FILE_MANAGER.md). Do not copy personal
+  directory values or files into factory presets without reviewing their content.
 - Windows 2026113006 source is committed and pushed at
   `7cdd653278ce8247f77ccb6a0c16cfd23526f017`, with the matching immutable tag.
   The [public Windows release](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026113006)

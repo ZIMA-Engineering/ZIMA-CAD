@@ -3801,5 +3801,18 @@
   "Add estimated steel, stainless steel and aluminum tools. Existing records stay unchanged. Save with OK.": "Добавляет ориентировочные инструменты для стали, нержавеющей стали и алюминия. Существующие записи сохраняются. Сохраните кнопкой OK.",
   "Cannot read the bending starter presets.": "Не удалось прочитать исходные настройки гибки.",
   "Each row describes a material/thickness/tool combination. Starter presets are estimates to calibrate in your workshop. Ri is the inner radius; the outer radius is Ri + thickness. K is not a universal die property.": "Каждая строка описывает сочетание материала, толщины и инструмента. Исходные значения являются оценочными и требуют калибровки в вашей мастерской. Ri — внутренний радиус; наружный радиус равен Ri + толщина. K не является универсальным свойством матрицы.",
-  "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.": "Исходная оценка: V следует рекомендациям Wilson Tool. Ri = толщина и K — редактируемые настройки мастерской, а не калибровка изготовителя. Проверьте сплав, инструменты и пробный гиб."
+  "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.": "Исходная оценка: V следует рекомендациям Wilson Tool. Ri = толщина и K — редактируемые настройки мастерской, а не калибровка изготовителя. Проверьте сплав, инструменты и пробный гиб.",
+  "Normal module": "Нормальный модуль",
+  "Normal pressure angle": "Нормальный угол профиля",
+  "Helix angle (+ right / − left)": "Угол наклона зуба (+ правый / − левый)",
+  "Cylindrical gear": "Цилиндрическое зубчатое колесо",
+  "Invalid fixed-center gear pair": "Недопустимая зубчатая пара с фиксированным межосевым расстоянием",
+  "Mating helix angle: %1° (parallel axes)": "Угол наклона зуба сопряжённого колеса: %1° (параллельные оси)",
+  "Both gears use the same normal module and normal pressure angle, with equal helix angles of opposite hand. The mating gear keeps its tooth count and profile shift. This calculates nominal zero-backlash geometry; tooth thinning adds backlash.": "Оба колеса имеют одинаковый нормальный модуль и нормальный угол профиля, равные углы наклона зубьев противоположного направления. Число зубьев и смещение профиля сопряжённого колеса сохраняются. Расчёт определяет номинальную геометрию без зазора; уменьшение толщины зубьев добавляет зазор.",
+  "Invalid bounded screw surface input": "Недопустимые параметры винтовой поверхности",
+  "Screw surface requires positive rational weights": "Винтовая поверхность требует положительных рациональных весов",
+  "Screw surface exceeds its bounded construction capacity": "Винтовая поверхность превышает возможности расчёта с требуемой точностью",
+  "Screw surface lost endpoint derivative continuity": "Не удалось сохранить гладкость соединений винтовой поверхности",
+  "Screw surface cannot meet the requested tolerance": "Невозможно построить винтовую поверхность с требуемым допуском",
+  "Gear preview exceeds the display point budget; reduce the width or helix angle.": "Предпросмотр зубчатого колеса превышает лимит точек; уменьшите ширину или угол наклона зубьев."
 }

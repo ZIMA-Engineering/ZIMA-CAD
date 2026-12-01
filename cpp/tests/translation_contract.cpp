@@ -162,8 +162,9 @@ int verify_translations(QApplication& application, QWidget& parent) {
             app::MechGearParameterPanel gear(initial,&parent);
             const auto* form=dynamic_cast<QFormLayout*>(gear.layout());
             for(const auto& [key,source]:std::array{
-                    std::pair{"gear_module","Module"},std::pair{"gear_teeth","Tooth count"},
-                    std::pair{"gear_pressure_angle","Pressure angle"},std::pair{"gear_shift","Profile shift coefficient"},
+                    std::pair{"gear_module","Normal module"},std::pair{"gear_teeth","Tooth count"},
+                    std::pair{"gear_pressure_angle","Normal pressure angle"},std::pair{"gear_shift","Profile shift coefficient"},
+                    std::pair{"gear_helix_angle","Helix angle (+ right / − left)"},
                     std::pair{"side0_length","Width in positive Z"},std::pair{"side1_length","Width in negative Z"},
                     std::pair{"gear_cutter_depth","Rack cutting depth coefficient"},std::pair{"gear_cutter_radius","Rack tip radius coefficient"},
                     std::pair{"gear_tip_shortening","Tip shortening coefficient"},std::pair{"gear_thickness_reduction","Reference tooth thickness reduction"}}) {

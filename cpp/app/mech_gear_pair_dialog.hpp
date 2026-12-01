@@ -17,15 +17,17 @@ public:
     MechGearPairDialog(document::gear_geometry::Parameters first,
             std::function<void(double)> commit,QWidget* parent)
         :PropertiesSubWindow(tr("Fixed-center gear pair"),parent),first_(first),commit_(std::move(commit)) {
-        setObjectName("gearPairDialog");set_initial_size({540,390});
-        auto* hint=new QLabel(tr("Both gears use the same module and pressure angle. The mating gear keeps its tooth count and profile shift. This calculates nominal zero-backlash geometry; tooth thinning adds backlash."),this);
+        setObjectName("gearPairDialog");set_initial_size({540,440});
+        auto* hint=new QLabel(tr("Both gears use the same normal module and normal pressure angle, with equal helix angles of opposite hand. The mating gear keeps its tooth count and profile shift. This calculates nominal zero-backlash geometry; tooth thinning adds backlash."),this);
         hint->setWordWrap(true);content_layout()->addWidget(hint);
+        auto* hand=new QLabel(tr("Mating helix angle: %1° (parallel axes)").arg(locale().toString(-first.helix_degrees,'f',3)),this);
+        hand->setObjectName("gearMateHelix");content_layout()->addWidget(hand);
         auto* form=new QFormLayout;
         teeth_=new QSpinBox(this);teeth_->setObjectName("gearMateTeeth");teeth_->setRange(2,1000);teeth_->setValue(40);
         shift_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Scalar,this);shift_->setObjectName("gearMateShift");shift_->setRange(-100,100);shift_->set_display_decimals(6);
         shift_->setSingleStep(.05);
         distance_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);distance_->setObjectName("gearCenterDistance");distance_->setRange(.00001,1e9);distance_->set_display_decimals(6);
-        distance_->setValue(first.module*(first.teeth+40)*.5);
+        distance_->setValue(first.module*(first.teeth+40)*.5/std::cos(first.helix_degrees*std::numbers::pi/180.));
         form->addRow(tr("Mating gear tooth count"),teeth_);form->addRow(tr("Mating gear profile shift"),shift_);form->addRow(tr("Center distance"),distance_);
         result_=new QLabel(this);result_->setObjectName("gearPairResult");result_->setWordWrap(true);
         content_layout()->addLayout(form);content_layout()->addWidget(result_);

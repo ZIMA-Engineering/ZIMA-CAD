@@ -47,14 +47,13 @@ void validate_sources(const document::PartDocument& doc,const document::HistoryC
 }
 document::HistoryContainer create_mech_gear(){
     auto parent=document::PartDocument::create_feature_container("pending-gear-blank");
-    parent.feature_kind=document::FeatureKind::MechGear;parent.name="Spur gear";
+    parent.feature_kind=document::FeatureKind::MechGear;parent.name="Cylindrical gear";
     parent.feature.rotation_axis_visible=false;parent.feature.sides[0].length=10;
     return parent;
 }
 MechGearDraft resolve_mech_gear_draft(document::HistoryContainer parent,const kernel::ViewerReferenceGeometry& refs,
         document::HistoryContainer blank,document::HistoryContainer cut,document::HistoryContainer pattern){
     check(parent.feature_kind==document::FeatureKind::MechGear,"Invalid involute gear definition");
-    check(parent.mech_gear.helix_degrees==0,"Helical gear calculation is not available yet");
     check(std::ranges::any_of(parent.feature.sides,[](const auto& side){
         return side.operation==document::FeatureSideOperation::Extrusion&&side.length>0;
     }),"Gear width must be positive on at least one side");
@@ -136,7 +135,22 @@ std::vector<kernel::ViewerEdge> mech_gear_preview_edges(const MechGearDraft& dra
         {placement.rotation_x,placement.rotation_y,placement.rotation_z});
     const double positive=draft.parent.feature.sides[0].operation==document::FeatureSideOperation::None?0:draft.parent.feature.sides[0].length;
     const double negative=draft.parent.feature.sides[1].operation==document::FeatureSideOperation::None?0:draft.parent.feature.sides[1].length;
+    const double beta=draft.parent.mech_gear.helix_degrees*std::numbers::pi/180.;
+    const double rate=std::tan(beta)/(.5*draft.parent.mech_gear.module*draft.parent.mech_gear.teeth/std::cos(beta));
+    const double sample_count=std::max(1.,std::ceil(std::abs(rate)*(positive+negative)/.025));
+    // Guard before narrowing or allocating. Keep the requested preview spacing;
+    // an excessive draft must report its capacity limit instead of hanging or
+    // silently replacing a many-turn helix with an inaccurate straight stroke.
+    double ring_points=0;
+    for(const auto& edge:curves)ring_points+=2*edge.points.size();
+    const double preview_points=draft.parent.mech_gear.teeth*
+        (ring_points+2*curves.size()*(sample_count+1));
+    if(!std::isfinite(preview_points)||preview_points>2000000)
+        throw std::invalid_argument("Gear preview exceeds the display point budget; reduce the width or helix angle.");
+    const auto samples=static_cast<unsigned>(sample_count);
     const auto placed=[&](kernel::Vec3 p,double width){
+        const double angle=width*rate,c=std::cos(angle),s=std::sin(angle);
+        p={c*p.x-s*p.y,s*p.x+c*p.y,p.z};
         return kernel::dimension_add(frame.origin,kernel::dimension_add(
             kernel::dimension_scale(frame.axes[0],p.x),kernel::dimension_add(
             kernel::dimension_scale(frame.axes[1],p.y),kernel::dimension_scale(frame.axes[2],width))));
@@ -152,9 +166,11 @@ std::vector<kernel::ViewerEdge> mech_gear_preview_edges(const MechGearDraft& dra
             if(edge.exact_spline)for(auto& p:edge.exact_spline->poles)p=placed(p,width);
             wire.push_back(std::move(edge));
         }
-        for(const auto p:{source.points.front(),source.points.back()})if(junctions.insert({p.x,p.y}).second)
-            wire.push_back({{placed(p,positive),placed(p,-negative)},
-                {draft.parent.id,"side:"+source.reference.semantic_key,{}}});
+        for(const auto p:{source.points.front(),source.points.back()})if(junctions.insert({p.x,p.y}).second) {
+            kernel::ViewerEdge side;side.reference={draft.parent.id,"side:"+source.reference.semantic_key,{}};
+            for(unsigned i=0;i<=samples;++i)side.points.push_back(placed(p,-negative+(positive+negative)*i/samples));
+            wire.push_back(std::move(side));
+        }
     }
     std::vector<kernel::ViewerEdge> result;
     const auto pattern=kernel::validated_pattern(*draft.pattern.derived_copy.pattern);

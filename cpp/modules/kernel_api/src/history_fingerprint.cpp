@@ -594,6 +594,13 @@ std::string encode_history_fingerprint(
                     for (const unsigned char c : primitive.wall->end_point_id) byte(c);
                 }
             } else if constexpr (std::is_same_v<Request, Sweep3DRequest>) {
+                if(primitive.gear_screw) {
+                    byte(0xe9);const auto& screw=*primitive.gear_screw;
+                    for(double value:{screw.origin.x,screw.origin.y,screw.origin.z,
+                            screw.positive_width,screw.negative_width,screw.radians_per_length,
+                            screw.tip_radius,screw.overrun,screw.surface_tolerance})
+                        u64(std::bit_cast<std::uint64_t>(value));
+                }
                 if(primitive.twist) {
                     byte(0xf4);u64(std::bit_cast<std::uint64_t>(primitive.twist->length));
                     u64(std::bit_cast<std::uint64_t>(primitive.twist->angle_degrees));

@@ -26,6 +26,7 @@
 #include <QComboBox>
 #include <QTemporaryDir>
 #include <QSettings>
+#include <numbers>
 #include <QDir>
 #include <QScopeGuard>
 #include <QEventLoop>
@@ -63,7 +64,7 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
         std::cerr<<"Gear GUI: first dialog\n";
         check(editor()->windowType()==Qt::SubWindow,"Gear properties are not an internal window");
         for(const auto& [key,step]:std::vector<std::pair<const char*,double>>{
-                {"gear_module",.1},{"gear_shift",.05},{"gear_pressure_angle",1},
+                {"gear_module",.1},{"gear_shift",.05},{"gear_pressure_angle",1},{"gear_helix_angle",1},
                 {"side0_length",1},{"side1_length",1},{"gear_cutter_depth",.05},
                 {"gear_cutter_radius",.05},{"gear_tip_shortening",.05},{"gear_thickness_reduction",.01}}){
             auto* field=editor()->findChild<QDoubleSpinBox*>(key);check(field,"Gear numeric field missing");
@@ -398,6 +399,48 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
             check(dialog->pending_value().placement.references.front().orientation_role=="top","Reopened gear Axis changed orientation");dialog->reject();flush();
             window.grab().save(QString::fromStdWString((directory/"gear-cylinder-axis.png").wstring()));
             std::cout<<"Gear cylinder View pick, Axis selector, coaxial preview, OK, save, Undo/Redo, regeneration and edit/Cancel passed.\n"<<std::flush;
+        }
+        {
+            auto helical=document::PartDocument::create_default();const auto helical_body=helical.body_history.create_body("Helical GUI");
+            const auto path=directory/"helical-gear-gui.prtz";helical.save(path);
+            check(window.open_document_path(QString::fromStdWString(path.wstring())),"Helical fixture did not open");flush();
+            check(window.execute_console_command(QString::fromStdString(commands::Json{{"command","body.activate"},{"arguments",{{"body",helical_body}}}}.dump())).ok,"Helical Body activation failed");
+            window.findChild<QAction*>("applicationModeAction9")->trigger();flush();window.findChild<QAction*>("mechGearAction")->trigger();flush();
+            dialog=editor();check(dialog,"Helical Properties missing");const auto initial_calls=kernel::body_calculation_count.load();
+            dialog->findChild<QSpinBox*>("gear_teeth")->setValue(14);
+            dialog->findChild<QDoubleSpinBox*>("gear_helix_angle")->setValue(25);
+            check(dialog->set_inline_parameter_value("side0_length",7)&&dialog->set_inline_parameter_value("side1_length",3),"Helical widths unavailable");flush();
+            dialog->findChild<QPushButton*>("gearPairCalculation")->click();flush();
+            auto* helper=window.findChild<QDialog*>("gearPairDialog");check(helper,"Helical pair calculator missing");
+            check(std::abs(helper->findChild<QDoubleSpinBox*>("gearCenterDistance")->value()-54/std::cos(25*std::numbers::pi/180.))<1e-6,"Helical nominal center uses the normal module as transverse");
+            helper->findChild<QDoubleSpinBox*>("gearCenterDistance")->setValue(61);flush();
+            helper->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            check(std::abs(dialog->pending_value().mech_gear.shift-.757653109228)<1e-9,"Helical pair correction is wrong");
+            dialog->findChild<QDoubleSpinBox*>("gear_shift")->setValue(0);flush();
+            check(kernel::body_calculation_count.load()==initial_calls,"Helical input/preview calculated material");
+            const auto gear_id=dialog->container_id();
+            window.grab().save(QString::fromStdWString((directory/"helical-preview.png").wstring()));
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Helical creation failed");
+            window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            auto saved=document::PartDocument::load(path);check(saved.reference_errors.empty()&&saved.find_container(gear_id)->mech_gear.helix_degrees==25,"Helical creation did not persist");
+            tree=window.findChild<QTreeWidget*>("documentTree");QTreeWidgetItem* row=nullptr;
+            for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==gear_id&&(*it)->data(0,Qt::UserRole+3)=="part-container"){row=*it;break;}
+            check(row,"Helical Tree row missing");window.show_tree_item_properties(row);flush();dialog=editor();check(dialog,"Helical edit did not open");
+            const auto unchanged_calls=kernel::body_calculation_count.load();dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor()&&kernel::body_calculation_count.load()==unchanged_calls,"Unchanged helical OK recalculated");
+            row=nullptr;tree=window.findChild<QTreeWidget*>("documentTree");
+            for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==gear_id&&(*it)->data(0,Qt::UserRole+3)=="part-container"){row=*it;break;}
+            check(row,"Helical Tree row missing after unchanged OK");window.show_tree_item_properties(row);flush();dialog=editor();check(dialog,"Helical second edit did not open");
+            dialog->findChild<QDoubleSpinBox*>("gear_helix_angle")->setValue(-25);
+            check(dialog->set_inline_parameter_value("side0_length",0)&&dialog->set_inline_parameter_value("side1_length",10),"Helical negative width edit failed");flush();
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Helical hand edit failed");
+            window.findChild<QAction*>("undoAction")->trigger();flush();window.findChild<QAction*>("redoAction")->trigger();flush();
+            window.findChild<QAction*>("regeneratePartAction")->trigger();flush();window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            saved=document::PartDocument::load(path);const auto* final=saved.find_container(gear_id);
+            check(final&&saved.reference_errors.empty()&&final->mech_gear.helix_degrees==-25&&
+                final->feature.sides[0].operation==document::FeatureSideOperation::None&&final->feature.sides[1].length==10,"Helical hand/width lost through Undo/Redo, regeneration or save");
+            window.grab().save(QString::fromStdWString((directory/"helical-result.png").wstring()));
+            std::cout<<"Helical GUI preview, pair correction, creation, unchanged OK, hand/width edits, Undo/Redo, regeneration and native persistence passed.\n"<<std::flush;
         }
         std::cout<<"PASS gear GUI create/Cancel, whole-Origin placement, numeric correction, live readonly dimensions, middle confirmation, grouped Tree, unchanged OK, inspection, repeated widths, Undo/Redo and native persistence.\n";
         return 0;

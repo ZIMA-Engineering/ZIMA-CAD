@@ -2,9 +2,11 @@
 
 Date: 2026-12-01
 
-Status: research and implementation preparation. The released command remains
-external spur gearing. A transverse profile and a tested angular interpolation
-are not evidence of a complete helical BRep or a validated mating pair.
+Status: production integration passed [Windows native/GUI acceptance](verification/20261201-helical-native.md).
+Signed packaging for 2026120101 remains pending. The published 2026113006
+release remains external spur gearing. Complete helical wheels and the 14/15-tooth
+fixed-center pairs now pass the finite research checks documented in the
+[solid investigation](verification/20261201-helical-solid-research.md).
 
 ## Normal-system inputs and exact motion
 
@@ -60,6 +62,12 @@ This algebra alone does not establish acceptable top land, undercut clearance,
 backlash or continuous contact. The completed pair must be verified over its
 working overlap and full mesh cycle, including the fixed-center 14/15 example.
 
+The normal-system calculation also matches the published example in
+[SDP/SI Elements of Metric Gear Technology, Table 6-2](https://www.sdp-si.com/D815/D815-Technical-Section.pdf#page=55):
+normal module 3 mm, 12/60 teeth, 30-degree helix, 20-degree normal pressure
+angle and 125-mm center distance give a total normal profile shift of 0.09809
+and transverse operating pressure angle of 23.1126 degrees (rounded source values).
+
 ## Why the existing generic Twist cannot simply be enabled
 
 The ordinary Twist path currently rotates about the profile centroid unless an
@@ -73,7 +81,41 @@ contract. The gear's generated cut needs the gear-Origin axis and a quantified
 surface construction. Do not silently change existing Twist definitions or
 replace their established smooth angular law.
 
-## Bounded screw-motion experiment
+## Production surface construction
+
+`cpp/modules/kernel_occt/src/bounded_screw_surface.hpp` retains the section's
+positive rational U weights and constructs polynomial Hermite motion in V.
+For odd degree `d`, equal endpoint derivative multiplicities and angular span
+`delta`, the rotational remainder is bounded by
+`rho * (abs(delta)/2)^(d+1) / (d+1)!`. Axial translation is linear. Degrees
+5 through 25 and the number of intervals are selected from that bound; every
+tooth-space edge uses the same conservative radial bound and interval partition.
+Only the two redundant knots needed for C2 continuity are removed. Removing
+all higher derivative knots proved unnecessarily ill-conditioned at degree 25.
+The reported bound includes an explicit numerical allowance and must fit the
+requested tolerance before the surface is accepted.
+
+Profile fitting and screw motion each receive one quarter of
+`min(0.001 mm, 0.0005*mn)`. Native Boolean topology retains its explicit
+tolerances; validity, independent volume and exact cap checks remain separate.
+This is one accuracy policy, with no coarse/fine user mode. Display polylines
+are disposable and never define the profile, screw surface or pitch datum.
+
+The native gear still owns a cylinder, a generated tooth-space cut and an
+ordinary circular Pattern. The cut is one continuous screw across both signed
+widths, then bounded by the finite tip cylinder before the ordinary Cut/Pattern.
+The gear's local Z axis controls motion and its XY plane controls phase. Generic
+Twist and the shared container-placement solver are unchanged. Existing native
+gear fields already persist helix angle and widths; no new native schema field
+or required sidecar is introduced.
+
+The pair helper changes only this gear's normal profile shift. Its mate assumes
+the same normal module/pressure angle and the opposite helix angle. It does not
+silently move a mate or certify arbitrary tooth-tip/root clearance, strength or
+manufacturability. Internal, crossed-axis, bevel and worm gears remain outside
+this command.
+
+## Earlier cubic feasibility experiment
 
 For a point at radius `rho`, the fourth derivative of planar rotation with
 respect to angle has norm `rho`. Cubic Hermite interpolation over angular step

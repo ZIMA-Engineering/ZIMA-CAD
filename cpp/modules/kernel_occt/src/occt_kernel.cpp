@@ -14,6 +14,7 @@
 #include <zima/kernel/appearance_resolution.hpp>
 #include "ordered_up_to.hpp"
 #include "sectioned_normal_offset.hpp"
+#include "bounded_screw_surface.hpp"
 #include "directional_projection.hpp"
 #include "kernel_history_version.hpp"
 #include "occt_edge_treatment_terminals.hpp"
@@ -1370,6 +1371,22 @@ TopoDS_Wire make_profile_wire(
 #include "boundary_surface_geometry.inc"
 
 void validate_sweep3d(const Sweep3DRequest& request) {
+    if(request.gear_screw) {
+        const auto& s=*request.gear_screw;
+        const auto valid=[](double v){return std::isfinite(v);};
+        if(request.sections.size()!=1||!request.make_solid||request.thin||request.twist||
+                !valid(s.origin.x)||!valid(s.origin.y)||!valid(s.origin.z)||
+                !valid(s.positive_width)||!valid(s.negative_width)||s.positive_width<0||s.negative_width<0||
+                s.positive_width+s.negative_width<=0||!valid(s.radians_per_length)||
+                !valid(s.tip_radius)||s.tip_radius<=0||!valid(s.overrun)||s.overrun<=0||
+                !valid(s.surface_tolerance)||s.surface_tolerance<=0)
+            throw std::invalid_argument("Invalid involute gear definition");
+        const auto n=request.sections.front().profile_normal;
+        if(!valid(n.x)||!valid(n.y)||!valid(n.z)||std::hypot(n.x,n.y,n.z)<=1e-12||
+                !request.sections.front().profile.inner_profiles.empty())
+            throw std::invalid_argument("Invalid involute gear definition");
+        return;
+    }
     if(request.twist) {
         if(request.sections.size()!=1||!request.make_solid||request.thin)
             throw std::invalid_argument("Invalid Feature definition.");
@@ -1892,10 +1909,12 @@ PrimitiveData make_thin_sweep_data(const Sweep3DRequest& request,const std::stri
 
 Sweep3DRequest expand_profile_twist(const Sweep3DRequest& request,
     double coefficient=1,bool straight=false,GProp_GProps* measured=nullptr);
+PrimitiveData make_gear_screw_data(const Sweep3DRequest&,const std::string&);
 void append_reference_geometry(ViewerReferenceGeometry&,ViewerReferenceGeometry);
 PrimitiveData make_sweep3d_data(
     const Sweep3DRequest& request, const std::string& owner_id,
     const std::vector<SweepProfileWire>* profile_wires) {
+    if(request.gear_screw)return make_gear_screw_data(request,owner_id);
     if(request.twist)return make_sweep3d_data(expand_profile_twist(request),owner_id);
     if(request.profile_references) {
         auto input=request;input.profile_references.reset();
@@ -4255,6 +4274,7 @@ std::vector<OwnedVertex> complete_boolean_vertices(const TopoDS_Shape&,
     const std::vector<OwnedVertex>&,const std::string&,std::string_view);
 
 #include "rotary_tool_boundary.inc"
+#include "gear_screw_geometry.inc"
 
 #include "solid_straightening.inc"
 Sweep3DRequest expand_profile_twist(const Sweep3DRequest& source,

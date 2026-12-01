@@ -27,8 +27,12 @@ on Windows; [acceptance details](verification/20261130-spur-gear-native.md) reco
 their scope and limitations. Signed Windows 2026113006 is now published;
 [public acceptance](verification/20261201-windows-3006-public.md) covers its
 signature, downloads, factory assets, packaged GUI and both updater checks.
-These features first ship in 2026113006. The next stage is helical gears and
-the editable bending presets below; neither is included in this spur release.
+These features first ship in 2026113006. Helical product integration now passes
+[Windows native/GUI acceptance](verification/20261201-helical-native.md) for
+2026120101, with signed packaging still pending; see the
+[helical evidence and limitations](verification/20261201-helical-solid-research.md).
+The editable bending presets are implemented and verified in `075b1698c`.
+Neither addition is included in the published 2026113006 archive.
 
 ## Requirements captured from the user
 
@@ -119,14 +123,15 @@ catalogues and keep manual bending values available.
 - Research public manufacturer tooling/press-force charts, starting with the
   [TRUMPF tooling catalogue](https://www.trumpf.com/filestorage/TRUMPF_Master/Products/Services/01_brochures/TRUMPF-bending-tools-catalog-EN.pdf)
   and [tooling manual](https://www.trumpf.com/filestorage/TRUMPF_Master/Products/Services/Bending_tools/Manuals/TRUMPF-bending-tools-manual-EN.pdf).
-  These sources have been located, but chart extraction and verification are
-  still pending. Do not equate an available press-force entry with an adequate
+  The shipped starter openings use Wilson Tool's public B332F air-bending chart;
+  [verification and provenance](verification/20261201-bending-starter-presets.md)
+  record the 96 editable estimates and their scope. Do not equate a press-force entry with an adequate
   machine/tool load rating for every bend length and material.
 - Seed fully editable technological groups, thicknesses and named dies, with
   die opening V, inside radius Ri and K. Allow additional groups and tools.
 - The customer's corrected proposed starting values are construction steel
   K=0.44, stainless steel K=0.25, aluminium K=0.60, and Ri=sheet thickness.
-  Verify the K convention and the intended applicability before shipping;
+  The current CAD neutral-axis convention and editable import were verified;
   these are user-suggested starting values, not manufacturer calibration data.
   Clearly distinguish sourced tooling dimensions from unverified process values.
 - Review existing model-linked bend/tool title-block fields and flat-pattern

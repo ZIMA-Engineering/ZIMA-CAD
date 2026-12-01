@@ -3801,5 +3801,18 @@
   "Add estimated steel, stainless steel and aluminum tools. Existing records stay unchanged. Save with OK.": "Add estimated steel, stainless steel and aluminum tools. Existing records stay unchanged. Save with OK.",
   "Cannot read the bending starter presets.": "Cannot read the bending starter presets.",
   "Each row describes a material/thickness/tool combination. Starter presets are estimates to calibrate in your workshop. Ri is the inner radius; the outer radius is Ri + thickness. K is not a universal die property.": "Each row describes a material/thickness/tool combination. Starter presets are estimates to calibrate in your workshop. Ri is the inner radius; the outer radius is Ri + thickness. K is not a universal die property.",
-  "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.": "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend."
+  "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.": "Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.",
+  "Normal module": "Normal module",
+  "Normal pressure angle": "Normal pressure angle",
+  "Helix angle (+ right / − left)": "Helix angle (+ right / − left)",
+  "Cylindrical gear": "Cylindrical gear",
+  "Invalid fixed-center gear pair": "Invalid fixed-center gear pair",
+  "Mating helix angle: %1° (parallel axes)": "Mating helix angle: %1° (parallel axes)",
+  "Both gears use the same normal module and normal pressure angle, with equal helix angles of opposite hand. The mating gear keeps its tooth count and profile shift. This calculates nominal zero-backlash geometry; tooth thinning adds backlash.": "Both gears use the same normal module and normal pressure angle, with equal helix angles of opposite hand. The mating gear keeps its tooth count and profile shift. This calculates nominal zero-backlash geometry; tooth thinning adds backlash.",
+  "Invalid bounded screw surface input": "Invalid bounded screw surface input",
+  "Screw surface requires positive rational weights": "Screw surface requires positive rational weights",
+  "Screw surface exceeds its bounded construction capacity": "Screw surface exceeds its bounded construction capacity",
+  "Screw surface lost endpoint derivative continuity": "Screw surface lost endpoint derivative continuity",
+  "Screw surface cannot meet the requested tolerance": "Screw surface cannot meet the requested tolerance",
+  "Gear preview exceeds the display point budget; reduce the width or helix angle.": "Gear preview exceeds the display point budget; reduce the width or helix angle."
 }
