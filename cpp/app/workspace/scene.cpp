@@ -29,6 +29,7 @@
 #include <zima/document/sheet_form_definition.hpp>
 #include <zima/document/sheet_form_dimensions.hpp>
 #include <zima/document/component_source.hpp>
+#include <zima/document/placement_reference_geometry.hpp>
 #include <zima/kernel/surface_shell_identity.hpp>
 #include "../sketch_point_pick_priority.hpp"
 #include "../surface_wire_visibility.hpp"
@@ -850,12 +851,25 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                             display.dimensions.end());
                     }
                 }
-                const auto placement_reference_geometry =
-                    parameter_dimension_preview_ &&
-                            parameter_dimension_preview_->id == container->id
-                        ? primitive_reference_geometry_
-                        : document.construction_reference_geometry_for(
-                              container->id, reference_geometry());
+                const auto placement_reference_geometry = [&] {
+                    if(parameter_dimension_preview_ &&
+                            parameter_dimension_preview_->id == container->id)
+                        return primitive_reference_geometry_;
+                    auto references=reference_geometry();
+                    // Closed Properties must measure against the same authored
+                    // local Origins as its preview, even when those datums are
+                    // hidden. Only supplement this annotation input; do not
+                    // resolve placement or publish new picking geometry here.
+                    if(std::ranges::any_of(container->placement.references,
+                            [](const auto& ref){return ref.semantic_key.starts_with("origin:");})) {
+                        const auto origins=document.history_origin_reference_geometry_before(container->id);
+                        append_reference_geometry(references,
+                            document::PlacementReferenceGeometryIndex(origins,
+                                container->placement.references).select(container->placement.references));
+                    }
+                    return document.construction_reference_geometry_for(
+                        container->id,std::move(references));
+                }();
                 if(active_sketch_id_.empty()&&container->feature_kind==zima::document::FeatureKind::Loft&&!primitive_origin_preview_mesh_) {
                     auto annotations=zima::document::loft_definition_mesh(document,*container,placement_reference_geometry);
                     if(const auto* body=document.body_owner_for_object(container->id))annotations=document.place_body_mesh(std::move(annotations),body->scope.id);

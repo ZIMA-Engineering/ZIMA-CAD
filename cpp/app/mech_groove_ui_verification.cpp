@@ -13,6 +13,8 @@
 #include <QAction>
 #include <QDialogButtonBox>
 #include <QMouseEvent>
+#include <QKeyEvent>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTreeWidgetItemIterator>
@@ -59,11 +61,20 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
             workspace::Workspace live;kernel::OcctKernel kernel;
             auto part=document::PartDocument::create_default();const auto id=part.document_id;
             const auto body=part.body_history.create_body("B-01");
+            if(internal&&circular) {
+                auto moved=*part.body_history.find(body);auto& p=moved.scope.placement;
+                p.x=31;p.y=-17;p.z=53;
+                p.rotation_x=p.absolute_rotation_x=p.rotation_offset_x=30;
+                p.rotation_y=p.absolute_rotation_y=p.rotation_offset_y=20;
+                p.rotation_z=p.absolute_rotation_z=p.rotation_offset_z=10;
+                part.body_history.update_body(moved);
+            }
             live.add_part(part);live.activate(id);
             auto sketch=sketcher::Sketch::create_default();sketch.plane_auto=false;
             static_cast<void>(sketch.add_circle(0,0,internal?35:25));
             if(internal)static_cast<void>(sketch.add_circle(0,0,25));
             auto shaft=document::PartDocument::create_feature_container(sketch.id);shaft.name="F-01";shaft.feature.sides[0].length=40;
+            if(circular)shaft.placement.z=7;
             workspace::commit_profile(live,kernel,id,shaft,workspace::ProfileEditMode::Create,sketch);
             const auto file=directory/(std::string("groove-")+(internal?"internal":"external")+(circular?"-circular":"-rectangular")+".prtz");
             const auto* native=live.open_part(id);native->session.document().save(file,native->session.calculated_boundaries());
@@ -261,9 +272,9 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
                 auto* clear=cell->findChild<QPushButton*>();check(clear,"Groove reference clear control is missing");clear->click();flush();
             }
             click(references->viewport(),references->visualItemRect(references->item(0,1)).center());
-            QTreeWidgetItem* origin_row=nullptr;const auto origin_id=native->session.document().body_history.find(body)->origin().id;
+            QTreeWidgetItem* origin_row=nullptr;const auto origin_id=circular?shaft.id+":origin":native->session.document().body_history.find(body)->origin().id;
             for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==origin_id){origin_row=*it;break;}
-            check(origin_row,"Groove Body Origin is missing");
+            check(origin_row,"Groove placement Origin is missing");
             for(auto* p=origin_row->parent();p;p=p->parent())p->setExpanded(true);
             tree->scrollToItem(origin_row);flush();click(tree->viewport(),tree->visualItemRect(origin_row).center());
             check(document::placement_references_use_whole_origin(dialog->pending_value().placement.references),"Groove whole-Origin mouse entry failed");
@@ -272,9 +283,36 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
             dialog->resize(dialog->width()+45,dialog->height()+60);flush();
             check(kernel::body_calculation_count.load()==calls,"Groove Origin entry/inspection/resize calculated material");
             const auto whole=dialog->pending_value().placement;
+            const auto same_placement=[&](document::Placement actual) {
+                // World/Body frame conversion may round derived coordinates.
+                // Authored references, corrections and locks remain exact.
+                double error=0;
+                for(auto member:{&document::Placement::x,&document::Placement::y,&document::Placement::z,
+                        &document::Placement::rotation_x,&document::Placement::rotation_y,&document::Placement::rotation_z,
+                        &document::Placement::absolute_rotation_x,&document::Placement::absolute_rotation_y,&document::Placement::absolute_rotation_z}) {
+                    error=std::max(error,std::abs(actual.*member-whole.*member));actual.*member=whole.*member;
+                }
+                if(error!=0)std::cout<<"Groove resolved frame roundtrip maximum component error="<<error<<'\n'<<std::flush;
+                return error<1e-8&&actual==whole;
+            };
+            const auto check_offset_dimension=[&] {
+                std::optional<kernel::ViewerDimension> offset;
+                for(std::size_t i=0;;++i) {
+                    const auto d=view->dimension_source({viewer::CandidateKind::Dimension,0,i});
+                    if(!d)break;
+                    if(d->reference.owner_id==feature_id&&d->reference.semantic_key=="parameter:placement:reference_offset:0"){offset=d;break;}
+                }
+                check(offset.has_value(),"Groove local-Origin offset dimension was replaced by Body coordinates");
+                kernel::ViewerMesh expected;expected.vertices={{0,0,circular?7.:0.},{whole.x,whole.y,whole.z}};
+                expected=native->session.document().place_body_mesh(std::move(expected),body);
+                const auto near=[](const auto& a,const auto& b){return std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)<1e-8;};
+                check(std::abs(offset->value-20)<1e-8&&near(offset->witness_first,expected.vertices[0])&&near(offset->witness_second,expected.vertices[1]),
+                    "Groove offset dimension uses the wrong Origin witnesses");
+            };
+            check_offset_dimension();
             dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Groove whole-Origin OK failed");
-            auto whole_saved=save();check(whole_saved.find_container(feature_id)->placement==whole,"Groove whole-Origin placement did not persist");
-            window.show_tree_item_properties(row());flush();check(editor()&&editor()->pending_value().placement==whole,"Groove whole-Origin edit did not reopen");editor()->reject();flush();
+            auto whole_saved=save();check(same_placement(whole_saved.find_container(feature_id)->placement),"Groove whole-Origin placement did not persist");
+            window.show_tree_item_properties(row());flush();check(editor()&&same_placement(editor()->pending_value().placement),"Groove whole-Origin edit did not reopen");editor()->reject();flush();
             // Ordinary click and double-click share the authored wire source;
             // neither is a geometry or document-edit operation.
             calls=kernel::body_calculation_count.load();const auto inspection_baseline=window.execute_console_command("documents").data;
@@ -289,7 +327,33 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
             QMouseEvent inspect(QEvent::MouseButtonDblClick,*groove_hit,QPointF(view->mapToGlobal(groove_hit->toPoint())),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
             QApplication::sendEvent(view,&inspect);flush();
             check(std::ranges::any_of(view->mesh().dimensions,[&](const auto& d){return d.reference.owner_id==feature_id&&d.reference.semantic_key=="parameter:groove_depth";}),"Groove double-click omitted its dimensions");
+            check_offset_dimension();
             check(kernel::body_calculation_count.load()==calls&&window.execute_console_command("documents").data==inspection_baseline,"Groove inspection calculated or changed the document");
+            // Restore the exact local-Origin definition through the session,
+            // then inspect again without reopening the placement dialog.
+            window.findChild<QAction*>("undoAction")->trigger();flush();
+            window.findChild<QAction*>("redoAction")->trigger();flush();
+            check(same_placement(save().find_container(feature_id)->placement),"Groove local-Origin Undo/Redo changed placement");
+            window.show_parameter_dimensions(feature_id);flush();check_offset_dimension();
+            check(window.execute_console_command("regenerate").ok,"Groove local-Origin regeneration failed");flush();
+            check(same_placement(save().find_container(feature_id)->placement),"Groove local-Origin regeneration changed placement");
+            window.show_parameter_dimensions(feature_id);flush();check_offset_dimension();
+            if(circular)for(double value:{18.,20.}) {
+                const auto& dimensions=view->mesh().dimensions;
+                const auto offset=std::ranges::find_if(dimensions,[&](const auto& d){return d.reference.owner_id==feature_id&&d.reference.semantic_key=="parameter:placement:reference_offset:0";});
+                check(offset!=dimensions.end(),"Groove local-Origin offset is missing before mouse edit");
+                const viewer::ViewerCandidate candidate{viewer::CandidateKind::Dimension,0,static_cast<std::size_t>(offset-dimensions.begin()),feature_id,offset->reference.semantic_key,{}};
+                const auto label=view->candidate_dimension_label_position(candidate);check(label.has_value(),"Groove offset has no mouse-edit label");
+                QMouseEvent edit(QEvent::MouseButtonDblClick,*label,QPointF(view->mapToGlobal(*label)),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+                QApplication::sendEvent(view,&edit);flush();auto* field=view->findChild<QLineEdit*>("inlineDimensionValueEdit");
+                check(field&&field->isVisible(),"Groove local-Origin offset did not open its value editor");field->setText(QString::number(value));
+                QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(field,&enter);flush();
+                const auto edited=save();const auto& p=edited.find_container(feature_id)->placement;
+                check(p.references.front().owner_id==origin_id&&std::abs(p.references.front().offset-value)<1e-8&&std::abs(p.z-(7+value))<1e-8,
+                    "Groove offset mouse edit changed the source Origin or wrong coordinate");
+                window.show_parameter_dimensions(feature_id);flush();
+            }
+            check_offset_dimension();
             window.grab().save(QString::fromStdWString((directory/(file.stem().string()+"-result.png")).wstring()));
             {
                 const auto before_failure=save();
