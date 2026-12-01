@@ -1638,6 +1638,8 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                 origin_preview.direction=zima::document::construction_direction_from_local_axis("y",
                     {placement.rotation_x,placement.rotation_y,placement.rotation_z});
             preview_geometry.constructions.push_back(std::move(origin_preview));
+            if(resolved_preview.feature_kind==zima::document::FeatureKind::MechGear)
+                preview_geometry.history.push_back(resolved_preview);
             primitive_origin_preview_mesh_ =
                 preview_geometry.construction_viewer_mesh(resolved_preview.id);
             if(resolved_preview.feature_kind==zima::document::FeatureKind::SheetForm) {

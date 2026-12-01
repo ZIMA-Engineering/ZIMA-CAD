@@ -5,6 +5,7 @@
 #include "drawing_window.hpp"
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/document/placement_orientation.hpp>
+#include <zima/document/mech_gear.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include <QApplication>
 #include <QAction>
@@ -82,6 +83,13 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
         check(dialog->set_inline_parameter_value("side0_length",7)&&dialog->set_inline_parameter_value("side1_length",3),"Gear two widths unavailable");flush();
         check(!dialog->set_inline_parameter_value("gear_reference_diameter",99),"Gear derived diameter is editable");
         const auto parent_id=dialog->container_id();const auto placement=dialog->pending_value().placement;
+        const auto check_pitch_circle=[&] {
+            const auto& edges=view->mesh().edges;
+            check(std::ranges::count_if(edges,[&](const auto& edge){return edge.reference.owner_id==parent_id&&
+                edge.reference.semantic_key==document::gear_pitch_centerline_key&&edge.exact_spline&&edge.dash_dot;})==1,
+                "Gear View pitch circle missing or duplicated");
+        };
+        check_pitch_circle();
         const auto has_dimension=[&](const char* key) {
             return std::ranges::any_of(view->mesh().dimensions,[&](const auto& dimension){return dimension.reference.owner_id==parent_id&&dimension.reference.semantic_key==key;});
         };
@@ -99,6 +107,38 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
         std::cout<<"Gear GUI create_ms="<<timer.elapsed()<<'\n'<<std::flush;
         const auto save=[&]{window.findChild<QAction*>("saveDocumentAction")->trigger();flush();check(!view->mesh().triangles.empty(),"Gear final Body disappeared");return document::PartDocument::load(file);};
         auto persisted=save();check(persisted.reference_errors.empty(),"Created gear is unresolved");
+        check_pitch_circle();
+        auto* axes=window.findChild<QAction*>("showAxesAction");check(axes,"Axes visibility control missing");
+        const auto axis_revision=state();const auto axis_calls=kernel::body_calculation_count.load();
+        const bool axes_initial=axes->isChecked();
+        for(bool visible:{false,true}){
+            axes->setChecked(visible);flush();check_pitch_circle();
+            check(view->reference_visible(viewer::ReferenceVisibility::Axes)==visible,"Gear axes toggle did not reach the View");
+        }
+        axes->setChecked(axes_initial);flush();
+        check(state()==axis_revision&&kernel::body_calculation_count.load()==axis_calls,"Gear axes toggle calculated or changed the document");
+        {
+            // Exercise the real axis painter in isolation so other model datums
+            // cannot make a missing pitch circle pass an image comparison.
+            viewer::MeshView probe(&window);probe.setGeometry(40,240,600,400);
+            auto specimen=*persisted.find_container(parent_id);specimen.placement={};
+            probe.set_mesh(document::gear_pitch_centerline(specimen));probe.set_selection_contract({});
+            probe.set_reference_visibility(viewer::ReferenceVisibility::Origins,false);
+            probe.set_standard_view(viewer::StandardView::Top);probe.show();probe.raise();probe.fit_all();flush();
+            for(const auto* theme:{"light","dark","light"}){
+                auto palette=probe.palette();palette.setColor(QPalette::Window,QString::fromLatin1(theme)=="dark"?Qt::black:Qt::white);
+                probe.setPalette(palette);probe.set_reference_visibility(viewer::ReferenceVisibility::Axes,false);flush();
+                const auto hidden=probe.grabFramebuffer();
+                probe.set_reference_visibility(viewer::ReferenceVisibility::Axes,true);flush();
+                const auto shown=probe.grabFramebuffer();
+                check(!shown.isNull()&&shown.size()==hidden.size(),"Gear circle framebuffer unavailable");
+                unsigned changed=0;
+                for(int y=0;y<shown.height();++y)for(int x=0;x<shown.width();++x)
+                    if(shown.pixel(x,y)!=hidden.pixel(x,y))++changed;
+                check(changed>80&&changed<unsigned(shown.width()*shown.height()/10),"Pitch circle axes toggle did not change only the datum strokes");
+                check(shown.save(QString::fromStdWString((directory/(std::string("gear-pitch-circle-")+theme+".png")).wstring())),"Gear pitch circle capture failed");
+            }
+        }
         check(persisted.find_container(parent_id)&&persisted.find_container(parent_id)->placement==placement,"Gear placement did not persist");
         for(const auto* role:{"blank","cut","pattern"})check(persisted.find_container(parent_id+":"+role),"Gear child missing");
         const auto row=[&]()->QTreeWidgetItem* {
@@ -110,6 +150,7 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
         window.show_tree_item_properties(row());flush();check(editor(),"Gear Properties cannot reopen");
         check(editor()->pending_value().placement.references==placement.references,"Gear reopened references changed");
         editor()->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Gear unchanged OK failed");
+        check_pitch_circle();
         check(kernel::body_calculation_count.load()==calls&&state()==revision,"Gear unchanged OK calculated or committed");
         std::cout<<"Gear GUI unchanged_properties_ms="<<timer.elapsed()<<'\n'<<std::flush;
         tree->scrollToItem(row());flush();click(tree->viewport(),tree->visualItemRect(row()).center());
@@ -117,6 +158,7 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
         const auto point=QPointF(tree->visualItemRect(row()).center());
         QMouseEvent twice(QEvent::MouseButtonDblClick,point,QPointF(tree->viewport()->mapToGlobal(point.toPoint())),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
         QApplication::sendEvent(tree->viewport(),&twice);flush();check(has_dimension("parameter:side0_length"),"Gear double Tree click omitted dimensions");
+        check_pitch_circle();
         check(kernel::body_calculation_count.load()==calls&&state()==revision,"Gear inspection changed the document");
         check(!view->container_inspection_wire().empty(),"Gear inspection has no authored preview wire");
         for(auto widths:{std::array<double,2>{0,10},{12,0},{6,4}}) {
@@ -125,11 +167,13 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
             check(dialog->set_inline_parameter_value("side0_length",widths[0])&&dialog->set_inline_parameter_value("side1_length",widths[1]),"Gear width edit failed");flush();
             dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Gear width OK failed");
             persisted=save();check(persisted.reference_errors.empty(),"Gear width edit became unresolved");
+            check_pitch_circle();
             const auto current=persisted.find_container(parent_id)->feature.sides;
             for(unsigned side=0;side<2;++side)check(widths[side]==0?current[side].operation==document::FeatureSideOperation::None:
                 current[side].operation==document::FeatureSideOperation::Extrusion&&current[side].length==widths[side],"Gear width did not persist");
             window.findChild<QAction*>("undoAction")->trigger();flush();check(save().find_container(parent_id)->feature.sides==previous,"Gear width Undo failed");
             window.findChild<QAction*>("redoAction")->trigger();flush();check(save().find_container(parent_id)->feature.sides==current,"Gear width Redo failed");
+            check_pitch_circle();
         }
         calls=kernel::body_calculation_count.load();const auto before_cancel=state();
         window.show_tree_item_properties(row());flush();dialog=editor();
@@ -137,6 +181,7 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
         dialog->findChild<QSpinBox*>("gear_teeth")->setValue(14);flush();dialog->reject();flush();
         check(state()==before_cancel&&kernel::body_calculation_count.load()==calls,"Gear edit/Cancel calculated or committed");
         check(save().find_container(parent_id)->placement==placement,"Gear Cancel changed placement");
+        check_pitch_circle();
         view->fit_all();flush();window.grab().save(QString::fromStdWString((directory/"mech-gear-result.png").wstring()));
         window.finish_parameter_dimensions();flush();
         std::optional<QPointF> pick;

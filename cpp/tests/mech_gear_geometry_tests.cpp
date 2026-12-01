@@ -2,6 +2,7 @@
 #include <zima/document/gear_geometry.hpp>
 #include <zima/document/gear_pair.hpp>
 #include <zima/document/part_document.hpp>
+#include <zima/document/component_source.hpp>
 #include <zima/sketcher/curve_geometry.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/mech_gear_operations.hpp>
@@ -31,6 +32,29 @@ void check(bool value,const char* message){if(!value)throw std::runtime_error(me
 void near(double a,double b,double tolerance=1e-8){if(std::abs(a-b)>=tolerance)throw std::runtime_error("Gear equation mismatch: "+std::to_string(a)+" versus "+std::to_string(b)+", tolerance "+std::to_string(tolerance));}
 void pitch_circle_matrix(){
     const auto calls=kernel::body_calculation_count.load();
+    for(double beta:{0.,-25.,25.})for(double module:{.1,2.,10.}){
+        auto gear=workspace::create_mech_gear();gear.mech_gear.module=module;gear.mech_gear.helix_degrees=beta;
+        gear.placement.x=14;gear.placement.y=-7;gear.placement.z=3;
+        gear.placement.rotation_x=31;gear.placement.rotation_y=-23;gear.placement.rotation_z=17;
+        const auto mesh=document::gear_pitch_centerline(gear);
+        check(mesh.edges.size()==1&&mesh.original_references.edges.size()==1,"Gear pitch datum missing or duplicated");
+        const auto& edge=mesh.edges.front();const double radius=module*gear.mech_gear.teeth/(2*std::cos(beta*pi/180));
+        check(edge.exact_spline&&edge.construction&&edge.overlay&&edge.dash_dot&&edge.reference.owner_id==gear.id&&
+            edge.reference.semantic_key==document::gear_pitch_centerline_key,"Gear pitch datum lost exact geometry, style or ownership");
+        check(edge.points.front()==edge.points.back(),"Gear pitch circle has an open seam");
+        near(*edge.measured_length,2*pi*radius);
+        const auto frame=kernel::annotation_frame({14,-7,3},{31,-23,17});
+        for(double u:{0.,.0137,.173,.25,.5,.75,.913,1.}){
+            const auto v=kernel::dimension_sub(kernel::bspline_value(*edge.exact_spline,u),frame.origin);
+            near(kernel::dimension_dot(v,frame.axes[2]),0);
+            near(std::sqrt(kernel::dimension_dot(v,v)),radius);
+        }
+        document::PartDocument carrier;carrier.history={gear};
+        check(carrier.construction_viewer_mesh().edges.size()==1,"Gear pitch circle was not published in the View");
+        check(carrier.construction_viewer_mesh({},1,true,{gear.id}).edges.empty(),"Rollback did not exclude the gear pitch circle");
+        carrier.history.front().suppressed=true;
+        check(carrier.construction_viewer_mesh().edges.empty(),"Suppressed gear still displays its pitch circle");
+    }
     const double q=std::sqrt(.5);
     for(auto camera:std::array<drawing::ProjectionCamera,3>{{{{1,0,0},{0,1,0},{0,0,1}},
             {{1,0,0},{0,q,q},{0,-q,q}},{{1,0,0},{0,0,1},{0,-1,0}}}})
@@ -182,6 +206,13 @@ void compound_case(){
         check(doc.reference_errors.empty(),"Gear compound has reference errors");
         check(!state.session.calculated_boundaries().empty()&&state.session.calculated_boundaries().back().calculation_errors.empty(),"Gear compound failed calculation");
         for(const auto* role:{"blank","cut","pattern"})check(doc.find_container(gear.id+":"+role),"Gear child identity changed");
+        const auto mesh=doc.construction_viewer_mesh();
+        const auto circle=std::ranges::find_if(mesh.edges,[&](const auto& edge){return edge.reference.owner_id==gear.id&&
+            edge.reference.semantic_key==document::gear_pitch_centerline_key;});
+        check(circle!=mesh.edges.end()&&circle->exact_spline,"Gear Body lost its pitch circle after an edit");
+        const auto values=document::gear_parameter_values(*doc.find_container(gear.id));
+        const double diameter=std::ranges::find(values,"gear_reference_diameter",&document::GearParameterValue::key)->value;
+        near(*circle->measured_length,pi*diameter);
     };
     check_current();
     {
@@ -240,6 +271,8 @@ void compound_case(){
     const auto path=std::filesystem::path("build/gear-research-20261130/native/compound.prtz");
     state.session.document().save(path,state.session.calculated_boundaries());
     auto reopened=document::PartDocument::load(path);reopened.validate_mech_gears();
+    check(std::ranges::count_if(reopened.construction_viewer_mesh().edges,[&](const auto& edge){return edge.reference.owner_id==gear.id&&
+        edge.reference.semantic_key==document::gear_pitch_centerline_key;})==1,"Gear pitch circle did not survive native reopen");
     check(reopened.find_container(gear.id)->mech_gear==state.session.document().find_container(gear.id)->mech_gear,"Gear parameters did not persist");
     auto fresh=workspace::calculate_part_with_resolved_references(engine,reopened);
     check(!fresh.empty()&&fresh.back().calculation_errors.empty()&&reopened.reference_errors.empty(),"Gear compound cold regeneration failed");
@@ -268,6 +301,13 @@ void compound_case(){
     {
         const auto calls=kernel::body_calculation_count.load(),revision=state.session.revision();
         const auto sources=workspace::drawing_annotation_sources(&live,id,path);
+        unsigned pitch_count=0;
+        for(const auto& source:sources){
+            for(const auto& edge:source.construction)
+                check(edge.reference.semantic_key!=document::gear_pitch_centerline_key,"3D pitch circle duplicates Drawing axis");
+            for(const auto& d:source.dimensions)if(d.reference.semantic_key=="gear:pitch-circle")++pitch_count;
+        }
+        check(pitch_count==1,"Drawing pitch circle missing or duplicated");
         unsigned count=0;
         for(const auto& source:sources)for(const auto& d:source.dimensions){
             check(!d.reference.owner_id.starts_with(gear.id+":"),"Drawing exposes a generated gear child dimension");
@@ -373,13 +413,26 @@ void compound_case(){
         for(int i=0;i<2;++i){
             assembly::PartOccurrence occurrence;occurrence.occurrence_id="gear-"+std::to_string(i);
             occurrence.source_document_id=id;occurrence.source_path=path;
-            occurrence.calculated_source=state.session.calculated_boundaries().back();
+            occurrence.calculated_source=document::component_source(state.session.document(),state.session.calculated_boundaries());
             occurrence.placement.x=100*i;occurrence.placement.rotation_y=90;
             assembly.components.push_back(occurrence);
         }
         assembly.synchronize_history();const auto assembly_id=assembly.document_id;
+        const auto scene=assembly.build_scene();std::set<std::string> view_occurrences;
+        for(const auto& edge:scene.edges)if(edge.reference.semantic_key==document::gear_pitch_centerline_key){
+            check(edge.exact_spline&&edge.reference.owner_id==gear.id&&view_occurrences.insert(edge.reference.instance_path).second,
+                "Assembly pitch circle lost its exact geometry or occurrence identity");
+            for(double u:{0.,.137,.25,.5,.75,.913}){
+                const auto point=kernel::bspline_value(*edge.exact_spline,u);
+                check(std::abs(point.x-4)<1e-8||std::abs(point.x-104)<1e-8,"Assembly pitch circle ignored occurrence placement");
+                near(std::hypot(point.y,point.z),8);
+            }
+        }
+        check(view_occurrences.size()==2,"Assembly View does not display both gear pitch circles");
         live.add_assembly(assembly,path.parent_path()/"gear-pair.asmz");
         const auto sources=workspace::drawing_annotation_sources(&live,assembly_id,path.parent_path()/"gear-pair.asmz");
+        for(const auto& source:sources)for(const auto& edge:source.construction)
+            check(edge.reference.semantic_key!=document::gear_pitch_centerline_key,"Assembly Drawing duplicates its gear pitch circle");
         std::set<std::string> occurrences;
         for(const auto& source:sources)for(const auto& d:source.dimensions)if(d.reference.semantic_key=="gear:pitch-circle"){
             check(source.document_id==id&&d.reference.owner_id==gear.id&&d.reference.instance_path==source.instance_path,"Gear circle lost source or occurrence ownership");

@@ -19,6 +19,10 @@ struct GearParameterValue {
 [[nodiscard]] std::vector<GearParameterValue> gear_parameter_values(const HistoryContainer&);
 void assign_gear_parameter(HistoryContainer&,const std::string& key,double value);
 
+// Derived local-XY datum, carried by the gear rather than a history object.
+inline constexpr std::string_view gear_pitch_centerline_key="centerline:from:gear:pitch-circle";
+[[nodiscard]] kernel::ViewerMesh gear_pitch_centerline(const HistoryContainer&);
+
 // Generated native curves retain semantic identities across adaptive refinement.
 // Control poles are implementation data, never independent driving gear inputs.
 struct GearSections {

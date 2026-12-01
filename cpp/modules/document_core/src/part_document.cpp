@@ -1,4 +1,5 @@
 #include <zima/document/placement_drag.hpp>
+#include <zima/document/mech_gear.hpp>
 #include <zima/document/sweep2d_profile_sources.hpp>
 #include <zima/kernel/placement_route.hpp>
 #include <zima/kernel/surface_wrap.hpp>
@@ -7075,6 +7076,8 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
     // with the solid's wire when the whole history container is hovered or
     // selected.  This is ZIMA viewer data; no OCCT topology is inspected.
     for (const auto& container : history) {
+        if(container.feature_kind==FeatureKind::MechGear&&!excluded_features.contains(container.id))
+            append_body_mesh(mesh,gear_pitch_centerline(container));
         if(container.feature_kind==FeatureKind::Sweep3D&&container.sweep3d.path.reference_valid&&
                 !container.suppressed&&!excluded_features.contains(container.id)) {
             // Point reference entry keeps using the authored trajectory after

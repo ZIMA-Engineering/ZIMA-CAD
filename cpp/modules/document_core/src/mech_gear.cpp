@@ -2,11 +2,42 @@
 #include <zima/document/gear_geometry.hpp>
 #include <zima/document/part_document.hpp>
 #include <zima/document/feature_serialization.hpp>
+#include <zima/sketcher/curve_geometry.hpp>
+#include <zima/kernel/dimension_layout.hpp>
 #include <nlohmann/json.hpp>
 #include <cmath>
 
 namespace zima::document {
 using namespace gear_geometry;
+kernel::ViewerMesh gear_pitch_centerline(const HistoryContainer& feature){
+    kernel::ViewerMesh mesh;
+    if(feature.feature_kind!=FeatureKind::MechGear||feature.suppressed)return mesh;
+    const auto& p=feature.mech_gear;
+    const double radius=.5*p.module*p.teeth/std::cos(p.helix_degrees*pi/180);
+    if(!std::isfinite(radius)||radius<=0)return mesh;
+    const auto& placement=feature.placement;
+    const auto frame=kernel::annotation_frame({placement.x,placement.y,placement.z},
+        {placement.rotation_x,placement.rotation_y,placement.rotation_z});
+    const auto placed=[&](kernel::Vec3 point){return kernel::dimension_add(frame.origin,
+        kernel::dimension_add(kernel::dimension_scale(frame.axes[0],point.x),
+        kernel::dimension_scale(frame.axes[1],point.y)));};
+    kernel::ViewerEdge edge;
+    edge.reference={feature.id,std::string(gear_pitch_centerline_key),{}};
+    edge.display_owner_id=feature.id;
+    edge.construction=true;edge.overlay=true;edge.dash_dot=true;
+    edge.measured_length=2*pi*radius;
+    edge.exact_spline=sketcher::circular_curve_geometry({},radius,0,2*pi);
+    for(auto& pole:edge.exact_spline->poles)pole=placed(pole);
+    // Samples are presentation only. Contacts use the exact rational circle.
+    constexpr unsigned samples=192;
+    edge.points.reserve(samples+1);
+    for(unsigned i=0;i<samples;++i){const double angle=2*pi*i/samples;
+        edge.points.push_back(placed({radius*std::cos(angle),radius*std::sin(angle),0}));}
+    edge.points.push_back(edge.points.front());
+    mesh.original_references.edges.push_back(edge);
+    mesh.edges.push_back(std::move(edge));
+    return mesh;
+}
 void validate_mech_gear(const MechGearParameters& p){
     // Structural validation permits an unresolved geometric draft to persist.
     // Root trimming and tooth interference are checked during preparation.

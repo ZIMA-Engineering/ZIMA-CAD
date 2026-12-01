@@ -1,4 +1,5 @@
 #include <zima/document/feature_parameter_dimensions.hpp>
+#include <zima/document/mech_gear.hpp>
 #include <zima/sketcher/text_geometry.hpp>
 #include <zima/document/feature_length_dimensions.hpp>
 #include <zima/document/holes.hpp>
@@ -559,7 +560,10 @@ drawing_annotation_sources(const Workspace *workspace,
     std::erase_if(mesh.dimensions,
                   [](const auto &d) { return !d.reference.valid(); });
     std::erase_if(mesh.edges, [](const auto &e) {
-      return !e.reference.valid() || !e.construction;
+      // The Drawing already owns the analytic gear:pitch-circle descriptor.
+      // This also filters the 3D presentation carried by component snapshots.
+      return !e.reference.valid() || !e.construction ||
+          e.reference.semantic_key==document::gear_pitch_centerline_key;
     });
     std::erase_if(mesh.axes,
                   [](const auto &a) { return !a.reference.valid() || drawing::non_drawing_axis(a.reference.semantic_key); });

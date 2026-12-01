@@ -106,6 +106,12 @@ Related agreed work:
 
 ## Next release with helical gears: editable bending presets
 
+The requested model-View pitch circle is implemented as a derived local-XY
+datum using the existing Axes visibility switch. Native geometry, Assembly
+occurrences, Drawing non-duplication and actual GUI checks passed on Windows;
+see [the verification record](verification/20261201-gear-pitch-circle-view.md).
+It adds no history object or document-format field.
+
 The user explicitly scheduled this work for the release after the external spur
 gear release, together with helical gears (2026-11-30). Preserve all custom
 catalogues and keep manual bending values available.
