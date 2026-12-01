@@ -19,6 +19,29 @@ Requested on 2026-12-01, after the current bending/helical-gear delivery:
 This is a recorded follow-up, not implemented functionality. Establish the exact
 metadata/prototype storage contract by tracing the existing File Manager first.
 
+Read-only integration survey (2026-12-01):
+
+- `cpp/app/file_manager_tab.cpp` owns `DirectoryEditor`, an existing shared
+  `PropertiesSubWindow`, and its pending `DirectoryValues`. The Parameters tab
+  already edits ordered IDs and labels in all five languages. A preset should
+  populate this pending table and retain its ordinary OK/Cancel boundary.
+- Directory metadata lives in `0000-index/metadata.ini`; `Directory/Parameters`
+  stores column order and `Parameters/<id>/Label/<language>` stores labels.
+  A field definition is distinct from a document's native parameter value.
+- The inspected home-directory schema contains `nazev`, `norma`, `polotovar`,
+  `material`, `mnozstvi`, `hmotnost`, `kreslil`, `schvalil`, `verze`, and `datum`
+  (name, standard, stock, material, quantity, mass, author, approver, revision,
+  and date). Only this schema is a candidate for the **CAD file** example;
+  private values, paths and source-directory inclusion links are not defaults.
+- `FileManagerTab::create_directory()` currently uses `PathNameDialog` and
+  checks write permission both before opening and on confirmation. Keep its
+  empty-directory behavior, name validation, read-only source checks and
+  inherited protection when adding a prototype choice.
+- `cpp/tests/file_manager_ui_tests.cpp` already covers ordinary creation,
+  invalid names, protection, directory properties and independent navigation.
+  Extend those contracts with preset Cancel/save/reopen, retained values,
+  prototype contents and failed creation; the new behavior is not yet tested.
+
 ZIMA-CAD provides a native File Manager as a top-level application tab. Each
 File Manager tab keeps its own selected source, current directory, navigation
 history, view, filters and checked items. Opening another directory in a new tab

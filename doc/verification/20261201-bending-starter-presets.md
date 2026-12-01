@@ -37,4 +37,7 @@ Evidence is in `build/bending-presets-20261201/{tests,visual-tests}.log` and
 `build/bending-tools-ui/editor-<language>-<theme>.png` (disposable local output).
 The user's config.ini, bending-tools.json and engineering-index metadata hashes
 match their pre-test receipt exactly. No native document schema or template was
-changed. Linux execution and the final portable release remain separate gates.
+changed. Signed Windows 2026120101 subsequently passed portable and public
+acceptance; see [the release record](20261201-windows-0101-public.md), including
+the user's later authorized removal of both local trial tools. Linux execution
+remains unverified.

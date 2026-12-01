@@ -73,5 +73,7 @@ The user's settings, custom bending catalogue, engineering index and SHAFT file
 retain their recorded hashes. The protected Toyota project was not modified.
 Linux execution remains unverified. The finite geometry checks are not a
 manufacturing-grade certification or a claim about competing CAD products.
-Signed packaging, factory inventory, packaged GUI and public-download checks
-remain separate release gates.
+Signed packaging, all 1,255 factory native loads, 34 packaged GUI cases and
+public-download/updater checks subsequently passed for 2026120101; see
+[public acceptance](20261201-windows-0101-public.md). That record also documents
+the user's later authorized cleanup of two local trial bending tools.

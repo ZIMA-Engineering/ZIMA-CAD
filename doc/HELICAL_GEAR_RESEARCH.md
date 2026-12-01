@@ -3,8 +3,8 @@
 Date: 2026-12-01
 
 Status: production integration passed [Windows native/GUI acceptance](verification/20261201-helical-native.md).
-Signed packaging for 2026120101 remains pending. The published 2026113006
-release remains external spur gearing. Complete helical wheels and the 14/15-tooth
+Signed Windows 2026120101 is published and [publicly verified](verification/20261201-windows-0101-public.md).
+The earlier 2026113006 release remains external spur gearing. Complete helical wheels and the 14/15-tooth
 fixed-center pairs now pass the finite research checks documented in the
 [solid investigation](verification/20261201-helical-solid-research.md).
 

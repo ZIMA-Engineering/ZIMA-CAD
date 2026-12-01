@@ -8,14 +8,36 @@ taking any action.
 
 ## 2026-12-01 current handoff
 
+- Windows 2026120101 is committed/pushed at
+  `12676ec80bf0a50060cd2074d3f440110d80ca7e`, tagged and
+  [published](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026120101)
+  at `2026-12-01T09:12:33Z`. Candidate/signed smoke, 1,255 factory native loads,
+  all 15 sheet gates, FEM/toolbar/Spline/gear gates, 20 additional gates,
+  34 packaged GUI cases, anonymous downloads, signatures, archive/member checks
+  and current 0101/previous 3006 updater checks passed. See
+  [public acceptance](../verification/20261201-windows-0101-public.md).
+  The signed ZIP is immutable. A disk-space failure during finalizer extraction
+  was recovered by validating the unchanged signed bytes with the committed
+  validator and full smoke, then reusing one extraction for GUI/public checks.
+- The user reconfirmed the difficult-curve Fillet/Chamfer investigation on
+  `HZRTJRJZW.prtz` as the next task **after publishing 2026120101**. Release
+  acceptance is now complete; reproduce the geometry on an isolated copy;
+  do not infer an OCCT defect from the screenshot alone. Directory presets and
+  prototypes remain queued, with Fillet/Chamfer taking the immediate next slot.
+- At the user's explicit request, both local test bending tools, `100` for
+  0.3 mm steel and `dad` for 3 mm steel, were removed from the local catalogue.
+  All five material groups remain. The before/after receipt and recoverable
+  catalogue are in `build/release-0101/bending-tools-user-cleanup.json` and
+  `bending-tools-before-user-cleanup.json`. This intentional local data change
+  is separate from factory release source; do not restore the test tools when
+  checking the earlier preservation hash.
 - Gear follow-ups are committed in `17877f00c`: side/axial-Section pitch-cylinder
   lines through Show/Erase, practical numeric field steps and gear-only Axis
   reference role preparation aligning local Z to a selected cylinder. Windows
   geometry, compound, drawing dimension/annotation, translations and actual GUI
   gates passed. See [verification](../verification/20261201-gear-pitch-lines-and-placement.md).
-  The shared placement solver/control is unchanged. The user last closed the
-  application in `call_fbd08d9e8d8c489a86c3c525df2eab42`; the current local EXE
-  was rebuilt. No new signed release has been published for these changes.
+  The shared placement solver/control is unchanged. These changes are included
+  in the published 2026120101 release and the rebuilt local development EXE.
 - The latest Groove report was reproduced: after whole local-Origin placement,
   a 20 mm offset displayed as the Body coordinate 27 mm after OK. Inspection
   lacked the referenced native history Origin; model placement was correct.
@@ -24,7 +46,8 @@ taking any action.
   and persistence (57.06 s). See [record](../verification/20261201-groove-local-origin-dimension.md)
   and `build/gear-view-20261201/groove-origin-*`. SHAFT was inspected on an isolated
   copy; do not overwrite the original. Personal settings/catalogue/index hashes
-  remain unchanged against `pitch-cylinder-personal-before-gui.json`.
+  were unchanged at that acceptance; the later requested trial-tool deletion is
+  recorded above. The Groove correction ships in 2026120101.
 - Post-release continuation: the requested model-View pitch circle is implemented
   in `a0c32fc83`, using the existing Axes switch, exact rational reference geometry
   and the gear's local XY plane. Creation/edit previews, Part display and Assembly
@@ -32,28 +55,30 @@ taking any action.
   Windows geometry/compound/GUI and translation gates passed. See the
   [verification record](../verification/20261201-gear-pitch-circle-view.md).
   The local development EXE was rebuilt and the user was told it is ready through
-  the unchanged `zima-cad.bat`. It still has development version 2026113006; this
-  is not another signed release. The user saved and closed the app for this build
-  but may now reopen it. Personal settings/catalogue/index hashes are preserved.
+  the unchanged `zima-cad.bat`. The local EXE now identifies development version
+  2026120101 with base commit `075b1698c` and modified source because it was
+  compiled before commit. Portable GUI/CLI identify the exact clean release
+  commit. Do not equate these build identities. Personal settings/index hashes
+  remain preserved; the requested catalogue cleanup is recorded above.
 - Editable bending presets are committed and pushed in `075b1698c`: 96 editable
   workshop estimates, three material groups, idempotent explicit import and all
-  five UI languages. The user's catalogue remains separate and unchanged. See
+  five UI languages. The user's catalogue remains separate. These presets ship
+  in 2026120101; local trial-tool cleanup is recorded above. See
   [verification](../verification/20261201-bending-starter-presets.md).
 - Helical product integration passed [Windows native/GUI acceptance](../verification/20261201-helical-native.md)
-  for 2026120101 (four final gates, 252.53 s); signed packaging remains pending.
+  for 2026120101 (four final gates, 252.53 s); signed/public acceptance is complete.
   The normal-system pair calculator, signed helix input, bounded screw surfaces,
   ordinary blank/cut/Pattern history and read-only angular dimensions are in the
-  current change. No additional native persistence fields were introduced.
+  published release. No additional native persistence fields were introduced.
   [Research evidence](../verification/20261201-helical-solid-research.md) covers
   complete normal/wide wheels and fixed-center 14/15-tooth pairs. An extreme
   four-turn wheel still fails OCCT intersection and must remain unresolved;
   diagnostic retries did not establish a valid result. The failed-confirmation,
-  persistence and Undo/Redo regression passes. Release acceptance must complete
-  before publication. Keep the generic Twist unchanged.
+  persistence and Undo/Redo regression passes. Keep the generic Twist unchanged.
 - The user requested reusable File Manager directory metadata presets (including
   a "CAD file" example based on the home-directory schema), selection in Directory
   Properties and optional prototypes in New Directory. This is queued after the
-  current release; see [captured scope](../FILE_MANAGER.md). Do not copy personal
+  immediate Fillet/Chamfer investigation; see [captured scope](../FILE_MANAGER.md). Do not copy personal
   directory values or files into factory presets without reviewing their content.
 - Windows 2026113006 source is committed and pushed at
   `7cdd653278ce8247f77ccb6a0c16cfd23526f017`, with the matching immutable tag.
@@ -103,12 +128,10 @@ taking any action.
   independent two-sided widths, first flank reference point on +X in XZ,
   ordinary placement correction and no extra axis. Only widths are directly
   editable in the View; other gear inputs belong to Parameters/Relations.
-- The spur release prerequisite is complete. Continue helical gears and the
-  agreed editable bending presets next, preserving the released spur behavior
-  while the user tests its local GUI. Internal gears are a later
-  separate command. The new Fillet/Chamfer investigation on `HZRTJRJZW.prtz` is
-  queued after gear work in the [roadmap](../GEAR_MODELING_ROADMAP.md); its root
-  cause has not yet been established.
+- External spur and helical gears and the editable bending presets are released.
+  Internal gears remain a later separate command. The Fillet/Chamfer
+  investigation on `HZRTJRJZW.prtz` is the immediate next task in the
+  [roadmap](../GEAR_MODELING_ROADMAP.md); its root cause is not yet established.
 - The follow-up
   [Mirror symmetry axes through Drawing Show/Erase](../DRAWING_MIRROR_SYMMETRY_AXES.md)
   is implemented for Parts and Assembly occurrences, with native and actual

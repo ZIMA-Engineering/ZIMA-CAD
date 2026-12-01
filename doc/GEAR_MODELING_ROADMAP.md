@@ -27,12 +27,12 @@ on Windows; [acceptance details](verification/20261130-spur-gear-native.md) reco
 their scope and limitations. Signed Windows 2026113006 is now published;
 [public acceptance](verification/20261201-windows-3006-public.md) covers its
 signature, downloads, factory assets, packaged GUI and both updater checks.
-These features first ship in 2026113006. Helical product integration now passes
-[Windows native/GUI acceptance](verification/20261201-helical-native.md) for
-2026120101, with signed packaging still pending; see the
+These spur features first ship in 2026113006. Helical product integration passes
+[Windows native/GUI acceptance](verification/20261201-helical-native.md) and ships
+in signed Windows 2026120101, with [public acceptance](verification/20261201-windows-0101-public.md) complete; see the
 [helical evidence and limitations](verification/20261201-helical-solid-research.md).
-The editable bending presets are implemented and verified in `075b1698c`.
-Neither addition is included in the published 2026113006 archive.
+The editable bending presets, implemented and verified in `075b1698c`, also ship
+in 2026120101. Neither addition is included in the earlier 2026113006 archive.
 
 ## Requirements captured from the user
 
@@ -151,3 +151,8 @@ repeatable regeneration, then assess a ZIMA-owned geometric construction where
 justified. Preserve the working shared contracts and compare correctness and
 complete-operation timings. This is queued after gear work; no kernel
 replacement or correction is claimed to be implemented.
+
+On 2026-12-01 the user reconfirmed this investigation as the immediate next task
+after publishing the helical/bending Windows release 2026120101. It must not
+delay that release. Directory metadata presets/prototypes remain queued behind
+this investigation.

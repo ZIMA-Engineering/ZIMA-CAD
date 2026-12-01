@@ -1,5 +1,23 @@
 # Native versioned distribution
 
+Signed Windows [2026120101](verification/20261201-windows-0101-public.md) was
+published at `2026-12-01T09:12:33Z` from immutable source
+`12676ec80bf0a50060cd2074d3f440110d80ca7e`. It adds normal-system cylindrical
+helical gears and 96 editable bending starter estimates, plus model-View pitch
+circles, side/axial-Section pitch lines, cylinder-axis gear placement, practical
+field increments and local-Origin Groove inspection witnesses. All 15 mandatory
+sheet gates, FEM/toolbar/Spline/gear gates, 20 additional native/GUI gates,
+34 packaged GUI cases and 1,255 factory native loads passed. Candidate/signed
+smoke, anonymous downloads, Ed25519 verification, archive/member checks and
+current 0101/previous 3006 updater checks passed. Signed verification resumed
+after a disk-space failure against the unchanged signed ZIP, reusing the
+committed validators and complete smoke with one retained extraction.
+The normal launcher remains the current local development build; the acceptance
+record distinguishes its pre-commit identity from the clean portable binaries.
+An extreme multi-turn helical wheel still fails OCCT intersection and remains
+unresolved. Bending presets are editable estimates, not calibrated manufacturer
+data. Native Linux execution remains unverified.
+
 Signed Windows [2026113006](verification/20261201-windows-3006-public.md) was
 published at `2026-11-30T23:02:43Z` from immutable source
 `7cdd653278ce8247f77ccb6a0c16cfd23526f017`. It adds external spur gears with
@@ -9,11 +27,11 @@ stabilization round and Mirror symmetry axes. All 15 mandatory sheet gates,
 the FEM/toolbar/Spline/gear gates, 16 additional native/GUI gates, 34 packaged
 GUI cases and 1,255 factory native loads passed. Candidate/signed smoke,
 anonymous downloads, Ed25519 verification, archive/member checks and the
-current 3006/previous 3005 updater checks passed. The normal local launcher
-uses the equivalent 3006 application build; the public acceptance record
+current 3006/previous 3005 updater checks passed. At that publication, the normal
+local launcher used the equivalent 3006 application build; the acceptance record
 distinguishes its application commit from the packaging-only release commit.
 Native Linux execution is not verified. Helical gears and editable bending
-presets are the next stage, not capabilities of this spur release.
+presets were the next stage, not capabilities of that spur release.
 
 Signed Windows [2026112905](releases/2026112905.md#distribution-verification) was
 published at `2026-11-29T23:01:35Z` from immutable source
