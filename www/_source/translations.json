@@ -90,7 +90,8 @@
     "sheetFromSolidShot": "ZIMA-CAD – Plech z tělesa",
     "femSheetDisplacementShot": "FEM: posunutí plechového dílu",
     "femLeverStressShot": "FEM: napětí von Mises v páce",
-    "gearDriveAssemblyShot": "Sestava ozubeného převodu"
+    "gearDriveAssemblyShot": "Sestava ozubeného převodu",
+    "aircraftFanShot": "Letecký ventilátor — zakřivené lopatky a nativní historie"
   },
   "en": {
     "home": "Home",
@@ -183,7 +184,8 @@
     "sheetFromSolidShot": "ZIMA-CAD – Sheet Metal from Solid",
     "femSheetDisplacementShot": "FEM: sheet-metal displacement",
     "femLeverStressShot": "FEM: von Mises stress in a lever",
-    "gearDriveAssemblyShot": "Gear drive assembly"
+    "gearDriveAssemblyShot": "Gear drive assembly",
+    "aircraftFanShot": "Aircraft fan — swept blades and native history"
   },
   "de": {
     "home": "Start",
@@ -276,7 +278,8 @@
     "sheetFromSolidShot": "ZIMA-CAD – Blech aus Volumenkörper",
     "femSheetDisplacementShot": "FEM: Verschiebung eines Blechteils",
     "femLeverStressShot": "FEM: von-Mises-Spannung in einem Hebel",
-    "gearDriveAssemblyShot": "Baugruppe eines Zahnradgetriebes"
+    "gearDriveAssemblyShot": "Baugruppe eines Zahnradgetriebes",
+    "aircraftFanShot": "Flugtriebwerksfan — gepfeilte Schaufeln und native Historie"
   },
   "fr": {
     "home": "Accueil",
@@ -369,7 +372,8 @@
     "sheetFromSolidShot": "ZIMA-CAD – Tôle à partir d’un solide",
     "femSheetDisplacementShot": "FEM : déplacement d’une pièce en tôle",
     "femLeverStressShot": "FEM : contrainte de von Mises dans un levier",
-    "gearDriveAssemblyShot": "Assemblage d’une transmission par engrenages"
+    "gearDriveAssemblyShot": "Assemblage d’une transmission par engrenages",
+    "aircraftFanShot": "Soufflante d’avion — aubes en flèche et historique natif"
   },
   "ru": {
     "home": "Главная",
@@ -462,6 +466,7 @@
     "sheetFromSolidShot": "ZIMA-CAD – Листовой металл из тела",
     "femSheetDisplacementShot": "FEM: перемещение листовой детали",
     "femLeverStressShot": "FEM: напряжение по Мизесу в рычаге",
-    "gearDriveAssemblyShot": "Сборка зубчатой передачи"
+    "gearDriveAssemblyShot": "Сборка зубчатой передачи",
+    "aircraftFanShot": "Вентилятор авиадвигателя — стреловидные лопатки и история построения"
   }
 }

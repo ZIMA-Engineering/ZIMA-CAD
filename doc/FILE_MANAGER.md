@@ -8,6 +8,9 @@ Requested on 2026-12-01, after the current bending/helical-gear delivery:
   in `config`. Include a factory example named **CAD file**, based on the user's
   existing home-directory field structure after read-only inspection. Do not
   copy private paths, values or browser data into factory defaults.
+- Expose two independently configurable paths: directory prototypes and metadata
+  presets. Directory Properties must be able to load/copy a selected definition
+  into its pending state; configuration must not silently overwrite directory data.
 - Directory Properties must allow loading/assigning a selected preset and
   reviewing its pending field definitions before confirmation. Preserve existing
   directory values unless an explicit selected-field replacement is confirmed.
@@ -46,6 +49,24 @@ ZIMA-CAD provides a native File Manager as a top-level application tab. Each
 File Manager tab keeps its own selected source, current directory, navigation
 history, view, filters and checked items. Opening another directory in a new tab
 does not change an existing File Manager tab.
+
+## Native work examples
+
+The localized **Work examples** directory is inside the existing **Guides**
+factory source, at `www/0300-documentation/work-examples` in the active runtime.
+Each example has its own directory, localized HTML Overview, and native models
+with editable history in Files. The first example, `01-FAN`, contains a
+nine-section Blend blade, cylindrical tip trimming, a twenty-blade circular
+Pattern, a revolved spinner and cylindrical hub with an R120 Fillet, a projected
+face-split spiral, and a separate stepped shaft. Users should
+save edits into their own projects. Selected permanent examples also serve as
+regression fixtures; the delivered native files are the user/test source of truth.
+
+`doc/guides/work-examples.json` is the five-language content source;
+`tools/build-work-examples.py` builds its FileManager pages. The optional native
+target `zima_create_fan_example` authors the Parts with ordinary workspace
+operations and verifies native reopening and regeneration. PNG previews are
+disposable images of the native CAD viewer; the Parts are self-contained.
 
 The navigation row starts with Home, followed by Back, Forward, Up and the
 read-only application working directory. The icon after the field invokes the same

@@ -106,3 +106,45 @@ The generator reads committed group labels, never the developer's personal
 resource, making insertion available with a custom catalogue directory. Only
 explicit editor OK writes that directory. Native Part snapshots and the
 physical-material catalog are unchanged; no document schema changes are made.
+
+## Supplied workshop shortening table (2026-12-01)
+
+The user supplied a photograph containing 33 entries for 90-degree bends and
+clarified that `R1` is the punch radius, the second number is the die opening,
+and the workshop convention models the inner radius equal to sheet thickness.
+The original photograph and row-by-row transcription are preserved in
+`config/lib/01-SHEETMETAL/02-BENDING/workshop-source-20261201.{jpg,json}`.
+Row 10 (1.5 mm, 1.4301, R1/V8) has an unclear final digit and is excluded from
+usable presets. No guessed value is substituted.
+
+`workshop-presets.json` contains the other 32 entries in the existing native
+catalogue format. Separate grade-specific Workshop groups keep this source
+distinct from generic starter estimates. Tool notes retain the source row,
+signed shortening, tool, angle, CAD radius convention and provenance.
+No record is automatically preferred; existing catalogue choices are preserved.
+The local catalogue includes these entries alongside the existing starter rows.
+
+With outside leg dimensions A and B measured to their virtual sharp intersection,
+the adopted signed-shortening convention is `L = A + B + delta`. For 90 degrees:
+
+```
+BA = 2 * (Ri + t) + delta
+K  = (BA / (pi / 2) - Ri) / t
+Ri = t
+```
+
+This derives an effective K reproducing the supplied shortening, not a measured
+neutral-axis material property. The punch radius remains distinct from modeled
+Ri. A different modeled radius requires a newly derived K to retain the same
+shortening. Existing fixed-K catalogue records do not implement automatic
+radius-independent bend deduction. Records accept only 90 degrees; no angular
+or thickness interpolation is introduced. Physical production accuracy has not
+been independently verified. See the [SOLIDWORKS explanation of outside-dimension
+bend deduction](https://blogs.solidworks.com/products/solidworks/understanding-bend-allowance-options-in-solidworks/).
+
+Reproduce the presets and five-language File Manager reference pages with
+`python tools/generate-bending-workshop-presets.py`; use `--check` to verify
+generated content. Explicit `--install PATH --language cs` appends missing records
+to a catalogue atomically, retaining existing records and preferences. It does
+not edit any Part or change the native format. Repeated installation is a no-op.
+The reference page is available in File Manager under Sheet metal / Bending tables.

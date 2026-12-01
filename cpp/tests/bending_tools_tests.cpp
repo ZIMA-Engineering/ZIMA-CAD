@@ -14,6 +14,8 @@
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
 #include <QTemporaryDir>
+#include <QFile>
+#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -239,5 +241,48 @@ void source_body() {
     }
     std::cout<<"Sheet from Body radius compatibility, per-bend override and source regeneration passed\n";
 }
+void workshop_data() {
+    const auto read=[](const char* name){
+        QFile file(QString("config/lib/01-SHEETMETAL/02-BENDING/")+name);
+        check(file.open(QIODevice::ReadOnly),"Workshop data missing");return file.readAll().toStdString();
+    };
+    const auto source=nlohmann::json::parse(read("workshop-source-20261201.json"));
+    const auto catalogue=document::parse_bending_catalogue(read("workshop-presets.json"));
+    check(source["rows"].size()==33&&source["rows"][9]["shortening_mm"].is_null(),"Uncertain source row was lost or guessed");
+    check(catalogue.tools.size()==32&&catalogue.groups.size()==3,"Wrong workshop catalogue size");
+    check(document::parse_bending_catalogue(document::serialize_bending_catalogue(catalogue))==catalogue,"Workshop catalogue did not round trip");
+    QTemporaryDir directory;check(directory.isValid(),"Cannot create workshop verification directory");
+    for(const auto& t:catalogue.tools) {
+        const auto row=std::stoul(t.id.substr(t.id.rfind('-')+1));
+        check(row!=10&&row>=1&&row<=33,"Uncertain row entered the usable catalogue");
+        const auto& original=source["rows"][row-1];const double shortening=original["shortening_mm"];
+        near(t.thickness_mm,original["thickness_mm"]);near(t.inside_radius_mm,t.thickness_mm);
+        check(t.minimum_angle==90&&t.maximum_angle==90&&!t.preferred&&t.punch=="R1","Workshop tooling convention changed");
+        check(!document::bending_tool_matches(t,t.thickness_mm,t.inside_radius_mm,89),"Workshop data leaked to another angle");
+        auto part=document::PartDocument::create_default();static_cast<void>(part.body_history.create_body("Workshop verification"));
+        document::set_sheet_metal_defaults(part,{t.thickness_mm,t.k_factor,t});
+        auto feature=document::PartDocument::create_sketch_container();feature.feature_kind=document::FeatureKind::Bend;
+        auto sketch=sketcher::Sketch::create_default();sketch.owner_container_id=feature.id;
+        document::initialize_bend_start_profile(sketch,30);
+        auto& p=feature.bend;p.sketch_id=sketch.id;p.radius=t.inside_radius_mm;p.radius_follows_thickness=false;
+        p.angle_degrees=90;p.k_factor_override=true;p.k_factor=t.k_factor;p.tooling=t;
+        workspace::Workspace live;live.add_part(part);kernel::OcctKernel engine;
+        check(workspace::commit_bend(live,engine,part.document_id,feature,sketch),"Workshop Bend did not commit");
+        auto& session=live.open_part(part.document_id)->session;
+        check(session.undo()&&session.redo(),"Workshop Bend Undo/Redo failed");
+        const auto path=std::filesystem::path(directory.path().toStdString())/"workshop.prtz";
+        session.document().save(path,session.calculated_boundaries());
+        auto reopened=document::PartDocument::load(path);
+        check(reopened.find_container(feature.id)->bend.tooling==t,"Workshop native snapshot changed");
+        auto state=document::PartDocument::create_sketch_container();state.feature_kind=document::FeatureKind::Unbend;state.sheet_state.all=true;
+        reopened.insert_history_entry(document::PartHistoryKind::Feature,state.id);reopened.history.push_back(state);
+        kernel::OcctKernel cold;const auto cache=workspace::calculate_part_with_resolved_references(cold,reopened);
+        // A 30 mm wide developed cylindrical strip has V = width * t * BA.
+        // Recover the length from the independently integrated native BRep.
+        const double allowance=volume(cache)/(30*t.thickness_mm);
+        near(allowance-2*(t.inside_radius_mm+t.thickness_mm),shortening);
+    }
+    std::cout<<"32 workshop records: actual Bend/Unbend lengths, native reopen, cold regeneration and Undo/Redo passed\n";
 }
-int main(){try{catalogue();bend(false);bend(true);source_body();return 0;}catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}
+}
+int main(){try{catalogue();bend(false);bend(true);source_body();workshop_data();return 0;}catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

@@ -213,6 +213,44 @@ void verify_symbol_thumbnails(QApplication& application){
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";zima::app::FileManagerTab manager(settings,root);int checked=0;
     QDirIterator symbols(root,{"*.symz"},QDir::Files,QDirIterator::Subdirectories);while(symbols.hasNext()){const auto file=symbols.next();manager.navigate(QFileInfo(file).absolutePath());application.processEvents();auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");bool found=false;for(int row=0;row<table->topLevelItemCount();++row){auto* item=table->topLevelItem(row);if(item->data(0,Qt::UserRole).toString()!=file)continue;const auto preview=item->data(0,Qt::UserRole+4).toString();check(preview==zima::app::document_thumbnail_path(file)&&QImage(preview).size()==QSize(640,480)&&!item->icon(zima::app::file_preview_column).isNull(),"Factory symbol has no discoverable native thumbnail");found=true;}check(found,"Factory symbol is missing from File Manager");++checked;}check(checked==10,"Current factory symbol thumbnail coverage changed");
 }
+void verify_drawing_part_thumbnails(QApplication& application){
+    QTemporaryDir fixture;check(fixture.isValid(),"Cannot create drawing thumbnail fixture");
+    const auto part=fixture.filePath("shared.name.prtz"),drawing=fixture.filePath("shared.name.DRWZ");
+    touch(part);touch(drawing);touch(fixture.filePath("unrelated.drwz"));
+    const auto part_image=zima::app::document_thumbnail_path(part),drawing_image=zima::app::document_thumbnail_path(drawing);
+    check(QDir().mkpath(QFileInfo(part_image).absolutePath()),"Cannot create thumbnail directory");
+    QImage image(20,20,QImage::Format_RGB32);image.fill(Qt::red);check(image.save(part_image),"Cannot write Part thumbnail");
+    image.fill(Qt::blue);check(image.save(drawing_image)&&image.save(fixture.filePath("0000-index/thumbnails/shared.name.png")),"Cannot write stale drawing previews");
+    zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";
+    zima::app::FileManagerTab manager(settings,fixture.path());
+    auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");
+    const auto row=[&](const QString& name){for(int i=0;i<table->topLevelItemCount();++i)if(table->topLevelItem(i)->text(0)==name)return table->topLevelItem(i);throw std::runtime_error("Drawing thumbnail row is missing");};
+    const auto preview=[&](const QString& name){return row(name)->data(0,Qt::UserRole+4).toString();};
+    const auto rendered=[&](const QString& name){return row(name)->icon(zima::app::file_preview_column).pixmap(20,20).toImage();};
+    const auto original_palette=application.palette();
+    for(const auto* language:{"cs","en","de","fr","ru"}){
+        settings.language=language;manager.reload_settings(settings);
+        for(bool dark:{false,true,false}){
+            auto palette=original_palette;palette.setColor(QPalette::Base,dark?QColor("#202020"):Qt::white);palette.setColor(QPalette::Text,dark?Qt::white:Qt::black);application.setPalette(palette);application.processEvents();
+            manager.navigate(fixture.path());
+            check(preview("shared.name.DRWZ")==part_image&&preview("shared.name.DRWZ")==preview("shared.name.prtz"),"Drawing did not prefer the same-name Part thumbnail");
+            check(rendered("shared.name.DRWZ")==rendered("shared.name.prtz")&&rendered("shared.name.DRWZ").pixelColor(10,10)==QColor(Qt::red),"Drawing does not display the Part image");
+            check(preview("unrelated.drwz").isEmpty(),"Part thumbnail leaked to another drawing");
+            check(row("shared.name.DRWZ")->icon(0).cacheKey()!=row("shared.name.prtz")->icon(0).cacheKey(),"Shared preview replaced the distinct file-type icons");
+        }
+    }
+    application.setPalette(original_palette);application.processEvents();
+    image.fill(Qt::green);check(image.save(part_image),"Cannot update Part thumbnail");manager.navigate(fixture.path());
+    check(rendered("shared.name.DRWZ").pixelColor(10,10)==QColor(Qt::green),"Drawing retained a stale cached Part preview");
+    const auto configured=fixture.filePath("custom.png");image.fill(Qt::yellow);check(image.save(configured),"Cannot write configured Part thumbnail");
+    {QSettings metadata(fixture.filePath("0000-index/metadata.ini"),QSettings::IniFormat);metadata.setValue("Files/shared.name.prtz/Thumbnail","custom.png");metadata.sync();}
+    manager.navigate(fixture.path());check(preview("shared.name.DRWZ")==configured&&preview("shared.name.prtz")==configured,"Drawing ignored the Part's configured thumbnail");
+    check(QFile::remove(part),"Cannot remove fixture Part");manager.navigate(fixture.path());
+    check(preview("shared.name.DRWZ")==drawing_image,"Drawing without its Part lost its existing preview fallback");
+    touch(part);check(QFile::remove(part_image)&&QFile::remove(configured)&&QFile::remove(fixture.filePath("0000-index/thumbnails/shared.name.png")),"Cannot remove fixture Part previews");manager.navigate(fixture.path());
+    check(preview("shared.name.DRWZ")==drawing_image,"Part without a thumbnail hid the drawing's existing preview");
+    std::cout<<"Drawing thumbnails: same-name Part, distinct type icons, refresh, configured preview, missing Part/image fallbacks, five languages and Light/Dark/Light passed\n";
+}
 void verify_compact_action_row(zima::app::FileManagerTab& first,QApplication& application) {
     auto* slider=first.findChild<QSlider*>("fileManagerThumbnailSize");
     const auto original_size=first.size();first.resize(3000,original_size.height());application.processEvents();
@@ -438,10 +476,13 @@ void verify_reference_themes(QApplication& application,const QString& relative_r
 }
 
 #include "portable_factory_file_manager_ui_contract.hpp"
+#include "work_examples_file_manager_ui.hpp"
 int main(int argc,char** argv){
     QApplication application(argc,argv);std::cout.setf(std::ios::unitbuf);
     try{
+        if(argc==2&&std::string(argv[1])=="--work-examples") {verify_work_examples(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-controls") {verify_checkbox_gestures(application);verify_file_controls(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--drawing-thumbnails") {verify_drawing_part_thumbnails(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-checkboxes") {verify_checkbox_gestures(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--source-branding") {verify_source_branding(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-operations-small") {verify_background_file_operations(application);return 0;}
@@ -484,6 +525,7 @@ int main(int argc,char** argv){
         }
         verify_file_controls(application);
         verify_symbol_thumbnails(application);
+        verify_drawing_part_thumbnails(application);
         verify_directory_includes(application);
         verify_native_icons_and_cleanup(application);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/01-GENERAL-STANDARDS/01-UNITS","01-BASE-UNITS",7);

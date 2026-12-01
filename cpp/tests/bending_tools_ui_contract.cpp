@@ -101,6 +101,25 @@ int verify_bending_tools_ui(QApplication& application,QWidget& parent) {
         check(preset_note.startsWith(settings.qt_translations.value("Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.")),"Preset note is not localized");
         check(parent.rect().contains(editor.geometry()),"Bending editor is outside its parent");
         editor.grab().save(QString("build/bending-tools-ui/editor-%1-%2.png").arg(language,theme));editor.close();
+        QFile workshop_file("config/lib/01-SHEETMETAL/02-BENDING/workshop-presets.json");
+        check(workshop_file.open(QIODevice::ReadOnly),"Workshop presets missing");
+        const auto workshop=document::parse_bending_catalogue(workshop_file.readAll().toStdString());
+        document::BendingCatalogue accepted;
+        app::BendingToolsEditor workshop_editor(workshop,language,[&](const auto& c){accepted=c;},&parent);
+        workshop_editor.show();application.processEvents();
+        auto* workshop_groups=child<QComboBox>(workshop_editor,"bendingMaterialGroups");
+        auto* workshop_table=child<QTableWidget>(workshop_editor,"bendingToolsTable");
+        for(const auto& group:workshop.groups) {
+            const auto group_index=workshop_groups->findData(QString::fromStdString(group.id));
+            check(group_index>=0&&workshop_groups->itemText(group_index)==QString::fromStdString(group.labels.at(language)),"Workshop group label is not localized");
+            choose(workshop_groups,group_index);
+            auto* thicknesses=child<QComboBox>(workshop_editor,"bendingThicknesses");
+            choose(thicknesses,thicknesses->findData(2.));
+            check(workshop_table->rowCount()==(group.id.ends_with("1.0038")?2:1),"Workshop rows missing at 2 mm");
+        }
+        workshop_editor.grab().save(QString("build/bending-tools-ui/workshop-%1-%2.png").arg(language,theme));
+        workshop_editor.buttons()->button(QDialogButtonBox::Ok)->click();
+        check(accepted==workshop,"Unchanged workshop editor rounded or changed the source-derived values");
     }
     for(bool source_radius:{false,true}) {
         auto feature=document::PartDocument::create_sketch_container();feature.feature_kind=document::FeatureKind::Bend;

@@ -7,6 +7,7 @@ import hashlib
 import html
 import json
 import re
+import runpy
 import shutil
 import struct
 import sys
@@ -110,6 +111,7 @@ def build(check=False):
         assert set(catalog) == keys, f"Incomplete catalog: {language}"
         assert all(isinstance(value, str) and value.strip() for value in catalog.values())
     guides = dict(docs["Guides"])
+    examples = runpy.run_path(str(ROOT / "tools/build-work-examples.py"))
     commands = load_command_catalogs(docs, languages)
     links = dict(config["Links"])
     canonical = config["Website"]["Canonical"].rstrip("/")
@@ -241,6 +243,9 @@ def build(check=False):
     def tiles(page, lang):
         t = translations[lang]
         items = []
+        name = examples["CONTENT"][lang]["root"]
+        example_page = f"0300-documentation/work-examples/0000-index/index_{lang}.html"
+        items.append(f'<a class="guide-tile" data-search="{escape(name)}" href="{local(example_page, page)}"><img src="{local("0300-documentation/work-examples/01-FAN/02-fan.png", page)}" alt="" loading="lazy"><span><strong>{escape(name)}</strong><small>{escape(t["read"])}</small></span></a>')
         for slug in guides:
             name = t[slug.replace("-", "_")]
             thumb = ""
@@ -256,7 +261,7 @@ def build(check=False):
         controls = '<div class="guide-filters" role="group" aria-label="' + escape(t["filterGuides"]) + '">'
         controls += ''.join(f'<button type="button" data-guide-filter="{group}" aria-pressed="{"true" if group == "all" else "false"}">{escape(label)}</button>' for group, label in filters)
         controls += '</div>'
-        total = len(guides) + len(commands)
+        total = len(guides) + len(commands) + 1
         controls += f'<p class="guide-result-count" id="guide-result-count" role="status" aria-live="polite" data-template="{escape(t["guideCount"])}">{escape(t["guideCount"].replace("{count}", str(total)))}</p>'
         sections = [f'<section class="guide-group" data-guide-group="overview"><h2>{escape(t["overviewGuides"])}</h2>{tiles(page, lang)}</section>']
         for group in COMMAND_GROUPS:
@@ -372,6 +377,11 @@ def build(check=False):
     # remain stable for shared links, search engines and offline CAD guides.
     language_links = " · ".join(f'<a href="0000-index/index_{lang}.html" lang="{lang}" hreflang="{lang}">{escape(name)}</a>' for lang, name in languages.items())
     put("index.html", f'<!doctype html><html lang="{default}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script defer src="{asset("language.js", "index.html")}"></script><noscript><meta http-equiv="refresh" content="0;url=0000-index/index_{default}.html"></noscript><title>ZIMA-CAD</title></head><body>{language_links}</body></html>')
+    for path, content in examples["build_pages"]().items():
+        put("0300-documentation/work-examples/" + path, content)
+    for name in ("01-blade.prtz", "02-fan.prtz", "01-blade.png", "02-fan.png", "02-fan-oblique.png"):
+        path = "0300-documentation/work-examples/01-FAN/" + name
+        put(path, (WEB / path).read_bytes())
     put("robots.txt", f'User-agent: *\nAllow: /\nSitemap: {canonical}/sitemap.xml\n')
     put("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + ''.join(f'<url><loc>{canonical}/{escape(path)}</loc></url>' for path in outputs if path.endswith('.html') and path != 'index.html') + '</urlset>')
     for source in ("0000-index/metadata.ini", "0300-documentation/0000-index/metadata.ini"):

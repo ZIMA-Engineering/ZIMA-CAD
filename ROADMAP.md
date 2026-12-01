@@ -15,6 +15,26 @@ remains separate. This update supersedes the older FEM planning entries below.
 
 ## Future work proposals
 
+### Optional modeling Trail and guided video replay (TODO, 2026-12-01)
+
+- Record an optional, replayable sequence while the user models. The primary
+  requested workflow is: the user authors a model, then the assistant uses the
+  recording to prepare a clear tutorial or promotional video in ZIMA-CAD.
+- Replay through the graphical application, including command dialogs, semantic
+  reference selection, parameter changes, confirmation and optional camera moves.
+  Prefer stable CAD actions and identities over screen-coordinate mouse macros.
+- Provide Record/Stop, Play/Pause, single-step playback and adjustable pacing.
+  Playback must wait for actual geometry calculations and show their outcome;
+  speed controls adjust pauses and presentation, not geometric precision.
+- Support assistant-controlled replay, camera framing, explanatory pauses and
+  later video capture. Existing model history alone does not reconstruct every
+  intermediate interaction. Define replay/version boundaries during design.
+- Start with a short creation/fillet example and verify that GUI replay produces
+  the same native model. Selected permanent examples under Guides should also
+  become regression fixtures for editing, regeneration and native reopening.
+- The user explicitly deferred implementation to TODO. No Trail recording,
+  playback, video export or native-format change is implemented by this entry.
+
 ### Native Blender geometry import (TODO, 2026-11-24)
 
 - Load geometry directly from native Blender `.blend` files. The user confirmed

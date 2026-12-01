@@ -20,3 +20,4 @@ www/**/*.jpeg -text
 www/**/*.webp -text
 www/**/*.mp4 -text
 www/**/*.webm -text
+www/**/*.prtz -text -diff -whitespace

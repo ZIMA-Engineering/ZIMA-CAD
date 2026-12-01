@@ -645,6 +645,12 @@ private:
 QString local_entry_thumbnail(const QFileInfo& info,const QString& directory,const QString& language,QSettings* supplied=nullptr){
     const QDir thumbnails(QDir(directory).filePath("0000-index/thumbnails"));
     QSettings local_metadata(metadata_path(directory),QSettings::IniFormat);QSettings& metadata=supplied?*supplied:local_metadata;
+    // A same-name drawing displays the Part's current preview, including its
+    // configured image, without copying it or loading either native document.
+    if(info.suffix().compare("drwz",Qt::CaseInsensitive)==0){
+        const QFileInfo part(QDir(directory).filePath(info.completeBaseName()+".prtz"));
+        if(part.isFile())if(const auto preview=local_entry_thumbnail(part,directory,language,&metadata);!preview.isEmpty())return preview;
+    }
     const QString configured=metadata.value("Files/"+info.fileName()+"/Thumbnail",metadata.value("Files/"+logical_file_id(info)+"/Thumbnail")).toString();
     if(!configured.isEmpty()){const QString candidate=QDir(directory).filePath(configured);if(QFileInfo(candidate).isFile())return candidate;}
     if(QFileInfo::exists(document_thumbnail_path(info.absoluteFilePath())))return document_thumbnail_path(info.absoluteFilePath());
