@@ -244,6 +244,7 @@ void verify_pair(const Profile& first,const Profile& second,double center,const 
 }
 }
 
+#ifndef ZIMA_GEAR_RESEARCH_LIBRARY_ONLY
 int main(int argc,char** argv){try{
     const std::filesystem::path out=argc>1?argv[1]:"build/gear-research-20261130/solids";std::filesystem::create_directories(out);
     std::cout<<std::setprecision(12);
@@ -275,3 +276,4 @@ int main(int argc,char** argv){try{
     std::cout<<"PASS: bounded root/flank curves, retained cutter boundaries, complete solids, bidirectional widths, analytic phase contacts, sampled penetration, STEP roundtrip and BRep contact samples.\n";
     return 0;
 }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}}
+#endif

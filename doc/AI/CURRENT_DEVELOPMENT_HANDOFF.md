@@ -8,6 +8,23 @@ taking any action.
 
 ## 2026-12-01 current handoff
 
+- Gear follow-ups are committed in `17877f00c`: side/axial-Section pitch-cylinder
+  lines through Show/Erase, practical numeric field steps and gear-only Axis
+  reference role preparation aligning local Z to a selected cylinder. Windows
+  geometry, compound, drawing dimension/annotation, translations and actual GUI
+  gates passed. See [verification](../verification/20261201-gear-pitch-lines-and-placement.md).
+  The shared placement solver/control is unchanged. The user last closed the
+  application in `call_fbd08d9e8d8c489a86c3c525df2eab42`; the current local EXE
+  was rebuilt. No new signed release has been published for these changes.
+- The latest Groove report was reproduced: after whole local-Origin placement,
+  a 20 mm offset displayed as the Body coordinate 27 mm after OK. Inspection
+  lacked the referenced native history Origin; model placement was correct.
+  The annotation-only scene fix passed the full Groove GUI gate, including
+  translated/rotated Body, repeated mouse offset edits, Undo/Redo, regeneration
+  and persistence (57.06 s). See [record](../verification/20261201-groove-local-origin-dimension.md)
+  and `build/gear-view-20261201/groove-origin-*`. SHAFT was inspected on an isolated
+  copy; do not overwrite the original. Personal settings/catalogue/index hashes
+  remain unchanged against `pitch-cylinder-personal-before-gui.json`.
 - Post-release continuation: the requested model-View pitch circle is implemented
   in `a0c32fc83`, using the existing Axes switch, exact rational reference geometry
   and the gear's local XY plane. Creation/edit previews, Part display and Assembly
@@ -22,8 +39,14 @@ taking any action.
   scope. [Helical research](../HELICAL_GEAR_RESEARCH.md) records normal/transverse
   equations, primary references and a bounded screw-motion experiment: 56 valid
   profiles, 1,132,540 comparisons, maximum motion error 0.000244547482027 mm within
-  a 0.00025 mm budget, 79.64 ms research runtime. This does not yet implement a
-  complete helical BRep. The existing generic Twist rotates about the profile
+  a 0.00025 mm budget, 79.64 ms research runtime. The subsequent standalone
+  [helical solid experiment](../verification/20261201-helical-solid-research.md)
+  constructs complete cutters and wheel solids, but found Boolean failures for
+  some multi-span surfaces and has not met the production performance/pair gates.
+  The clean degree-9 wide-gear run also failed the tighter volume oracle once
+  diagnostic Common/Cut operations were disabled (`solid-tight-volume.log`).
+  Earlier passing diagnostic runs do not establish standalone correctness.
+  It is not enabled in the product. The existing generic Twist rotates about the profile
   centroid and uses five-degree section spacing, so it must not be enabled for
   gear cuts without an explicit gear-center axis and verified surface accuracy.
   The normal helical command guard, UI and pair calculator remain unchanged.
