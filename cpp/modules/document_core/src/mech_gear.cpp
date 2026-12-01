@@ -8,6 +8,16 @@
 #include <cmath>
 
 namespace zima::document {
+void orient_mech_gear_axis_reference(HistoryContainer& feature) {
+    if(feature.feature_kind!=FeatureKind::MechGear)return;
+    auto& references=feature.placement.references;
+    const auto first=std::ranges::find_if(references,[](const auto& r){return !r.owner_id.empty()&&!r.orientation_only&&r.orientation_drives_rotation;});
+    if(first==references.end()||!first->use_axis||first->orientation_role!="front")return;
+    for(auto& reference:references)if(reference.orientation_drives_rotation) {
+        if(reference.orientation_role=="front")reference.orientation_role="top";
+        else if(reference.orientation_role=="top")reference.orientation_role="front";
+    }
+}
 using namespace gear_geometry;
 kernel::ViewerMesh gear_pitch_centerline(const HistoryContainer& feature){
     kernel::ViewerMesh mesh;

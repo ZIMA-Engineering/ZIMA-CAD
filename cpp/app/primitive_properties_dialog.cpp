@@ -1998,6 +1998,8 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
             : std::vector<zima::document::ConstructionReference>{};
         result.placement.references = placement_references;
     }
+    if(result.feature_kind==zima::document::FeatureKind::MechGear)
+        zima::document::orient_mech_gear_axis_reference(result);
     if(result.feature_kind==zima::document::FeatureKind::SheetForm) {
         result.placement.references=sheet_form_placement_->references();
         result.sheet_form.support={};

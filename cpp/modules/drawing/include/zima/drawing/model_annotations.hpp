@@ -44,6 +44,14 @@ inline bool circular_axis_annotation(const ModelAnnotation& item) {
   return item.kind==ModelAnnotationKind::Axis&&item.source.semantic_id=="gear:pitch-circle"&&
       item.model_dimension&&item.model_dimension->kind==kernel::ViewerDimensionKind::Diameter;
 }
+inline bool pitch_line_annotation(const ModelAnnotation& item) {
+  return item.kind==ModelAnnotationKind::Axis&&
+      (item.source.semantic_id=="gear:pitch-cylinder:first"||item.source.semantic_id=="gear:pitch-cylinder:second")&&
+      item.model_dimension&&item.model_dimension->kind==kernel::ViewerDimensionKind::Diameter;
+}
+// Exact finite generatrix of the pitch cylinder in an axial view. The camera
+// selects a signed radial branch; presentation padding never changes contacts.
+std::optional<std::array<kernel::Vec3,2>> pitch_line_endpoints(const DrawingView&,const ModelAnnotation&);
 // Displayed axis strokes in view model units, shared by rendering and picking.
 AxisAnnotationGeometry axis_annotation_geometry(const DrawingView &, const ModelAnnotation &);
 void refresh_model_annotations(DrawingView &,

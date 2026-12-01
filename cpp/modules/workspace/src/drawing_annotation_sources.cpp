@@ -397,9 +397,14 @@ drawing_annotation_sources(const Workspace *workspace,
         if(feature.feature_kind==document::FeatureKind::MechGear) {
           const auto pitch=std::ranges::find_if(packet.dimensions,[](const auto& d){return d.reference.semantic_key=="parameter:gear_reference_diameter";});
           if(pitch!=packet.dimensions.end()) {
-            // An analytic circle descriptor shares the existing native diameter
-            // frame, but has an independent Show/Erase identity and axis style.
+            // The analytic pitch-cylinder descriptor uses the diameter's center,
+            // plane and radius. Its line endpoints are the two axial cap centers,
+            // not a dimension layout. Body/occurrence transforms apply to both.
             auto circle=*pitch;circle.reference.semantic_key="gear:pitch-circle";
+            const auto width=[&](unsigned side){return feature.feature.sides[side].operation==document::FeatureSideOperation::None?0.:feature.feature.sides[side].length;};
+            const auto axis=kernel::dimension_unit(circle.plane_normal);
+            circle.line_first=kernel::dimension_sub(circle.witness_first,kernel::dimension_scale(axis,width(1)));
+            circle.line_second=kernel::dimension_add(circle.witness_first,kernel::dimension_scale(axis,width(0)));
             packet.dimensions.push_back(std::move(circle));
           }
         }

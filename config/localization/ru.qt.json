@@ -3795,5 +3795,6 @@
   "Cannot resolve the generated undercut boundary": "Не удалось определить границу образовавшегося подрезания",
   "Gear curve precision could not be reached": "Не удалось достичь точности кривой зуба",
   "Gear curve derivative bound is not finite": "Оценка производной кривой зуба не является конечной",
-  "Gear pitch circle": "Делительная окружность зубчатого колеса"
+  "Gear pitch circle": "Делительная окружность зубчатого колеса",
+  "Gear pitch line %1": "Делительная линия зубчатого колеса %1"
 }

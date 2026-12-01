@@ -58,6 +58,7 @@ MechGearDraft resolve_mech_gear_draft(document::HistoryContainer parent,const ke
     check(std::ranges::any_of(parent.feature.sides,[](const auto& side){
         return side.operation==document::FeatureSideOperation::Extrusion&&side.length>0;
     }),"Gear width must be positive on at least one side");
+    document::orient_mech_gear_axis_reference(parent);
     auto placement=parent.placement;
     check(document::resolve_placement(placement,refs),"Gear placement references are unavailable");
     parent.placement=placement;

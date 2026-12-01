@@ -3795,5 +3795,6 @@
   "Cannot resolve the generated undercut boundary": "Nelze určit hranici vzniklého podřezání",
   "Gear curve precision could not be reached": "Nepodařilo se dosáhnout přesnosti křivky ozubení",
   "Gear curve derivative bound is not finite": "Mez derivace křivky ozubení není konečná",
-  "Gear pitch circle": "Roztečná kružnice ozubeného kola"
+  "Gear pitch circle": "Roztečná kružnice ozubeného kola",
+  "Gear pitch line %1": "Roztečná čára ozubeného kola %1"
 }

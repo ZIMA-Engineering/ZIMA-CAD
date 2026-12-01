@@ -23,6 +23,7 @@ public:
         auto* form=new QFormLayout;
         teeth_=new QSpinBox(this);teeth_->setObjectName("gearMateTeeth");teeth_->setRange(2,1000);teeth_->setValue(40);
         shift_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Scalar,this);shift_->setObjectName("gearMateShift");shift_->setRange(-100,100);shift_->set_display_decimals(6);
+        shift_->setSingleStep(.05);
         distance_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);distance_->setObjectName("gearCenterDistance");distance_->setRange(.00001,1e9);distance_->set_display_decimals(6);
         distance_->setValue(first.module*(first.teeth+40)*.5);
         form->addRow(tr("Mating gear tooth count"),teeth_);form->addRow(tr("Mating gear profile shift"),shift_);form->addRow(tr("Center distance"),distance_);

@@ -3795,5 +3795,6 @@
   "Cannot resolve the generated undercut boundary": "Impossible de déterminer la limite de l’entaille de pied générée",
   "Gear curve precision could not be reached": "La précision de la courbe de denture n’a pas pu être atteinte",
   "Gear curve derivative bound is not finite": "La borne de dérivée de la courbe de denture n’est pas finie",
-  "Gear pitch circle": "Cercle primitif de la roue dentée"
+  "Gear pitch circle": "Cercle primitif de la roue dentée",
+  "Gear pitch line %1": "Ligne primitive de la roue dentée %1"
 }

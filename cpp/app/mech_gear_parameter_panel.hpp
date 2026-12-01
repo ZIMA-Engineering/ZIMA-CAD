@@ -18,19 +18,19 @@ public:
         :QWidget(parent),pending_(initial) {
         setObjectName("mechGearParameters");
         form_=new QFormLayout(this);form_->setContentsMargins(0,0,0,0);
-        number(QT_TR_NOOP("Module"),"gear_module",ui::InputQuantity::Length,1e-5,1e6);
+        number(QT_TR_NOOP("Module"),"gear_module",ui::InputQuantity::Length,1e-5,1e6,.1);
         auto* teeth=new QSpinBox(this);teeth->setObjectName("gear_teeth");teeth->setRange(2,1000);
         teeth->setValue(static_cast<int>(initial.mech_gear.teeth));add(QT_TR_NOOP("Tooth count"),teeth);
         teeth->setEnabled(!initial.value_locks.contains("gear_teeth"));
         connect(teeth,&QSpinBox::valueChanged,this,[this](int n){pending_.mech_gear.teeth=static_cast<unsigned>(n);notify();});
         number(QT_TR_NOOP("Pressure angle"),"gear_pressure_angle",ui::InputQuantity::Angle,0.001,89.999);
-        number(QT_TR_NOOP("Profile shift coefficient"),"gear_shift",ui::InputQuantity::Scalar,-100,100);
+        number(QT_TR_NOOP("Profile shift coefficient"),"gear_shift",ui::InputQuantity::Scalar,-100,100,.05);
         number(QT_TR_NOOP("Width in positive Z"),"side0_length",ui::InputQuantity::Length,0,1e6);
         number(QT_TR_NOOP("Width in negative Z"),"side1_length",ui::InputQuantity::Length,0,1e6);
-        number(QT_TR_NOOP("Rack cutting depth coefficient"),"gear_cutter_depth",ui::InputQuantity::Scalar,1e-5,100);
-        number(QT_TR_NOOP("Rack tip radius coefficient"),"gear_cutter_radius",ui::InputQuantity::Scalar,0,100);
-        number(QT_TR_NOOP("Tip shortening coefficient"),"gear_tip_shortening",ui::InputQuantity::Scalar,0,100);
-        number(QT_TR_NOOP("Reference tooth thickness reduction"),"gear_thickness_reduction",ui::InputQuantity::Length,0,1e6);
+        number(QT_TR_NOOP("Rack cutting depth coefficient"),"gear_cutter_depth",ui::InputQuantity::Scalar,1e-5,100,.05);
+        number(QT_TR_NOOP("Rack tip radius coefficient"),"gear_cutter_radius",ui::InputQuantity::Scalar,0,100,.05);
+        number(QT_TR_NOOP("Tip shortening coefficient"),"gear_tip_shortening",ui::InputQuantity::Scalar,0,100,.05);
+        number(QT_TR_NOOP("Reference tooth thickness reduction"),"gear_thickness_reduction",ui::InputQuantity::Length,0,1e6,.01);
         pair_=new QPushButton(tr("Calculate for mating gear…"),this);pair_->setObjectName("gearPairCalculation");
         pair_->setEnabled(!initial.value_locks.contains("gear_shift"));form_->addRow(pair_);
         connect(pair_,&QPushButton::clicked,this,[this]{
@@ -62,8 +62,9 @@ protected:
     }
 private:
     void add(const char* key,QWidget* widget){form_->addRow(tr(key),widget);labels_.emplace_back(widget,key);}
-    void number(const char* label,const char* key,ui::InputQuantity quantity,double minimum,double maximum) {
+    void number(const char* label,const char* key,ui::InputQuantity quantity,double minimum,double maximum,double step=1) {
         auto* control=new ui::UnitDoubleSpinBox(quantity,this);control->setObjectName(key);control->setRange(minimum,maximum);
+        control->setSingleStep(step);
         control->set_display_decimals(ui::numeric_decimal_places(this));
         const auto values=document::gear_parameter_values(pending_);
         const auto found=std::ranges::find(values,std::string(key),&document::GearParameterValue::key);

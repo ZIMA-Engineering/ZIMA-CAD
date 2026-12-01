@@ -3795,5 +3795,6 @@
   "Cannot resolve the generated undercut boundary": "Die erzeugte Unterschnittgrenze kann nicht bestimmt werden",
   "Gear curve precision could not be reached": "Die Genauigkeit der Zahnkurve konnte nicht erreicht werden",
   "Gear curve derivative bound is not finite": "Die Ableitungsschranke der Zahnkurve ist nicht endlich",
-  "Gear pitch circle": "Teilkreis des Zahnrads"
+  "Gear pitch circle": "Teilkreis des Zahnrads",
+  "Gear pitch line %1": "Teillinie des Zahnrads %1"
 }

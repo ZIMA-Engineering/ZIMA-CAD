@@ -86,6 +86,116 @@ void pitch_circle_matrix(){
     }
     check(kernel::body_calculation_count.load()==calls,"Pitch circle projection calculated a solid");
 }
+void pitch_cylinder_matrix(){
+    const auto calls=kernel::body_calculation_count.load();
+    const double q=std::sqrt(.5);
+    for(bool placed:{false,true})for(double scale:{.25,1.,3.})
+    for(auto widths:{std::array<double,2>{10,0},{0,10},{7,3}}){
+        const auto frame=kernel::annotation_frame({3,7,11},placed?kernel::Vec3{31,-23,17}:kernel::Vec3{});
+        const auto vector=[&](kernel::Vec3 p){return kernel::dimension_add(kernel::dimension_scale(frame.axes[0],p.x),
+            kernel::dimension_add(kernel::dimension_scale(frame.axes[1],p.y),kernel::dimension_scale(frame.axes[2],p.z)));};
+        const auto point=[&](kernel::Vec3 p){return kernel::dimension_add(frame.origin,vector(p));};
+        drawing::ModelAnnotationSource source;source.document_id="gear-part";source.instance_path="gear-occurrence";
+        kernel::ViewerDimension d;d.kind=kernel::ViewerDimensionKind::Diameter;d.reference={"gear","gear:pitch-circle",source.instance_path};
+        d.witness_first=frame.origin;d.witness_second=point({8,0,0});d.plane_normal=frame.axes[2];d.value=16.;
+        d.line_first=point({0,0,-widths[1]});d.line_second=point({0,0,widths[0]});source.dimensions={d};
+        drawing::DrawingView view;view.id="pitch-view";view.scale=scale;
+        for(const auto camera:std::array<drawing::ProjectionCamera,7>{{
+            {{1,0,0},{0,1,0},{0,0,1}},{{1,0,0},{0,0,1},{0,-1,0}},{{-1,0,0},{0,0,1},{0,1,0}},
+            {{0,1,0},{0,0,1},{1,0,0}},{{0,-1,0},{0,0,1},{-1,0,0}},
+            {{q,0,q},{-q,0,q},{0,-1,0}},{{1,0,0},{0,q,q},{0,-q,q}}}}){
+            view.camera={vector(camera.horizontal),vector(camera.vertical),vector(camera.depth)};
+            drawing::refresh_model_annotations(view,std::vector{source});
+            check(view.model_annotations.size()==3,"Pitch cylinder lost independent circle/line identities");
+            for(auto& a:view.model_annotations)a.visible=false;
+            const auto offered=drawing::show_erase_candidates(view.model_annotations,drawing::ShowEraseMode::Show,{drawing::ModelAnnotationKind::Axis});
+            const bool axial=camera.depth.z==0;
+            check(offered.size()==(axial?2:1),"Show/Erase offers wrong pitch geometry for the camera");
+            for(auto& a:view.model_annotations)a.visible=std::ranges::find(offered,a.source)!=offered.end();
+            const auto curves=drawing::projected_measurement_curves(view);
+            check(curves.size()==(axial?2:1),"Measurement includes a collapsed pitch circle or hidden generators");
+            if(!axial)continue;
+            std::vector<kernel::EdgeReference> refs;
+            for(const auto& a:view.model_annotations)if(drawing::pitch_line_annotation(a)){
+                const double sign=a.source.semantic_id=="gear:pitch-cylinder:first"?1.:-1.;
+                const auto local_radial=kernel::dimension_scale(kernel::dimension_cross({0,0,1},camera.depth),sign*8.);
+                const kernel::EdgeReference ref{a.source.owner_id,a.source.semantic_id,a.source.instance_path};refs.push_back(ref);
+                for(double parameter:{0.,.137,.5,.913,1.}){
+                    drawing::DimensionAttachment attachment;attachment.reference=ref;attachment.parameter=parameter;
+                    const auto actual=drawing::resolve_dimension_attachment(view,attachment);check(actual.has_value(),"Pitch-line attachment unresolved");
+                    const auto expected=point({local_radial.x,local_radial.y,-widths[1]+parameter*(widths[0]+widths[1])});
+                    near(actual->x,kernel::dimension_dot(expected,view.camera.horizontal));near(actual->y,kernel::dimension_dot(expected,view.camera.vertical));
+                    drawing::MeasurementPickRequest pick;pick.lines_only=true;
+                    const auto hits=drawing::measurement_candidates(view,*actual,.01,pick);
+                    check(std::ranges::any_of(hits,[&](const auto& h){return h.attachment.reference==ref;}),"Pitch line is not pickable");
+                }
+                const auto geometry=drawing::axis_annotation_geometry(view,a);check(geometry.curves.size()==1,"Pitch generator became a center cross");
+                const auto& line=geometry.curves.front();near(std::hypot(line.back().x-line.front().x,line.back().y-line.front().y),widths[0]+widths[1]+4/scale);
+            }
+            auto dimension=drawing::make_drawing_dimension(view.id);
+            dimension.attachments={{drawing::DimensionAttachmentKind::Line,refs[0],{},.5},{drawing::DimensionAttachmentKind::Line,refs[1],{},.5}};
+            auto evaluation=drawing::evaluate_drawing_dimension(view,dimension);
+            check(evaluation.state==drawing::MeasurementState::Resolved&&evaluation.presentations.size()==1,"Dimension between pitch lines failed");near(evaluation.presentations.front().value,16.);
+            const auto saved=drawing::deserialize_model_annotations(drawing::serialize_model_annotations(view.model_annotations));
+            check(saved==view.model_annotations,"Pitch-cylinder descriptor did not persist");view.model_annotations=saved;
+            source.dimensions.front().value=20;source.dimensions.front().line_second=point({0,0,widths[0]+2});
+            drawing::refresh_model_annotations(view,std::vector{source});evaluation=drawing::evaluate_drawing_dimension(view,dimension);
+            check(evaluation.state==drawing::MeasurementState::Resolved,"Pitch-line dimension lost source association");near(evaluation.presentations.front().value,20.);
+            drawing::DimensionAttachment end;end.reference=refs.front();end.parameter=1;
+            const auto contact=drawing::resolve_dimension_attachment(view,end);check(contact.has_value(),"Edited pitch endpoint unresolved");
+            const auto expected=point(kernel::dimension_add(kernel::dimension_scale(kernel::dimension_cross({0,0,1},camera.depth),10),{0,0,widths[0]+2}));
+            near(contact->x,kernel::dimension_dot(expected,view.camera.horizontal));near(contact->y,kernel::dimension_dot(expected,view.camera.vertical));
+            drawing::ShowEraseSession session(view);
+            view.model_annotations=session.preview(drawing::ShowEraseMode::Erase,drawing::ShowEraseSelection::RemoveSelected,{drawing::ModelAnnotationKind::Axis},{offered.front()});
+            const auto& erased=*std::ranges::find(view.model_annotations,offered.front(),&drawing::ModelAnnotation::source);
+            check(!erased.visible&&drawing::measurement_reference_geometry(view,{erased.source.owner_id,erased.source.semantic_id,erased.source.instance_path}).empty(),"Erased pitch line remains selectable");
+            // Ordinary axes retain their exact support for existing dimensions
+            // when only their presentation is hidden through Show/Erase.
+            evaluation=drawing::evaluate_drawing_dimension(view,dimension);
+            check(evaluation.state==drawing::MeasurementState::Resolved,"Hiding the pitch axis broke its existing dimension");near(evaluation.presentations.front().value,20.);
+            source.dimensions={d};
+        }
+        // A camera-only reprojection consumes the exact descriptor, without a
+        // source reload or a stale model_axis from the previous view direction.
+        // Keep the user's choice while the corresponding geometry is edge-on.
+        for(auto& a:view.model_annotations)if(drawing::pitch_line_annotation(a))a.visible=true;
+        view.camera={vector({1,0,0}),vector({0,0,1}),vector({0,-1,0})};
+        for(auto& a:view.model_annotations)a=drawing::project_model_annotation(view,std::move(a));
+        check(drawing::projected_measurement_curves(view).size()==2,"Camera change did not restore pitch generators");
+        drawing::refresh_model_annotations(view,{});
+        check(std::ranges::all_of(view.model_annotations,[](const auto& a){return a.unresolved;}),"Lost gear source did not retain unresolved pitch identities");
+    }
+    check(kernel::body_calculation_count.load()==calls,"Pitch-cylinder Drawing calculated a solid");
+    std::cout<<"PASS pitch cylinder cameras, placements, widths, scales, exact picking, dimensions, source edits, erase and descriptor persistence.\n";
+}
+void gear_axis_matrix(){
+    const auto calls=kernel::body_calculation_count.load();
+    for(auto axis:std::array<kernel::Vec3,4>{{{1,0,0},{0,1,0},{0,0,1},{.6,0,.8}}})for(bool flip:{false,true})for(double angle:{0.,17.,-43.}){
+        auto surface=std::make_shared<kernel::SurfaceGeometry>();surface->kind=kernel::SurfaceGeometry::Kind::Cylinder;
+        surface->axis=axis;surface->origin={11,-7,19};surface->radius=10;
+        surface->radial=kernel::dimension_unit(kernel::dimension_cross(axis,axis.y==1?kernel::Vec3{1,0,0}:kernel::Vec3{0,1,0}));
+        kernel::ViewerReferenceGeometry refs;refs.triangle_references={{"shaft","face",{},surface}};
+        auto gear=workspace::create_mech_gear();gear.mech_gear.teeth=8;
+        document::ConstructionReference ref;ref.owner_id="shaft";ref.semantic_key="face";ref.use_axis=true;
+        ref.supports_offset=false;ref.orientation_drives_rotation=true;ref.orientation_role="front";ref.flip=flip;
+        gear.placement.references={ref};gear.placement.rotation_offset_z=angle;
+        const auto draft=workspace::resolve_mech_gear_draft(gear,refs);
+        const auto& p=draft.parent.placement;const auto frame=kernel::annotation_frame({p.x,p.y,p.z},{p.rotation_x,p.rotation_y,p.rotation_z});
+        near(kernel::dimension_dot(frame.axes[2],axis),flip?-1.:1.);
+        const auto radial=kernel::dimension_cross(kernel::dimension_sub(frame.origin,surface->origin),axis);
+        near(kernel::dimension_dot(radial,radial),0);
+        check(p.references.front().orientation_role=="top"&&p.references.front().flip==flip,"Gear Axis lost its native Z role or selected side");
+        check(document::point_constraint_remaining_dof(p.references,refs)==1,"Gear Axis incorrectly fixes axial translation");
+        check(document::orientation_constraint_remaining_dof(p.references,refs,true)==1,"Gear Axis incorrectly fixes angular phase");
+        const auto again=workspace::resolve_mech_gear_draft(draft.parent,refs,draft.blank,draft.cut,draft.pattern);
+        near(again.parent.placement.rotation_x,p.rotation_x);near(again.parent.placement.rotation_y,p.rotation_y);near(again.parent.placement.rotation_z,p.rotation_z);
+        auto no_orientation=gear;no_orientation.placement.references.front().orientation_drives_rotation=false;
+        const auto untouched=no_orientation.placement.references;document::orient_mech_gear_axis_reference(no_orientation);
+        check(no_orientation.placement.references==untouched,"Gear changed a position-only Axis into an orientation constraint");
+    }
+    check(kernel::body_calculation_count.load()==calls,"Gear Axis draft calculated material");
+    std::cout<<"PASS gear cylindrical Axis aligns local Z, signed sides and phase corrections with two remaining DOF.\n";
+}
 void section_matrix(){
     const auto calls=kernel::body_calculation_count.load();
     for(unsigned teeth:{14u,15u}){
@@ -305,7 +415,13 @@ void compound_case(){
         for(const auto& source:sources){
             for(const auto& edge:source.construction)
                 check(edge.reference.semantic_key!=document::gear_pitch_centerline_key,"3D pitch circle duplicates Drawing axis");
-            for(const auto& d:source.dimensions)if(d.reference.semantic_key=="gear:pitch-circle")++pitch_count;
+            for(const auto& d:source.dimensions)if(d.reference.semantic_key=="gear:pitch-circle"){
+                ++pitch_count;
+                const auto* parent=state.session.document().find_container(gear.id);
+                const auto width=[&](unsigned side){return parent->feature.sides[side].operation==document::FeatureSideOperation::None?0.:parent->feature.sides[side].length;};
+                near(kernel::dimension_dot(kernel::dimension_sub(d.witness_first,d.line_first),d.plane_normal),width(1));
+                near(kernel::dimension_dot(kernel::dimension_sub(d.line_second,d.witness_first),d.plane_normal),width(0));
+            }
         }
         check(pitch_count==1,"Drawing pitch circle missing or duplicated");
         unsigned count=0;
@@ -447,7 +563,7 @@ void compound_case(){
 }
 }
 int main(int argc,char** argv){try{
-    std::cout<<std::setprecision(12);section_matrix();pitch_circle_matrix();
+    std::cout<<std::setprecision(12);section_matrix();pitch_circle_matrix();pitch_cylinder_matrix();gear_axis_matrix();
     if(argc>1&&std::string(argv[1])=="--compound"){compound_case();return 0;}
     for(auto widths:{std::array<double,2>{10,0},{0,10},{7,3}}){
         solid_case(8,0,widths[0],widths[1],1901.40020664);

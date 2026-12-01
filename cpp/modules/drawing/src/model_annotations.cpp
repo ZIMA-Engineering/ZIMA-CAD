@@ -23,6 +23,17 @@ kernel::Vec3 subtract(kernel::Vec3 a, kernel::Vec3 b) {
 kernel::Vec3 cross(kernel::Vec3 a, kernel::Vec3 b) {
   return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
+bool pitch_cylinder_span(const kernel::ViewerDimension& d) {
+  const auto span=subtract(d.line_second,d.line_first);
+  const double size=std::sqrt(dot(span,span));
+  if(size<=1e-9)return false;
+  const auto normal=kernel::dimension_unit(d.plane_normal);
+  return dot(normal,normal)>.5&&std::abs(dot(span,normal))>=size*(1-1e-10);
+}
+bool axial_pitch_view(const DrawingView& view,const kernel::ViewerDimension& d) {
+  return pitch_cylinder_span(d)&&std::abs(dot(kernel::dimension_unit(d.plane_normal),
+      kernel::dimension_unit(view.camera.depth)))<=1e-8;
+}
 void validate(const std::vector<ModelAnnotation> &items) {
   std::set<ModelAnnotationReference> seen;
   for (const auto &item : items) {
@@ -63,6 +74,14 @@ void validate(const std::vector<ModelAnnotation> &items) {
   }
 }
 } // namespace
+std::optional<std::array<kernel::Vec3,2>> pitch_line_endpoints(const DrawingView& view,const ModelAnnotation& item) {
+    if(!pitch_line_annotation(item))return std::nullopt;
+    const auto& d=*item.model_dimension;
+    if(!axial_pitch_view(view,d)||!std::isfinite(d.value)||d.value<=0)return std::nullopt;
+    const double sign=item.source.semantic_id=="gear:pitch-cylinder:first"?1.:-1.;
+    const auto radial=kernel::dimension_scale(kernel::dimension_unit(cross(d.plane_normal,view.camera.depth)),sign*d.value/2);
+    return std::array{kernel::dimension_add(d.line_first,radial),kernel::dimension_add(d.line_second,radial)};
+}
 AxisAnnotationGeometry axis_annotation_geometry(const DrawingView &view, const ModelAnnotation &item) {
     AxisAnnotationGeometry out;
     if (view.scale <= 0)
@@ -72,6 +91,7 @@ AxisAnnotationGeometry axis_annotation_geometry(const DrawingView &view, const M
     };
     if(circular_axis_annotation(item)) {
         const auto& d=*item.model_dimension;
+        if(axial_pitch_view(view,d))return out;
         const auto center=d.witness_first;
         const auto u=kernel::dimension_unit(subtract(d.witness_second,center));
         const auto v=kernel::dimension_unit(cross(d.plane_normal,u));
@@ -89,7 +109,10 @@ AxisAnnotationGeometry axis_annotation_geometry(const DrawingView &view, const M
         curve.push_back(curve.front());return out;
     }
     Point2 a, b;
-    if (item.model_axis) {
+    if(pitch_line_annotation(item)) {
+        const auto ends=pitch_line_endpoints(view,item);if(!ends)return out;
+        a=project((*ends)[0]);b=project((*ends)[1]);
+    } else if (item.model_axis) {
         a=project((*item.model_axis)[0]);b=project((*item.model_axis)[1]);
     } else if (!item.curves.empty() && item.curves.front().size()>=2) {
         a=item.curves.front().front();b=item.curves.front().back();
@@ -191,6 +214,12 @@ kernel::ViewerDimension drawing_model_dimension(const DrawingView& view,const Mo
 }
 ModelAnnotation project_model_annotation(const DrawingView& view,ModelAnnotation item) {
   if(origin_annotation(item.source)){item.visible=false;item.curves.clear();return item;}
+    if(pitch_line_annotation(item)) {
+        item.model_axis=pitch_line_endpoints(view,item);
+        const auto geometry=axis_annotation_geometry(view,item);
+        item.curves=geometry.curves;item.text_anchor=geometry.center;item.text.clear();
+        item.value=item.model_dimension->value;return item;
+    }
     if(circular_axis_annotation(item)) {
         auto circle=axis_annotation_geometry(view,item);
         item.curves=std::move(circle.curves);item.text_anchor=circle.center;item.text.clear();
@@ -352,6 +381,10 @@ void refresh_model_annotations(DrawingView &view,
       item.source = identity(d.reference);
       if(d.reference.semantic_key=="gear:pitch-circle") {
         item.kind=ModelAnnotationKind::Axis;item.model_dimension=d;
+        if(pitch_cylinder_span(d))for(const auto* semantic:{"gear:pitch-cylinder:first","gear:pitch-cylinder:second"}) {
+          auto line=item;line.source.semantic_id=semantic;
+          add(project_model_annotation(view,std::move(line)));
+        }
         item=project_model_annotation(view,std::move(item));add(std::move(item));continue;
       }
       item.kind = ModelAnnotationKind::Dimension;
@@ -532,6 +565,7 @@ std::vector<ModelAnnotationReference> show_erase_candidates(
   for (const auto &item : items)
     if (!item.unresolved &&
         !origin_annotation(item.source) &&
+        (!(circular_axis_annotation(item)||pitch_line_annotation(item))||!item.curves.empty()) &&
         kinds.contains(item.kind) &&
         item.visible == (mode == ShowEraseMode::Erase))
       result.push_back(item.source);

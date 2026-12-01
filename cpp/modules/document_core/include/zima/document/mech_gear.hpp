@@ -18,6 +18,9 @@ struct GearParameterValue {
 };
 [[nodiscard]] std::vector<GearParameterValue> gear_parameter_values(const HistoryContainer&);
 void assign_gear_parameter(HistoryContainer&,const std::string& key,double value);
+// Gear-local reference entry: the first cylindrical Axis aligns local Z (TOP).
+// Consume the shared placement equations without changing other containers.
+void orient_mech_gear_axis_reference(HistoryContainer&);
 
 // Derived local-XY datum, carried by the gear rather than a history object.
 inline constexpr std::string_view gear_pitch_centerline_key="centerline:from:gear:pitch-circle";

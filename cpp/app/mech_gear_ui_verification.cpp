@@ -3,9 +3,14 @@
 #include "primitive_properties_dialog.hpp"
 #include "mech_gear_parameter_panel.hpp"
 #include "drawing_window.hpp"
+#include "show_erase_dialog.hpp"
+#include "application_settings.hpp"
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/document/placement_orientation.hpp>
 #include <zima/document/mech_gear.hpp>
+#include <zima/workspace/drawing_projection.hpp>
+#include <zima/workspace/profile_operations.hpp>
+#include <zima/drawing/measurement_dimension.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include <QApplication>
 #include <QAction>
@@ -18,6 +23,13 @@
 #include <QLineEdit>
 #include <QKeyEvent>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QTemporaryDir>
+#include <QSettings>
+#include <QDir>
+#include <QScopeGuard>
+#include <QEventLoop>
+#include <QTimer>
 #include <iostream>
 
 namespace zima::app {
@@ -50,6 +62,21 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
         create->trigger();flush();check(editor()&&editor()->mech_gear_panel(),"Gear creation dialog missing");
         std::cerr<<"Gear GUI: first dialog\n";
         check(editor()->windowType()==Qt::SubWindow,"Gear properties are not an internal window");
+        for(const auto& [key,step]:std::vector<std::pair<const char*,double>>{
+                {"gear_module",.1},{"gear_shift",.05},{"gear_pressure_angle",1},
+                {"side0_length",1},{"side1_length",1},{"gear_cutter_depth",.05},
+                {"gear_cutter_radius",.05},{"gear_tip_shortening",.05},{"gear_thickness_reduction",.01}}){
+            auto* field=editor()->findChild<QDoubleSpinBox*>(key);check(field,"Gear numeric field missing");
+            const auto before=field->value();
+            QKeyEvent up(QEvent::KeyPress,Qt::Key_Up,Qt::NoModifier);QApplication::sendEvent(field,&up);flush();
+            check(std::abs(field->value()-before-step)<1e-10,"Gear numeric increment has the wrong magnitude");
+            QKeyEvent down(QEvent::KeyPress,Qt::Key_Down,Qt::NoModifier);QApplication::sendEvent(field,&down);flush();
+            check(std::abs(field->value()-before)<1e-10,"Gear numeric decrement did not restore its value");
+        }
+        auto* fine=editor()->findChild<QDoubleSpinBox*>("gear_shift");
+        fine->findChild<QLineEdit*>()->setText(fine->locale().toString(.123456,'f',6));
+        QKeyEvent tab(QEvent::KeyPress,Qt::Key_Tab,Qt::NoModifier);QApplication::sendEvent(fine,&tab);fine->interpretText();flush();
+        check(std::abs(editor()->pending_value().mech_gear.shift-.123456)<1e-12,"Gear step size quantized typed input");
         editor()->reject();flush();check(state()==baseline&&kernel::body_calculation_count.load()==calls,"Gear create/Cancel changed the document");
         create->trigger();flush();auto* dialog=editor();check(dialog,"Gear could not restart");
         std::cerr<<"Gear GUI: second dialog\n";
@@ -57,6 +84,7 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
         dialog->findChild<QSpinBox*>("gear_teeth")->setValue(14);flush();
         dialog->findChild<QPushButton*>("gearPairCalculation")->click();flush();
         auto* pair=window.findChild<QDialog*>("gearPairDialog");check(pair&&pair->windowType()==Qt::SubWindow,"Gear pair calculator missing");
+        check(pair->findChild<QDoubleSpinBox*>("gearMateShift")->singleStep()==.05,"Mating-gear shift step differs from Properties");
         pair->findChild<QDoubleSpinBox*>("gearCenterDistance")->setValue(55.3);flush();
         pair->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
         check(dialog->pending_value().mech_gear.shift==0&&state()==baseline,"Gear pair Cancel changed the draft or document");
@@ -258,6 +286,119 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
         drawing_window->export_dxf(directory/"mech-gear-dimensions.dxf");
         check(std::filesystem::file_size(directory/"mech-gear-dimensions.pdf")>1000&&std::filesystem::file_size(directory/"mech-gear-dimensions.dxf")>1000,"Gear vector output is empty");
         std::cout<<"Gear Drawing Show/Erase, Undo/Redo, native persistence and PDF/DXF output passed.\n"<<std::flush;
+        // A separate native fixture supplies a real axial section; the open
+        // user's/earlier test Part is never changed to add its section definition.
+        auto section_part=persisted;section_part.document_id=document::PartDocument::create_default().document_id;
+        auto section=document::create_section();static_cast<void>(section.sketch.add_segment(-50,0,50,0));section_part.sections.push_back(section);
+        const auto section_file=directory/"gear-section-source.prtz";section_part.save(section_file,bodies);
+        auto axial_sheet=drawing::DrawingDocument::create_default();axial_sheet.source_document_id=section_part.document_id;axial_sheet.source_path=section_file;
+        auto side=drawing::DrawingDocument::create_view(section_part.document_id,section_file,bodies.back().mesh,drawing::ViewOrientation::Front);
+        side.x=105;side.y=190;side.scale=3;side.use_sheet_scale=false;
+        auto cut=drawing::DrawingDocument::create_view(section_part.document_id,section_file,bodies.back().mesh,drawing::ViewOrientation::Front);
+        cut.section_id=section.id;cut.x=105;cut.y=100;cut.scale=3;cut.use_sheet_scale=false;
+        const auto axial_file=directory/"gear-pitch-lines.drwz";
+        workspace::DrawingProjection projection(nullptr,axial_file);projection.project(side,{});projection.project(cut,{});
+        check(cut.section_snapshot&&std::ranges::any_of(cut.projected_edges,[](const auto& edge){return edge.hatch;}),"Gear axial fixture has no real Section hatch");
+        axial_sheet.sheets.front().views={side,cut};axial_sheet.save(axial_file);
+        check(window.open_document_path(QString::fromStdWString(axial_file.wstring())),"Gear axial Drawing could not open");flush();
+        drawing_window=dynamic_cast<DrawingWindow*>(window.findChild<QWidget*>("drawingWorkspace"));check(drawing_window,"Axial Drawing workspace missing");
+        const auto axial_calls=kernel::body_calculation_count.load();
+        for(const auto& view_id:{side.id,cut.id}){
+            drawing_window->select_view(view_id);flush();window.findChild<QAction*>("drawingShowEraseAction")->trigger();flush();
+            annotations=window.findChild<QDialog*>("drawingShowEraseDialog");check(annotations,"Axial Show/Erase missing");
+            items=annotations->findChild<QTreeWidget*>("showEraseItems");selected=0;
+            for(int i=0;i<items->topLevelItemCount();++i){auto* item=items->topLevelItem(i);
+                check(item->toolTip(0)!=QString::fromStdString(parent_id+" / gear:pitch-circle"),"Axial Show/Erase offers a collapsed pitch circle");
+                if(item->toolTip(0).startsWith(QString::fromStdString(parent_id+" / gear:pitch-cylinder:"))){item->setCheckState(0,Qt::Checked);++selected;}}
+            check(selected==2,"Axial Show/Erase does not offer both pitch lines");
+            annotations->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            const auto line_count=[&]{return std::ranges::count_if(drawing_window->document_for_test().find_view(view_id)->model_annotations,[](const auto& a){return a.visible&&drawing::pitch_line_annotation(a);});};
+            check(line_count()==2,"Pitch lines did not commit");window.findChild<QAction*>("undoAction")->trigger();flush();check(line_count()==0,"Pitch lines Undo failed");
+            window.findChild<QAction*>("redoAction")->trigger();flush();check(line_count()==2,"Pitch lines Redo failed");
+            const auto& current=*drawing_window->document_for_test().find_view(view_id);
+            std::vector<kernel::EdgeReference> refs;
+            for(const auto& a:current.model_annotations)if(a.visible&&drawing::pitch_line_annotation(a))refs.push_back({a.source.owner_id,a.source.semantic_id,a.source.instance_path});
+            auto dimension=drawing::make_drawing_dimension(view_id);dimension.attachments={{drawing::DimensionAttachmentKind::Line,refs[0],{},.5},{drawing::DimensionAttachmentKind::Line,refs[1],{},.5}};
+            const auto evaluated=drawing::evaluate_drawing_dimension(current,dimension);
+            check(evaluated.state==drawing::MeasurementState::Resolved&&evaluated.presentations.size()==1&&std::abs(evaluated.presentations.front().value-40)<1e-8,"Axial pitch-line measurement is incorrect");
+            auto attachments=commands::Json::array();for(const auto& ref:refs)attachments.push_back({{"kind","line"},{"reference",{{"owner",ref.owner_id},{"key",ref.semantic_key},{"instance_path",ref.instance_path}}},{"parameter",.5}});
+            const auto created_dimension=window.execute_console_command(QString::fromStdString(commands::Json{{"command","drawing.dimension.create"},{"arguments",{{"view",view_id},{"kind","linear"},{"attachments",attachments}}}}.dump()));
+            check(created_dimension.ok,"Associative pitch-line Drawing dimension could not be committed");flush();
+        }
+        check(kernel::body_calculation_count.load()==axial_calls,"Pitch-line Show/Erase invoked the solid kernel");
+        window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+        const auto restored=drawing::DrawingDocument::load(axial_file);
+        for(const auto& view_id:{side.id,cut.id})check(restored.find_view(view_id)->model_annotations==drawing_window->document_for_test().find_view(view_id)->model_annotations,"Axial annotations lost native persistence");
+        check(restored.sheets.front().dimensions.size()==2,"Pitch-line dimensions did not persist");
+        for(const auto& dimension:restored.sheets.front().dimensions)check(drawing::evaluate_drawing_dimension(*restored.find_view(dimension.view_id),dimension).state==drawing::MeasurementState::Resolved,"Reopened pitch-line dimension lost its association");
+        drawing_window->fit_sheet();flush();window.grab().save(QString::fromStdWString((directory/"gear-pitch-lines.png").wstring()));
+        drawing_window->export_pdf(directory/"gear-pitch-lines.pdf");drawing_window->export_dxf(directory/"gear-pitch-lines.dxf");
+        std::cout<<"Gear side/Section pitch lines, measurement, Show/Erase Undo/Redo, native persistence and vector output passed.\n"<<std::flush;
+        {
+            const auto original=ApplicationSettings::load(QString::fromStdWString(directory.wstring()));
+            const auto restore=qScopeGuard([&]{apply_application_translations(application,original);});
+            for(const auto* language:{"cs","en","de","fr","ru"}){
+                QTemporaryDir temporary;QSettings ini(temporary.filePath("config.ini"),QSettings::IniFormat);
+                ini.setValue("Application/Language",language);ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));ini.sync();
+                const auto settings=ApplicationSettings::load(temporary.path());apply_application_translations(application,settings);
+                ShowEraseDialog translated(side,{},[](const auto&){},&window);translated.show();flush();
+                auto* rows=translated.findChild<QTreeWidget*>("showEraseItems");unsigned found=0;
+                for(int i=0;i<rows->topLevelItemCount();++i){auto* row=rows->topLevelItem(i);
+                    if(row->toolTip(0).contains("gear:pitch-cylinder:")){
+                        const int number=row->toolTip(0).endsWith("first")?1:2;
+                        check(row->text(0)==settings.qt_translations.value("Gear pitch line %1").arg(number),"Pitch-line label is not localized");++found;}}
+                check(found==2,"Localized Show/Erase omits a pitch line");translated.reject();flush();
+            }
+        }
+        {
+            workspace::Workspace live;kernel::OcctKernel engine;
+            auto shaft_part=document::PartDocument::create_default();const auto shaft_body=shaft_part.body_history.create_body("Axis fixture");
+            const auto shaft_id=shaft_part.document_id;live.add_part(shaft_part);live.activate(shaft_id);
+            auto sketch=sketcher::Sketch::create_default();sketch.plane_auto=false;static_cast<void>(sketch.add_circle(0,0,3));
+            auto shaft=document::PartDocument::create_feature_container(sketch.id);shaft.feature.sides[0].length=25;
+            workspace::commit_profile(live,engine,shaft_id,shaft,workspace::ProfileEditMode::Create,sketch);
+            const auto* native=live.open_part(shaft_id);const auto shaft_file=directory/"gear-axis-shaft.prtz";
+            native->session.document().save(shaft_file,native->session.calculated_boundaries());
+            check(window.open_document_path(QString::fromStdWString(shaft_file.wstring())),"Gear Axis fixture could not open");flush();
+            check(window.execute_console_command(QString::fromStdString(commands::Json{{"command","body.activate"},{"arguments",{{"body",shaft_body}}}}.dump())).ok,"Gear Axis Body activation failed");flush();
+            window.findChild<QAction*>("applicationModeAction9")->trigger();flush();window.findChild<QAction*>("mechGearAction")->trigger();flush();
+            dialog=editor();check(dialog,"Gear Axis Properties missing");dialog->findChild<QSpinBox*>("gear_teeth")->setValue(8);flush();
+            view=dynamic_cast<viewer::MeshView*>(window.findChild<QWidget*>("modelWorkspace"));view->set_view_direction({-1,-1,-2});view->fit_all();flush();
+            // Mouse coordinates must come from the settled camera, as in the
+            // existing cylinder-picking Groove fixture.
+            {QEventLoop loop;QTimer::singleShot(950,&loop,&QEventLoop::quit);loop.exec();}flush();
+            const auto axis_calls=kernel::body_calculation_count.load();std::optional<QPointF> hit;
+            const auto& references=native->session.calculated_boundaries().back().body_outputs.at(shaft_body)->mesh.original_references;
+            for(int y=20;y<view->height()-20&&!hit;y+=5)for(int x=20;x<view->width()-20&&!hit;x+=5){
+                const auto candidates=view->selection_candidates_at({double(x),double(y)});
+                if(candidates.empty()||candidates.front().kind!=viewer::CandidateKind::Face)continue;
+                const auto& candidate=candidates.front();
+                const auto face=std::ranges::find_if(references.triangle_references,[&](const auto& f){return f.owner_id==candidate.owner_id&&f.semantic_key==candidate.semantic_key;});
+                if(face!=references.triangle_references.end()&&face->surface&&face->surface->kind==kernel::SurfaceGeometry::Kind::Cylinder)hit=QPointF(x,y);
+            }
+            check(hit.has_value(),"Gear cylindrical placement face is not mouse selectable");click(view,*hit);
+            auto* type=dialog->findChild<QComboBox*>("placementReferenceType0");check(type&&type->findData(1)>=0,"Gear cylindrical reference has no Axis mode");type->setCurrentIndex(type->findData(1));flush();
+            const auto pending=dialog->pending_value();check(pending.placement.references.front().use_axis&&pending.placement.references.front().orientation_role=="top","Gear cylinder Axis did not select local Z");
+            const auto axis_frame=kernel::annotation_frame({},{pending.placement.rotation_x,pending.placement.rotation_y,pending.placement.rotation_z});
+            // Either directed branch is coaxial; the shared orientation control
+            // retains the branch chosen from the face instead of forcing +Z.
+            check(std::abs(std::abs(axis_frame.axes[2].z)-1)<1e-8&&std::hypot(pending.placement.x,pending.placement.y)<1e-8,"Gear preview is not coaxial with its cylindrical source");
+            check(kernel::body_calculation_count.load()==axis_calls,"Gear Axis input calculated material");
+            const auto gear_id=dialog->container_id();dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Gear Axis OK failed");
+            window.findChild<QAction*>("saveDocumentAction")->trigger();flush();auto axis_saved=document::PartDocument::load(shaft_file);
+            check(axis_saved.find_container(gear_id)&&axis_saved.find_container(gear_id)->placement.references.front().orientation_role=="top"&&axis_saved.reference_errors.empty(),"Gear Axis did not persist a valid orientation");
+            const auto saved_frame=kernel::annotation_frame({},{axis_saved.find_container(gear_id)->placement.rotation_x,axis_saved.find_container(gear_id)->placement.rotation_y,axis_saved.find_container(gear_id)->placement.rotation_z});
+            check(std::abs(saved_frame.axes[2].z-axis_frame.axes[2].z)<1e-8,"Gear Axis OK changed the selected direction");
+            window.findChild<QAction*>("undoAction")->trigger();flush();window.findChild<QAction*>("redoAction")->trigger();flush();
+            window.findChild<QAction*>("regeneratePartAction")->trigger();flush();window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            axis_saved=document::PartDocument::load(shaft_file);check(axis_saved.reference_errors.empty()&&axis_saved.find_container(gear_id)->placement.references.front().orientation_role=="top","Gear Axis changed after Undo/Redo or regeneration");
+            tree=window.findChild<QTreeWidget*>("documentTree");QTreeWidgetItem* gear_row=nullptr;
+            for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==gear_id&&(*it)->data(0,Qt::UserRole+3)=="part-container"){gear_row=*it;break;}
+            check(gear_row,"Gear Axis tree row missing");window.show_tree_item_properties(gear_row);flush();dialog=editor();check(dialog,"Gear Axis edit did not reopen");
+            check(dialog->pending_value().placement.references.front().orientation_role=="top","Reopened gear Axis changed orientation");dialog->reject();flush();
+            window.grab().save(QString::fromStdWString((directory/"gear-cylinder-axis.png").wstring()));
+            std::cout<<"Gear cylinder View pick, Axis selector, coaxial preview, OK, save, Undo/Redo, regeneration and edit/Cancel passed.\n"<<std::flush;
+        }
         std::cout<<"PASS gear GUI create/Cancel, whole-Origin placement, numeric correction, live readonly dimensions, middle confirmation, grouped Tree, unchanged OK, inspection, repeated widths, Undo/Redo and native persistence.\n";
         return 0;
     }catch(const std::exception& error){window.grab().save(QString::fromStdWString((directory/"mech-gear-failure.png").wstring()));std::cerr<<error.what()<<'\n';return 1;}

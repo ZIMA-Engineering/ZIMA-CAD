@@ -3795,5 +3795,6 @@
   "Cannot resolve the generated undercut boundary": "Cannot resolve the generated undercut boundary",
   "Gear curve precision could not be reached": "Gear curve precision could not be reached",
   "Gear curve derivative bound is not finite": "Gear curve derivative bound is not finite",
-  "Gear pitch circle": "Gear pitch circle"
+  "Gear pitch circle": "Gear pitch circle",
+  "Gear pitch line %1": "Gear pitch line %1"
 }

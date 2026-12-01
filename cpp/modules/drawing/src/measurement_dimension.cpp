@@ -828,15 +828,16 @@ std::vector<ProjectedMeasurementCurve> projected_measurement_curves(const Drawin
             for(std::size_t i=0;i<c.points.size();++i)c.parameters.push_back(double(i)/(c.points.size()-1));
             result.push_back(std::move(c));continue;
         }
-        if (origin_annotation(item.source) || item.kind != ModelAnnotationKind::Axis || !item.model_axis || item.unresolved)
+        const auto axis=pitch_line_annotation(item)?pitch_line_endpoints(view,item):item.model_axis;
+        if (origin_annotation(item.source) || item.kind != ModelAnnotationKind::Axis || !axis || item.unresolved)
             continue;
         ProjectedMeasurementCurve c;
         c.source = {item.source.owner_id, item.source.semantic_id, item.source.instance_path};
         if (!c.source.valid() || find_curve(result, c.source))
             continue;
         c.axis = true;
-        c.points = {project((*item.model_axis)[0], view.camera),
-                    project((*item.model_axis)[1], view.camera)};
+        c.points = {project((*axis)[0], view.camera),
+                    project((*axis)[1], view.camera)};
         c.parameters = {0, 1};
         c.center = mul(add(c.points.front(), c.points.back()), .5);
         const auto displayed=axis_annotation_geometry(view,item);
@@ -871,7 +872,7 @@ std::vector<std::vector<Point2>> reference_geometry(
             result.push_back(edge.points);
     }
     for (const auto &entry : annotations) {const auto& item=value(entry);
-        if (!origin_annotation(item.source) && item.kind == ModelAnnotationKind::Axis && (item.model_axis||circular_axis_annotation(item)) && item.visible && !item.unresolved &&
+        if (!origin_annotation(item.source) && item.kind == ModelAnnotationKind::Axis && (item.model_axis||circular_axis_annotation(item)||pitch_line_annotation(item)) && item.visible && !item.unresolved &&
             kernel::EdgeReference{item.source.owner_id, item.source.semantic_id, item.source.instance_path} == ref)
             for (auto &curve : axis_annotation_geometry(view, item).curves)
                 result.push_back(std::move(curve));
