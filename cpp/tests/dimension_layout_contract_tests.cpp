@@ -515,6 +515,17 @@ void verify_axial_diameter() {
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     try {
+        for(bool paper:{false,true})for(auto kind:{kernel::ViewerDimensionKind::Linear,kernel::ViewerDimensionKind::Angular,kernel::ViewerDimensionKind::Radius}) {
+            kernel::ViewerDimension dimension;dimension.kind=kind;
+            kernel::DimensionLayout exact;exact.line_offset=-18.09999999999999;
+            exact.text_along=.123456789;exact.text_outward=9.87654321;exact.radius_rotation_degrees=12.3456789;
+            app::DimensionPlacementFields fields(dimension,exact,nullptr,paper);
+            require(fields.value()==exact,"Unchanged placement fields rounded the stored layout");
+            auto* input=fields.findChild<QDoubleSpinBox*>("dimensionTextAlong");input->setValue(input->value()+1);
+            auto changed=exact;changed.text_along=input->value();
+            require(fields.value()==changed,"Placement edit changed untouched precise coordinates");
+            fields.set_value(exact);require(fields.value()==exact,"Reset placement lost exact stored values");
+        }
         verify_axial_diameter();
         {
             viewer::MeshView view;view.resize(640,480);view.show();app.processEvents();

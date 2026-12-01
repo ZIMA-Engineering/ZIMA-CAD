@@ -8,6 +8,7 @@
 #include <zima/drawing/annotation_guides.hpp>
 #include <zima/drawing_render/sheet_renderer.hpp>
 #include <zima/drawing_render/chain_dimension_layout.hpp>
+#include <zima/drawing_render/symmetric_dimension_layout.hpp>
 #include <zima/drawing/balloon.hpp>
 #include <zima/viewer/dimension_text_layer.hpp>
 #include <zima/viewer/embedded_image.hpp>
@@ -622,6 +623,7 @@ void SheetRenderer::paint_sheet(QPainter& painter,double zoom,QPointF origin,boo
                 auto layout=chain?chain_dimension_layout(source,screen,painter.font(),text,zoom,datum):
                     viewer::dimension_text_presentation(source,screen,painter.font(),text,.5*zoom,width(false),2.5*zoom,.75*zoom,index<evaluation.angular_leaders.size()&&evaluation.angular_leaders[index],1.5*zoom,false);
                 if(!layout.valid)continue;
+                if(dimension.symmetry_axis)shorten_symmetric_dimension(layout,source,screen,zoom);
                 if(dimension.kind==drawing::DrawingDimensionKind::Linear||chain) {
                     auto edits=dimension.segments[segment].witness_edits;
                     if(preview_owns_datum&&dimension.id!=dimension_preview->id&&!dimension_preview->segments.empty()) {
@@ -641,6 +643,7 @@ void SheetRenderer::paint_sheet(QPainter& painter,double zoom,QPointF origin,boo
                 if(!printing){
                     QPainterPathStroker picker;picker.setWidth(10);auto hit=picker.createStroke(stroke);hit.addRect(transform.mapRect(viewer::dimension_text_box(painter.font(),text,0,basic)));
                     for(int end=0;end<3;++end){
+                        if(dimension.symmetry_axis&&end==2)continue;
                         if(chain&&((datum&&end!=1)||(!datum&&end==1)))continue;
                         auto grip=key;grip.end+=end;annotation_handles_.push_back({grip,layout.handles[end],hit});
                     }

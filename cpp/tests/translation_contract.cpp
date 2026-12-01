@@ -1,4 +1,5 @@
 #include "parameter_value_labels.hpp"
+#include "drawing_dimension_dialog.hpp"
 #include <zima/viewer/dimension_units.hpp>
 #include "standard_view_labels.hpp"
 #include "file_dialog.hpp"
@@ -150,6 +151,16 @@ int verify_translations(QApplication& application, QWidget& parent) {
         check(settings.translations.contains("global.language") &&
             !settings.translations.contains("Zamknout hodnotu"), "INI sections were mixed");
         app::apply_application_translations(application, settings);
+        {
+            auto dimension=drawing::make_drawing_dimension("translation-view");dimension.symmetry_axis=kernel::EdgeReference{};
+            app::DrawingDimensionDialog dialog(dimension,false,[](const auto&)->const drawing::DrawingView*{return nullptr;},[](auto){},&parent);
+            const auto* control=dialog.findChild<QCheckBox*>("drawingDimensionSymmetric");
+            const auto* table=dialog.findChild<QTableWidget*>("drawingDimensionReferences");
+            check(control&&control->text()==settings.qt_translations.value("Symmetric dimension"),"Symmetric dimension checkbox is untranslated");
+            check(table&&table->rowCount()==3&&table->verticalHeaderItem(2)->text()==settings.qt_translations.value("Symmetry axis"),"Symmetry reference label is untranslated");
+            for(const auto* key:{"The selected outlines are not symmetric about the axis, or a reference is missing.","Select the opposite outline for a symmetric dimension, or click empty space to place this dimension."})
+                check(!settings.qt_translations.value(key).isEmpty()&&QObject::tr(key)==settings.qt_translations.value(key),"Symmetric dimension feedback is untranslated");
+        }
         {
             auto initial=document::PartDocument::create_feature_container("pending-gear-blank");
             initial.feature_kind=document::FeatureKind::MechGear;

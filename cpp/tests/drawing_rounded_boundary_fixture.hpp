@@ -5,7 +5,7 @@
 namespace zima::test {
 // Two independent semicylindrical end faces, with unequal radii. Deliberately
 // omit extrema from the coarse display mesh: measurements must use the surface.
-inline drawing::DrawingView rounded_boundary_view(double left=3,double right=5,bool horizontal=false) {
+inline drawing::DrawingView rounded_boundary_view(double left=3,double right=5,bool horizontal=false,bool staggered=false) {
     kernel::ViewerMesh mesh;
     for(int end=0;end<2;++end) {
         const double center=end?30:-20,radius=end?right:left;
@@ -19,7 +19,10 @@ inline drawing::DrawingView rounded_boundary_view(double left=3,double right=5,b
         const auto start=static_cast<unsigned>(mesh.vertices.size());
         for(unsigned i=0;i<=25;++i) {
             const double angle=surface->u_min+std::numbers::pi*i/25;
-            for(double z:{-10.,10.})mesh.vertices.push_back({center+radius*std::cos(angle),radius*std::sin(angle),z});
+            for(double z:{-10.,10.}) {
+                const double a=angle+(staggered&&z>0?.03*std::sin(std::numbers::pi*i/25):0.);
+                mesh.vertices.push_back({center+radius*std::cos(a),radius*std::sin(a),z});
+            }
             if(i) {
                 for(const auto index:{2*i-2,2*i,2*i-1,2*i,2*i+1,2*i-1})mesh.triangles.push_back(start+index);
                 mesh.triangle_references.push_back(face);mesh.triangle_references.push_back(face);

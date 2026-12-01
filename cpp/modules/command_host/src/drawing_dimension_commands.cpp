@@ -39,6 +39,7 @@ void patch_dimension(drawing::DrawingDimension& value,const Json& args) {
             if(kind==drawing::DrawingDimensionKind::Angular&&value.style.suffix=="mm")value.style.suffix="°";
             else if(kind!=drawing::DrawingDimensionKind::Angular&&value.style.suffix=="°")value.style.suffix="mm";
             value.kind=kind;value.anchor_attachment=0;value.chain_direction.reset();value.chain_datum_only=false;
+            if(kind!=drawing::DrawingDimensionKind::Linear&&kind!=drawing::DrawingDimensionKind::Angular)value.symmetry_axis.reset();
             for(auto& segment:value.segments){segment.layout={};segment.last_presentation.reset();segment.last_angular_leaders=false;}
         }
     }
@@ -52,6 +53,10 @@ void patch_dimension(drawing::DrawingDimension& value,const Json& args) {
         value.chain_direction.reset();
     }
     if(args.contains("parallel_reference"))value.parallel_reference=read_reference(args["parallel_reference"]);
+    if(args.contains("symmetry_axis")) {
+        value.symmetry_axis.reset();
+        if(!args["symmetry_axis"].empty())value.symmetry_axis=read_reference(args["symmetry_axis"]);
+    }
     if(args.contains("anchor_attachment")){if(args["anchor_attachment"]<0||args["anchor_attachment"]>4095)invalid_edit();value.anchor_attachment=args["anchor_attachment"].get<std::size_t>();}
     if(args.contains("style")) {
         auto style=document::dimension_text_style_json(value.style);
@@ -98,6 +103,7 @@ Json dimension_json(const drawing::DrawingSheet& sheet,const drawing::DrawingDim
     constexpr std::array attachments{"point","curve_point","line","center","tangent","intersection"};
     result["direction"]=directions.at(static_cast<std::size_t>(d.direction));result["anchor_attachment"]=d.anchor_attachment;
     result["parallel_reference"]=reference(d.parallel_reference);result["style"]=document::dimension_text_style_json(d.style);
+    if(d.symmetry_axis)result["symmetry_axis"]=reference(*d.symmetry_axis);
     result["attachments"]=Json::array();result["segments"]=Json::array();
     result["resolved_attachments"]=evaluation.resolved_attachments;result["direction_resolved"]=evaluation.direction_resolved;
     for(const auto& a:d.attachments)result["attachments"].push_back({{"kind",attachments.at(static_cast<std::size_t>(a.kind))},
@@ -151,7 +157,7 @@ void Host::register_drawing_dimension_commands() {
         } else {
             if(!creating)arguments.push_back({"view",false});
             arguments.insert(arguments.end(),{{"kind",false},{"attachments",creating,Type::Array},{"direction",false},{"parallel_reference",false,Type::Object},
-                {"anchor_attachment",false,Type::Integer},{"style",false,Type::Object},{"layouts",false,Type::Array},{"placements",false,Type::Array}});
+                {"symmetry_axis",false,Type::Object},{"anchor_attachment",false,Type::Integer},{"style",false,Type::Object},{"layouts",false,Type::Array},{"placements",false,Type::Array}});
         }
         arguments.push_back({"document",false});
         dispatcher_.add({creating?"drawing.dimension.create":extending?"drawing.dimension.extend":"drawing.dimension.set",

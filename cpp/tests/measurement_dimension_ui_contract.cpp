@@ -5,6 +5,7 @@
 #include "../common/interaction_colors.hpp"
 #include "application_settings.hpp"
 #include "drawing_window.hpp"
+#include "drawing_depth_view.hpp"
 #include <zima/drawing/view_breaks.hpp>
 #include <zima/drawing/annotation_guides.hpp>
 #include <QAction>
@@ -15,6 +16,7 @@
 #include <QContextMenuEvent>
 #include <QDialogButtonBox>
 #include <QMouseEvent>
+#include <QWheelEvent>
 #include <QKeyEvent>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -52,10 +54,78 @@ void pick(QWidget *w, QPointF p) {
 #include "drawing_parallel_ui.inc"
 #include "drawing_cylinder_diameter_ui.inc"
 #include "drawing_rounded_boundary_ui.inc"
+#include "drawing_rotational_dimension_ui.inc"
 int verify_measurement_dimension_ui() {
     using namespace zima;
     using namespace drawing;
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SPLINE_RENDER_FILE")) {
+            const auto path=std::filesystem::path(qEnvironmentVariable("ZIMA_VERIFY_SPLINE_RENDER_FILE").toStdString());
+            const auto calculations=kernel::body_calculation_count.load();
+            QElapsedTimer timer;timer.start();const auto doc=DrawingDocument::load(path);
+            std::cout<<"Spline native load "<<timer.elapsed()<<" ms"<<std::endl;
+            unsigned index{};
+            for(const auto& sheet:doc.sheets)for(const auto& view:sheet.views) {
+                double xmin=1e100,ymin=1e100,xmax=-1e100,ymax=-1e100;
+                for(const auto& edge:view.projected_edges)for(const auto p:edge.points) {
+                    xmin=std::min(xmin,p.x);ymin=std::min(ymin,p.y);xmax=std::max(xmax,p.x);ymax=std::max(ymax,p.y);
+                }
+                const QRectF bounds(xmin-2,ymin-2,xmax-xmin+4,ymax-ymin+4);
+                timer.restart();const auto image=app::drawing_depth_view().render(view,bounds,4,4,Qt::white,QColor("#666666"),1,1);
+                std::cout<<"Spline render "<<index<<" "<<timer.elapsed()<<" ms"<<std::endl;
+                timer.restart();for(int i=0;i<20;++i)require(image==app::drawing_depth_view().render(view,bounds,4,4,Qt::white,QColor("#666666"),1,1),"Unchanged spline image changed");
+                std::cout<<"Spline cached render "<<index<<" "<<timer.nsecsElapsed()/20e6<<" ms"<<std::endl;
+                require(!image.isNull(),"Spline depth rendering unavailable");
+                require(image.save(QString::fromStdString((path.parent_path()/("spline-depth-"+std::to_string(index)+".png")).string())),"Spline snapshot failed");
+                std::cout<<"Spline view "<<index++<<" bounds "<<xmin<<','<<ymin<<" to "<<xmax<<','<<ymax<<" edges "<<view.projected_edges.size()<<" triangles "<<view.projected_triangles.size()<<std::endl;
+                timer.restart();
+                for(int step=0;step<8;++step) {
+                    const double zoom=step%2?6.:4.;
+                    const auto moved=bounds.translated(step*.25,step*.125);
+                    const auto image=app::drawing_depth_view().render(view,moved,zoom,zoom,Qt::white,QColor("#666666"),1,1);
+                    require(!image.isNull(),"Spline pan/zoom lost its prepared geometry");
+                }
+                std::cout<<"Spline pan/zoom mean "<<index-1<<" "<<timer.nsecsElapsed()/8e6<<" ms"<<std::endl;
+                if(index==1) {
+                    auto visible=view;visible.display_style=DisplayStyle::VisibleEdges;visible.tangent_edge_style=TangentEdgeStyle::Hidden;
+                    const auto closeup=app::drawing_depth_view().render(visible,QRectF(-246,-50,44,100),12,12,Qt::white,QColor("#666666"),1,1);
+                    require(closeup.save(QString::fromStdString((path.parent_path()/"spline-runout-visible.png").string())),"Spline closeup failed");
+                }
+            }
+            workspace::Workspace live;live.add_drawing(doc);
+            app::DrawingWindow window(&live,false);window.setAttribute(Qt::WA_DontShowOnScreen);window.resize(1500,1100);
+            timer.restart();window.edit_workspace_document(doc.document_id);window.show();flush();
+            auto* canvas=window.findChild<QWidget*>("drawingCanvas");require(canvas,"Spline Drawing canvas missing");
+            require(!canvas->grab().isNull(),"Spline Drawing did not paint");
+            std::cout<<"Spline GUI display "<<timer.elapsed()<<" ms"<<std::endl;
+            const auto revision=live.open_drawing(doc.document_id)->revision();
+            const auto initial=window.sheet_rectangle_for_test();
+            const QPointF center=canvas->rect().center();
+            double wheel_ns{},pan_ns{};
+            for(int step=0;step<8;++step) {
+                timer.restart();
+                QWheelEvent wheel(center,canvas->mapToGlobal(center.toPoint()),QPoint{},QPoint{0,step%2?-120:120},Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+                QApplication::sendEvent(canvas,&wheel);flush();
+                wheel_ns+=timer.nsecsElapsed();timer.restart();
+                // Drawing navigation uses the shared MMB + RMB drag chord.
+                mouse(canvas,QEvent::MouseButtonPress,center,Qt::MiddleButton,Qt::MiddleButton|Qt::RightButton);
+                mouse(canvas,QEvent::MouseMove,center+QPointF(5,3),Qt::NoButton,Qt::MiddleButton|Qt::RightButton);
+                mouse(canvas,QEvent::MouseButtonRelease,center+QPointF(5,3),Qt::MiddleButton,Qt::RightButton);
+                mouse(canvas,QEvent::MouseButtonRelease,center+QPointF(5,3),Qt::RightButton,Qt::NoButton);
+                pan_ns+=timer.nsecsElapsed();
+            }
+            std::cout<<"Spline GUI wheel/paint mean "<<wheel_ns/8e6<<" ms, pan gesture/paint mean "<<pan_ns/8e6<<" ms"<<std::endl;
+            require(!canvas->grab().isNull(),"Spline GUI pan/zoom lost its Drawing");
+            require(window.sheet_rectangle_for_test()!=initial,"Spline GUI pan did not move the sheet");
+            require(live.open_drawing(doc.document_id)->revision()==revision&&kernel::body_calculation_count.load()==calculations,"Spline interaction modified or recalculated the model");
+            timer.restart();window.export_pdf(path.parent_path()/"spline-output.pdf");
+            std::cout<<"Spline PDF output "<<timer.elapsed()<<" ms"<<std::endl;
+            return 0;
+        }
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ROTATIONAL_DIMENSIONS"))
+            return verify_rotational_dimension_ui("build/drawing-rotational-ui/fixture.drwz",false);
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SHAFT_GEAR_FILE"))
+            return verify_rotational_dimension_ui(std::filesystem::path(qEnvironmentVariable("ZIMA_VERIFY_SHAFT_GEAR_FILE").toStdString()));
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CYLINDER_DIAMETER_FILE")) {
             verify_rounded_boundary_ui();
             return verify_cylinder_diameter_ui(std::filesystem::path(qEnvironmentVariable("ZIMA_VERIFY_CYLINDER_DIAMETER_FILE").toStdString()));

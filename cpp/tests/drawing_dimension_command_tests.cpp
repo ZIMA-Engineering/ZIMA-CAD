@@ -7,15 +7,18 @@
 #include <zima/workspace/drawing_projection.hpp>
 #include "profile_command_fixture.hpp"
 #include "drawing_rounded_boundary_fixture.hpp"
+#include "drawing_rotational_dimension_fixture.hpp"
 #include <cmath>
 #include <iostream>
 #include <numbers>
 #include <cstdlib>
+#include <fstream>
 using namespace zima;
 using commands::Json;
 namespace {
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 #include "drawing_surface_contour_tests.inc"
+#include "drawing_symmetric_dimension_tests.inc"
 void repair_copied_annotations(const std::filesystem::path& input,const std::string& previous,const std::filesystem::path& output,bool local_primary=false) {
     require(std::filesystem::absolute(input).lexically_normal()!=std::filesystem::absolute(output).lexically_normal(),"Repair output must be an independent file");
     auto document=drawing::DrawingDocument::load(input);unsigned repaired=0;
@@ -166,6 +169,7 @@ void verify_actual_shaft_rounding(const kernel::OcctKernel& kernel,std::filesyst
     std::cout<<"Rounded shaft cylinder diameter: "<<shaft_diameters<<" side/facing/fillet-radius checks passed\n";
 }
 void verify(const kernel::OcctKernel& kernel,std::filesystem::path directory) {
+    verify_symmetric_dimensions(directory);
     verify_surface_contours(directory);
     verify_actual_shaft_rounding(kernel,directory);
     for(const auto kind:{drawing::DrawingDimensionKind::Linear,drawing::DrawingDimensionKind::Chain})
@@ -260,6 +264,50 @@ void verify(const kernel::OcctKernel& kernel,std::filesystem::path directory) {
 }
 int main(int argc,char** argv) {
     try {
+        if(argc==4&&std::string_view(argv[1])=="--verify-drawing-files") {
+            std::ifstream input(std::filesystem::u8path(argv[2]));nlohmann::json files;input>>files;
+            const auto directory=std::filesystem::u8path(argv[3]);std::filesystem::create_directories(directory);unsigned count{},dimensions{};
+            for(const auto& item:files) {
+                const auto document=drawing::DrawingDocument::load(std::filesystem::u8path(item.get<std::string>()));
+                const auto output=directory/"roundtrip.drwz";document.save(output);
+                const auto loaded=drawing::DrawingDocument::load(output);
+                require(document.sheets.size()==loaded.sheets.size(),"Factory Drawing lost sheets");
+                for(std::size_t s=0;s<document.sheets.size();++s) {
+                    require(document.sheets[s].dimensions==loaded.sheets[s].dimensions,"Factory Drawing dimension identity/layout changed");
+                    for(const auto& dimension:document.sheets[s].dimensions) {
+                        const auto a=drawing::evaluate_drawing_dimension(*document.find_view(dimension.view_id),dimension);
+                        const auto b=drawing::evaluate_drawing_dimension(*loaded.find_view(dimension.view_id),dimension);
+                        require(a.state==b.state&&a.presentations==b.presentations,"Factory Drawing measurement changed on reopen");++dimensions;
+                    }
+                }
+                std::cout<<"Drawing roundtrip "<<++count<<" "<<item.get<std::string>()<<std::endl;
+            }
+            std::cout<<count<<" factory Drawings and "<<dimensions<<" dimensions preserved through native save/reopen\n";return 0;
+        }
+        if(argc==3&&std::string_view(argv[1])=="--verify-shaft-drawing") {
+            const auto doc=drawing::DrawingDocument::load(std::filesystem::u8path(argv[2]));
+            unsigned sides{},circles{};
+            for(const auto& sheet:doc.sheets)for(const auto& view:sheet.views) {
+                for(const auto& curve:drawing::projected_measurement_curves(view))if(curve.diameter_offset||curve.source.semantic_key=="gear:pitch-circle") {
+                    const auto fragments=drawing::measurement_reference_geometry(view,curve.source);
+                    if(curve.diameter_offset&&std::abs(std::hypot(curve.diameter_offset->x,curve.diameter_offset->y)-100.)>1e-8)continue;
+                    require(!fragments.empty(),"User shaft/pitch reference has no pickable displayed fragment");
+                    for(const auto& fragment:fragments)if(fragment.size()>1)for(double fraction:{.23,.51,.79}) {
+                        drawing::MeasurementPickRequest request;request.automatic_dimension=true;
+                        const auto p=curve.circular?fragment[std::size_t(fraction*(fragment.size()-1))]:drawing::Point2{
+                            (1-fraction)*fragment.front().x+fraction*fragment.back().x,(1-fraction)*fragment.front().y+fraction*fragment.back().y};
+                        const auto picks=drawing::measurement_candidates(view,p,.1,request);
+                        const auto found=std::ranges::find_if(picks,[&](const auto& c){return c.attachment.reference==curve.source;});
+                        require(found!=picks.end(),"User shaft/pitch cannot be picked by the automatic dimension command");
+                        if(curve.circular)require(drawing::automatic_dimension_kind(view,found->attachment)==drawing::DrawingDimensionKind::Diameter,"User pitch circle did not select diameter");
+                    }
+                    if(curve.circular)++circles;else ++sides;
+                }
+            }
+            require(sides>=8&&circles>=1,"User drawing is missing expected shaft sides/pitch circle");
+            std::cout<<"User drawing: "<<sides<<" shaft sides and "<<circles<<" pitch circles pickable at three locations each\n";
+            return 0;
+        }
         if(argc==3&&std::string_view(argv[1])=="--verify-bolt-head") {
             const auto path=std::filesystem::u8path(argv[2]);auto doc=drawing::DrawingDocument::load(path);
             auto& view=doc.sheets.front().views.front();

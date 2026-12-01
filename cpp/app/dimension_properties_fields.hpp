@@ -233,6 +233,7 @@ class DimensionPlacementFields final : public QWidget {
             connect(shortened_, &QCheckBox::toggled, arrows_,
                     [this](bool shortened) { arrows_->setEnabled(!shortened); });
         }
+        remember_displayed_values();
     }
     void set_value(const kernel::DimensionLayout& layout) {
         const QSignalBlocker plane(plane_),attach(attach_),offset(offset_),along(along_),
@@ -245,24 +246,34 @@ class DimensionPlacementFields final : public QWidget {
         transverse_->setValue(layout.text_outward);rotation_->setValue(layout.radius_rotation_degrees);
         arrows_->setChecked(layout.arrows_reversed);shortened_->setChecked(layout.radius_center_line_hidden);
         if(radius_)arrows_->setEnabled(!shortened_->isChecked());
+        remember_displayed_values();
     }
     kernel::DimensionLayout value() const {
         auto value = preserved_;
         value.envelope_offset.reset();
         value.plane_quarter_turns = plane_->currentIndex();
         if (attach_->isChecked())
-            value.envelope_offset = offset_->value();
-        value.text_along = along_->value();
-        value.text_outward = transverse_->value();
-        value.line_offset = outward_->value();
+            value.envelope_offset = unchanged_value(offset_,preserved_.envelope_offset.value_or(8));
+        value.text_along = unchanged_value(along_,preserved_.text_along);
+        value.text_outward = unchanged_value(transverse_,preserved_.text_outward);
+        value.line_offset = unchanged_value(outward_,preserved_.line_offset);
         value.arrows_reversed = arrows_->isChecked();
         value.radius_center_line_hidden = shortened_->isChecked();
-        value.radius_rotation_degrees = rotation_->value();
+        value.radius_rotation_degrees = unchanged_value(rotation_,preserved_.radius_rotation_degrees);
         kernel::validate_dimension_layout(value);
         return value;
     }
 
   private:
+    // Display precision must not round an untouched placement or manufacture
+    // an Undo transaction merely by opening and confirming Properties.
+    void remember_displayed_values() {
+        for(auto* field:{offset_,along_,outward_,transverse_,rotation_})
+            field->setProperty("dimensionInitialDisplayValue",field->value());
+    }
+    static double unchanged_value(const QDoubleSpinBox* field,double exact) {
+        return field->value()==field->property("dimensionInitialDisplayValue").toDouble()?exact:field->value();
+    }
     kernel::DimensionLayout preserved_;
     bool radius_{};
     QFormLayout *form_{};

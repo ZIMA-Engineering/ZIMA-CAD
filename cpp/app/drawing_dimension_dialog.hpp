@@ -48,6 +48,9 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
             {creating ? tr("Automaticky podle tažení") : tr("Podle vazeb"), tr("Vodorovná"), tr("Svislá"), tr("Rovnoběžně s geometrií")});
         direction_->setCurrentIndex(int(value_.direction));
         form->addRow(tr("Kótovací čára"), direction_);
+        symmetric_=new QCheckBox(tr("Symmetric dimension"),binding);
+        symmetric_->setObjectName("drawingDimensionSymmetric");
+        symmetric_->setChecked(value_.symmetry_axis.has_value());form->addRow(symmetric_);
         references_ = new QTableWidget(binding);
         references_->setObjectName("drawingDimensionReferences");
         references_->setColumnCount(6);
@@ -131,6 +134,13 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
             automatic_type_ = index == 5;
             change_kind(automatic_type_ ? drawing::DrawingDimensionKind::Linear : drawing::DrawingDimensionKind(index));
         });
+        connect(symmetric_,&QCheckBox::toggled,this,[this](bool on){
+            if(rebuilding_)return;read_fields();symmetry_offer_=false;
+            if(on){value_.symmetry_axis=kernel::EdgeReference{};value_.direction=drawing::DimensionDirection::Automatic;
+                value_.parallel_reference={};active_=int(value_.attachments.size())*2;placing_=false;}
+            else {value_.symmetry_axis.reset();active_=-1;}
+            rebuild();publish();
+        });
         connect(direction_, &QComboBox::currentIndexChanged, this, [this](int index) {
             if(branch_entry_){branch_entry_=false;active_=-1;}
             read_fields();
@@ -200,6 +210,14 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
     const drawing::DrawingDimension &value() const { return value_; }
     bool entering() const { return active_ >= 0; }
     bool placing() const { return placing_; }
+    bool offers_symmetry() const {return placing_&&symmetry_offer_&&!value_.symmetry_axis;}
+    void accept_symmetry(const std::string& view_id,const drawing::MeasurementCandidate& candidate) {
+        if(!offers_symmetry()||view_id!=value_.view_id)return;
+        read_fields();const auto* view=view_(view_id);if(!view)return;
+        if(auto full=drawing::make_symmetric_dimension(*view,value_,candidate.attachment)) {
+            value_=std::move(*full);symmetry_offer_=false;inspected_.clear();rebuild();publish();
+        }else status_->setText(tr("The selected outlines are not symmetric about the axis, or a reference is missing."));
+    }
     void cycle_placement_presentation() {
         if(!placing_||segment_<0||segment_>=int(value_.segments.size()))return;
         read_fields();
@@ -213,6 +231,7 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
     int active_reference() const { return active_; }
     drawing::MeasurementPickRequest pick_request() const {
         drawing::MeasurementPickRequest request;
+        if(offers_symmetry()){request.lines_only=true;request.mode=int(drawing::DimensionAttachmentKind::Line);return request;}
         if (active_ < 0)
             return request;
         const auto row = active_ / 2;
@@ -294,7 +313,7 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
     void accept_candidate(const std::string &view_id, const drawing::MeasurementCandidate &candidate) {
         if (active_ < 0 || (!value_.view_id.empty() && value_.view_id != view_id))
             return;
-        if(automatic_type_)if(const auto* view=view_(view_id)) {
+        if(automatic_type_&&active_/2<int(value_.attachments.size()))if(const auto* view=view_(view_id)) {
             const auto kind=active_/2==0
                 ? (candidate.point_target ? drawing::DrawingDimensionKind::Linear
                    : drawing::automatic_dimension_kind(*view,candidate.attachment))
@@ -307,8 +326,12 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
         value_.view_id = view_id;
         const auto row = active_ / 2;
         if (row >= int(value_.attachments.size())) {
-            value_.parallel_reference = candidate.attachment.reference;
+            if(value_.symmetry_axis)value_.symmetry_axis=candidate.attachment.reference;
+            else value_.parallel_reference = candidate.attachment.reference;
             active_ = -1;
+            if(value_.symmetry_axis)for(std::size_t i=0;i<value_.attachments.size();++i)
+                if(!value_.attachments[i].reference.valid()){active_=int(i)*2;break;}
+            if(value_.symmetry_axis&&active_<0&&creating_)placing_=true;
         } else if (modes_[row] == int(drawing::DimensionAttachmentKind::Intersection) && active_ % 2 == 0) {
             value_.attachments[row] = {drawing::DimensionAttachmentKind::Intersection,
                                        candidate.attachment.reference};
@@ -331,12 +354,14 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
             if (active_ < 0 && creating_ && !extended_)
                 placing_ = true;
         }
+        symmetry_offer_=false;
+        if(automatic_type_&&placing_)if(const auto* view=view_(view_id))symmetry_offer_=drawing::dimension_ends_on_axis(*view,value_);
         rebuild_references();
         if(branch_entry_&&bindings_complete()&&draft_row_>=0){active_=draft_row_*2;refresh_states();}
         publish();
     }
     void extend(bool first) {
-        if (radial() || angular())
+        if (radial() || angular() || value_.symmetry_axis)
             return;
         read_fields();
         const bool datum_only=value_.chain_datum_only;
@@ -413,6 +438,7 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
             value_.direction = drawing::DimensionDirection(direction_->currentIndex());
             automatic_placement_ = value_.direction == drawing::DimensionDirection::Automatic;
             active_ = 0; segment_ = 0; placing_ = false; extended_ = false;
+            symmetry_offer_=false;
             inspected_.clear(); inspected_witness_.clear();
             modes_.assign(value_.attachments.size(), -1);
             rebuild(); publish();
@@ -544,6 +570,8 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
             read_fields();
             const bool was = radial(),was_angular=angular();
             value_.kind = kind;
+            symmetry_offer_=false;
+            if(radial()||kind==drawing::DrawingDimensionKind::Chain)value_.symmetry_axis.reset();
             value_.chain_datum_only=false;
             value_.chain_direction.reset();
             if (radial() != was) {
@@ -582,6 +610,7 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
     }
     bool bindings_complete() const {
         return !value_.view_id.empty()&&
+            (!value_.symmetry_axis||value_.symmetry_axis->valid())&&
             std::ranges::all_of(value_.attachments,[](const auto& a){return a.reference.valid()&&
                 (a.kind!=drawing::DimensionAttachmentKind::Intersection||a.other_reference.valid());})&&
             (radial()||angular()||value_.direction!=drawing::DimensionDirection::Parallel||value_.parallel_reference.valid());
@@ -593,7 +622,7 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
     }
     kernel::EdgeReference reference(int slot) const {
         if (slot / 2 >= int(value_.attachments.size()))
-            return value_.parallel_reference;
+            return value_.symmetry_axis.value_or(value_.parallel_reference);
         return slot % 2 ? value_.attachments[slot / 2].other_reference
                         : value_.attachments[slot / 2].reference;
     }
@@ -631,6 +660,7 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
         if (placing_)
             message += placement_commits()?tr(" — LMB uloží kótu a připraví další. OK ukončí příkaz."):tr(" — LMB umístí kótu.");
         if(placing_)message+=tr(" — RMB cycles arrow and leader layouts.");
+        if(offers_symmetry())message+=" — "+tr("Select the opposite outline for a symmetric dimension, or click empty space to place this dimension.");
         if(automatic_type_)message=tr("Automaticky")+" → "+type_->itemText(int(value_.kind))+" · "+message;
         status_->setText(message);
         refresh_states();
@@ -639,10 +669,13 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
     }
     void rebuild() {
         rebuilding_ = true;
-        direction_->setEnabled(!radial()&&!angular());
+        direction_->setEnabled(!radial()&&!angular()&&!value_.symmetry_axis);
+        symmetric_->setEnabled(!radial()&&value_.kind!=drawing::DrawingDimensionKind::Chain);
+        symmetric_->setChecked(value_.symmetry_axis.has_value());
+        if(value_.symmetry_axis){QSignalBlocker block(direction_);direction_->setCurrentIndex(int(value_.direction));}
         direction_->setItemText(0,creating_&&value_.kind!=drawing::DrawingDimensionKind::Chain?tr("Automaticky podle tažení"):tr("Podle vazeb"));
-        first_->setEnabled(!radial()&&!angular());
-        last_->setEnabled(!radial()&&!angular());
+        first_->setEnabled(!radial()&&!angular()&&!value_.symmetry_axis);
+        last_->setEnabled(!radial()&&!angular()&&!value_.symmetry_axis);
         if(value_.chain_datum_only)last_->setEnabled(value_.chain_direction.has_value()&&!placing_);
         first_->hide();
         last_->hide();
@@ -689,7 +722,7 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
         const bool offer_branch=chain_command_&&value_.kind==drawing::DrawingDimensionKind::Chain&&!placing_&&
             (!value_.chain_datum_only||value_.chain_direction.has_value())&&
             bindings_complete();
-        const int stored_rows=int(value_.attachments.size())+(parallel?1:0);
+        const int stored_rows=int(value_.attachments.size())+(parallel||value_.symmetry_axis?1:0);
         draft_row_=offer_branch?stored_rows:-1;
         for(auto* action:references_->findChildren<QWidget*>())if(action->objectName().startsWith("tableRowAction"))action->setObjectName({});
         references_->clearContents();
@@ -714,7 +747,7 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
                 (value_.chain_datum_only&&row==1&&(seed_adopted_||value_.attachments[0].kind==drawing::DimensionAttachmentKind::Line));
             references_->setRowHidden(row,hidden);
             if(!axis)preceding_complete=preceding_complete&&complete;
-            const auto label=axis?tr("Směr"):value_.kind==drawing::DrawingDimensionKind::Chain?
+            const auto label=axis?(value_.symmetry_axis?tr("Symmetry axis"):tr("Směr")):value_.kind==drawing::DrawingDimensionKind::Chain?
                 (std::size_t(row)==value_.anchor_attachment?QStringLiteral("0"):value_.chain_datum_only?tr("Směr"):QString::number(row<int(value_.anchor_attachment)?row+1:row)):
                 QString::number(row+1);
             references_->setVerticalHeaderItem(row,new QTableWidgetItem(label));
@@ -797,7 +830,8 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
         branch_entry_=false;
         read_fields();placing_=false;inspected_.clear();
         if(row>=int(value_.attachments.size())) {
-            value_.parallel_reference={};active_=row*2;
+            if(value_.symmetry_axis)value_.symmetry_axis=kernel::EdgeReference{};
+            else value_.parallel_reference={};active_=row*2;
         }else if(value_.kind==drawing::DrawingDimensionKind::Chain&&!value_.chain_datum_only&&std::size_t(row)!=value_.anchor_attachment) {
             const auto segment=std::size_t(row)<value_.anchor_attachment?std::size_t(row):std::size_t(row)-1;
             if(const auto* view=view_(value_.view_id))drawing::erase_dimension_branch(*view,value_,value_.segments[segment].id);
@@ -840,6 +874,8 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
     bool finishing_command_{};
     bool automatic_placement_{true};
     bool automatic_type_{};
+    bool symmetry_offer_{};
+    QCheckBox* symmetric_{};
     int active_{-1}, segment_{}, draft_row_{-1};
     std::vector<int> modes_;
     std::set<int> inspected_;

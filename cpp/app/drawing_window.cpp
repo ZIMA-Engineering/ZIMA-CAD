@@ -1244,7 +1244,7 @@ public:
                     candidates.push_back({d.view_id,{},d.id});
         }
         hovered_annotation_.reset();
-        if(dimension_command_&&dimension_command_->entering()&&sheet_)for(const auto& view:sheet_->views){
+        if(dimension_command_&&(dimension_command_->entering()||dimension_command_->offers_symmetry())&&sheet_)for(const auto& view:sheet_->views){
             if(!dimension_command_->value().view_id.empty()&&dimension_command_->value().view_id!=view.id)continue;
             if(view.crop&&!drawing_render::crop_screen_path(view,raw_view_origin(view),canvas_zoom()*view.scale).contains(point))continue;
             const double scale=canvas_zoom()*view.scale;
@@ -1401,7 +1401,12 @@ protected:
         if(witness_tool_){if(witness_owner_.empty()&&*witness_tool_==drawing::WitnessEditKind::Break){if(!offered_annotations_.empty()){offered_annotation_index_=(offered_annotation_index_+1)%offered_annotations_.size();hovered_annotation_=offered_annotations_[offered_annotation_index_].key;}}else if(!witness_offered_.empty())witness_offer_index_=(witness_offer_index_+1)%witness_offered_.size();update();event->accept();return;}
         if(crop_edit_){event->accept();return;}
         if(dimension_command_&&dimension_command_->placing()) {
-            if(!placement_navigation_context_)dimension_command_->cycle_placement_presentation();
+            if(!placement_navigation_context_) {
+                if(dimension_command_->offers_symmetry()&&!measurement_offered_.empty()) {
+                    measurement_index_=(measurement_index_+1)%measurement_offered_.size();
+                    offer_measurements(measurement_pointer_);
+                }else dimension_command_->cycle_placement_presentation();
+            }
             placement_navigation_context_=false;
             update();event->accept();return;
         }
@@ -1444,7 +1449,7 @@ protected:
         }
         if(dragged_model_||!dragged_dimension_id_.empty()){event->accept();return;}
         if(dimension_command_){
-            if(dimension_command_->entering()&&!measurement_offered_.empty())measurement_index_=(measurement_index_+1)%measurement_offered_.size();
+            if((dimension_command_->entering()||dimension_command_->offers_symmetry())&&!measurement_offered_.empty())measurement_index_=(measurement_index_+1)%measurement_offered_.size();
             offer_measurements(measurement_pointer_);
             update();event->accept();return;
         }
@@ -1772,6 +1777,10 @@ protected:
                     else if(const auto* seed=visible_dimension(candidate.chain_seed))dimension_command_->adopt_chain_seed(*seed);}
                 else {selected_annotation_.reset();selected_.clear();if(selection_changed_)selection_changed_();}
             }else if(dimension_command_->placing()){
+                if(dimension_command_->offers_symmetry()&&!measurement_offered_.empty()) {
+                    const auto candidate=measurement_offered_[measurement_index_];
+                    dimension_command_->accept_symmetry(candidate.view,candidate.candidate);update();event->accept();return;
+                }
                 for(const auto& view:sheet_->views)if(view.id==dimension_command_->value().view_id){const auto p=snap_measurement_point(view,event->position());dimension_command_->position({p.x(),p.y()},true);clear_annotation_snap();break;}
             }else{
                 offer_annotations(event->position());

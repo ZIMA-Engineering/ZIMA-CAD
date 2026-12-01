@@ -71,6 +71,9 @@ std::vector<ProjectedMeasurementCurve> projected_measurement_curves(const Drawin
 std::optional<std::pair<Point2,Point2>> measurement_line_support(const ProjectedMeasurementCurve&);
 DrawingDimensionKind automatic_dimension_kind(const DrawingView&, const DimensionAttachment&,
                                                const DimensionAttachment* second = nullptr);
+bool dimension_ends_on_axis(const DrawingView&, const DrawingDimension&);
+std::optional<DrawingDimension> make_symmetric_dimension(
+    const DrawingView&, const DrawingDimension& half, const DimensionAttachment& opposite);
 // Exact displayed fragments shared by hover and reference highlighting.
 std::vector<std::vector<Point2>> measurement_reference_geometry(
     const DrawingView &, const kernel::EdgeReference &);

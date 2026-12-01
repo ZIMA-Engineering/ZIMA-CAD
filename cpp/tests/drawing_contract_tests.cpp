@@ -3,6 +3,7 @@
 #include <zima/drawing/drawing_template.hpp>
 #include <zima/drawing/drawing_document.hpp>
 #include <zima/symbols/definition.hpp>
+#include "../modules/drawing/src/drawing_projection.hpp"
 
 #include <algorithm>
 #include <nlohmann/json.hpp>
@@ -33,6 +34,38 @@ zima::drawing::DrawingDocument native_drawing_fixture() {
 
 int main(int argc,char** argv) {
     try {
+        {
+            using namespace zima;
+            unsigned certified{};
+            for(int rotation:{0,1,2})for(bool reversed:{false,true})for(double scale:{.1,1.,100.}) {
+                const auto rotate=[&](kernel::Vec3 p){for(int j=0;j<rotation;++j)p={p.z,p.x,p.y};return p;};
+                auto s=std::make_shared<kernel::SurfaceGeometry>();s->kind=kernel::SurfaceGeometry::Kind::Torus;
+                s->radius=40*scale;s->minor_radius=.2*scale;s->axis=rotate({0,0,1});s->radial=rotate({1,0,0});s->reversed=reversed;
+                s->u_min=0;s->u_max=1.24;s->v_min=-.19;s->v_max=1.18;
+                const auto point=[&](double u,double v){return rotate({(s->radius+s->minor_radius*std::cos(v))*std::cos(u),(s->radius+s->minor_radius*std::cos(v))*std::sin(u),s->minor_radius*std::sin(v)});};
+                kernel::ViewerMesh mesh;
+                for(auto uv:std::array{std::pair{.19,.267},std::pair{.19,.578},std::pair{.19,.918},std::pair{.19024,-.1887}})mesh.vertices.push_back(point(uv.first,uv.second));
+                mesh.triangles={1,3,0,2,3,1};kernel::FaceReference face{"fillet","bounded-torus","occurrence"};face.contour_surface=s;
+                mesh.triangle_references={face,face};
+                for(int sign:{-1,1}) {
+                    const drawing::ProjectionCamera camera{rotate({0,0,1}),rotate({0,1,0}),rotate({double(sign),0,0})};
+                    require(drawing::detail::torus_patch_facing(*s,camera.depth)==sign*(reversed?-1:1),"Exact torus patch facing changed with scale, orientation or side");
+                    const auto edges=drawing::detail::project_drawing_edges(mesh,camera,true,false,true);
+                    require(edges.size()==4,"Folded torus facets invented an interior silhouette");
+                    ++certified;
+                }
+                // This patch crosses the analytic horizon. It must not be
+                // globally suppressed; local UV normals distinguish its sides.
+                s->u_max=std::numbers::pi;s->v_min=0;s->v_max=.4;
+                const auto depth=rotate({1,0,0});
+                require(drawing::detail::torus_patch_facing(*s,depth)==0,"True torus horizon was suppressed");
+                for(double u:{.2,2.7}) {
+                    const auto facing=drawing::detail::torus_triangle_facing(*s,{point(u,.1),point(u+.1,.1),point(u,.3)},depth);
+                    require(facing&&*facing==((u<1)!=reversed),"Local exact torus normal has wrong side");
+                }
+            }
+            std::cout<<"Torus facing: "<<certified<<" folded-patch projections and horizon controls passed\n";
+        }
         const zima::drawing::DrawingView defaults;
         require(defaults.display_style==zima::drawing::DisplayStyle::HiddenEdges&&
             defaults.tangent_edge_style==zima::drawing::TangentEdgeStyle::Hidden,

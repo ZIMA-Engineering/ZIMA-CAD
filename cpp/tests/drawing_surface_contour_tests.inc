@@ -112,10 +112,10 @@ void verify_cylindrical_contours(const std::filesystem::path& directory) {
 }
 void verify_independent_rounded_boundaries(const std::filesystem::path& directory) {
     unsigned cases{};
-    for(bool horizontal:{false,true})for(bool reverse:{false,true})for(bool automatic:{false,true})
+    for(bool staggered:{false,true})for(bool horizontal:{false,true})for(bool reverse:{false,true})for(bool automatic:{false,true})
         for(int pair=0;pair<3;++pair)for(auto kind:{drawing::DrawingDimensionKind::Linear,drawing::DrawingDimensionKind::Chain}) {
             const auto point=[&](double x,double y){return horizontal?drawing::Point2{y,x}:drawing::Point2{x,y};};
-            auto view=test::rounded_boundary_view(3,5,horizontal);
+            auto view=test::rounded_boundary_view(3,5,horizontal,staggered);
             drawing::MeasurementPicker picker;drawing::MeasurementPickRequest request;
             if(!automatic)request.mode=int(drawing::DimensionAttachmentKind::Line);
             const auto pick=[&](drawing::Point2 cursor) {
@@ -129,7 +129,7 @@ void verify_independent_rounded_boundaries(const std::filesystem::path& director
             auto dimension=drawing::make_drawing_dimension(view.id,kind);dimension.attachments={first,second};
             drawing::resize_dimension_segments(dimension);
             for(const auto radii:std::array{std::pair{3.,5.},std::pair{7.,2.},std::pair{4.,9.}}) {
-                view=test::rounded_boundary_view(radii.first,radii.second,horizontal);
+                view=test::rounded_boundary_view(radii.first,radii.second,horizontal,staggered);
                 const double expected=pair==0?50+radii.first+radii.second:pair==1?20+radii.first:30+radii.second;
                 for(auto delta:std::array{drawing::Point2{1,2},drawing::Point2{-2,-1},drawing::Point2{1,-1}}) {
                     drawing::refresh_drawing_dimension(view,dimension);drawing::drag_drawing_dimension(view,dimension,0,0,delta);
@@ -163,7 +163,67 @@ void verify_independent_rounded_boundaries(const std::filesystem::path& director
         }
     std::cout<<"Independent rounded boundaries: "<<cases<<" line/axis/orientation/order/kind/radius cases, label drags and native reopen passed\n";
 }
+void verify_rotational_dimensions(const std::filesystem::path& directory) {
+    unsigned cases{};
+    const auto persist=[&](const drawing::DrawingView& view,const drawing::DrawingDimension& dimension,double expected) {
+        auto document=drawing::DrawingDocument::create_default();
+        document.sheets.front().views={view};document.sheets.front().dimensions={dimension};
+        const auto path=directory/("rotational-dimension-"+std::to_string(cases)+".drwz");document.save(path);
+        const auto loaded=drawing::DrawingDocument::load(path);
+        const auto& d=loaded.sheets.front().dimensions.front();
+        const auto result=drawing::evaluate_drawing_dimension(loaded.sheets.front().views.front(),d);
+        require(d.attachments==dimension.attachments&&result.state==drawing::MeasurementState::Resolved&&
+            std::abs(result.presentations.front().value-expected)<1e-8,"Rotational dimension lost its native reference/value");
+    };
+    for(double scale:{.25,1.,3.})for(double diameter:{16.,40.,200.})for(bool reverse:{false,true}) {
+        auto view=test::pitch_dimension_view(diameter,scale);if(reverse)view.camera.vertical={0,-1,0},view.camera.depth={0,0,-1};
+        const auto curves=drawing::projected_measurement_curves(view);const auto& c=curves.front();
+        const auto cursor=c.points[c.points.size()/8];
+        drawing::MeasurementPicker picker;drawing::MeasurementPickRequest request;request.automatic_dimension=true;
+        const auto picks=picker.candidates(view,cursor,.1,request);
+        const auto selected=std::ranges::find_if(picks,[&](const auto& p){return p.attachment.reference==c.source&&p.attachment.kind==drawing::DimensionAttachmentKind::CurvePoint;});
+        require(selected!=picks.end(),"Automatic dimension cannot select the pitch circle");
+        require(drawing::automatic_dimension_kind(view,selected->attachment)==drawing::DrawingDimensionKind::Diameter,"Pitch circle did not select automatic diameter");
+        for(auto kind:{drawing::DrawingDimensionKind::Diameter,drawing::DrawingDimensionKind::Radius}) {
+            auto d=drawing::make_drawing_dimension(view.id,kind);d.attachments[0]=selected->attachment;
+            const double expected=kind==drawing::DrawingDimensionKind::Diameter?diameter:diameter/2;
+            for(auto delta:std::array{drawing::Point2{3,5},drawing::Point2{-6,-2},drawing::Point2{2,-4}}) {
+                drawing::drag_drawing_dimension(view,d,0,0,delta);
+                const auto result=drawing::evaluate_drawing_dimension(view,d);
+                require(result.state==drawing::MeasurementState::Resolved&&std::abs(result.presentations.front().value-expected)<1e-8,"Pitch dimension drag changed its analytic value");
+            }
+            persist(view,d,expected);++cases;
+        }
+        view.model_annotations.front().visible=false;
+        require(picker.candidates(view,cursor,.1,request).empty(),"Erased pitch circle remains selectable");
+        view.model_annotations.front().visible=true;view.model_annotations.front().unresolved=true;
+        require(picker.candidates(view,cursor,.1,request).empty(),"Missing pitch circle silently rebound");
+    }
+    for(bool horizontal:{false,true})for(bool reverse:{false,true})for(bool axis:{false,true})for(double angle:{10.,20.,35.}) {
+        const auto view=test::cone_dimension_view(angle,horizontal);const auto curves=drawing::projected_measurement_curves(view);
+        std::vector<drawing::ProjectedMeasurementCurve> sides;
+        for(const auto& c:curves)if(c.source.semantic_key.starts_with("drawing-contour:"))sides.push_back(c);
+        require(sides.size()==2,"Cone lost its exact boundary lines");
+        const auto& second=axis?*std::ranges::find_if(curves,[](const auto& c){return c.axis;}):sides[1];
+        const auto pick=[&](const auto& c) {
+            const drawing::Point2 p{.63*c.points.front().x+.37*c.points.back().x,.63*c.points.front().y+.37*c.points.back().y};
+            drawing::MeasurementPickRequest request;request.automatic_dimension=true;
+            const auto picks=drawing::measurement_candidates(view,p,.01,request);
+            const auto selected=std::ranges::find_if(picks,[&](const auto& q){return q.attachment.reference==c.source&&q.attachment.kind==drawing::DimensionAttachmentKind::Line;});
+            require(selected!=picks.end(),"Cone boundary/axis cannot be picked as a line");return selected->attachment;
+        };
+        auto a=pick(sides[0]),b=pick(second);if(reverse)std::swap(a,b);
+        require(drawing::automatic_dimension_kind(view,a,&b)==drawing::DrawingDimensionKind::Angular,"Cone lines did not select automatic angle");
+        auto d=drawing::make_drawing_dimension(view.id,drawing::DrawingDimensionKind::Angular);d.attachments={a,b};
+        const double expected=axis?angle:2*angle;
+        const auto result=drawing::evaluate_drawing_dimension(view,d);
+        require(result.state==drawing::MeasurementState::Resolved&&std::abs(result.presentations.front().value-expected)<1e-8,"Cone angle differs from its analytic semi-angle");
+        persist(view,d,expected);++cases;
+    }
+    std::cout<<cases<<" pitch-circle and cone-angle dimension cases passed\n";
+}
 void verify_surface_contours(const std::filesystem::path& directory) {
+    verify_rotational_dimensions(directory);
     verify_cylindrical_contours(directory);
     verify_independent_rounded_boundaries(directory);
     using K=kernel::SurfaceGeometry::Kind;

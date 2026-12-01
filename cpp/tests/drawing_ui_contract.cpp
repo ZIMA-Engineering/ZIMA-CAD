@@ -610,6 +610,9 @@ int verify_drawing_ui() {
         drawing.source_name=part.name; workspace.add_drawing(drawing);
         workspace.activate(drawing.document_id); workspace.display_top_level(drawing.document_id);
         zima::app::DrawingWindow window(&workspace,false);window.setAttribute(Qt::WA_DontShowOnScreen);
+        // This scenario verifies factory defaults, independently of personal
+        // Drawing preferences in the developer's config.ini.
+        window.set_view_defaults(zima::app::ApplicationSettings{});
         window.edit_workspace_document(drawing.document_id); window.resize(1920,1000); window.show(); flush();
         require(!workspace.open_drawing(drawing.document_id)->is_dirty(),"Opening Drawing marked it dirty");
         auto* canvas=window.findChild<QWidget*>("drawingCanvas");

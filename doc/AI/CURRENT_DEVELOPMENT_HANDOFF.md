@@ -8,6 +8,26 @@ taking any action.
 
 ## 2026-12-01 current handoff
 
+- The post-release Drawing fixes are complete: shaft silhouette dimensioning,
+  pitch-circle diameter/radius, cone angles, outline-axis-outline symmetric
+  dimensions and removal of false dotted spline-runout silhouettes. The
+  symmetric dimension stores its real two outlines and axis, shows the full
+  value with one arrow and ends 3 mm beyond the axis. Blank placement after
+  outline/axis retains an ordinary half dimension. Third-reference right-click
+  cycling preserves the layout. Unchanged dimension Properties preserve exact
+  numeric values and create no Undo transaction. All five languages, 13 targeted
+  gates, 22 standalone/30 user GUI cases and 142 factory Drawing roundtrips
+  passed. See [verification](../verification/20261201-shaft-drawing-dimensions.md)
+  for timings, PDF evidence and preservation hashes. Two protected Toyota
+  Drawings remain version 21 and are rejected by the existing version-22 reader;
+  the user explicitly declined legacy conversion. Originals remain unchanged.
+  The current local Windows executable is ready through root `zima-cad.bat`.
+  Its embedded identity is base `3f279c3d8` plus modified source; it includes
+  these fixes and is distinct from the immutable published 2026120101 archive.
+  The requested delivery is commit/push and local binary, followed by a chat
+  restart, not another portable release. Directory metadata presets/prototypes
+  remain queued for the next task. The disk cleanup succeeded; a chat restart
+  is not required for cleanup.
 - Windows 2026120101 is committed/pushed at
   `12676ec80bf0a50060cd2074d3f440110d80ca7e`, tagged and
   [published](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026120101)
@@ -28,8 +48,8 @@ taking any action.
   The local development build includes the fix; the published 0101 archive is
   immutable. See [verification](../verification/20261201-planar-spline-treatments.md)
   for the independent equations, both treatments together, endpoints, GUI,
-  native reopening and regression results. The latest user instruction is to
-  commit and push this fix; it does not request another package for this change.
+  native reopening and regression results. This fix is committed and pushed as
+  `3f279c3d83686d904bf8b265fbd89c490a33f706`; no new portable package was requested.
   Directory metadata presets/prototypes remain queued next.
 - At the user's explicit request, both local test bending tools, `100` for
   0.3 mm steel and `dad` for 3 mm steel, were removed from the local catalogue.

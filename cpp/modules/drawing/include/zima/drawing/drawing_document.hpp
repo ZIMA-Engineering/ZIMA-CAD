@@ -288,6 +288,9 @@ struct DrawingDimension {
     std::vector<DimensionAttachment> attachments;
     DimensionDirection direction{DimensionDirection::Automatic};
     kernel::EdgeReference parallel_reference;
+    // Both measured supports remain authoritative. The axis certifies symmetry
+    // and selects the shortened, one-arrow presentation, never a doubled guess.
+    std::optional<kernel::EdgeReference> symmetry_axis;
     std::optional<Point2> chain_direction;
     // Independent dimensions share only their datum, direction and spine.
     // Each member retains its own two attachments, text style and stable ID.

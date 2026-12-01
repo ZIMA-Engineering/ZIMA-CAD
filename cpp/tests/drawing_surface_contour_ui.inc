@@ -8,7 +8,11 @@ int verify_surface_contour_ui(const std::filesystem::path& path) {
         if(annotation.kind==ModelAnnotationKind::Axis&&!annotation.unresolved)annotation.visible=true;
     std::vector<ProjectedMeasurementCurve> targets;
     for(const auto& curve:projected_measurement_curves(source_view))
-        if(curve.source.semantic_key.starts_with("drawing-contour:"))targets.push_back(curve);
+        // This matrix measures the fillets and chamfers. Cylinder generators
+        // now also expose contour identities; their parallel-axis angles are
+        // not chamfer angles and have a separate shaft regression matrix.
+        if(curve.source.semantic_key.starts_with("drawing-contour:")&&
+            (curve.circular||!curve.diameter_offset))targets.push_back(curve);
     require(std::ranges::count_if(targets,[](const auto& curve){return curve.circular;})==2,"Actual bolt has no pair of circular contour references");
     std::vector<std::pair<ProjectedMeasurementCurve,DrawingDimensionKind>> cases;
     for(const auto& target:targets) {
@@ -116,7 +120,12 @@ int verify_surface_contour_ui(const std::filesystem::path& path) {
             if(kind==DrawingDimensionKind::Angular) {
                 const auto delta=Point2{target.points.back().x-target.points.front().x,target.points.back().y-target.points.front().y};
                 const double expected=std::atan2(std::abs(delta.y),std::abs(delta.x))*180/std::numbers::pi;
-                ++angles;require(std::abs(evaluated.presentations.front().value-expected)<1e-7,"Chamfer/axis angle is incorrect");
+                ++angles;
+                if(std::abs(evaluated.presentations.front().value-expected)>=1e-7)
+                    std::cerr<<"Chamfer angle actual="<<evaluated.presentations.front().value<<" expected="<<expected
+                        <<" target="<<target.points.front().x<<","<<target.points.front().y<<" -> "<<target.points.back().x<<","<<target.points.back().y
+                        <<" sides="<<dimensions.front().attachments[0].side<<","<<dimensions.front().attachments[1].side<<'\n';
+                require(std::abs(evaluated.presentations.front().value-expected)<1e-7,"Chamfer/axis angle is incorrect");
             }else {
             const auto direction=window.document_for_test().sheets.front().dimensions.front().direction;
                 const double dx=target.points.back().x-midpoint.x,dy=target.points.back().y-midpoint.y;
