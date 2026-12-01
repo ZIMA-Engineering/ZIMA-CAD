@@ -3814,5 +3814,8 @@
   "Screw surface exceeds its bounded construction capacity": "La surface hélicoïdale dépasse la capacité de calcul à la précision demandée",
   "Screw surface lost endpoint derivative continuity": "La continuité des raccords de la surface hélicoïdale n’a pas pu être conservée",
   "Screw surface cannot meet the requested tolerance": "La surface hélicoïdale ne peut pas respecter la tolérance demandée",
-  "Gear preview exceeds the display point budget; reduce the width or helix angle.": "L’aperçu de la denture dépasse la limite de points ; réduisez la largeur ou l’angle d’hélice."
+  "Gear preview exceeds the display point budget; reduce the width or helix angle.": "L’aperçu de la denture dépasse la limite de points ; réduisez la largeur ou l’angle d’hélice.",
+  "Edge treatment could not sweep the selected spline.": "Le traitement d’arête n’a pas pu être balayé le long de la spline sélectionnée.",
+  "ZIMA Fillet rejected the selected geometry: Edge treatment could not sweep the selected spline.": "Le congé ZIMA a rejeté la géométrie sélectionnée : Le traitement d’arête n’a pas pu être balayé le long de la spline sélectionnée.",
+  "ZIMA Chamfer rejected the selected geometry: Edge treatment could not sweep the selected spline.": "Le chanfrein ZIMA a rejeté la géométrie sélectionnée : Le traitement d’arête n’a pas pu être balayé le long de la spline sélectionnée."
 }

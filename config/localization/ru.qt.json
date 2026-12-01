@@ -3814,5 +3814,8 @@
   "Screw surface exceeds its bounded construction capacity": "Винтовая поверхность превышает возможности расчёта с требуемой точностью",
   "Screw surface lost endpoint derivative continuity": "Не удалось сохранить гладкость соединений винтовой поверхности",
   "Screw surface cannot meet the requested tolerance": "Невозможно построить винтовую поверхность с требуемым допуском",
-  "Gear preview exceeds the display point budget; reduce the width or helix angle.": "Предпросмотр зубчатого колеса превышает лимит точек; уменьшите ширину или угол наклона зубьев."
+  "Gear preview exceeds the display point budget; reduce the width or helix angle.": "Предпросмотр зубчатого колеса превышает лимит точек; уменьшите ширину или угол наклона зубьев.",
+  "Edge treatment could not sweep the selected spline.": "Не удалось построить обработку кромки протягиванием вдоль выбранного сплайна.",
+  "ZIMA Fillet rejected the selected geometry: Edge treatment could not sweep the selected spline.": "Скругление ZIMA отклонило выбранную геометрию: Не удалось построить обработку кромки протягиванием вдоль выбранного сплайна.",
+  "ZIMA Chamfer rejected the selected geometry: Edge treatment could not sweep the selected spline.": "Фаска ZIMA отклонила выбранную геометрию: Не удалось построить обработку кромки протягиванием вдоль выбранного сплайна."
 }

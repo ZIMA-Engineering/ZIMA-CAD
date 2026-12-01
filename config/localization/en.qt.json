@@ -3814,5 +3814,8 @@
   "Screw surface exceeds its bounded construction capacity": "Screw surface exceeds its bounded construction capacity",
   "Screw surface lost endpoint derivative continuity": "Screw surface lost endpoint derivative continuity",
   "Screw surface cannot meet the requested tolerance": "Screw surface cannot meet the requested tolerance",
-  "Gear preview exceeds the display point budget; reduce the width or helix angle.": "Gear preview exceeds the display point budget; reduce the width or helix angle."
+  "Gear preview exceeds the display point budget; reduce the width or helix angle.": "Gear preview exceeds the display point budget; reduce the width or helix angle.",
+  "Edge treatment could not sweep the selected spline.": "Edge treatment could not sweep the selected spline.",
+  "ZIMA Fillet rejected the selected geometry: Edge treatment could not sweep the selected spline.": "ZIMA Fillet rejected the selected geometry: Edge treatment could not sweep the selected spline.",
+  "ZIMA Chamfer rejected the selected geometry: Edge treatment could not sweep the selected spline.": "ZIMA Chamfer rejected the selected geometry: Edge treatment could not sweep the selected spline."
 }

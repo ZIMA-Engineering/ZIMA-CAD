@@ -3814,5 +3814,8 @@
   "Screw surface exceeds its bounded construction capacity": "Šroubová plocha překračuje kapacitu výpočtu s požadovanou přesností",
   "Screw surface lost endpoint derivative continuity": "Nepodařilo se zachovat plynulost spojení šroubové plochy",
   "Screw surface cannot meet the requested tolerance": "Šroubovou plochu nelze vytvořit s požadovanou tolerancí",
-  "Gear preview exceeds the display point budget; reduce the width or helix angle.": "Náhled ozubení překračuje limit zobrazovaných bodů; zmenšete šířku nebo úhel šroubovice."
+  "Gear preview exceeds the display point budget; reduce the width or helix angle.": "Náhled ozubení překračuje limit zobrazovaných bodů; zmenšete šířku nebo úhel šroubovice.",
+  "Edge treatment could not sweep the selected spline.": "Úpravu hrany nelze vytvořit tažením po vybrané spline.",
+  "ZIMA Fillet rejected the selected geometry: Edge treatment could not sweep the selected spline.": "Zaoblení ZIMA odmítlo vybranou geometrii: Úpravu hrany nelze vytvořit tažením po vybrané spline.",
+  "ZIMA Chamfer rejected the selected geometry: Edge treatment could not sweep the selected spline.": "Sražení ZIMA odmítlo vybranou geometrii: Úpravu hrany nelze vytvořit tažením po vybrané spline."
 }

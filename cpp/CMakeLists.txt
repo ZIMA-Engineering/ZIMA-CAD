@@ -1075,6 +1075,12 @@ if(ZIMA_BUILD_TESTS)
         PRIVATE zima_kernel_occt TKPrim TKBool TKTopAlgo TKGeomAlgo)
     add_test(NAME zima_cpp_occt_planar_edge_fillet_tests
         COMMAND zima_cpp_occt_planar_edge_fillet_tests)
+    add_executable(zima_cpp_planar_spline_treatment_tests
+        tests/planar_spline_treatment_tests.cpp)
+    target_link_libraries(zima_cpp_planar_spline_treatment_tests
+        PRIVATE zima_kernel_occt TKPrim TKBool TKTopAlgo TKGeomAlgo)
+    add_test(NAME zima_cpp_planar_spline_treatment_tests
+        COMMAND zima_cpp_planar_spline_treatment_tests)
     add_executable(zima_cpp_occt_planar_edge_chamfer_tests
         tests/occt_planar_edge_chamfer_tests.cpp)
     target_link_libraries(zima_cpp_occt_planar_edge_chamfer_tests

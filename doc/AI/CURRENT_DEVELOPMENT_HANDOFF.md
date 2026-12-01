@@ -19,11 +19,18 @@ taking any action.
   The signed ZIP is immutable. A disk-space failure during finalizer extraction
   was recovered by validating the unchanged signed bytes with the committed
   validator and full smoke, then reusing one extraction for GUI/public checks.
-- The user reconfirmed the difficult-curve Fillet/Chamfer investigation on
-  `HZRTJRJZW.prtz` as the next task **after publishing 2026120101**. Release
-  acceptance is now complete; reproduce the geometry on an isolated copy;
-  do not infer an OCCT defect from the screenshot alone. Directory presets and
-  prototypes remain queued, with Fillet/Chamfer taking the immediate next slot.
+- After publishing 2026120101, the difficult-curve `HZRTJRJZW.prtz` case was
+  reproduced on an isolated copy. ZIMA now sweeps constant circular/triangular
+  sections along individual planar spline rims of right extrusions and trims
+  their tangent extensions to planar caps. The original, personal configuration
+  and library metadata are unchanged. Existing OCCT definitions retain their
+  method; select ZIMA to use the new construction. No format/placement change.
+  The local development build includes the fix; the published 0101 archive is
+  immutable. See [verification](../verification/20261201-planar-spline-treatments.md)
+  for the independent equations, both treatments together, endpoints, GUI,
+  native reopening and regression results. The latest user instruction is to
+  commit and push this fix; it does not request another package for this change.
+  Directory metadata presets/prototypes remain queued next.
 - At the user's explicit request, both local test bending tools, `100` for
   0.3 mm steel and `dad` for 3 mm steel, were removed from the local catalogue.
   All five material groups remain. The before/after receipt and recoverable

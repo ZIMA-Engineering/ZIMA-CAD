@@ -82,6 +82,7 @@
 #include "occt_support_driven_fillet.hpp"
 #include "occt_rolling_contact_replacement.hpp"
 #include "occt_oversized_fillet_corner.hpp"
+#include "occt_planar_spline_treatment.hpp"
 
 namespace zima::kernel {
 namespace {
@@ -110,6 +111,7 @@ struct Cutter {
     std::vector<std::size_t> source_jobs;
     bool replace_support_contacts{};
     gp_Pnt source_point;
+    bool has_analytic_domain{true};
 };
 
 struct CutterEndExtensions {
@@ -1642,6 +1644,16 @@ Cutter make_cutter(const TopoDS_Edge& edge,
             OcctPlanarEdgeFilletEndMode::Perpendicular,
         CutterEndExtensions node_extensions={}) {
     const BRepAdaptor_Curve curve(edge);
+    if(!profile_only&&node_extensions.first==0.&&node_extensions.last==0.)
+        if(auto swept=planar_spline_treatment::build(edge,first_face,second_face,
+                material,true,radius,radius,tolerance,end_faces,end_mode)) {
+            Cutter result;
+            result.solid=std::move(swept->solid);
+            result.circular_faces=std::move(swept->faces);
+            result.adds_material=swept->adds_material;
+            result.has_analytic_domain=false;
+            return result;
+        }
     const auto path=edge_path(edge,tolerance);
     const auto direction_at=[&](double parameter) {
         gp_Pnt point;gp_Vec derivative;
@@ -3956,7 +3968,7 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
         for(const auto source_job:cutter.source_jobs) {
             static_cast<void>(source_job);
             result.removal_domains.push_back(cutter.solid);
-            if(!cutter.replace_support_contacts)
+            if(!cutter.replace_support_contacts&&cutter.has_analytic_domain)
                 result.analytic_removal_domains.push_back(cutter.analytic_domain);
         }
     }
@@ -4067,7 +4079,8 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
             current=cut.Shape();
         }
     }
-    const bool has_general_route=std::ranges::any_of(routes,
+    const bool has_general_route=std::ranges::any_of(cutters,
+        [](const auto& cutter){return !cutter.has_analytic_domain;})||std::ranges::any_of(routes,
         [&](const auto& route) {
             return route.size()>1&&std::ranges::any_of(route,
                 [&](const auto job) {

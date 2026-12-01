@@ -54,6 +54,7 @@
 #include <utility>
 
 #include "occt_support_driven_chamfer.hpp"
+#include "occt_planar_spline_treatment.hpp"
 
 namespace zima::kernel {
 namespace {
@@ -77,6 +78,7 @@ struct Tool {
     // through the same side instead of choosing each segment independently.
     TopoDS_Face first_support;
     TopoDS_Face second_support;
+    bool spline_sweep{};
 };
 
 struct SelectedNode {
@@ -595,6 +597,18 @@ Tool make_tool(const TopoDS_Edge& edge,const TopoDS_Face& first_face,
         const std::array<TopoDS_Face,2>& node_end_faces,
         const std::optional<std::array<gp_Pnt,2>>& axial_endpoints={}) {
     const BRepAdaptor_Curve curve(edge);
+    if(!axial_endpoints&&node_end_faces[0].IsNull()&&node_end_faces[1].IsNull()) {
+        const double second_distance=mode==OcctPlanarEdgeChamferMode::TwoDistances
+            ?distance_b_or_angle:mode==OcctPlanarEdgeChamferMode::DistanceAngle
+                ?distance_a*std::tan(distance_b_or_angle):distance_a;
+        auto local_ends=end_faces;
+        local_ends.automatic_first=local_ends.automatic_first&&route_ends[0];
+        local_ends.automatic_last=local_ends.automatic_last&&route_ends[1];
+        if(auto swept=planar_spline_treatment::build(edge,first_face,second_face,
+                material,false,distance_a,second_distance,tolerance,local_ends,end_mode))
+            return {std::move(swept->solid),std::move(swept->faces),swept->adds_material,
+                material,first_face,second_face,true};
+    }
     if(curve.GetType()==GeomAbs_Circle)
         return make_closed_circular_tool(edge,first_face,second_face,mode,
             distance_a,distance_b_or_angle,tolerance,material);
@@ -2532,7 +2546,15 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
             throw std::runtime_error(
                 "ZIMA Chamfer lost its result-face ancestry");
     }
-    if(!BRepCheck_Analyzer(result.shape,true,true,false).IsValid()) {
+    bool closed=true;
+    if(std::ranges::any_of(tools,[](const auto& tool){return tool.spline_sweep;})) {
+        NCollection_IndexedDataMap<TopoDS_Shape,NCollection_List<TopoDS_Shape>,TopTools_ShapeMapHasher> boundaries;
+        TopExp::MapShapesAndAncestors(result.shape,TopAbs_EDGE,TopAbs_FACE,boundaries);
+        for(int i=1;i<=boundaries.Extent();++i)
+            if(!BRep_Tool::Degenerated(TopoDS::Edge(boundaries.FindKey(i)))&&
+               boundaries.FindFromIndex(i).Size()!=2){closed=false;break;}
+    }
+    if(!closed||!BRepCheck_Analyzer(result.shape,true,true,false).IsValid()) {
         if(std::getenv("ZIMA_CPP_FILLET_END_TRACE"))
             std::fprintf(stderr,"CHAMFER-INVALID pre_cleanup_valid=%d\n",
                 (int)pre_cleanup_valid);

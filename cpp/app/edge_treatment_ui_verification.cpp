@@ -780,6 +780,10 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
             const auto revision=run("documents").at(0).at("revision");
             const auto owner=qEnvironmentVariable("ZIMA_VERIFY_EDGE_TREATMENT_OWNER").toStdString();
             check(!owner.empty(),"User-model treatment is missing");
+            const auto treatment_document=document::PartDocument::load(model_path);
+            const auto* treatment=treatment_document.find_container(owner);
+            check(treatment,"User-model treatment definition is missing");
+            const bool is_fillet=treatment->feature_kind==document::FeatureKind::Fillet;
             if(node_inspection) {
                 const auto original=document::PartDocument::load(model_path);
                 const auto* original_feature=original.find_container(owner);
@@ -1079,7 +1083,7 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
             }
             if(!found)window.grab().save(QString::fromStdString((directory/"user-model-fillet-pick-failure.png").string()));
             check(found,"Rounded surface did not offer its own Fillet through the common picker");click(surface);
-            const auto radius_visible=[&]{return std::ranges::any_of(view->mesh().dimensions,[&](const auto& dimension){return dimension.reference.owner_id==owner&&dimension.kind==kernel::ViewerDimensionKind::Radius;});};
+            const auto radius_visible=[&]{return std::ranges::any_of(view->mesh().dimensions,[&](const auto& dimension){return dimension.reference.owner_id==owner&&(!is_fillet||dimension.kind==kernel::ViewerDimensionKind::Radius);});};
             check(!radius_visible(),"Single-clicking the rounded surface exposed its radius annotation");
             const auto selected_feature=[&] {
                 const auto* item=tree->currentItem();
@@ -1190,7 +1194,7 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
                 std::cout<<"User-model treatment fragments: stable parent, direct segment rows, face guides, complete preview and Cancel passed\n";
             }
             if(radius_edits) {
-                const auto definition=[&] {auto value=run("fillet.get",{{"container",owner}});value.erase("revision");return value;};
+                const auto definition=[&] {auto value=run(is_fillet?"fillet.get":"chamfer.get",{{"container",owner}});value.erase("revision");return value;};
                 for(const double radius:{.6,1.4,1.}) {
                     const auto before=definition();
                     QPointer<PrimitivePropertiesDialog> pending=edit(owner);
@@ -1219,7 +1223,7 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
                 auto* pending=edit(owner);pending->findChild<QDoubleSpinBox*>("edgeTreatmentPrimary")->setValue(2.);flush();finish(false);
                 check(definition()==unchanged&&run("documents").at(0).at("revision")==revision_before,
                     "Runout Fillet Cancel changed the document");
-                std::cout<<"Runout Fillet GUI: three radius edits, draft without calculation, Undo/Redo, native reopening, unchanged OK and Cancel passed\n";
+                std::cout<<(is_fillet?"Runout Fillet GUI: ":"Chamfer GUI: ")<<"three size edits, draft without calculation, Undo/Redo, native reopening, unchanged OK and Cancel passed\n";
             }
             window.grab().save(QString::fromStdString((directory/"user-model-fillet-inspection.png").string()));
             std::cout<<"User-model rounded surface: single-click Tree selection, double-click radius and unchanged revision passed\n";return 0;

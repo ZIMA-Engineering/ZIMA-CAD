@@ -3814,5 +3814,8 @@
   "Screw surface exceeds its bounded construction capacity": "Die Schraubfläche überschreitet die Berechnungskapazität bei geforderter Genauigkeit",
   "Screw surface lost endpoint derivative continuity": "Die stetige Verbindung der Schraubfläche konnte nicht erhalten werden",
   "Screw surface cannot meet the requested tolerance": "Die Schraubfläche kann die geforderte Toleranz nicht einhalten",
-  "Gear preview exceeds the display point budget; reduce the width or helix angle.": "Die Verzahnungsvorschau überschreitet das Punktelimit; verringern Sie die Breite oder den Schrägungswinkel."
+  "Gear preview exceeds the display point budget; reduce the width or helix angle.": "Die Verzahnungsvorschau überschreitet das Punktelimit; verringern Sie die Breite oder den Schrägungswinkel.",
+  "Edge treatment could not sweep the selected spline.": "Die Kantenbearbeitung konnte nicht entlang der gewählten Spline erzeugt werden.",
+  "ZIMA Fillet rejected the selected geometry: Edge treatment could not sweep the selected spline.": "ZIMA-Verrundung hat die gewählte Geometrie abgelehnt: Die Kantenbearbeitung konnte nicht entlang der gewählten Spline erzeugt werden.",
+  "ZIMA Chamfer rejected the selected geometry: Edge treatment could not sweep the selected spline.": "ZIMA-Fase hat die gewählte Geometrie abgelehnt: Die Kantenbearbeitung konnte nicht entlang der gewählten Spline erzeugt werden."
 }
