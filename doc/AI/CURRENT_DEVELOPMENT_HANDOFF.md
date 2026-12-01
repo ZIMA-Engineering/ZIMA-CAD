@@ -8,6 +8,27 @@ taking any action.
 
 ## 2026-12-01 current handoff
 
+- Post-release continuation: the requested model-View pitch circle is implemented
+  in `a0c32fc83`, using the existing Axes switch, exact rational reference geometry
+  and the gear's local XY plane. Creation/edit previews, Part display and Assembly
+  snapshots share it; Drawing sources exclude the duplicate 3D presentation.
+  Windows geometry/compound/GUI and translation gates passed. See the
+  [verification record](../verification/20261201-gear-pitch-circle-view.md).
+  The local development EXE was rebuilt and the user was told it is ready through
+  the unchanged `zima-cad.bat`. It still has development version 2026113006; this
+  is not another signed release. The user saved and closed the app for this build
+  but may now reopen it. Personal settings/catalogue/index hashes are preserved.
+- Helical gears and editable bending presets remain the active next release
+  scope. [Helical research](../HELICAL_GEAR_RESEARCH.md) records normal/transverse
+  equations, primary references and a bounded screw-motion experiment: 56 valid
+  profiles, 1,132,540 comparisons, maximum motion error 0.000244547482027 mm within
+  a 0.00025 mm budget, 79.64 ms research runtime. This does not yet implement a
+  complete helical BRep. The existing generic Twist rotates about the profile
+  centroid and uses five-degree section spacing, so it must not be enabled for
+  gear cuts without an explicit gear-center axis and verified surface accuracy.
+  The normal helical command guard, UI and pair calculator remain unchanged.
+  Bending-preset chart extraction and catalogue preparation remain pending;
+  preserve the user's edited `bending-tools.json`.
 - Windows 2026113006 source is committed and pushed at
   `7cdd653278ce8247f77ccb6a0c16cfd23526f017`, with the matching immutable tag.
   The [public Windows release](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026113006)
@@ -15,9 +36,10 @@ taking any action.
   all 1,255 factory native assets and 34 packaged GUI cases passed. All 15 sheet
   gates and 16 additional release gates passed. See the
   [public acceptance record](../verification/20261201-windows-3006-public.md).
-  The local launcher runs application commit `c4353bdb8429f1fc2422b778565e6ec40c58c726`;
-  the later release commit changes only packaging-source refresh. Both identify
-  version 2026113006. The release tag and archive must remain immutable.
+  The release commit adds only packaging-source refresh after application commit
+  `c4353bdb8429f1fc2422b778565e6ec40c58c726`. The local launcher has subsequently
+  advanced to the development work recorded above. The release tag and archive
+  must remain immutable.
 - The bounded
   [stabilization round](../verification/20261130-stabilization-plan.md) is complete;
   see [results and coverage limits](../verification/20261130-stabilization-results.md).
