@@ -1,5 +1,20 @@
 # Native versioned distribution
 
+Signed Windows [2026120401](verification/20261204-windows-0401-public.md) was
+published at `2026-12-04T16:31:35Z` from immutable source
+`cdbd8913cc7fd41cabb5b8e2bfb9ff9d56105574`. It includes the completed Assembly
+responsiveness, Drawing, Sketcher, Sweep, gear-axis, attachment and reference
+changes. All 15 mandatory sheet gates, FEM/toolbar/Spline/gear gates, 46 additional
+native/GUI gates, 15 signed-runtime GUI cases and 1,255 factory native loads
+passed. Candidate/signed smoke, anonymous downloads, Ed25519 verification,
+archive/member checks and current 0401/previous 0101 updater checks passed.
+The normal root `zima-cad.bat` now launches the same clean accepted GUI binary
+as the signed package; personal settings and the library index were preserved.
+The paired direct component-drag Undo/Redo median improved from 8.254 to 0.235 s,
+within the measured scope and memory cost recorded in the acceptance report.
+Other slow operations and explicitly deferred modeling/Drawing refinements
+remain follow-up work. Native Linux execution remains unverified.
+
 Signed Windows [2026120101](verification/20261201-windows-0101-public.md) was
 published at `2026-12-01T09:12:33Z` from immutable source
 `12676ec80bf0a50060cd2074d3f440110d80ca7e`. It adds normal-system cylindrical

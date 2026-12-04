@@ -8,14 +8,27 @@ taking any action.
 
 ## 2026-12-04 continuation checkpoint
 
-- Release preflight passed all 15 mandatory sheet gates (1610.99 s). Two stale
-  verifier assumptions were corrected without changing product behavior: FEM
+- Windows 2026120401 is published, downloaded and verified. Immutable source:
+  `cdbd8913cc7fd41cabb5b8e2bfb9ff9d56105574`; tag `ZIMA-CAD-2026120401`.
+  The branch and tag were pushed. Final acceptance passed all 15 sheet gates,
+  FEM/toolbar/Spline/gear gates, 46 additional native/GUI gates, 15 signed-runtime
+  GUI cases and all 1,255 factory native document loads. Candidate/signed smoke,
+  anonymous downloads, publisher signatures and current/previous updater checks
+  passed. The normal root `zima-cad.bat` launches the same clean accepted binary
+  as the signed package. Personal settings and library index were preserved.
+  See [public acceptance](../verification/20261204-windows-0401-public.md) for
+  exact identities, bounded storage recovery, measured limits and the Linux gap.
+  The user will now report findings against this version. Record those for the
+  next corrective release; do not move or rebuild the published tag.
+
+- During release preflight, all 15 mandatory sheet gates passed (1610.99 s).
+  Two stale verifier assumptions were corrected without changing product behavior: FEM
   progress must include the translated elapsed-seconds suffix, and spline Up To
   frames must ignore display triangle indexing. The compound target fixture
   now uses a mathematically equivalent analytic plane parameterization to test
   its ownership guard. FEM native/GUI passed (97.87 s), 51 other preflight
   checks passed, and the corrected complete spline native suite passed (55.78 s).
-  Clean final packaging and publication remain pending. See the
+  Final committed packaging repeated the corrected gates successfully. See the
   [FEM](../verification/20261203-operation-elapsed-time.md) and
   [spline](../verification/20261204-spline-target-regression.md) records.
 
@@ -25,7 +38,8 @@ taking any action.
   changed or shortened edges cannot recover unrelated points. The complete
   native sheet exchange contract passed in 108.627 s, including eight alias
   guards and attachment identity/frame checks through cold calculation,
-  native reopening and Undo/Redo. Broader release gates remain required.
+  native reopening and Undo/Redo. The final 15 sheet gates and broader release
+  checks subsequently passed on the published source.
   See [verification](../verification/20261204-sheet-boundary-endpoint-aliases.md).
 
 - Follow-up after this release: the user proposed retaining projected views on
@@ -48,10 +62,10 @@ taking any action.
   Creating a Fillet from mixed roles remains rejected. The user explicitly
   accepted this behavior instead of adding provenance for this release. Do not
   hold this release for provenance, extended Sheet Revolution, complete Hypoid,
-  further performance research or the airplane model. Complete relevant release
-  regressions, local Windows build, commit/push and GitHub Windows publication;
-  continue deferred work afterward. No new provenance format is authorized or
-  needed by this release-scope decision.
+  further performance research or the airplane model. The relevant release
+  regressions, local Windows build, commit/push and GitHub Windows publication
+  are complete. Deferred work remains separate. No new provenance format is
+  authorized or needed by this release-scope decision.
 
 - New user reports: delayed Assembly display after an unsaved Part Hole; missing
   context-menu activation for nested Parts/Assemblies; very slow Ctrl+Z after
@@ -89,11 +103,9 @@ taking any action.
   and GUI checks; see [scope and gaps](../development/20261204-skeleton-point-end-targets.md).
   This does not complete the temporary ordinary-Part target policy.
 
-- The user reaffirmed completion and verification before commit, push and a new
-  Windows release. Packaging/publication has not started for the current work.
-  The normal executable and root `zima-cad.bat` are preserved while isolated
-  candidate executables are tested. Do not equate private candidates with a
-  delivered local build or an immutable release.
+- The release was built from committed source and accepted before local delivery
+  and publication. The local GUI/CLI match the signed release, with prior binaries
+  backed up. The unchanged root `zima-cad.bat` retains its normal development path.
 - Native source retention now uses append-only deques, avoiding repeated copies
   of large loaded Part histories during queue growth. Six full-process runs
   measured median first-complete-frame time 35.8171 to 32.1138 seconds (10.34%).
@@ -141,12 +153,15 @@ taking any action.
   Assembly-owned references to component Parts remain available, with one-way
   dependency checks. No native format or factory asset was changed here.
 - Sheet Revolution's new end-profile/correction behavior remains pending under
-  the agreed scope below. Final command-lifecycle coverage and release validation
-  are also pending. Further Assembly loading optimizations are not exhausted;
-  the user explicitly accepted continuing functional completion before release.
+  the agreed scope below. This was explicitly deferred from the accepted release.
+  Further Assembly loading and command-lifecycle optimizations are not exhausted.
   Do not claim that every Assembly operation now meets the one-second target.
 
 ## 2026-12-02 additions agreed during the active work
+
+This dated design checkpoint retains the original work sequence. Execution and
+publication status is superseded by the December 4 acceptance above; uncompleted
+design scope remains deferred as stated there.
 
 - The user reported a missing rotation axis in a bevel gear. The shared gear
   datum producer now adds one exact local-Z axis owned by the gear parent,
