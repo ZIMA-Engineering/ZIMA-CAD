@@ -404,7 +404,10 @@ void SheetRenderer::paint_sheet(QPainter& painter,double zoom,QPointF origin,boo
                     QTransform transform;transform.translate(origin.x()+(sheet_->width_mm()-view.x)*zoom,origin.y()+(sheet_->height_mm()-view.y)*zoom);transform.scale(zoom*view.scale,-zoom*view.scale);
                     painter.setClipPath(transform.map(crop_path(crop->second)),Qt::IntersectClip);
                 }
-                painter.drawPolyline(line);painter.restore();
+                if(hidden_edge_output_)hidden_edge_output_(edge.hidden);
+                painter.drawPolyline(line);
+                if(hidden_edge_output_)hidden_edge_output_(false);
+                painter.restore();
             }
             painter.setPen(QPen(QColor("#808080"),width(false)));
             for(const auto& mark:drawing::break_marks(*rendered_view)){QPolygonF line;for(auto p:mark)line<<QPointF(origin.x()+(sheet_->width_mm()-view.x+p.x*view.scale)*zoom,origin.y()+(sheet_->height_mm()-view.y-p.y*view.scale)*zoom);painter.drawPolyline(line);}

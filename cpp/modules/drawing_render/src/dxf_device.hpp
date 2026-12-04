@@ -40,7 +40,7 @@ class DrawingDxfDevice final : public QPaintDevice {
         QPointF point(QPointF p)const {p=transform_.map(p);return {p.x(),height_-p.y()};}
         void vertex(int n,QPointF p){code(n,p.x());code(n+10,p.y());code(n+20,0);}
         void entity(const char* name,QColor color) {
-            code(0,QLatin1String(name));code(5,QString::number(next_handle_++,16));code(100,QStringLiteral("AcDbEntity"));code(8,QStringLiteral("0"));
+            code(0,QLatin1String(name));code(5,QString::number(next_handle_++,16));code(100,QStringLiteral("AcDbEntity"));code(8,hidden_edge_?QStringLiteral("HIDDEN"):QStringLiteral("0"));
             code(420,static_cast<double>((color.red()<<16)|(color.green()<<8)|color.blue()));
             const auto type=QLatin1String(name);
             code(100,type=="LINE"?QStringLiteral("AcDbLine"):type=="TEXT"?QStringLiteral("AcDbText"):type=="HATCH"?QStringLiteral("AcDbHatch"):QStringLiteral("AcDbTrace"));
@@ -60,7 +60,7 @@ class DrawingDxfDevice final : public QPaintDevice {
             }
             entity("LINE",pen_.color());
             const bool center=pen_.style()==Qt::DashDotLine||pen_.style()==Qt::DashDotDotLine;
-            code(6,center?QStringLiteral("CENTER"):pen_.style()==Qt::SolidLine?QStringLiteral("CONTINUOUS"):QStringLiteral("DASHED"));
+            code(6,hidden_edge_?QStringLiteral("DASHED"):center?QStringLiteral("CENTER"):pen_.style()==Qt::SolidLine?QStringLiteral("CONTINUOUS"):QStringLiteral("DASHED"));
             code(370,std::clamp(static_cast<int>(std::round(pen_.widthF()*100)),0,211));
             vertex(10,point(a));vertex(11,point(b));
         }
@@ -131,6 +131,7 @@ class DrawingDxfDevice final : public QPaintDevice {
         }
         void drawPixmap(const QRectF& r,const QPixmap& p,const QRectF& s)override{drawImage(r,p.toImage(),s,Qt::AutoColor);}
         QString entities_;
+        bool hidden_edge_{};
         unsigned next_handle_{0x100};
     private:
         void clipped_fill(const QPainterPath& path,QColor color){
@@ -147,11 +148,15 @@ class DrawingDxfDevice final : public QPaintDevice {
 public:
     DrawingDxfDevice(double width,double height):width_(width),height_(height),engine_(height){}
     QPaintEngine* paintEngine()const override{return const_cast<Engine*>(&engine_);}
+    void set_hidden_edge_output(bool hidden){engine_.hidden_edge_=hidden;}
     QByteArray data()const {
         QString s="0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1027\n9\n$INSUNITS\n70\n4\n9\n$MEASUREMENT\n70\n1\n0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLTYPE\n5\n1\n100\nAcDbSymbolTable\n70\n3\n";
         s+="0\nLTYPE\n5\n2\n330\n1\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n2\nCONTINUOUS\n70\n0\n3\nSolid\n72\n65\n73\n0\n40\n0\n";
         s+="0\nLTYPE\n5\n3\n330\n1\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n2\nDASHED\n70\n0\n3\nDashed\n72\n65\n73\n2\n40\n3\n49\n2\n74\n0\n49\n-1\n74\n0\n";
         s+="0\nLTYPE\n5\n4\n330\n1\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n2\nCENTER\n70\n0\n3\nCenter\n72\n65\n73\n4\n40\n8\n49\n5\n74\n0\n49\n-1\n74\n0\n49\n1\n74\n0\n49\n-1\n74\n0\n0\nENDTAB\n";
+        s+="0\nTABLE\n2\nLAYER\n5\n7\n100\nAcDbSymbolTable\n70\n2\n";
+        s+="0\nLAYER\n5\n8\n330\n7\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n2\n0\n70\n0\n62\n7\n6\nCONTINUOUS\n";
+        s+="0\nLAYER\n5\n9\n330\n7\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n2\nHIDDEN\n70\n0\n62\n7\n6\nDASHED\n0\nENDTAB\n";
         s+="0\nTABLE\n2\nSTYLE\n5\n5\n100\nAcDbSymbolTable\n70\n1\n0\nSTYLE\n5\n6\n330\n5\n100\nAcDbSymbolTableRecord\n100\nAcDbTextStyleTableRecord\n2\nSTANDARD\n70\n0\n40\n0\n41\n1\n50\n0\n71\n0\n42\n2.5\n3\nArial.ttf\n4\n\n0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n";
         return (s+engine_.entities_+"0\nENDSEC\n0\nEOF\n").toUtf8();
     }

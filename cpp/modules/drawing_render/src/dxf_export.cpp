@@ -24,6 +24,7 @@ std::uint64_t export_dxf(const drawing::DrawingDocument& doc,const std::string& 
         output.set_render_context(sheet_export_context(doc,static_cast<std::size_t>(sheet-doc.sheets.data()),document_path,live,nullptr,&view_contexts));
         output.set_view_description_contexts(std::move(view_contexts));
         DrawingDxfDevice device(sheet->width_mm(),sheet->height_mm());
+        output.set_hidden_edge_output([&](bool hidden){device.set_hidden_edge_output(hidden);});
         QPainter painter;
         if(!painter.begin(&device))throw std::runtime_error("Cannot start DXF output");
         output.paint_sheet(painter,1,{},true);
