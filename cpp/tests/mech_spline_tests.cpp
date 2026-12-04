@@ -305,14 +305,39 @@ void compound_limits_and_branches() {
             auto unchanged=state.session.document();const auto history=unchanged.history;
             auto equivalent=state.session.calculated_boundaries();
             auto& geometry=equivalent.back().mesh.original_references;
-            // Cyclically rotate each triangle: the exact same planar face
-            // must not overwrite the compound's authoritative input target.
+            // Triangle indexing must not redefine an exact analytic plane.
             for(std::size_t i=0;i+2<geometry.triangles.size();i+=3)
                 std::rotate(geometry.triangles.begin()+i,geometry.triangles.begin()+i+1,geometry.triangles.begin()+i+3);
             const auto* cutter=unchanged.find_container(original.id+":cut");
             const auto& requested=cutter->feature.sides[0].targets.front();
+            check(workspace::resolve_profile_end_target(unchanged,equivalent,cutter->id,requested)==requested,
+                "Display triangle indexing changed the exact planar target");
+            // Give the final face an equivalent analytic parameterization:
+            // move its origin within the same plane. This genuinely changes
+            // the candidate frame without changing the support or identity.
+            // The compound must still retain its authoritative input target.
+            std::size_t changed_faces=0;
+            for(auto& face:geometry.triangle_references) {
+                if(face.owner_id!=requested.reference.owner_id ||
+                    face.semantic_key!=requested.reference.semantic_key ||
+                    face.instance_path!=requested.reference.instance_path)continue;
+                check(face.surface&&face.surface->kind==kernel::SurfaceGeometry::Kind::Plane,
+                    "Compound target fixture lost its analytic plane");
+                auto plane=std::make_shared<kernel::SurfaceGeometry>(*face.surface);
+                const auto a=plane->axis,r=plane->radial;
+                near(a.x*r.x+a.y*r.y+a.z*r.z,0.);
+                near(std::hypot(r.x,r.y,r.z),1.);
+                plane->origin.x+=7*r.x;plane->origin.y+=7*r.y;plane->origin.z+=7*r.z;
+                face.surface=std::move(plane);++changed_faces;
+            }
+            check(changed_faces>0,"Compound target fixture did not find the final face");
             const auto altered=workspace::resolve_profile_end_target(unchanged,equivalent,cutter->id,requested);
             check(altered!=requested,"Compound target regression did not vary the final-face fallback frame");
+            const auto p=altered.fallback_origin,q=requested.fallback_origin,n=requested.fallback_normal;
+            near((p.x-q.x)*n.x+(p.y-q.y)*n.y+(p.z-q.z)*n.z,0.);
+            near(std::hypot(p.x-q.x,p.y-q.y,p.z-q.z),7.);
+            check(altered.reference==requested.reference&&altered.fallback_normal==requested.fallback_normal,
+                "Equivalent target parameterization changed face identity or normal");
             check(!workspace::refresh_profile_end_targets(unchanged,equivalent)&&unchanged.history==history,
                 "Final-body target refresh overwrote a compound-owned input target");
         }

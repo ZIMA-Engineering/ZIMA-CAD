@@ -8,6 +8,17 @@ taking any action.
 
 ## 2026-12-04 continuation checkpoint
 
+- Release preflight passed all 15 mandatory sheet gates (1610.99 s). Two stale
+  verifier assumptions were corrected without changing product behavior: FEM
+  progress must include the translated elapsed-seconds suffix, and spline Up To
+  frames must ignore display triangle indexing. The compound target fixture
+  now uses a mathematically equivalent analytic plane parameterization to test
+  its ownership guard. FEM native/GUI passed (97.87 s), 51 other preflight
+  checks passed, and the corrected complete spline native suite passed (55.78 s).
+  Clean final packaging and publication remain pending. See the
+  [FEM](../verification/20261203-operation-elapsed-time.md) and
+  [spline](../verification/20261204-spline-target-regression.md) records.
+
 - The fresh release gate exposed a sheet endpoint alias lost after joining
   branches, with different full/compact boundary behavior. Publication and
   sheet boundary selection now share a same-edge/both-endpoint certification;

@@ -29,6 +29,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QProgressBar>
+#include <QRegularExpression>
 #include <QProxyStyle>
 #include <QStyleFactory>
 #include <QStyleOption>
@@ -678,10 +679,14 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 check(spy->painted_text.contains(progress_label)&&spy->painted_text.contains("25%")&&
                     !spy->painted_text.contains("%p%"),"Progress painting lost the phase or displayed a literal percentage placeholder");
                 window.grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string("fem-progress-")+language+"-"+theme+".png"))));
-                window.update_status_operation(QObject::tr("FEM: solving the system (iteration %1)…").arg(12),-1,0);
+                const auto iteration_label=QObject::tr("FEM: solving the system (iteration %1)…").arg(12);
+                window.update_status_operation(iteration_label,-1,0);
                 static_cast<void>(progress->grab());
-                check(spy->painted_text==QObject::tr("FEM: solving the system (iteration %1)…").arg(12),
-                    "Indeterminate solver progress lost its translated iteration text");
+                const auto timed_iteration=QRegularExpression::anchoredPattern(
+                    QRegularExpression::escape(QObject::tr("%1 — %2 s").arg(iteration_label,"ELAPSEDSECONDS"))
+                        .replace("ELAPSEDSECONDS","[0-9]+"));
+                check(QRegularExpression(timed_iteration).match(spy->painted_text).hasMatch(),
+                    "Indeterminate solver progress lost its translated iteration text or elapsed seconds");
                 window.finish_status_operation(QObject::tr("FEM mesh generated."));
                 check(!window.operation_activity_->active(),"Progress presentation remained active after completion");
                 progress->setStyle(nullptr);delete spy;progress->hide();

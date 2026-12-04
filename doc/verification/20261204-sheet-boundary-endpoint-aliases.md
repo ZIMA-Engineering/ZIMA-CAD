@@ -56,6 +56,11 @@ additional guard cases and attachment assertions then passed the complete
 contract in **108.627 s**, with no stderr output. These are separate correctness
 runs under varying machine load, not a paired performance comparison.
 
-Localization review: no new product text or translation keys. The focused native
-Windows contract has passed; the broader mandatory sheet and packaged GUI gates
-remain required for release. Linux execution is not verified.
+The clean committed Windows release run then passed all 15 mandatory sheet
+gates in 1610.99 seconds, including the boundary/Skeleton/source-edit matrix
+(1401.14 seconds), STEP exchange, transformations and branch GUI interactions.
+The receipt is `C:/zcb/releases/r0401/sheet-branch-tests.log`. Subsequent verifier
+corrections require final committed packaging acceptance before publication.
+
+Localization review: no new product text or translation keys. Linux execution
+is not verified.
