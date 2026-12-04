@@ -8,6 +8,20 @@ taking any action.
 
 ## 2026-12-04 continuation checkpoint
 
+- Follow-up after this release: the user proposed retaining projected views on
+  their originally selected side of the parent. Current dragging preserves the
+  camera/direction but accepts negative distance along the projection axis.
+  The agreed design discussion is to stop dragging at the parent-side boundary,
+  enforce the same rule for numeric/command edits, and create the opposite view
+  explicitly. Ordinary independent views and details retain free placement.
+  This is a queued behavior change, not implemented or a gate for this release.
+
+- Follow-up after this release: the user reports that the text of a diameter
+  dimension (`Ø...`) cannot be placed in the middle of its dimension line in
+  their old binary. Verify the current Drawing diameter placement/drag path,
+  centered and offset labels, save/reopen, Undo/Redo and exports. The user
+  explicitly deferred this check/fix so it does not delay the current release.
+
 - RELEASE SCOPE OVERRIDE (latest user decision, December 4): publish the completed
   fixes now. Ordinary Sketch Fillets remain independent native arcs; changing a
   support's role does not automatically remove the arc or restore the supports.

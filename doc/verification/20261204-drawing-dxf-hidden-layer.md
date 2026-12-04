@@ -22,8 +22,18 @@ The Drawing DXF command regression checks layer membership, the layer table,
 linetypes, thin hidden lineweights, normal and gray hidden-edge display,
 circular clipping, dashed visible hatches and text. Existing checks cover paper
 coordinates, unit invariance, native reopening, PDF annotation values and
-transactional export errors. Current-build execution is pending at this source
-checkpoint; release acceptance must record its result before publication.
+transactional export errors. The current-code native test passed on Windows in
+0.464 seconds, including all four style/crop combinations and the existing
+unit, annotation, source-ownership and atomic-error checks. Evidence is in
+`build/release-0401/retry-dxf.log`, `.stdout` and `.stderr`.
+
+The new fixture first needed its required native source identity. Its initial
+endpoint assertion also incorrectly required exact analytic circle intersection
+from the existing flattened Qt paint-device clip. The corrected assertion uses
+the established 0.01 mm paper-output tolerance and measures 0.00558014 mm in
+both cropped cases. This change does not alter clipping or native geometry;
+the result is not claimed to be an exact analytic DXF crop intersection.
+The complete release gate reruns this test from the final committed source.
 
 Localization review: no user-visible UI text is added. `HIDDEN` is a stable DXF
 layer identifier; all five UI catalogs are unchanged. The shared implementation
