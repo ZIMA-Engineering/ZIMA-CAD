@@ -18,6 +18,7 @@
 #include <zima/workspace/drawing_title_operations.hpp>
 #include <zima/workspace/component_operations.hpp>
 #include <zima/workspace/component_source_operations.hpp>
+#include <zima/workspace/native_documents.hpp>
 #include <zima/command_host/host.hpp>
 #include <cmath>
 #include <iostream>
@@ -720,6 +721,32 @@ void family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     require(document::parse_family_table(assembly::AssemblyDocument::load(directory/"base.asmz").family_table).instances.front().labels==assembly_rows.instances.front().labels,
         "Assembly labels did not survive save/reopen");
     require(loaded_assembly.family.parent_id==aid&&loaded_assembly.find_occurrence(component)->suppressed,"Single Assembly file lost evaluated variant");
+    {
+        auto parent=assembly::AssemblyDocument::create_default();
+        const auto file=directory/"base.asmz",parent_file=directory/"hydrated-family-parent.asmz";
+        const auto generic=assembly::AssemblyDocument::load(file);
+        parent.components.push_back(assembly::AssemblyDocument::create_assembly_occurrence("generic",aid,file,generic));
+        parent.components.push_back(assembly::AssemblyDocument::create_assembly_occurrence("member",av,file,loaded_assembly));
+        parent.save(parent_file);
+        workspace::Workspace cold;
+        const auto parent_id=workspace::insert_native_document(cold,workspace::read_native_document(parent_file));
+        const auto original=cold.open_assembly(parent_id)->session.document();
+        cold.refresh_source_geometry();
+        const auto& refreshed=cold.open_assembly(parent_id)->session.document();
+        require(refreshed.components[0].calculated_source.shares_with(original.components[0].calculated_source)&&
+                refreshed.components[1].calculated_source.shares_with(original.components[1].calculated_source)&&
+                refreshed.components[0].source_document_id==aid&&refreshed.components[1].source_document_id==av&&
+                !refreshed.components[0].nested_snapshot.front().manually_suppressed&&refreshed.components[1].nested_snapshot.front().manually_suppressed,
+            "Native hydration mixed generic and evaluated Family sources or rebuilt unchanged packets");
+        auto pending=workspace::read_native_document(parent_file);
+        auto current=live;
+        auto renamed_member=current.open_assembly(av)->session.document();renamed_member.name="Unsaved hydrated Family member";
+        current.open_assembly(av)->session.commit(std::move(renamed_member));
+        const auto current_parent=workspace::insert_native_document(current,std::move(pending));
+        current.refresh_source_geometry();
+        require(current.open_assembly(current_parent)->session.document().components[1].source_name=="Unsaved hydrated Family member",
+            "Hydration overrode an open authoritative Family member");
+    }
     auto assembly_member_drawing=drawing::DrawingDocument::create_default();
     assembly_member_drawing.source_document_id=av;assembly_member_drawing.source_path=directory/"base.asmz";
     const auto assembly_member_drawing_id=assembly_member_drawing.document_id;

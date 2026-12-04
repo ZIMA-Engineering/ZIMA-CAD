@@ -242,20 +242,20 @@ double DrawingSheet::height_mm() const {
 }
 
 ProjectionCamera standard_camera(ViewOrientation orientation) {
-    constexpr double inv_sqrt_two = 0.7071067811865475244;
-    constexpr double inv_sqrt_six = 0.4082482904638630164;
-    constexpr double inv_sqrt_three = 0.5773502691896257645;
     switch (orientation) {
-        case ViewOrientation::Front: return {{-1,0,0},{0,0,1},{0,-1,0}};
-        case ViewOrientation::Back: return {{1,0,0},{0,0,1},{0,1,0}};
-        case ViewOrientation::Left: return {{0,-1,0},{0,0,1},{1,0,0}};
-        case ViewOrientation::Right: return {{0,1,0},{0,0,1},{-1,0,0}};
-        case ViewOrientation::Top: return {{-1,0,0},{0,1,0},{0,0,1}};
-        case ViewOrientation::Bottom: return {{-1,0,0},{0,-1,0},{0,0,-1}};
-        case ViewOrientation::Isometric:
-            return {{-inv_sqrt_two,inv_sqrt_two,0},
-                    {-inv_sqrt_six,-inv_sqrt_six,2*inv_sqrt_six},
-                    {-inv_sqrt_three,-inv_sqrt_three,-inv_sqrt_three}};
+        case ViewOrientation::Front: return {{-1,0,0},{0,0,1},{0,1,0}};
+        case ViewOrientation::Back: return {{1,0,0},{0,0,1},{0,-1,0}};
+        case ViewOrientation::Left: return {{0,1,0},{0,0,1},{1,0,0}};
+        case ViewOrientation::Right: return {{0,-1,0},{0,0,1},{-1,0,0}};
+        case ViewOrientation::Top: return {{1,0,0},{0,1,0},{0,0,1}};
+        case ViewOrientation::Bottom: return {{-1,0,0},{0,1,0},{0,0,-1}};
+        case ViewOrientation::Isometric: {
+            // Match the established MeshView standard camera, Rx(-45)*Rz(yaw).
+            // The GUI regression compares against its actual rotation snapshot.
+            const double yaw=double(215.264F)*std::acos(-1.)/180;
+            const double c=std::cos(yaw),s=std::sin(yaw),q=std::sqrt(.5);
+            return {{c,-s,0},{q*s,q*c,q},{-q*s,-q*c,q}};
+        }
     }
     return {};
 }

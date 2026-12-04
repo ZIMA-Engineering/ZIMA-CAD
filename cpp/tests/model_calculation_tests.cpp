@@ -259,6 +259,12 @@ void verify_native_feature_datums_through_history(const kernel::OcctKernel& kern
             near(part.history.back().placement.z,2,"Native datum point changed Z");
             require(part.history.back().placement.references==references,"Native datum publication changed reference identity or side");
             require(!calculated.back().mesh.triangles.empty(),"Native datum dependency lost the visible Body");
+            const auto statuses=workspace::cached_history_placement_reference_status(part,calculated);
+            const auto status=statuses.find(target.id);
+            if(status!=statuses.end())for(const auto& reference:references)
+                if(status->second.requested.contains(reference.owner_id,reference.semantic_key,reference.instance_path))
+                    require(status->second.available.contains(reference.owner_id,reference.semantic_key,reference.instance_path),
+                        "Cached Tree validation lost a valid native Feature datum");
             part=document::PartDocument::from_serialized(part.serialized());
         }
         ++cases;
@@ -1481,14 +1487,28 @@ int main(){try{
             workspace::Workspace live;
             live.add_part(std::move(snapshot),std::move(calculated));
             auto& session=live.open_part(part.document_id)->session;
-            static_cast<void>(workspace::materialize_part_history_input_boundary(
-                live,kernel,part.document_id,edited_point.id));
+            const auto prior=session.rollback_boundary(edited_point.id);
+            const bool materialized=workspace::materialize_part_history_input_boundary(
+                live,kernel,part.document_id,edited_point.id);
             const auto boundary=session.rollback_boundary(edited_point.id);
+            if(!(boundary&&boundary->input_body&&boundary->input_body->mesh.triangles.size()>=36))
+                std::cerr<<failure<<" triangles="<<(boundary&&boundary->input_body?boundary->input_body->mesh.triangles.size():0)
+                    <<" solid="<<(boundary&&boundary->input_body?boundary->input_body->has_solid():false)
+                    <<" materialized="<<materialized<<" prior_shape="<<(prior&&prior->input_body?prior->input_body->kernel_shape.size():0)<<'\n';
             require(boundary && boundary->input_body && boundary->input_body->mesh.triangles.size()>=36,
                 failure);
         };
         const auto calculated=workspace::calculate_part_with_resolved_references(kernel,part);
         verify_input(part,calculated,"In-memory Point rollback lost the preceding solid");
+        auto partial=calculated;
+        auto& rows=partial.back().body_boundaries.begin()->second;
+        auto compact=rows.get();
+        auto& input=compact[1];
+        input.kernel_shape={};input.kernel_faces={};input.calculation_provenance.reset();
+        input.physical_properties_current=false;input.solid_present=true;
+        input.mesh.triangles.resize(6);input.mesh.triangle_references.resize(2);
+        rows=std::move(compact);
+        verify_input(part,std::move(partial),"Partial dependency faces were mistaken for complete rollback material");
         const auto file=std::filesystem::temp_directory_path()/
             ("zima-point-rollback-"+kernel::make_stable_id()+".prtz");
         part.save(file,calculated);

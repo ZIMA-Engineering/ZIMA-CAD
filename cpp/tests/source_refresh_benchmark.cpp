@@ -58,8 +58,16 @@ int main() {
                 require(c.nested_snapshot==snapshot,"Nested metadata changed during unchanged refresh");
             }
             const auto scene=current.document().build_scene();
+            // A private save/read workspace owns its mutable document state,
+            // but unchanged immutable source packets must remain shared.
+            auto private_copy=live;
+            const auto copied_refresh=timed([&]{private_copy.refresh_source_geometry();});
+            const auto& copied=private_copy.open_assembly(top.document_id)->session;
+            for(const auto& item:copied.document().components)
+                require(item.calculated_source.shares_with(initial),"Workspace copy rebuilt unchanged source geometry");
+            require(copied.revision()==current.revision()&&copied.is_dirty()==current.is_dirty(),"Private refresh changed edit state");
             std::cout<<"source_refresh open="<<opened<<" groups="<<count<<" leaves="<<count*8
-                <<" cold_ms="<<cold<<" warm_mean_ms="<<warm<<" repetitions=5 triangles="<<scene.triangles.size()/3<<'\n'<<std::flush;
+                <<" cold_ms="<<cold<<" warm_mean_ms="<<warm<<" copy_refresh_ms="<<copied_refresh<<" repetitions=5 triangles="<<scene.triangles.size()/3<<'\n'<<std::flush;
         }
         // Distinct open subassemblies are also workspace roots. Exercise both
         // tab orders, so a source may be visited before or after its parent.
@@ -99,6 +107,16 @@ int main() {
             live.refresh_source_geometry();
             for(const auto& c:live.open_assembly(top.document_id)->session.document().components)
                 require(std::abs(c.calculated_source->volume-8*bodies.back().volume)<1e-6,"Open-root refresh missed source Undo");
+            auto private_copy=live;private_copy.refresh_source_geometry();
+            const auto original=live.open_assembly(top.document_id)->session.document().components.front().calculated_source;
+            require(private_copy.open_assembly(top.document_id)->session.document().components.front().calculated_source.shares_with(original),
+                "Copied open-root refresh rebuilt unchanged geometry");
+            private_copy.open_part(part.document_id)->session.commit(edited,changed);private_copy.refresh_source_geometry();
+            require(!private_copy.open_assembly(top.document_id)->session.document().components.front().calculated_source.shares_with(original),
+                "Private source edit reused stale geometry");
+            live.refresh_source_geometry();
+            require(live.open_assembly(top.document_id)->session.document().components.front().calculated_source.shares_with(original),
+                "Private source edit changed the original workspace");
             std::cout<<"open_roots part_last="<<part_last<<" parent_first="<<parent_first<<" groups="<<count<<" leaves="<<count*8
                 <<" warm_mean_ms="<<warm<<" repetitions=20\n"<<std::flush;
         }

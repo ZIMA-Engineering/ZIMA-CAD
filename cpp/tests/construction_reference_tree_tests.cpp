@@ -1,7 +1,10 @@
 #include "../app/part_reference_index.hpp"
 #include "../app/reference_tree_policy.hpp"
 #include "../app/tree_reference_state.hpp"
+#include "profile_solid_fixture.hpp"
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/workspace/workspace.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <QApplication>
 #include <iostream>
 #include <stdexcept>
@@ -36,6 +39,64 @@ template<class Document,class Index> void verify(Document document,Index index) 
     document.constructions.front().curve_points.front().suppressed=true;
     require(!issue().empty(),"Suppressed source point was accepted");
 }
+void verify_lazy_assembly_tree_index() {
+    kernel::OcctKernel kernel;
+    const auto body=kernel.evaluate_history({
+        {"tree-source",test::ProfilePrism{4,5,6},kernel::BooleanOperation::Add}}).back();
+    auto document=assembly::AssemblyDocument::create_default();
+    auto component=assembly::AssemblyDocument::create_part_occurrence("Tree source","tree-part",{},body);
+    component.placement={17,-9,23,21,32,-14};
+    document.components={component};
+    auto curve=document::PartDocument::create_construction(document::ConstructionKind::Curve3D);
+    curve.curve_points={document::create_owned_point(curve.id),document::create_owned_point(curve.id)};
+    curve.curve_points[1].origin={10,20,30};document.constructions={curve};
+    std::size_t comparisons=0;
+    for(int variant=0;variant<8;++variant) {
+        auto current=document;
+        current.components.front().visible=(variant&1)==0;
+        current.components.front().suppressed=(variant&2)!=0;
+        current.constructions.front().curve_points.front().reference_valid=(variant&4)==0;
+        const auto stored=current.serialized();
+        const auto calculations=kernel::body_calculation_count.load();
+        const auto complete=app::assembly_reference_index(current);
+        app::AssemblyTreeReferenceIndex lazy(current);
+        document::Placement placement;
+        require(app::placement_reference_issue(placement,lazy).empty()&&!lazy.full_index_materialized(),
+            "Unreferenced Tree row built the complete Assembly scene");
+        placement.references={{{},current.document_id+":origin","origin:plane:xy"}};
+        require(app::placement_reference_issue(placement,lazy).empty()&&!lazy.full_index_materialized(),
+            "Owning Assembly datum lookup built the complete scene");
+        workspace::HistoryReferenceStatus history;
+        history.requested.add(placement.references.front());
+        require(!app::placement_reference_issue(placement,lazy,&history).empty()&&!lazy.full_index_materialized(),
+            "Missing input-boundary reference fell back to the final Tree scene");
+        history.available.add(placement.references.front());
+        require(app::placement_reference_issue(placement,lazy,&history).empty(),
+            "Available input-boundary reference was rejected");
+        for(const auto& [path,owner,key]:complete.keys) {
+            for(const auto& query:std::array<std::tuple<std::string,std::string,std::string>,4>{{
+                    {path,owner,key},{path,owner+"-missing",key},
+                    {path,owner,key+"-missing"},{path+"/wrong-occurrence",owner,key}}}) {
+                const auto& [p,o,k]=query;
+                require(lazy.contains(o,k,p)==complete.contains(o,k,p),
+                    "Lazy Assembly Tree reference differs from complete scene identity");
+                ++comparisons;
+            }
+        }
+        require(lazy.full_index_materialized(),"Nonlocal Tree queries did not use the full builder");
+        require(current.serialized()==stored&&kernel::body_calculation_count.load()==calculations,
+            "Tree reference lookup modified or calculated the document");
+    }
+    // A fresh Tree publication after source replacement must not retain an old
+    // local-origin positive result or an old complete negative result.
+    const auto old=document.constructions.front().curve_points.front().container_origin.id;
+    document.constructions.front().curve_points.front()=document::create_owned_point(curve.id);
+    app::AssemblyTreeReferenceIndex replaced(document);
+    require(!replaced.contains(old,"origin:point"),"Tree index retained a replaced datum identity");
+    require(replaced.contains(document.constructions.front().curve_points.front().container_origin.id,"origin:point"),
+        "Tree index missed a replacement datum");
+    std::cout<<"Lazy Assembly Tree index: "<<comparisons<<" exact positive/negative lookups passed\n";
+}
 int main(int argc,char** argv) {QApplication app(argc,argv);try {
     if(argc==3&&(std::string(argv[1])=="--inspect"||std::string(argv[1])=="--resolve")) {
         std::vector<kernel::BodyResult> cache;
@@ -50,11 +111,40 @@ int main(int argc,char** argv) {QApplication app(argc,argv);try {
         }
         const auto geometry=workspace::construction_reference_source_geometry(cache);
         const auto index=app::part_reference_index(part,geometry);
+        const auto statuses=workspace::cached_history_placement_reference_status(part,cache);
+        workspace::Workspace live;
+        live.add_part(part,cache);
+        kernel::OcctKernel kernel;
         for(const auto& feature:part.history) {
             auto placement=feature.placement;
+            const auto status=statuses.find(feature.id);
             std::cout<<feature.name<<" stored="<<placement.reference_valid
                 <<" resolved="<<document::resolve_placement(placement,geometry)
-                <<" issue="<<app::feature_reference_issue(feature,part,index)<<'\n';
+                <<" issue="<<app::feature_reference_issue(feature,part,index,nullptr,
+                    status==statuses.end()?nullptr:&status->second)<<'\n';
+            if(feature.feature_kind==document::FeatureKind::Feature&&feature.feature.type==document::FeatureType::Plane) {
+                auto& session=live.open_part(part.document_id)->session;
+                const auto before=session.rollback_boundary(feature.id);
+                if(before&&before->input_body) {
+                    const auto& input=*before->input_body;
+                    std::set<std::string> faces;
+                    for(const auto& face:input.mesh.triangle_references)faces.insert(face.owner_id+"/"+face.semantic_key);
+                    std::cout<<"  input shape="<<input.kernel_shape.size()<<" faces="<<input.kernel_faces.size()
+                        <<" displayed_faces="<<faces.size()<<" provenance="<<bool(input.calculation_provenance)
+                        <<" solid="<<input.has_solid()<<" volume="<<input.volume<<'\n';
+                }
+                const bool changed=workspace::materialize_part_history_input_boundary(live,kernel,part.document_id,feature.id);
+                const auto after=session.rollback_boundary(feature.id);
+                auto context=part.body_history;
+                if(const auto* owner=context.owner(feature.id)) {
+                    context.activate(owner->scope.id);
+                    context.set_history_cursor(owner->scope.id,context.rollback_before(feature.id).entry_count);
+                }
+                std::cout<<"  rollback materialized="<<changed
+                    <<" before="<<(before&&before->input_body?before->input_body->mesh.triangles.size():0)
+                    <<" after="<<(after&&after->input_body?after->input_body->mesh.triangles.size():0)
+                    <<" context="<<session.body_context_mesh(&context).triangles.size()<<'\n';
+            }
             if(!feature.placement.reference_valid)for(std::size_t i=0;i<feature.placement.references.size();++i) {
                 auto single=feature.placement;single.references={single.references[i]};
                 std::cout<<"  reference "<<i<<" exists="<<index.missing(single.references.front()).empty()
@@ -117,6 +207,8 @@ int main(int argc,char** argv) {QApplication app(argc,argv);try {
     }
     verify(document::PartDocument::create_default(),[](const auto& d){return app::part_reference_index(d);});
     verify(assembly::AssemblyDocument{},[](const auto& d){return app::assembly_reference_index(d);});
+    verify(assembly::AssemblyDocument{},[](const auto& d){return app::AssemblyTreeReferenceIndex(d);});
+    verify_lazy_assembly_tree_index();
     std::cout<<"Construction Tree: hidden child origins, partial constraints, missing/invalid sources and repair passed\n";
     return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

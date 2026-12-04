@@ -11,10 +11,29 @@ Vec3 cross(Vec3 a,Vec3 b) {return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b
 // Truncated bivariate Taylor coefficients. Differentiating an offset consumes
 // one order of its basis. Recursive evaluation requests exactly the necessary
 // order, so all returned derivatives also remain exact for nested offsets.
+class Coefficients {
+    // Ordinary values, derivatives and one explicit offset need at most order
+    // three. Keep those short-lived coefficients local instead of allocating
+    // for every Taylor arithmetic operation. Deeper nested offsets retain the
+    // original dynamic storage and unrestricted derivative order.
+    std::array<double,16> local_{};
+    std::vector<double> extended_;
+    std::size_t count_;
+public:
+    explicit Coefficients(std::size_t count):count_(count) {
+        if(count>local_.size())extended_.resize(count);
+    }
+    [[nodiscard]] std::size_t size() const {return count_;}
+    double* begin(){return count_<=local_.size()?local_.data():extended_.data();}
+    const double* begin() const {return count_<=local_.size()?local_.data():extended_.data();}
+    double* end(){return begin()+count_;}
+    double& operator[](std::size_t i){return begin()[i];}
+    double operator[](std::size_t i) const {return begin()[i];}
+};
 class Jet {
 public:
     unsigned order;
-    std::vector<double> coefficients;
+    Coefficients coefficients;
     explicit Jet(unsigned n,double value=0):order(n),coefficients((n+1)*(n+1)) {at(0,0)=value;}
     double& at(unsigned u,unsigned v) {return coefficients[u*(order+1)+v];}
     double at(unsigned u,unsigned v) const {return u+v<=order?coefficients[u*(order+1)+v]:0.;}
@@ -140,20 +159,54 @@ JPoint generator(const ExactSurfaceGenerator& c,double parameter,unsigned order,
     }
     throw std::invalid_argument("Invalid exact surface generator");
 }
+// Taylor coefficients of the nonzero univariate Cox-de Boor basis. The knot
+// denominators are constants; multiplying by either linear factor shifts one
+// coefficient. Evaluate each direction once, independently of the control net.
+std::vector<Coefficients> spline_basis(const std::vector<double>& knots,unsigned degree,
+        std::size_t k,double parameter,unsigned order) {
+    std::vector<Coefficients> values;values.reserve(degree+1);
+    for(unsigned i=0;i<=degree;++i)values.emplace_back(order+1);
+    values[0][0]=1;
+    for(unsigned j=1;j<=degree;++j) {
+        Coefficients saved(order+1);
+        for(unsigned r=0;r<j;++r) {
+            const double left=parameter-knots[k+1-j+r],right=knots[k+r+1]-parameter;
+            const double denominator=knots[k+r+1]-knots[k+1-j+r];
+            auto temporary=values[r];for(auto& x:temporary)x/=denominator;
+            Coefficients next(order+1);
+            for(unsigned n=0;n<=order;++n) {
+                const double previous=n?temporary[n-1]:0.;
+                values[r][n]=saved[n]+right*temporary[n]-previous;
+                next[n]=left*temporary[n]+previous;
+            }
+            saved=std::move(next);
+        }
+        values[j]=std::move(saved);
+    }
+    return values;
+}
 JPoint spline(const ExactSurface& s,const Jet& u,const Jet& v) {
     const auto ku=span(s.u_knots,s.u_degree,s.u_count,u.value());
     const auto kv=span(s.v_knots,s.v_degree,s.v_count,v.value());
-    std::vector<HPoint> along_v;along_v.reserve(s.v_degree+1);
-    for(unsigned j=0;j<=s.v_degree;++j) {
-        std::vector<HPoint> along_u;along_u.reserve(s.u_degree+1);
-        for(unsigned i=0;i<=s.u_degree;++i) {
-            const auto index=(ku-s.u_degree+i)*s.v_count+kv-s.v_degree+j;
-            const auto& p=s.poles[index];const double w=s.weights[index];
-            along_u.push_back({Jet(u.order,p.x*w),Jet(u.order,p.y*w),Jet(u.order,p.z*w),Jet(u.order,w)});
+    const auto bu=spline_basis(s.u_knots,s.u_degree,ku,u.value(),u.order),
+        bv=spline_basis(s.v_knots,s.v_degree,kv,v.value(),v.order);
+    const auto first=(ku-s.u_degree)*s.v_count+kv-s.v_degree;
+    const auto& p0=s.poles[first];const auto w0=s.weights[first];
+    const std::array<double,4> anchor{p0.x*w0,p0.y*w0,p0.z*w0,w0};
+    HPoint value{Jet(u.order,anchor[0]),Jet(u.order,anchor[1]),Jet(u.order,anchor[2]),Jet(u.order,anchor[3])};
+    // Partition of unity permits subtracting one homogeneous anchor. This
+    // avoids cancellation from a common translation and retains an exactly
+    // constant denominator when every weight is equal.
+    for(unsigned i=0;i<=s.u_degree;++i)for(unsigned j=0;j<=s.v_degree;++j) {
+        const auto index=(ku-s.u_degree+i)*s.v_count+kv-s.v_degree+j;
+        const auto& p=s.poles[index];const double w=s.weights[index];
+        const std::array<double,4> delta{p.x*w-anchor[0],p.y*w-anchor[1],p.z*w-anchor[2],w-anchor[3]};
+        for(unsigned a=0;a<=u.order;++a)for(unsigned b=0;b+a<=u.order;++b) {
+            const double coefficient=bu[i][a]*bv[j][b];
+            for(unsigned c=0;c<4;++c)value[c].at(a,b)+=coefficient*delta[c];
         }
-        along_v.push_back(de_boor(std::move(along_u),s.u_knots,s.u_degree,ku,u));
     }
-    return rational(de_boor(std::move(along_v),s.v_knots,s.v_degree,kv,v));
+    return rational(value);
 }
 JPoint evaluate(const ExactSurface& s,double pu,double pv,unsigned order) {
     Jet u(order,pu),v(order,pv);if(order){u.at(1,0)=1;v.at(0,1)=1;}

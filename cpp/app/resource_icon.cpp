@@ -95,6 +95,14 @@ void install_dialog_button_icons() {
                 button->setIconSize(QSize(18,18));
                 return false;
             }
+            if(button->objectName()=="containerOrientationFlipButton" ||
+               button->objectName()=="containerOrientationRotateButton") {
+                button->setIcon(resource_icon(
+                    button->objectName()=="containerOrientationFlipButton"
+                        ? "sketch-view-flip" : "sketch-view-rotate"));
+                button->setIconSize(QSize(18,18));
+                return false;
+            }
             bool ok = false, cancel = false;
             if (auto* box = qobject_cast<QDialogButtonBox*>(button->parentWidget())) {
                 ok = box->standardButton(button) == QDialogButtonBox::Ok;

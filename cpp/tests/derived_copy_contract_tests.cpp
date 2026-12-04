@@ -898,7 +898,10 @@ static void parallel_feature_copy_identity_matrix() {
             "A source edit renumbered parallel in-Body copy identities");
     std::cout<<"Parallel in-Body Mirror/Pattern face identities passed\n";
 }
-int main(){try{
+#include "pattern_exclusion_contract.inc"
+int main(int argc,char** argv){try{
+    pattern_exclusion_contract();
+    if(argc==2&&std::string_view(argv[1])=="--exclusions")return 0;
     copied_construction_axes();
     incremental_copy_sources();
     mirrored_construction_axes();
@@ -1021,6 +1024,33 @@ int main(){try{
     document::Placement frame;frame.rotation_y=90;parameters.pattern->linear[0].local_axis=1;
     document::PartDocument::resolve_copy_reference(parameters,"pattern-body",frame,{});
     close(parameters.pattern->axis.x,1);close(parameters.pattern->axis.z,0);
+    // A displayed own Origin is stale after a pending placement edit. Resolve
+    // all own axes/planes from the new frame without modifying that input.
+    document::PartDocument stale_origin;stale_origin.document_id="pattern-body";
+    const auto displayed_origin=stale_origin.origin_viewer_mesh().original_references;
+    const auto displayed_before=document::serialize_viewer_reference_geometry(displayed_origin);
+    for(double angle:{-90.,0.,90.,37.}) {
+        document::Placement pending;pending.x=17;pending.y=-13;pending.z=7;pending.rotation_y=angle;
+        const double radians=angle*std::acos(-1.)/180.;
+        const std::array<kernel::Vec3,3> directions{{
+            {std::cos(radians),0,-std::sin(radians)},{0,1,0},
+            {std::sin(radians),0,std::cos(radians)}}};
+        const std::array<const char*,3> axes{{"origin:axis:x","origin:axis:y","origin:axis:z"}};
+        const std::array<const char*,3> planes{{"origin:plane:yz","origin:plane:xz","origin:plane:xy"}};
+        for(std::size_t axis=0;axis<3;++axis) {
+            auto resolved=parameters;resolved.reference={{},"pattern-body:origin",axes[axis]};
+            document::PartDocument::resolve_copy_reference(resolved,"pattern-body",pending,displayed_origin);
+            close(resolved.pattern->origin.x,pending.x);close(resolved.pattern->origin.y,pending.y);close(resolved.pattern->origin.z,pending.z);
+            close(resolved.pattern->axis.x,directions[axis].x);close(resolved.pattern->axis.y,directions[axis].y);close(resolved.pattern->axis.z,directions[axis].z);
+            resolved.pattern.reset();resolved.reference.semantic_key=planes[axis];
+            document::PartDocument::resolve_copy_reference(resolved,"pattern-body",pending,displayed_origin);
+            const auto& plane=resolved.resolved_plane;
+            close(std::abs(plane.normal.x*directions[axis].x+plane.normal.y*directions[axis].y+plane.normal.z*directions[axis].z),1);
+            close((plane.point.x-pending.x)*plane.normal.x+(plane.point.y-pending.y)*plane.normal.y+(plane.point.z-pending.z)*plane.normal.z,0);
+        }
+    }
+    require(document::serialize_viewer_reference_geometry(displayed_origin)==displayed_before,
+        "Resolving pending copy references modified the displayed input packet");
     for(const bool patterned:{false,true}) {
         auto own=parameters;if(!patterned)own.pattern.reset();
         own.reference={{},"pattern-body:origin",patterned?"origin:axis:z":"origin:plane:yz"};

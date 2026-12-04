@@ -1,0 +1,10 @@
+{
+    "action": "mirrorAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mirrorAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Зеркальное отражение",
+    "width": 187
+}

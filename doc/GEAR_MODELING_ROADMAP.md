@@ -19,6 +19,59 @@ Implement in this order:
 5. Worm gear pairs.
 6. Hypoid gear pairs.
 
+## Point-based assembly placement requested on 2026-12-01
+
+The user proposes an ordinary associative Point on the exact pitch circle,
+combined with a reference face, as the attachment for the next gear. Prefer
+this reusable Point/container-reference workflow over a separate private
+gear-placement system. This is a design requirement, not an implemented Assembly
+mate or mechanism claim. A possible future gear-pair helper must consume these
+same public references rather than invent a second solver.
+
+The user subsequently clarified the workflow and scheduling: author one
+associative Point inside each source Part, then join those Points in the owning
+Assembly with the required orientation references. Implement this as a separate
+follow-up after the current gear work; do not make a new pair-placement command
+a prerequisite for completing the present modeling tasks.
+
+- Resolve the point from exact authored pitch geometry and the selected face
+  support. Where two constraints have multiple intersections, preserve the
+  chosen solution through edits, regeneration, Undo/Redo and native reopening.
+  An unavailable reference keeps the last valid frame and reports the broken
+  dependency; it must not silently jump to the opposite intersection.
+- A point defines position. A face normal and an axis/tangent or a specified
+  shaft angle supply the remaining orientation constraints as needed. Do not
+  claim that coincidence of two arbitrary pitch points establishes correct
+  gear mesh or tooth phase by itself.
+- Cylindrical members use parallel axes and the pair's operating center
+  distance. Internal and external pairs have distinct signed geometry;
+  reference circles need not equal operating pitch circles for shifted pairs.
+- Bevel members share the exact pitch-cone apex. Their cone angles sum to the
+  shaft angle and their reference-section circles share the intended point on
+  the common generator. A selected reference face must not accidentally move
+  that reference section to another axial station when gear width changes.
+- A right-angle worm pair has skew axes separated by its center distance;
+  there is no shared axis-intersection apex. Preserve the worm's handedness,
+  axial phase and the wheel throat's reference section. A hypoid pair will
+  additionally require its independently established offset/pitch geometry.
+- Verify tooth phase and physical contact independently of the placement
+  constraints. The assembly owns placement only for its immediate components;
+  preserve occurrence paths and one-way dependencies when points belong to
+  inserted Parts or nested Assemblies.
+
+Static placement belongs to this reference design. Coupled angular motion,
+signed tooth/start ratios and driving one remaining rotation belong to the
+later mechanisms stage, after the gear geometry is complete. Do not lock both
+rotations independently and then add a redundant motion constraint.
+
+The user explicitly separated Assembly drawing/installation placement from
+mechanisms: existing Point/face references are sufficient for the former when
+the Point can follow the actual tooth geometry. Do not implement a new Assembly
+connection system now. Later mechanisms use their own joints, motion axes and
+gear-ratio relationships; a static assembly connection must not implicitly
+become the law controlling motion. Reuse geometry as appropriate without
+conflating these two kinds of constraints.
+
 Status: the [initial spur-gear research and numerical experiment](SPUR_GEAR_RESEARCH.md)
 are complete. Generated roots, undercut trimming, bounded curve approximation,
 complete OCCT solids and fixed-center pair checks now have finite numerical

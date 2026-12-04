@@ -16,7 +16,10 @@
 #include <zima/kernel/occt_kernel.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <set>
 #include <stdexcept>
@@ -120,6 +123,7 @@ struct PersistedOccurrence {
     zima::assembly::ComponentSourceKind source_kind;
     zima::assembly::ComponentPlacement placement;
     bool suppressed{};
+    bool skeleton{};
 };
 
 std::optional<std::vector<PersistedOccurrence>> persisted_occurrence_chain(
@@ -138,7 +142,7 @@ std::optional<std::vector<PersistedOccurrence>> persisted_occurrence_chain(
             if (occurrence == nullptr) return std::nullopt;
             result.push_back({occurrence->occurrence_id,
                 occurrence->source_document_id, occurrence->source_kind,
-                occurrence->placement,occurrence->suppressed});
+                occurrence->placement,occurrence->suppressed,assembly::is_skeleton(*occurrence)});
             snapshots = &occurrence->nested_snapshot;
         } else {
             const auto found = std::find_if(snapshots->begin(), snapshots->end(),
@@ -147,7 +151,7 @@ std::optional<std::vector<PersistedOccurrence>> persisted_occurrence_chain(
                 });
             if (found == snapshots->end()) return std::nullopt;
             result.push_back({found->occurrence_id, found->source_document_id,
-                              found->source_kind, found->placement,found->manually_suppressed||found->dependency_suppressed});
+                              found->source_kind, found->placement,found->manually_suppressed||found->dependency_suppressed,assembly::is_skeleton(*found)});
             snapshots = &found->children;
         }
         source = source_override && result.back().source_kind == zima::assembly::ComponentSourceKind::Assembly &&
@@ -173,15 +177,15 @@ Workspace::Workspace(const Workspace& other)
     for (auto& state : documents_) {
         if (auto* part = std::get_if<PartState>(&state)) {
             part->session = part->session.workspace_copy();
-            part->source_geometry.reset();
-            part->source_generation = 0;
+            // workspace_copy isolates mutable publication/history storage and
+            // preserves data_generation. Its immutable source packet still
+            // describes these exact inputs; a later edit invalidates it through
+            // the ordinary generation check in part_snapshot().
         }
     }
     for (auto& [key, cached] : native_part_cache_) {
         (void)key;
         cached.part.session = cached.part.session.workspace_copy();
-        cached.part.source_geometry.reset();
-        cached.part.source_generation = 0;
     }
 }
 
@@ -225,6 +229,78 @@ void Workspace::add_part(
     if (displayed_document_id_.empty()) displayed_document_id_ = id;
 }
 
+const document::PartDocument* Workspace::cached_part_source_document(
+        const std::filesystem::path& requested,const std::string& id) const {
+    if(requested.empty()||id.empty()||id.find(":family:")!=std::string::npos||find(id))return nullptr;
+    const auto path=std::filesystem::absolute(requested).lexically_normal();
+    const auto cached=native_part_cache_.find({path,id});
+    if(cached==native_part_cache_.end()||cached->second.source_generation||
+            !std::filesystem::is_regular_file(path)||
+            std::filesystem::last_write_time(path)!=cached->second.modified||
+            cached->second.part.session.document().document_id!=id||document_id_for_path(path))return nullptr;
+    return &cached->second.part.session.document();
+}
+
+const assembly::AssemblyDocument* Workspace::cached_assembly_source_document(
+        const std::filesystem::path& requested,const std::string& id) const {
+    if(requested.empty()||id.empty()||id.find(":family:")!=std::string::npos||find(id))return nullptr;
+    const auto path=std::filesystem::absolute(requested).lexically_normal();
+    const auto cached=native_assembly_cache_.find({path,id});
+    if(cached==native_assembly_cache_.end()||cached->second.source_generation||
+            !std::filesystem::is_regular_file(path)||
+            std::filesystem::last_write_time(path)!=cached->second.modified||
+            cached->second.document.document_id!=id||document_id_for_path(path))return nullptr;
+    return &cached->second.document;
+}
+
+bool Workspace::open_cached_part_source(const std::filesystem::path& requested,
+        const std::string& id) {
+    if(id.empty() || id.find(":family:")!=std::string::npos || find(id))return false;
+    const auto path=std::filesystem::absolute(requested).lexically_normal();
+    const auto cached=native_part_cache_.find({path,id});
+    if(cached==native_part_cache_.end() || cached->second.source_generation ||
+            !std::filesystem::is_regular_file(path) ||
+            std::filesystem::last_write_time(path)!=cached->second.modified ||
+            cached->second.part.session.document().document_id!=id)return false;
+    if(const auto open=document_id_for_path(path);open)return false;
+    reserve_file(path);
+    // Reserve before moving the cached session, so allocation/reservation
+    // failures cannot consume the only hydrated source. Its authored document,
+    // calculated history, save state and immutable body snapshots travel together.
+    documents_.reserve(documents_.size()+1);
+    cached->second.part.native_source_checkpoint=PartState::NativeSourceCheckpoint{
+        path,cached->second.modified,cached->second.part.session.data_generation(),
+        cached->second.part.session.document().dimension_identifiers.allocation_count()};
+    documents_.push_back(std::move(cached->second.part));
+    native_part_cache_.erase(cached);
+    if(active_document_id_.empty())active_document_id_=id;
+    if(displayed_document_id_.empty())displayed_document_id_=id;
+    return true;
+}
+
+bool Workspace::open_cached_assembly_source(const std::filesystem::path& requested,
+        const std::string& id) {
+    if(id.empty() || id.find(":family:")!=std::string::npos || find(id))return false;
+    const auto path=std::filesystem::absolute(requested).lexically_normal();
+    const auto cached=native_assembly_cache_.find({path,id});
+    if(cached==native_assembly_cache_.end() || cached->second.source_generation ||
+            !std::filesystem::is_regular_file(path) ||
+            std::filesystem::last_write_time(path)!=cached->second.modified ||
+            cached->second.document.document_id!=id || document_id_for_path(path))return false;
+    reserve_file(path);
+    // Keep the cache intact until session validation and insertion succeed.
+    // Immutable component packets remain shared with the displayed parent.
+    AssemblyState state{assembly::AssemblySession(cached->second.document),path};
+    state.native_source_checkpoint=AssemblyState::NativeSourceCheckpoint{
+        path,cached->second.modified,state.session.data_generation(),
+        state.session.document().dimension_identifiers.allocation_count()};
+    documents_.push_back(std::move(state));
+    native_assembly_cache_.erase(cached);
+    if(active_document_id_.empty())active_document_id_=id;
+    if(displayed_document_id_.empty())displayed_document_id_=id;
+    return true;
+}
+
 void Workspace::add_assembly(
     zima::assembly::AssemblyDocument document,
     std::filesystem::path path) {
@@ -262,7 +338,31 @@ bool Workspace::remove(const std::string& document_id,
     const bool removed_displayed = displayed_document_id_ == document_id;
     if(removed_active||removed_displayed)active_occurrence_path_.clear();
     std::optional<DocumentState> retired;
-    if (release) retired.emplace(std::move(*found));
+    if(auto* part=std::get_if<PartState>(&*found);part&&part->native_source_checkpoint) {
+        const auto checkpoint=*part->native_source_checkpoint;
+        std::error_code error;
+        const auto modified=std::filesystem::last_write_time(checkpoint.path,error);
+        if(!error&&part->path==checkpoint.path&&modified==checkpoint.modified&&
+                part->session.data_generation()==checkpoint.generation&&
+                part->session.document().dimension_identifiers.allocation_count()==checkpoint.dimension_allocations&&
+                !part->session.is_dirty()) {
+            part->native_source_checkpoint.reset();
+            native_part_cache_.insert_or_assign(NativeSourceKey{checkpoint.path,document_id},
+                NativePartCache{modified,std::nullopt,std::move(*part)});
+        } else if(release)retired.emplace(std::move(*found));
+    } else if(auto* assembly=std::get_if<AssemblyState>(&*found);assembly&&assembly->native_source_checkpoint) {
+        const auto checkpoint=*assembly->native_source_checkpoint;
+        std::error_code error;
+        const auto modified=std::filesystem::last_write_time(checkpoint.path,error);
+        if(!error&&assembly->path==checkpoint.path&&modified==checkpoint.modified&&
+                assembly->session.data_generation()==checkpoint.generation&&
+                assembly->session.document().dimension_identifiers.allocation_count()==checkpoint.dimension_allocations&&
+                !assembly->session.is_dirty()) {
+            native_assembly_cache_.insert_or_assign(NativeSourceKey{checkpoint.path,document_id},
+                NativeAssemblyCache{modified,std::nullopt,assembly->session.document()});
+        }
+        if(release)retired.emplace(std::move(*found));
+    } else if (release) retired.emplace(std::move(*found));
     documents_.erase(found);
     if (retired) release(std::move(*retired));
     if (documents_.empty()) {
@@ -396,6 +496,12 @@ std::optional<std::string> Workspace::document_id_for_path(
 }
 
 void Workspace::refresh_source_geometry() {
+    const bool profile=std::getenv("ZIMA_CPP_PROFILE_SOURCE_REFRESH")!=nullptr;
+    const auto now=[profile]{return profile?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};};
+    const auto elapsed=[&](auto begin){return std::chrono::duration<double,std::milli>(now()-begin).count();};
+    const auto started=now();
+    double part_snapshot_ms=0,assembly_snapshot_ms=0;
+    std::size_t part_visits=0,assembly_rebuilds=0;
     // Refresh does not add/remove open documents. Resolve each identity once,
     // including misses, while preserving find()'s session interceptor setup.
     std::unordered_map<std::string,DocumentState*> open_sources;
@@ -421,6 +527,19 @@ void Workspace::refresh_source_geometry() {
     // Only fully processed sources are reusable, and only within this call.
     // Keep cycle detection independent from completed-source reuse.
     std::map<NativeSourceKey,RefreshedAssembly> refreshed_assemblies;
+    std::unordered_map<const PartState*,kernel::Appearance> refreshed_appearances;
+    const auto publish_source_refresh=[](assembly::AssemblySession& session,
+            assembly::AssemblyDocument document) {
+        const auto& before=session.document();
+        // This traversal edits only component dependency snapshots/metadata.
+        // Authoring, placement, Family, Undo and other session updates keep
+        // their ordinary generation invalidation. Do not compare mesh samples.
+        const bool same=before.occurrence_snapshot()==document.occurrence_snapshot()&&
+            std::ranges::equal(before.components,document.components,[](const auto& a,const auto& b){
+                return a.occurrence_id==b.occurrence_id&&a.calculated_source.shares_with(b.calculated_source);
+            });
+        session.update_source_geometry(std::move(document),same);
+    };
     const auto retain_matching_analysis=[](kernel::BodySnapshot source,
             const kernel::BodySnapshot& previous) {
         if(source->physical_properties_current||!previous->physical_properties_current||
@@ -480,15 +599,24 @@ void Workspace::refresh_source_geometry() {
                     }
                     if(part->session.document().document_id!=component.source_document_id)
                         throw std::runtime_error("Part source document identity mismatch");
+                    const auto snapshot_started=now();
                     const auto source=retain_matching_analysis(
                         part_snapshot(*part),component.calculated_source);
-                    if (!source.shares_with(component.calculated_source)) {
+                    part_snapshot_ms+=elapsed(snapshot_started);++part_visits;
+                    const bool geometry_changed=!source.shares_with(component.calculated_source);
+                    if (geometry_changed) {
                         component.calculated_source=source;
+                        changed=true;
+                    }
+                    if(geometry_changed||component.source_appearance_generation!=part->session.data_generation()) {
                         component.body_color=part->session.document().body_color;
                         component.face_colors=part->session.document().face_colors;
-                        component.appearance=part_appearance(part->session.document());
+                        auto [appearance,inserted]=refreshed_appearances.try_emplace(part);
+                        if(inserted)appearance->second=part_appearance(part->session.document());
+                        component.appearance=appearance->second;
                         component.density_kg_mm3=zima::document::material_density_kg_mm3(part->session.document());
                         component.mass_volume_mm3=std::abs(source->volume);
+                        component.source_appearance_generation=part->session.data_generation();
                         changed=true;
                     }
                 }
@@ -521,15 +649,22 @@ void Workspace::refresh_source_geometry() {
                 file=open->path;
                 native_assembly_cache_.erase(source_key);
                 if(!refreshed_open_documents.contains(nested.document_id)) {
-                    if(self(self,nested,file))open->session.update_source_geometry(nested);
+                    if(self(self,nested,file))publish_source_refresh(open->session,nested);
                     refreshed_open_documents.insert(nested.document_id);
                 }
                 // Source display/analysis refresh is deliberately not an Undo
                 // revision. Include its generation after the recursive update
                 // so a parent cannot reuse physical analysis from older child
                 // geometry under the same authored Assembly revision.
-                source_stamp+="open:"+std::to_string(open->session.revision())+
-                    ":generation:"+std::to_string(open->session.data_generation());
+                if(const auto& checkpoint=open->native_source_checkpoint;checkpoint &&
+                        open->path==checkpoint->path && open->session.source_geometry_generation()==checkpoint->generation) {
+                    // Opening a hydrated source does not change its inputs.
+                    // Its initial session generation is zero. Appearance-only
+                    // child metadata refresh does not change those geometry
+                    // inputs; authored or descendant geometry changes do.
+                    source_stamp+="file:"+std::to_string(checkpoint->modified.time_since_epoch().count());
+                } else source_stamp+="open:"+std::to_string(open->session.revision())+
+                    ":generation:"+std::to_string(open->session.source_geometry_generation());
             } else {
                 const auto* parent=lookup_assembly(parent_id);
                 if(!parent&&(file.empty()||!std::filesystem::is_regular_file(file))) {
@@ -540,7 +675,10 @@ void Workspace::refresh_source_geometry() {
                 const auto modified=parent?std::filesystem::file_time_type{}:std::filesystem::last_write_time(file);
                 auto cached=native_assembly_cache_.find(source_key);
                 if(cached==native_assembly_cache_.end()||cached->second.modified!=modified||cached->second.source_generation!=generation) {
-                    auto loaded=read_family_assembly(this,file,component.source_document_id);
+                    // This traversal resolves every child through the shared
+                    // per-source cache below. Recursive hydration here would
+                    // read the descendants once, then read them again in self().
+                    auto loaded=read_family_assembly(this,file,component.source_document_id,false);
                     cached=native_assembly_cache_.insert_or_assign(source_key,
                         NativeAssemblyCache{modified,generation,std::move(loaded)}).first;
                 }
@@ -569,12 +707,16 @@ void Workspace::refresh_source_geometry() {
                 }
             } else {
                 if(!same) {
+                    const auto snapshot_started=now();
                     const auto source=zima::assembly::AssemblyDocument::create_assembly_occurrence(
-                        component.name,component.source_document_id,file,nested);
-                    auto body=source.calculated_source.get();body.source_fingerprint=source_stamp;
-                    component.calculated_source=retain_matching_analysis(
-                        kernel::BodySnapshot{std::move(body)},component.calculated_source);
+                        component.name,component.source_document_id,file,nested,source_stamp);
+                    // A closed Assembly's file stamp does not change when an
+                    // open descendant Part changes. This newly built snapshot
+                    // derives physical-data validity from its actual children;
+                    // the old source fingerprint cannot validate their analysis.
+                    component.calculated_source=source.calculated_source;
                     component.nested_snapshot=source.nested_snapshot;
+                    assembly_snapshot_ms+=elapsed(snapshot_started);++assembly_rebuilds;
                     changed=true;
                 }
                 assembly_sources.emplace(sharing_key,component.calculated_source);
@@ -589,6 +731,22 @@ void Workspace::refresh_source_geometry() {
             refreshed_assemblies.emplace(refreshed_key,RefreshedAssembly{
                 component.calculated_source,component.nested_snapshot,nested.name,component.nested_mass_kg,component.mass_volume_mm3});
         }
+        // A reference-only feature does not own historical Part material.
+        // Its saved input boundary must share the same current source as the
+        // ordinary occurrence, including after native hydration. Keep actual
+        // Assembly-owned results and their calculation inputs until explicit
+        // regeneration, and never insert an occurrence absent at the boundary.
+        if(!document.cuts.empty())for(const auto& component:document.components) {
+            if(document.owns_component_result(component.occurrence_id))continue;
+            for(auto& cut:document.cuts) {
+                const auto input=cut.input_component_bodies.find(component.occurrence_id);
+                if(input!=cut.input_component_bodies.end()&&
+                        !input->second.shares_with(component.calculated_source)) {
+                    input->second=component.calculated_source;
+                    changed=true;
+                }
+            }
+        }
         visiting.erase(document.document_id);
         return changed;
     };
@@ -597,9 +755,12 @@ void Workspace::refresh_source_geometry() {
         if(refreshed_open_documents.contains(id))continue;
         auto document=assembly->session.document();
         if(refresh(refresh,document,assembly->path))
-            assembly->session.update_source_geometry(std::move(document));
+            publish_source_refresh(assembly->session,std::move(document));
         refreshed_open_documents.insert(id);
     }
+    if(profile)std::fprintf(stderr,
+        "Source refresh total=%.3f ms Part snapshots=%.3f ms visits=%zu Assembly snapshots=%.3f ms rebuilds=%zu\n",
+        elapsed(started),part_snapshot_ms,part_visits,assembly_snapshot_ms,assembly_rebuilds);
 }
 
 zima::kernel::ViewerMesh Workspace::authoritative_viewer_mesh(
@@ -639,7 +800,7 @@ std::optional<OccurrenceAddress> resolve_document_occurrence(
         owner_id=(*chain)[i-1].source_document_id;break;
     }
     return OccurrenceAddress{owner_id, occurrence.occurrence_id,
-        occurrence.source_document_id, occurrence.source_kind, instance_path};
+        occurrence.source_document_id, occurrence.source_kind, instance_path,occurrence.skeleton};
 }
 
 std::optional<kernel::Appearance> Workspace::occurrence_appearance(
@@ -1043,11 +1204,24 @@ zima::kernel::ViewerMesh build_scene_with_assembly_override(
             nested = calculated_source;
         } else {
             const auto* source = live.open_assembly(occurrence->source_document_id);
-            if (source == nullptr) {
-                throw std::invalid_argument(
-                    "Nested Assembly override requires its open owner chain");
+            if (source) nested = self(self, source->session.document(), depth + 1);
+            else {
+                // Activating a nested document does not open its intermediate
+                // owners. Reuse their exact hydrated definitions, without
+                // turning passive Assembly context into editing documents.
+                auto prefix = instance_path;
+                prefix.occurrence_ids.resize(depth + 1);
+                const auto file = live.occurrence_source_file(top_assembly_document_id, prefix);
+                if (!file || file->empty())
+                    throw std::invalid_argument("The selected component has no available native source file.");
+                if (const auto* cached = live.cached_assembly_source_document(
+                        *file, occurrence->source_document_id))
+                    nested = self(self, *cached, depth + 1);
+                else {
+                    const auto loaded = read_family_assembly(&live, *file, occurrence->source_document_id);
+                    nested = self(self, loaded, depth + 1);
+                }
             }
-            nested = self(self, source->session.document(), depth + 1);
         }
         zima::kernel::BodyResult snapshot;
         snapshot.mesh = display && depth + 1 == instance_path.occurrence_ids.size()
@@ -1122,6 +1296,13 @@ bool Workspace::assembly_reaches(
     return reaches(start_document_id);
 }
 
+// Private to one explicit dependency calculation. Repeated occurrences read
+// the same closed Part once and share its exact calculated source. A later
+// calculation starts empty; open, unsaved Parts always remain authoritative.
+struct Workspace::AssemblyCalculationSources {
+    std::map<NativeSourceKey,PartState> parts;
+};
+
 std::string Workspace::insert_open_assembly(
     const std::string& owner_assembly_document_id,
     const std::string& source_assembly_document_id,
@@ -1136,8 +1317,9 @@ std::string Workspace::insert_open_assembly(
     }
     auto next = owner->session.document();
     std::vector<std::string> recursion_stack;
+    AssemblyCalculationSources sources;
     auto calculated_source = refreshed_assembly(
-        source_assembly_document_id, recursion_stack);
+        source_assembly_document_id, recursion_stack, sources);
     calculate_assembly_cuts(calculated_source);
     auto occurrence = zima::assembly::AssemblyDocument::create_assembly_occurrence(
         std::move(occurrence_name), source_assembly_document_id, source->path,
@@ -1154,6 +1336,7 @@ std::string Workspace::insert_open_assembly(
 zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
     const std::string& assembly_document_id,
     std::vector<std::string>& recursion_stack,
+    AssemblyCalculationSources& sources,
     const std::filesystem::path& source_path) const {
     if (std::find(recursion_stack.begin(), recursion_stack.end(), assembly_document_id) !=
         recursion_stack.end()) {
@@ -1173,7 +1356,7 @@ zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
         if (occurrence.source_kind == zima::assembly::ComponentSourceKind::Assembly) {
             {
                 auto nested = refreshed_assembly(
-                    occurrence.source_document_id, recursion_stack, dependency_path);
+                    occurrence.source_document_id, recursion_stack, sources, dependency_path);
                 calculate_assembly_cuts(nested);
                 occurrence.calculated_source = zima::assembly::AssemblyDocument::create_assembly_occurrence(
                     occurrence.name, occurrence.source_document_id, dependency_path, nested).calculated_source;
@@ -1186,14 +1369,20 @@ zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
             continue;
         }
         const auto* part = open_part(occurrence.source_document_id);
-        std::optional<PartState> loaded;
         if (!part) {
-            std::vector<zima::kernel::BodyResult> boundaries;
-            auto source = read_family_part(this,dependency_path,occurrence.source_document_id,boundaries);
-            if (source.document_id != occurrence.source_document_id)
-                throw std::runtime_error("Part dependency document identity mismatch");
-            loaded.emplace(PartState{zima::document::DocumentSession(std::move(source), std::move(boundaries)), dependency_path});
-            part = &*loaded;
+            // Keep the exact resolved path and Family/source identity as inputs;
+            // do not alias different files merely because their IDs match.
+            const NativeSourceKey key{dependency_path,occurrence.source_document_id};
+            auto loaded=sources.parts.find(key);
+            if(loaded==sources.parts.end()) {
+                std::vector<zima::kernel::BodyResult> boundaries;
+                auto source = read_family_part(this,dependency_path,occurrence.source_document_id,boundaries);
+                if (source.document_id != occurrence.source_document_id)
+                    throw std::runtime_error("Part dependency document identity mismatch");
+                loaded=sources.parts.emplace(key,PartState{zima::document::DocumentSession(
+                    std::move(source),std::move(boundaries)),dependency_path}).first;
+            }
+            part = &loaded->second;
         }
         const auto& calculated = part->session.calculated_boundaries();
         if (!assembly::is_skeleton_file(part->path) && (part->session.document().history.empty() ||
@@ -1210,7 +1399,11 @@ zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
         occurrence.source_path = part->path;
     }
     recursion_stack.pop_back();
-    refreshed.resolve_constructions();
+    // The construction carrier owns exactly these two definition sets.
+    // With neither present, preparing its complete source scene has no
+    // consumer; component placement and cut/profile calculation still follow.
+    if(!refreshed.constructions.empty() || !refreshed.sketch_containers.empty())
+        refreshed.resolve_constructions();
     refreshed.calculate_placement_references();
     zima::kernel::OcctKernel mirror_kernel;refreshed.calculate_derived_copies(mirror_kernel);
     static_cast<void>(refreshed.build_scene());
@@ -1228,7 +1421,8 @@ zima::assembly::AssemblyDocument Workspace::prepare_assembly_calculation(
     if(!open_assembly(assembly_document_id))
         throw std::invalid_argument("Regenerate target must be an open Assembly");
     std::vector<std::string> recursion_stack;
-    return refreshed_assembly(assembly_document_id,recursion_stack);
+    AssemblyCalculationSources sources;
+    return refreshed_assembly(assembly_document_id,recursion_stack,sources);
 }
 
 void Workspace::regenerate_assembly_from_open_dependencies(

@@ -1,4 +1,4 @@
-"""Preserve the supplied workshop table and derive effective K at CAD Ri = t."""
+"""Preserve the supplied workshop table and publish direct 90-degree deductions."""
 import argparse
 import copy
 import hashlib
@@ -16,37 +16,37 @@ TEXT = {
     "cs": {
         "title": "Ohybové tabulky", "workshop": "Dílna", "grade": "Jakost", "thickness": "Tloušťka", "shortening": "Zkrácení", "status": "Stav", "ready": "Připraveno", "unclear": "Nejasná číslice; nezařazeno", "photo": "Původní fotografie",
         "intro": "Dílenská tabulka dodaná 1. 12. 2026: 33 řádků, z toho 32 použitelných záznamů pro ohyb 90°. R1 označuje poloměr razníku a V rozevření matrice. Modelový vnitřní poloměr Ri se podle zvyklosti dílny rovná tloušťce plechu.",
-        "limits": "K je účinná výpočtová hodnota odvozená ze zkrácení při Ri = tloušťka, nikoli naměřená vlastnost materiálu. Platí jen pro uvedený nástroj, tloušťku a úhel 90°. Změna modelového Ri vyžaduje nový přepočet K. Původ dat je dílenský; ZIMA-CAD je nezávisle výrobně neověřil.",
+        "limits": "Zkrácení pro 90° se ukládá přímo a zůstává stejné i při změně modelového Ri. Platí jen pro uvedený nástroj, tloušťku a úhel 90°. Sloupec K uvádí pouze srovnávací hodnotu při Ri = tloušťka; v režimu zkrácení výpočet neřídí. Dílenská data nebyla nezávisle výrobně ověřena ZIMA-CADem.",
         "use": "V editoru Tabulky ohýbání vyberte skupinu Dílna 1.0038, Dílna 1.4301 nebo Dílna ALMG3 a tloušťku. Záznam obsahuje původní zkrácení v poznámce. Vlastní předvolby i výchozí volby zůstávají zachované.",
-        "note": "Dílenský podklad 2026-12-01, řádek {row}: zkrácení {delta:g} mm pro 90°; razník R1 / matrice V{v:g}. Účinné K pro model Ri = tloušťka. Zkrácení se přičítá k součtu vnějších délek ramen. Při jiném Ri přepočítejte K. Nezávisle výrobně neověřeno."
+        "note": "Dílenský podklad 2026-12-01, řádek {row}: zkrácení {delta:g} mm pro 90°; razník R1 / matrice V{v:g}. Podepsané zkrácení přičtěte k součtu vnějších délek ramen. Platí při změně modelového Ri. Nezávisle výrobně neověřeno."
     },
     "en": {
         "title": "Bending tables", "workshop": "Workshop", "grade": "Grade", "thickness": "Thickness", "shortening": "Shortening", "status": "Status", "ready": "Prepared", "unclear": "Unclear digit; excluded", "photo": "Original photograph",
         "intro": "Workshop table supplied on 2026-12-01: 33 rows, including 32 usable records for 90° bends. R1 identifies the punch radius and V the die opening. The workshop convention sets the modeled inner radius Ri equal to sheet thickness.",
-        "limits": "K is an effective calculation value derived from shortening at Ri = thickness, not a measured material property. It applies only to the listed tool, thickness and 90° angle. Changing modeled Ri requires recalculating K. These workshop data have not been independently production-verified by ZIMA-CAD.",
+        "limits": "The 90° deduction is stored directly and stays unchanged when modeled Ri changes. It applies only to the listed tool, thickness and 90° angle. K is shown only for comparison at Ri = thickness; it does not drive deduction mode. ZIMA-CAD has not independently production-verified these workshop data.",
         "use": "In the bending table editor choose Workshop 1.0038, Workshop 1.4301 or Workshop ALMG3 and the thickness. Each record retains the source shortening in its note. Existing records and preferred choices are preserved.",
-        "note": "Workshop source 2026-12-01, row {row}: shortening {delta:g} mm at 90°; punch R1 / die V{v:g}. Effective K for modeled Ri = thickness. Add signed shortening to the sum of outside leg dimensions. Recalculate K for another Ri. Not independently production-verified."
+        "note": "Workshop source 2026-12-01, row {row}: shortening {delta:g} mm at 90°; punch R1 / die V{v:g}. Add signed shortening to the sum of outside leg dimensions. Retained when modeled Ri changes. Not independently production-verified."
     },
     "de": {
         "title": "Biegetabellen", "workshop": "Werkstatt", "grade": "Werkstoffgüte", "thickness": "Dicke", "shortening": "Verkürzung", "status": "Status", "ready": "Vorbereitet", "unclear": "Unklare Ziffer; ausgeschlossen", "photo": "Originalfoto",
         "intro": "Werkstatttabelle vom 01.12.2026: 33 Zeilen, davon 32 verwendbare Datensätze für 90°-Biegungen. R1 bezeichnet den Stempelradius, V die Matrizenöffnung. Nach Werkstattkonvention entspricht der modellierte Innenradius Ri der Blechdicke.",
-        "limits": "K ist ein aus der Verkürzung bei Ri = Blechdicke abgeleiteter effektiver Rechenwert, keine gemessene Materialeigenschaft. Er gilt nur für das angegebene Werkzeug, die Dicke und 90°. Ein anderer modellierter Ri erfordert eine Neuberechnung von K. ZIMA-CAD hat diese Werkstattdaten nicht unabhängig in der Fertigung geprüft.",
+        "limits": "Der 90°-Abzug wird direkt gespeichert und bleibt bei Änderungen des Modellradius Ri gleich. Er gilt nur für das angegebene Werkzeug, die Dicke und 90°. K dient nur zum Vergleich bei Ri = Blechdicke und steuert den Abzugsmodus nicht. ZIMA-CAD hat diese Werkstattdaten nicht unabhängig in der Fertigung geprüft.",
         "use": "Wählen Sie im Biegetabelleneditor Werkstatt 1.0038, Werkstatt 1.4301 oder Werkstatt ALMG3 und die Dicke. Die ursprüngliche Verkürzung steht in der Notiz. Vorhandene Datensätze und bevorzugte Werkzeuge bleiben erhalten.",
-        "note": "Werkstattquelle 2026-12-01, Zeile {row}: Verkürzung {delta:g} mm bei 90°; Stempel R1 / Matrize V{v:g}. Effektives K für modellierten Ri = Blechdicke. Vorzeichenbehaftete Verkürzung zur Summe der Außenschenkellängen addieren. K bei anderem Ri neu berechnen. Nicht unabhängig in der Fertigung geprüft."
+        "note": "Werkstattquelle 2026-12-01, Zeile {row}: Verkürzung {delta:g} mm bei 90°; Stempel R1 / Matrize V{v:g}. Vorzeichenbehaftete Verkürzung zur Summe der Außenschenkellängen addieren. Bleibt bei Änderungen des Modellradius Ri erhalten. Nicht unabhängig in der Fertigung geprüft."
     },
     "fr": {
         "title": "Tables de pliage", "workshop": "Atelier", "grade": "Nuance", "thickness": "Épaisseur", "shortening": "Raccourcissement", "status": "État", "ready": "Préparé", "unclear": "Chiffre illisible ; exclu", "photo": "Photographie originale",
         "intro": "Table d’atelier reçue le 01/12/2026 : 33 lignes, dont 32 enregistrements utilisables pour des plis à 90°. R1 désigne le rayon du poinçon et V l’ouverture de la matrice. La convention de l’atelier fixe le rayon intérieur modélisé Ri à l’épaisseur de la tôle.",
-        "limits": "K est une valeur de calcul effective déduite du raccourcissement pour Ri = épaisseur, pas une propriété mesurée du matériau. Elle ne s’applique qu’à l’outil, à l’épaisseur et à l’angle de 90° indiqués. Modifier Ri exige de recalculer K. ZIMA-CAD n’a pas vérifié indépendamment ces données en fabrication.",
+        "limits": "La déduction à 90° est enregistrée directement et reste constante lorsque Ri change dans le modèle. Elle concerne uniquement l’outil, l’épaisseur et l’angle de 90° indiqués. K est fourni à titre de comparaison pour Ri = épaisseur et ne pilote pas le mode déduction. Ces données d’atelier n’ont pas été vérifiées indépendamment en fabrication par ZIMA-CAD.",
         "use": "Dans l’éditeur des tables de pliage, choisissez Atelier 1.0038, Atelier 1.4301 ou Atelier ALMG3 et l’épaisseur. La note conserve le raccourcissement d’origine. Les enregistrements et choix préférés existants sont conservés.",
-        "note": "Source atelier 2026-12-01, ligne {row} : raccourcissement {delta:g} mm à 90° ; poinçon R1 / matrice V{v:g}. K effectif pour Ri modélisé = épaisseur. Ajouter le raccourcissement signé à la somme des longueurs extérieures des ailes. Recalculer K pour un autre Ri. Sans vérification indépendante en fabrication."
+        "note": "Source atelier 2026-12-01, ligne {row} : raccourcissement {delta:g} mm à 90° ; poinçon R1 / matrice V{v:g}. Ajouter le raccourcissement signé à la somme des longueurs extérieures des ailes. Conservé lorsque Ri du modèle change. Sans vérification indépendante en fabrication."
     },
     "ru": {
         "title": "Таблицы гибки", "workshop": "Цех", "grade": "Марка", "thickness": "Толщина", "shortening": "Укорочение", "status": "Состояние", "ready": "Подготовлено", "unclear": "Нечёткая цифра; исключено", "photo": "Исходная фотография",
         "intro": "Цеховая таблица получена 01.12.2026: 33 строки, из них 32 пригодные записи для гибки на 90°. R1 обозначает радиус пуансона, V — раскрытие матрицы. По принятому в цехе правилу внутренний радиус модели Ri равен толщине листа.",
-        "limits": "K — эффективное расчётное значение, полученное из укорочения при Ri = толщина, а не измеренное свойство материала. Оно относится только к указанным инструменту, толщине и углу 90°. При изменении Ri необходимо пересчитать K. ZIMA-CAD не проводил независимую производственную проверку этих данных.",
+        "limits": "Вычет для 90° сохраняется напрямую и не меняется при изменении Ri модели. Он относится только к указанным инструменту, толщине и углу 90°. K приведён для сравнения при Ri = толщина и не управляет режимом вычета. ZIMA-CAD не проводил независимую производственную проверку этих данных.",
         "use": "В редакторе таблиц гибки выберите Цех 1.0038, Цех 1.4301 или Цех ALMG3 и толщину. Исходное укорочение сохранено в примечании. Имеющиеся записи и предпочтительные инструменты сохраняются.",
-        "note": "Цеховой источник 2026-12-01, строка {row}: укорочение {delta:g} мм при 90°; пуансон R1 / матрица V{v:g}. Эффективный K для Ri модели = толщина. Прибавьте укорочение со знаком к сумме наружных длин полок. Для другого Ri пересчитайте K. Без независимой производственной проверки."
+        "note": "Цеховой источник 2026-12-01, строка {row}: укорочение {delta:g} мм при 90°; пуансон R1 / матрица V{v:g}. Прибавьте укорочение со знаком к сумме наружных длин полок. Сохраняется при изменении Ri модели. Без независимой производственной проверки."
     }
 }
 
@@ -79,9 +79,10 @@ def build(language="en"):
                 name=f"{grade} t{t:g} R1/V{opening:g}", manufacturer="", punch="R1",
                 note=TEXT[language]["note"].format(row=row["row"],delta=delta,v=opening),
                 thickness_mm=t, opening_mm=opening, inside_radius_mm=radius, k_factor=k,
-                minimum_angle=90, maximum_angle=90, preferred=False))
+                minimum_angle=90, maximum_angle=90, preferred=False,
+                allowance_method="deduction_90", deduction90_mm=-delta))
     assert len(tools) == 32 and len({t["id"] for t in tools}) == 32
-    return data, dict(format="zima-bending-catalogue", version=1, groups=groups, tools=tools)
+    return data, dict(format="zima-bending-catalogue", version=2, groups=groups, tools=tools)
 
 
 def pages(data, catalogue):
@@ -105,7 +106,7 @@ def pages(data, catalogue):
 <html lang="{code}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc('title')}</title>
 <style>html{{color-scheme:light dark}}body{{font:16px/1.6 system-ui;margin:24px auto;padding:0 20px;max-width:1100px;background:var(--zima-base,#f4f6f8);color:var(--zima-text,#243240)}}a{{color:inherit}}table{{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}}th,td{{padding:7px 10px;border-bottom:1px solid #8794a3;text-align:left}}thead{{background:#607d8b;color:white}}.table{{overflow:auto}}code{{white-space:normal}}@media(prefers-color-scheme:dark){{body{{background:var(--zima-base,#1c2229);color:var(--zima-text,#e3eaf0)}}}}</style></head>
 <body><nav>{nav}</nav><h1>{esc('title')}</h1><p>{esc('intro')}</p><p>{esc('use')}</p><p>{esc('limits')}</p>
-<p><code>L = A + B + Δ; BA = 2(Ri + t) + Δ; K = (BA / (π/2) − Ri) / t; Ri = t; α = 90°</code></p>
+<p><code>L = A + B + Δ; BD90 = −Δ; BA = 2(Ri + t) − BD90; α = 90°</code></p>
 <div class="table"><table><thead><tr><th>#</th><th>{esc('grade')}</th><th>{esc('thickness')} [mm]</th><th>R + V</th><th>{esc('shortening')} Δ [mm]</th><th>K (Ri = t)</th><th>{esc('status')}</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
 <p><a href="../{data['source_image']}">{esc('photo')}</a> · <a href="../workshop-source-20261201.json">JSON</a></p></body></html>
 '''

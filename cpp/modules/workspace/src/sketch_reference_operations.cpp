@@ -5,9 +5,48 @@
 #include <map>
 #include <set>
 #include <tuple>
+#include <string_view>
 #include <cmath>
 
 namespace zima::workspace {
+bool persistent_sketch_reference_source(const Workspace& live,const std::string& doc,
+    const sketcher::SketchExternalReference& reference) {
+    if(!live.open_part(doc)||reference.source_document_id.empty()||reference.source_document_id==doc)return true;
+    if(!reference.context_assembly_document_id.empty()) {
+        const auto address=live.resolve_occurrence(reference.context_assembly_document_id,
+            assembly::InstancePath::decode(reference.source_instance_path));
+        if(!address||address->source_document_id!=reference.source_document_id)
+            throw SketchOperationError("invalid_reference_source","External reference source must be an exact Part occurrence");
+        return address->skeleton;
+    }
+    const auto* source=live.open_part(reference.source_document_id);
+    if(!source)throw SketchOperationError("invalid_reference_source","External reference source must be an exact Part occurrence");
+    return assembly::is_skeleton_file(source->path);
+}
+
+std::vector<std::string> new_temporary_sketch_reference_ids(const Workspace& live,const std::string& doc,
+    const std::vector<sketcher::SketchExternalReference>& before,const sketcher::Sketch& pending) {
+    if(!live.open_part(doc))return {};
+    const auto binding=[](const auto& r){return std::tie(r.kind,r.body_edge,r.source_document_id,r.source_owner_id,
+        r.source_semantic_key,r.source_instance_path,r.context_assembly_document_id,r.context_instance_path,
+        r.intersection,r.curve_intersection);};
+    std::vector<std::string> retired;
+    std::map<std::string_view,const sketcher::SketchExternalReference*> previous;
+    for(const auto& reference:before)previous.emplace(reference.id,&reference);
+    for(const auto& reference:pending.external_references) {
+        const auto existing=previous.find(reference.id);
+        if(existing!=previous.end()&&binding(*existing->second)==binding(reference))continue;
+        if(!persistent_sketch_reference_source(live,doc,reference))retired.push_back(reference.id);
+    }
+    return retired;
+}
+std::size_t retire_temporary_sketch_references(const Workspace& live,const std::string& doc,
+    const sketcher::Sketch& before,sketcher::Sketch& pending) {
+    const auto retired=new_temporary_sketch_reference_ids(live,doc,before.external_references,pending);
+    if(!retired.empty())pending.retire_external_references(retired);
+    return retired.size();
+}
+
 kernel::ViewerReferenceGeometry part_sketch_body_reference_geometry(
     const document::DocumentSession& session,const sketcher::Sketch& sketch,const std::string& draft_body_id) {
     const auto& document=session.document();
@@ -38,7 +77,7 @@ kernel::ViewerReferenceGeometry assembly_sketch_body_reference_geometry(
     });
     if(cut!=document.cuts.end())for(auto& component:input.components) {
         const auto found=cut->input_component_bodies.find(component.occurrence_id);
-        component.calculated_source=found!=cut->input_component_bodies.end()?found->second:kernel::BodyResult{};
+        component.calculated_source=found!=cut->input_component_bodies.end()?found->second:kernel::BodySnapshot{};
     }
     kernel::ViewerReferenceGeometry result;result.edges=input.build_scene().edges;return result;
 }

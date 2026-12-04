@@ -76,7 +76,9 @@ int verify_refresh_scope(QApplication& application, zima::app::AssemblyWorkspace
         if(!verify(restored==original,"Restoring appearance changed geometry or unrelated pixels"))throw std::runtime_error("Appearance restoration mismatch");
         const auto capture=qEnvironmentVariable("ZIMA_VERIFY_APPEARANCE_CAPTURE");
         if(!capture.isEmpty()) {original.save(capture+"-"+label+"-original.png");colored.save(capture+"-"+label+"-colored.png");}
-        dialog->reject();application.sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();
+        measure((std::string(label)+"-cancel").c_str(),[&] {
+            dialog->reject();application.sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();
+        });
     };
     color_preview("appearance-preview");
 
@@ -144,6 +146,84 @@ int verify_refresh_scope(QApplication& application, zima::app::AssemblyWorkspace
     window.findChild<QAction*>("regenerateDocumentAction")->trigger();application.processEvents();
     if(!verify(std::abs(source_height()-15)<1e-7,"Regenerate lost the unsaved source Part edit"))return 1;
     color_preview("appearance-after-source-edit");
+    // A standalone source edit defers inactive Assembly display preparation.
+    // Returning to the Assembly must still show every unsaved occurrence.
+    if(!verify(window.open_component_source(occurrence_path),"Cannot open standalone source Part"))return 1;
+    auto* tabs=window.findChild<QTabBar*>("documentTabs");
+    if(!verify(tabs,"Document tabs unavailable"))return 1;
+    const auto select_tab=[&](const std::string& id) {
+        for(int i=0;i<tabs->count();++i)if(tabs->tabData(i).toString().toStdString()==id) {
+            tabs->setCurrentIndex(i);application.processEvents();return;
+        }
+        throw std::runtime_error("Refresh-scope source tab missing");
+    };
+    const auto source_refreshes=view->property("sourceRefreshCount").toULongLong();
+    const auto unchanged_source=window.execute_console_command("documents").data;
+    const auto dialog=[&]() -> QDialog* {
+        for(auto* candidate:window.findChildren<QDialog*>())
+            if(candidate->isVisible()&&candidate->findChild<QDialogButtonBox*>())return candidate;
+        return nullptr;
+    };
+    const auto flush=[&] {
+        application.processEvents();application.sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();
+    };
+    const auto isolated=[&](auto operation) {
+        const auto calculations=kernel::body_calculation_count.load();
+        operation();flush();
+        if(view->property("sourceRefreshCount").toULongLong()!=source_refreshes||
+                kernel::body_calculation_count.load()!=calculations)
+            throw std::runtime_error("Standalone Part command refreshed inactive Assemblies or calculated material");
+    };
+    // A source Part must keep the same command cost whether its Assembly tab
+    // is open or closed. Exercise creation, rollback and owned Sketcher entry.
+    for(int repeat=0;repeat<2;++repeat) {
+        isolated([&]{window.findChild<QAction*>("sketchAction")->trigger();});
+        if(!verify(dialog(),"Standalone Sketch creation dialog missing"))return 1;
+        isolated([&]{dialog()->reject();});
+        for(const auto finish:{QDialogButtonBox::Cancel,QDialogButtonBox::Ok}) {
+            QTreeWidgetItem* row=nullptr;
+            for(QTreeWidgetItemIterator it(tree);*it;++it)
+                if((*it)->data(0,Qt::UserRole).toString().toStdString()==part.history.front().id) {row=*it;break;}
+            if(!verify(row,"Standalone Feature row missing"))return 1;
+            isolated([&]{window.show_tree_item_properties(row);});
+            auto* owner=dialog();
+            if(!verify(owner,"Standalone Feature Properties missing"))return 1;
+            if(repeat==1) {
+                auto* edit=owner->findChild<QPushButton*>("featureSketchButton");
+                if(!edit)edit=owner->findChild<QPushButton*>("primitiveOwnSketchButton");
+                if(!verify(edit,"Standalone Feature Sketch button missing"))return 1;
+                isolated([&]{edit->click();});
+                const auto* draft=window.active_sketch_for_test();
+                if(!verify(draft&&draft->owner_container_id==part.history.front().id,
+                        "Standalone Sketcher entered a different owner"))return 1;
+                isolated([&]{window.findChild<QAction*>("finishSketchAction")->trigger();});
+                // Primitive Properties intentionally recreates its window on
+                // owned Sketch return. Verify the definition, not the QWidget address.
+                owner=dialog();
+                auto* returned=dynamic_cast<app::PrimitivePropertiesDialog*>(owner);
+                if(!verify(returned&&returned->pending_value().id==part.history.front().id,
+                        "Standalone Sketcher lost its owning feature"))return 1;
+            }
+            isolated([&]{owner->findChild<QDialogButtonBox*>()->button(finish)->click();});
+            if(!verify(!dialog()&&window.execute_console_command("documents").data==unchanged_source,
+                    "Standalone Properties changed source definitions/revisions"))return 1;
+        }
+    }
+    const commands::Json standalone_resize{{"command","feature.set"},{"arguments",{
+        {"container",part.history.front().id},{"parameters",test::feature_profile_parameters(18,true)}}}};
+    if(!verify(window.execute_console_command(QString::fromStdString(standalone_resize.dump())).ok,
+        "Standalone source resize failed"))return 1;
+    for(const auto& [command,height]:std::vector<std::pair<QString,double>>{{"",18},{"undo",15},{"redo",18}}) {
+        if(!command.isEmpty()&&!verify(window.execute_console_command(command).ok,"Standalone source history step failed"))return 1;
+        if(!verify(view->property("sourceRefreshCount").toULongLong()==source_refreshes,
+            "Standalone Part rebuilt inactive Assembly sources"))return 1;
+        double high=-1e100;for(const auto& vertex:view->mesh().vertices)high=std::max(high,vertex.z);
+        if(!verify(std::abs(high-height)<1e-7,"Standalone source edit or Undo/Redo displayed stale geometry"))return 1;
+    }
+    const auto calculations=kernel::body_calculation_count.load();
+    select_tab(assembly.document_id);
+    if(!verify(std::abs(source_height()-18)<1e-7&&kernel::body_calculation_count.load()==calculations,
+        "Returning to Assembly lost unsaved source state or calculated material"))return 1;
     std::cout<<"Refresh scope verification passed\n";
     return 0;
 }

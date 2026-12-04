@@ -1,5 +1,6 @@
 #include <zima/workspace/named_view_operations.hpp>
 #include "workspace_internal.hpp"
+#include "../sketch_geometry_roles.hpp"
 #include "../file_manager_tab.hpp"
 #include "ordinary_selection.hpp"
 #include <zima/workspace/document_operations.hpp>
@@ -140,6 +141,10 @@ void AssemblyWorkspaceWindow::create_actions() {
     connect(regenerate_document_action_, &QAction::triggered, this,
         [this] { regenerate_active_document(); });
     edit->addAction(regenerate_document_action_);
+    auto* repair_references=make_action(tr("Oprava referencí…"),"properties");
+    repair_references->setObjectName("repairReferencesAction");
+    connect(repair_references,&QAction::triggered,this,[this]{show_reference_repair();});
+    edit->addAction(repair_references);
     refresh_file_manager_action_=make_action(tr("Aktualizovat"),"regenerate");
     refresh_file_manager_action_->setObjectName("refreshFileManagerAction");
     refresh_file_manager_action_->setShortcut(QKeySequence(QStringLiteral("F5")));
@@ -407,6 +412,10 @@ void AssemblyWorkspaceWindow::create_actions() {
     relations_action_->setObjectName("relationsAction");
     relations_action_->setIcon(resource_icon("relations"));
     connect(relations_action_, &QAction::triggered, this, &AssemblyWorkspaceWindow::edit_relations);
+    connect(relations_action_,&QAction::changed,repair_references,[this,repair_references] {
+        repair_references->setEnabled(relations_action_->isEnabled());
+    });
+    repair_references->setEnabled(relations_action_->isEnabled());
     tools->addSeparator();
     file_settings_action_ = tools->addAction(
         t("menu.tools.file_settings", "Nastavení souboru..."));
@@ -670,7 +679,7 @@ void AssemblyWorkspaceWindow::create_actions() {
     sketch_point_action_->setObjectName("sketchPointAction");
     sketch_point_action_->setEnabled(false);
     sketch_construction_action_ = make_action(
-        tr("Konstrukční čára"), "sketch-construction");
+        sketch_geometry_role_label(SketchGeometryRole::Centerline), "sketch-construction");
     sketch_construction_action_->setObjectName("sketchConstructionAction");
     sketch_construction_action_->setEnabled(false);
     sketch_segment_action_ = make_action(tr("Úsečka"), "sketch-segment");

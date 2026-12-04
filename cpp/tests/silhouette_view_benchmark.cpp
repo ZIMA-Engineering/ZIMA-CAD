@@ -3,6 +3,7 @@
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include <zima/viewer/shading.hpp>
+#include <zima/viewer/silhouette.hpp>
 #include <zima/document/part_document.hpp>
 #include <QApplication>
 #include <QCryptographicHash>
@@ -17,11 +18,15 @@
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
+#include <random>
+#include <numbers>
+#include <tuple>
 #include <zima/document/viewer_packet_json.hpp>
 #include <nlohmann/json.hpp>
 
 namespace {
 void require(bool ok,const char* message) { if(!ok)throw std::runtime_error(message); }
+#include "silhouette_bounds_tests.inc"
 void end_plane_probe() {
     using namespace zima;
     const auto packet=[](const kernel::ViewerMesh& mesh) {
@@ -113,11 +118,15 @@ void connectivity_probe(QApplication& app) {
     const auto check=[&](const char* name,const kernel::ViewerMesh& mesh,int expected_reuse) {
         const auto reused=view.property("gpuAdjacencyReuseCount").toULongLong();
         const auto built=view.property("gpuAdjacencyBuildCount").toULongLong();
+        const auto restored=view.property("gpuAdjacencyCachedRestoreCount").toULongLong();
         view.set_mesh(mesh,false);const auto cached=upload();
         if(expected_reuse>0)require(view.property("gpuAdjacencyReuseCount").toULongLong()>reused,
             "Unchanged connectivity was not reused");
         if(expected_reuse==0)require(view.property("gpuAdjacencyBuildCount").toULongLong()>built,
             "Changed connectivity retained stale adjacency");
+        if(expected_reuse==2)require(view.property("gpuAdjacencyCachedRestoreCount").toULongLong()>restored&&
+                view.property("gpuAdjacencyBuildCount").toULongLong()==built,
+            "Returning to exact previous connectivity rebuilt or restored the wrong scene");
         const auto digest=view.property("gpuMeshUploadDigest").toByteArray();
         require(!digest.isEmpty(),"Connectivity verification has no GPU digest");
         const auto camera=view.camera_state();
@@ -135,7 +144,8 @@ void connectivity_probe(QApplication& app) {
             "Forced fresh upload could not subsequently reuse adjacency");
         require(view.property("gpuMeshUploadDigest").toByteArray()==digest&&view.camera_state()==camera,
             "Repeated adjacency changed GPU data or camera");
-        std::cout<<"connectivity case="<<name<<" exact_gpu=1 maximum_channel_difference="<<difference<<std::endl;
+        std::cout<<"connectivity case="<<name<<" exact_gpu=1 maximum_channel_difference="<<difference
+                 <<" sha256="<<digest.constData()<<std::endl;
     };
     check("initial",base,0);
     auto changed=base;
@@ -147,7 +157,7 @@ void connectivity_probe(QApplication& app) {
     changed.triangle_references[1].instance_path="assembly/second";
     check("distinct-occurrences",changed,1);
     changed.vertices[4].x+=.6e-7;check("rounded-class-split",changed,0);
-    changed.vertices[4]=changed.vertices[0];check("rounded-class-merge",changed,0);
+    changed.vertices[4]=changed.vertices[0];check("rounded-class-merge",changed,2);
     kernel::ViewerEdge edge;edge.reference={"body","edge"};
     edge.points={changed.vertices[0],changed.vertices[2]};changed.edges.push_back(edge);
     check("topological-exclusion",changed,0);
@@ -164,6 +174,38 @@ void connectivity_probe(QApplication& app) {
     check("invalid-degenerate-triangles",changed,0);
     changed.triangle_references.resize(1);check("missing-face-references",changed,0);
     check("cleared",{},0);check("restored",base,0);
+    // Interleaved repeated faces exercise exact key reuse beyond adjacent runs.
+    // Long identities and delimiter/Unicode content retain ordinary equality.
+    auto interleaved=base;
+    for(auto point:base.vertices){point.x+=20;interleaved.vertices.push_back(point);}
+    interleaved.triangles={0,1,2,5,6,7,4,2,3,9,7,8};
+    const kernel::FaceReference first_face{std::string(1024,'a')+"/\xc4\x8d","face|first"};
+    const kernel::FaceReference second_face{std::string(1024,'a')+"/\xd0\xb6","face|second"};
+    interleaved.triangle_references={first_face,second_face,first_face,second_face};
+    check("interleaved-long-face-keys",interleaved,0);
+    require(view.property("gpuSilhouetteAdjacencyCandidateCount").toULongLong()==2,
+        "Interleaved face identity lost or joined an adjacency pair");
+    std::swap(interleaved.triangle_references[0],interleaved.triangle_references[1]);
+    check("interleaved-changed-face-keys",interleaved,0);
+    require(view.property("gpuSilhouetteAdjacencyCandidateCount").toULongLong()==0,
+        "Changed exact face identity reused an unrelated adjacency pair");
+    // The two unreferenced facets meet at one ridge. From +Y exactly that
+    // shared edge is a silhouette; a smooth native reference uses the other
+    // path. Replacing only those references must rebuild classification.
+    kernel::ViewerMesh folded;
+    folded.vertices={{-1,0,0},{1,0,0},{0,1,1},{0,-1,1}};
+    folded.triangles={0,1,2,1,0,3};folded.triangle_references.resize(2);
+    view.set_mesh(folded);view.set_display_mode(viewer::DisplayMode::ShadedWithEdges);
+    auto ridge_camera=view.camera_state();const auto ridge_rotation=QQuaternion::fromAxisAndAngle(1,0,0,90);
+    ridge_camera[0]=ridge_rotation.scalar();ridge_camera[1]=ridge_rotation.x();
+    ridge_camera[2]=ridge_rotation.y();ridge_camera[3]=ridge_rotation.z();view.set_camera_state(ridge_camera);
+    check("faceted-ridge",folded,0);
+    require(view.property("gpuSilhouetteVertexCount").toULongLong()==2,"Faceted ridge lost its exact silhouette edge");
+    for(auto& reference:folded.triangle_references)reference={"body","smooth-face"};
+    check("faceted-to-native",folded,0);
+    require(view.property("gpuSilhouetteFacetedCandidateCount").toULongLong()==0,"Native reference retained a faceted outline");
+    folded.triangle_references.assign(2,{});check("native-to-faceted",folded,2);
+    require(view.property("gpuSilhouetteVertexCount").toULongLong()==2,"Restored faceted ridge retained stale classification");
     qunsetenv("ZIMA_CPP_VERIFY_GPU_UPLOAD");
 }
 void exercise(QApplication& app,const std::string& name,const zima::kernel::ViewerMesh& mesh) {
@@ -258,6 +300,7 @@ int main(int argc,char** argv) {
     QApplication app(argc,argv);
     try {
         std::cout<<std::fixed<<std::setprecision(3);
+        if(argc==2&&std::string_view(argv[1])=="--normal-bounds") {silhouette_bounds_probe();return 0;}
         if(argc==2&&std::string_view(argv[1])=="--end-planes") {end_plane_probe();return 0;}
         connectivity_probe(app);
         if(argc==2&&std::string_view(argv[1])=="--connectivity")return 0;

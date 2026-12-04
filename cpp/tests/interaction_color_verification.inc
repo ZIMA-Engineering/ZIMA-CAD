@@ -30,7 +30,7 @@ void verify_auxiliary_geometry_colors(QApplication& application,QWidget& parent)
     auto camera=view.camera_state();camera[0]=1;camera[1]=camera[2]=camera[3]=0;view.set_camera_state(camera);
     const auto point_palette=view.palette();const QPointF center(250,180);
     view.show();view.raise();QCursor::setPos(parent.mapToGlobal(QPoint(700,500)));application.processEvents();
-    for(const bool dark:{false,true}) {
+    for(const bool dark:{false,true,false}) {
         auto palette=point_palette;
         palette.setColor(QPalette::Window,dark?QColor("#202020"):QColor("#FFFFFF"));
         palette.setColor(QPalette::WindowText,dark?QColor("#EEEEEE"):QColor("#202020"));
@@ -43,21 +43,21 @@ void verify_auxiliary_geometry_colors(QApplication& application,QWidget& parent)
         view.set_selection_contract({});view.clear_selection();application.processEvents();
         auto frame=view.grabFramebuffer();
         const double pixels=1/view.world_tolerance_for_pixels(1);
-        int green{};for(int x=-int(2*pixels)+3;x<int(2*pixels)-3;++x)
-            green+=framebuffer_contains_color_near(frame,view.size(),center+QPointF(x,0),QColor("#4DD811"),2);
-        if(green<=10) {
+        int purple{};for(int x=-int(2*pixels)+3;x<int(2*pixels)-3;++x)
+            purple+=framebuffer_contains_color_near(frame,view.size(),center+QPointF(x,0),QColor("#8066C2"),2);
+        if(purple<=10) {
             frame.save(dark?"build/auxiliary-dark-failure.png":"build/auxiliary-light-failure.png");
-            std::cerr<<"auxiliary frame "<<frame.width()<<'x'<<frame.height()<<" pixels/unit="<<pixels<<" green="<<green<<'\n';
+            std::cerr<<"construction frame "<<frame.width()<<'x'<<frame.height()<<" pixels/unit="<<pixels<<" purple="<<purple<<'\n';
         }
-        require(green>10,"Auxiliary Sketch wire is not construction green");
+        require(purple>10,"Construction Sketch wire is not purple");
         require(framebuffer_contains_color_near(frame,view.size(),center+QPointF(0,-pixels),viewer::view_theme(palette).foreground,2),
             "Construction Sketch point does not match ordinary point foreground");
-        require(!framebuffer_contains_color_near(frame,view.size(),center+QPointF(2.5*pixels,0),QColor("#4DD811"),2),
-            "Auxiliary Sketch wire extends beyond its endpoint");
+        require(!framebuffer_contains_color_near(frame,view.size(),center+QPointF(2.5*pixels,0),QColor("#8066C2"),2),
+            "Construction Sketch wire extends beyond its endpoint");
         styled.edges.front().dash_dot=true;view.set_mesh(styled);application.processEvents();frame=view.grabFramebuffer();
         int axis_green{};for(int x=-int(2*pixels);x<int(2*pixels);++x)
             axis_green+=framebuffer_contains_color_near(frame,view.size(),center+QPointF(x,0),QColor("#4DD811"),2);
-        require(axis_green>10,"Construction Sketch axis is not construction green");
+        require(axis_green>10,"Sketch centerline is not green");
     }
     view.set_active_sketch_owner({});view.setPalette(point_palette);
 }

@@ -382,8 +382,12 @@ ownership and Tree groups are described in [Show/Erase](DRAWING_SHOW_ERASE.md).
   outline; reference inspection remains azure and independent of input ownership.
 - Confirmed feature wire, reference inspection and pending preview wire use
   azure (`#00D1FF`) for every operation, including subtraction and surfaces.
-- Sketcher construction curves and axes are orange (`#FF8C00`). This is an
-  intentional distinction from brown (`#AD6E2E`) model/Drawing axes.
+- In the active Sketcher, Centerline curves are green (`#4DD811`) and
+  dash-dot; Construction curves are purple (`#8066C2`) and dashed. Profile
+  curves retain the ordinary continuous stroke. These short role names and
+  matching stroke icons are shared by single-item and batch context menus.
+  This distinction was agreed on 2026-12-02 and supersedes the earlier orange
+  Sketcher convention. Model/Drawing axes retain brown (`#AD6E2E`).
 - Tree Origin icons distinguish document (white `#FFFFFF`), Body (red
   `#FF0000`) and feature/container (green `#4DD811`); hover and selection affect their row
   background, not the icon's identity colour.

@@ -1,0 +1,10 @@
+{
+    "action": "projectionAction",
+    "enabled": true,
+    "height": 23,
+    "image": "projectionAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Спроецировать эскиз",
+    "width": 187
+}

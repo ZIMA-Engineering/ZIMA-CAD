@@ -20,6 +20,9 @@
 #include <zima/workspace/flat_operations.hpp>
 #include <zima/workspace/sheet_profile_operations.hpp>
 #include "../feature_view_cues.hpp"
+#include "../assembly_scene_reference.hpp"
+#include <zima/assembly/scene_reference_geometry.hpp>
+#include <zima/document/placement_reference_geometry.hpp>
 #include <cmath>
 #include <numbers>
 
@@ -43,6 +46,23 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
         [&](const auto& sketch) { return sketch.id == sketch_id; });
     const bool edit_mode = found != sketches.end();
     if (!sketch_id.empty() && !edit_mode) return;
+    std::function<bool()> retain_creation_scene;
+    if (assembly && !edit_mode &&
+            workspace_.active_document_id()==workspace_.displayed_document_id() &&
+            workspace_.active_occurrence_path().empty() && active_sketch_id_.empty() &&
+            viewer_->mesh().dimensions.empty() && !assembly_cut_rollback_ && !part_rollback_ &&
+            assembly->session.document().effective_history_cursor()==assembly->session.document().complete_history_order().size()) {
+        retain_creation_scene=[this,id=workspace_.active_document_id(),identity=assembly->runtime_identity,
+                generation=assembly->session.data_generation(),publication=viewer_->base_mesh_revision()] {
+            const auto* source=workspace_.open_assembly(id);
+            return source && source->runtime_identity==identity && source->session.data_generation()==generation &&
+                workspace_.active_document_id()==id && workspace_.displayed_document_id()==id &&
+                workspace_.active_occurrence_path().empty() &&
+                (active_sketch_id_.empty() || (sweep_profile_sketch_draft_ &&
+                    active_sketch_id_==sweep_profile_sketch_draft_->id)) &&
+                viewer_->base_mesh_revision()==publication;
+        };
+    }
     if(part&&edit_mode)if(const auto* owner=part->session.document().find_container(found->owner_container_id);
             owner&&!owner->mechanics_binding().parent_id.empty()){
         show_primitive_properties(part->session.document().find_container(owner->mechanics_binding().parent_id)->feature_kind,owner->mechanics_binding().parent_id);
@@ -286,17 +306,20 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
             selected_sketch_id_ = selected_id;
         }, this);
     dialog->set_reference_document_id(owner_id);
-    if(!sketch_feature)dialog->set_pending_sketch_editor([this,dialog,prepared_sketch,edit_mode] {
+    if(!sketch_feature)dialog->set_pending_sketch_editor([this,dialog,prepared_sketch,edit_mode,retain_creation_scene] {
         // Ordinary Sketches use the same transient editor as owned profiles.
         // Returning with OK updates only Properties; Cancel can retain the
         // exact entry Sketch without replaying or rewriting document history.
         sweep_profile_sketch_draft_=*prepared_sketch;
+        retain_sketch_scene_=retain_creation_scene ? std::function<bool()>{[this,retain_creation_scene,id=prepared_sketch->id] {
+            return active_sketch_id_==id && retain_creation_scene();
+        }} : std::function<bool()>{};
         section_sketch_undo_.clear();section_sketch_redo_.clear();
         embedded_sketch_finished_=[this,guard=QPointer<SketchPropertiesDialog>(dialog)](auto sketch) {
             if(!guard)return;
+            viewer_->clear_editing_sketch_mesh();retain_sketch_scene_={};
             properties_dialog_=guard;primitive_reference_dialog_=guard;
             guard->set_pending_sketch(std::move(sketch));guard->show();guard->raise();
-            preserve_view_on_refresh_=true;refresh_scene();
         };
         pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
         dialog->set_active_reference_index(std::nullopt);dialog->clear_reference_highlights();
@@ -305,6 +328,8 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
         viewer_->set_feature_preview_owners({});viewer_->set_extent_manipulator(std::nullopt);
         viewer_->set_operation_direction_indicators({});viewer_->set_transient_edges({});
         primitive_origin_preview_mesh_.reset();parameter_dimension_preview_.reset();
+        primitive_origin_preview_in_overlay_=false;
+        viewer_->set_transient_context_mesh({});viewer_->set_transient_dimensions({});
         dialog->hide();properties_dialog_=nullptr;
         active_sketch_id_=sweep_profile_sketch_draft_->id;selected_sketch_id_=active_sketch_id_;
         if(!edit_mode&&completely_empty_sketch(*sweep_profile_sketch_draft_))first_empty_sketch_entry_id_=active_sketch_id_;
@@ -533,16 +558,18 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 body->scope.id, std::move(reference_geometry));
         } else {
             const auto& document = assembly->session.document();
-            reference_geometry = document.build_scene().original_references;
+            if (!edit_mode && current_assembly_reference_scene(workspace_,*viewer_,owner_id))
+                reference_geometry=assembly::scene_reference_geometry(document,viewer_->mesh().original_references);
+            else reference_geometry = document.build_drawing_scene().original_references;
             append_reference_geometry(reference_geometry,
                 document.origin_viewer_mesh().original_references);
             append_reference_geometry(reference_geometry,
                 document.construction_viewer_mesh().original_references);
         }
-        primitive_reference_geometry_ = reference_geometry;
+        primitive_reference_geometry_ = std::move(reference_geometry);
         primitive_reference_dialog_ = dialog;
         primitive_parameter_owner_id_ = initial.owner_container_id.empty() ? initial.id : initial.owner_container_id;
-        dialog->set_reference_geometry(reference_geometry);
+        dialog->borrow_reference_geometry(primitive_reference_geometry_);
         dialog->set_reference_request_callback(
             [this](std::size_t index) {
                 start_primitive_reference_selection(index);
@@ -585,11 +612,15 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
             }, [] {});
         const auto sheet_defaults=part?zima::document::sheet_metal_defaults(part->session.document()):zima::document::SheetMetalDefaults{};
         auto flat_profile_seeded=std::make_shared<bool>(false);
-        dialog->set_preview_callback([this, dialog, part, edit_mode,
+        dialog->set_preview_callback([this, dialog, part, edit_mode, retain_creation_scene,
                 flat_profile_seeded, owner_id, sketch_offset_drag,
                 prepared_sketch, sketch_feature, sheet_defaults, initial](
                 const zima::sketcher::Sketch& sketch,
                 const zima::document::Placement& pending_placement) {
+            std::optional<kernel::ViewerReferenceGeometry> placement_subset;
+            if (!sketch_feature) placement_subset=document::PlacementReferenceGeometryIndex(
+                primitive_placement_geometry(),pending_placement.references).select(pending_placement.references);
+            const auto& placement_geometry=placement_subset?*placement_subset:primitive_placement_geometry();
             auto placement = pending_placement;
             // Consume the dialog's complete FRONT/TOP contract, just as the
             // committed document does. A preview-only first-plane override
@@ -598,17 +629,17 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
             zima::kernel::Vec3 base_rotation;
             bool orientation_from_reference = false;
             const bool placement_valid = zima::document::resolve_placement(
-                placement, primitive_reference_geometry_, &base_rotation,
+                placement, placement_geometry, &base_rotation,
                 &orientation_from_reference);
             const auto state = zima::document::point_constraint_state(
-                placement.references, primitive_reference_geometry_, {placement.x,placement.y,placement.z});
+                placement.references, placement_geometry, {placement.x,placement.y,placement.z});
             primitive_translation_dof_ = state.remaining_dof;
             if (primitive_reference_dialog_ != nullptr) {
                 primitive_reference_dialog_->set_translation_constraint_state(
                     state, {placement.x, placement.y, placement.z});
                 primitive_reference_dialog_->set_rotation_constraint_state(
                     zima::document::orientation_constraint_state(
-                        placement.references, primitive_reference_geometry_, true,
+                        placement.references, placement_geometry, true,
                         {placement.x, placement.y, placement.z}));
                 primitive_reference_dialog_->set_orientation_base_rotation(
                     base_rotation, orientation_from_reference);
@@ -664,7 +695,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 preview_document.history.push_back(std::move(preview_container));
             }
             preview_document.sketches.push_back(sketch);
-            preview_document.resolve_constructions(primitive_reference_geometry_);
+            preview_document.resolve_constructions(placement_geometry);
             auto& resolved_sketch = preview_document.sketches.front();
             // The dialog's already-resolved placement is authoritative for
             // the live preview. A second solve inside preview_document may
@@ -748,7 +779,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 auto placement_dimensions =
                     zima::document::container_placement_dimensions(
                         sketch.owner_container_id, geometric_placement,
-                        primitive_reference_geometry_);
+                        placement_geometry);
                 append_nonzero_parameter_dimensions(
                     primitive_origin_preview_mesh_->dimensions,
                     std::move(placement_dimensions));
@@ -908,7 +939,13 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                     sheet_profile_cues->dimensions.dimensions.end());
             }
             preserve_view_on_refresh_ = true;
-            refresh_scene();
+            primitive_origin_preview_in_overlay_=retain_creation_scene && retain_creation_scene();
+            if (!primitive_origin_preview_in_overlay_) viewer_->set_transient_context_mesh({});
+            refresh_scene({},true,retain_creation_scene);
+            if (primitive_origin_preview_in_overlay_ && retain_creation_scene && retain_creation_scene()) {
+                viewer_->set_transient_context_mesh(primitive_origin_preview_mesh_.value_or(kernel::ViewerMesh{}));
+                if (primitive_origin_preview_mesh_) viewer_->set_transient_dimensions(primitive_origin_preview_mesh_->dimensions);
+            }
             if (sketch_feature) viewer_->set_transient_edges(std::move(drilling_preview.edges));
             if(sheet_profile_cues) {
                 sketch_offset_drag->sheet_profile_reversed=
@@ -944,7 +981,12 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
         }
     }
 
-    connect(dialog, &QObject::destroyed, this, [this, sketch_feature] {
+    connect(dialog, &QObject::destroyed, this, [this, sketch_feature, retain_creation_scene] {
+        viewer_->clear_editing_sketch_mesh();retain_sketch_scene_={};
+        if (primitive_origin_preview_in_overlay_) {
+            viewer_->set_transient_context_mesh({});viewer_->set_transient_dimensions({});
+            primitive_origin_preview_in_overlay_=false;
+        }
         // An ordinary Sketch keeps its input boundary during Sketcher entry.
         // Cancel/OK without entry retires it just like other Properties edits.
         if (sketch_feature || active_sketch_id_.empty()) {
@@ -982,7 +1024,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
         sketch_properties_preview_id_.clear();
         sketch_properties_body_id_.clear();
         refresh_tabs();
-        refresh_scene();
+        refresh_scene({},true,retain_creation_scene);
         if (!active_sketch_id_.empty()) {
             // The final dialog-teardown refresh can restore the cyan
             // Container confirmation which opened Properties. Clear after
@@ -1010,7 +1052,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
     });
     dialog->show();
     preserve_view_on_refresh_ = true;
-    refresh_scene();
+    refresh_scene({},true,retain_creation_scene);
     const auto first = dialog->first_empty_position_index();
     if (first < 3) {
         start_primitive_reference_selection(first, true);

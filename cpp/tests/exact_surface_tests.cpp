@@ -59,6 +59,32 @@ void polynomial_and_frames() {
         }
     }
 }
+void high_degree_tensor_surfaces() {
+    // Independent Bernstein coefficients of z=u^2+2*v^3+.3*u*v.
+    // Degree elevation must not alter values or derivatives, including ends.
+    for(unsigned p:{2u,3u,7u,17u})for(unsigned q:{3u,7u,17u,25u}) {
+        auto s=std::make_shared<ExactSurface>();s->kind=ExactSurface::Kind::Spline;
+        s->u_degree=p;s->v_degree=q;s->u_count=p+1;s->v_count=q+1;
+        s->u_knots.assign(p+1,0);s->u_knots.insert(s->u_knots.end(),p+1,1);
+        s->v_knots.assign(q+1,0);s->v_knots.insert(s->v_knots.end(),q+1,1);
+        for(unsigned i=0;i<=p;++i)for(unsigned j=0;j<=q;++j) {
+            const double x=double(i)/p,y=double(j)/q;
+            const double u2=i<2?0.:double(i)*(i-1)/(p*(p-1));
+            const double v3=j<3?0.:double(j)*(j-1)*(j-2)/(q*(q-1)*(q-2));
+            s->poles.push_back({x,y,u2+2*v3+.3*x*y});s->weights.push_back(1);
+        }
+        ExactSurfaceGeometry g;g.support=s;g.validate();
+        for(double u:{0.,.13,.37,.81,1.})for(double v:{0.,.21,.53,.87,1.}) {
+            const auto value=evaluate_exact_surface(g,u,v);
+            check(value.regular,"High-degree tensor polynomial is singular");
+            near(value.point,{u,v,u*u+2*v*v*v+.3*u*v},2e-12);
+            near(value.du,{1,0,2*u+.3*v},2e-11);near(value.dv,{0,1,6*v*v+.3*u},2e-11);
+            near(value.duu,{0,0,2},2e-10);near(value.duv,{0,0,.3},2e-10);near(value.dvv,{0,0,12*v},2e-10);
+            near(value.normal,normalized({-2*u-.3*v,-6*v*v-.3*u,1}),2e-11);
+        }
+        for(double offset:{-.01,0.,.01})derivatives(g,.37,.53,offset);
+    }
+}
 void rational_and_procedural() {
     auto s=std::make_shared<ExactSurface>();s->kind=ExactSurface::Kind::Spline;
     s->u_degree=2;s->u_count=3;s->v_degree=1;s->v_count=2;
@@ -199,7 +225,7 @@ void elliptical_offset_edits() {
 }
 int main() {
     try {
-        polynomial_and_frames();rational_and_procedural();contacts();continuous_contacts_and_concurrency();elliptical_offset_edits();
+        polynomial_and_frames();high_degree_tensor_surfaces();rational_and_procedural();contacts();continuous_contacts_and_concurrency();elliptical_offset_edits();
         const auto g=bowl();const auto start=std::chrono::steady_clock::now();double sum=0;
         for(unsigned i=0;i<2000;++i)sum+=evaluate_exact_surface(g,(i%97)/97.,(i%83)/83.,.001).point.z;
         check(sum>0,"Evaluation checksum is empty");

@@ -2,6 +2,7 @@
 #include <zima/document/viewer_packet_json.hpp>
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <unordered_map>
@@ -84,27 +85,50 @@ void check_readers(const json& storage) {
     json expected;
     try {expected=recursive_decode(raw.at("root"),raw.at("values"),raw.at("values").size());}
     catch(const std::exception&){expected_rejected=true;}
-    for(bool consume:{false,true}) {
+    for(int mode=0;mode<5;++mode) {
         auto input=storage;
         bool rejected=false;
         json actual;
-        try {actual=consume?zima::document::unpack_cache_storage(std::move(input)):
-                           zima::document::unpack_cache_storage(input);}
+        try {
+            zima::document::CacheStorageSharedStrings strings;
+            zima::document::CacheStorageSharedArrays arrays;
+            actual=mode>=2?zima::document::unpack_cache_storage(std::move(input),
+                mode==4?nullptr:&strings,mode>=3?&arrays:nullptr):
+                mode==1?zima::document::unpack_cache_storage(std::move(input)):
+                        zima::document::unpack_cache_storage(input);
+            if(mode>=2) {
+                const auto resolve=[&](auto&& self,json& value)->void {
+                    if(value.is_object()&&value.contains("$zima_cache")) {
+                        const auto index=value.at("$zima_cache").get<std::size_t>();
+                        if(index<strings.size()&&strings[index])value=*strings[index];
+                        else {
+                            require(index<arrays.size()&&arrays[index],"Decoded compound retained an unresolved block");
+                            value=*arrays[index];self(self,value);
+                        }
+                    } else if(value.is_structured())for(auto& child:value)self(self,child);
+                };
+                resolve(resolve,actual);
+            }
+        }
         catch(const std::exception&){rejected=true;}
         require(rejected==expected_rejected,"Cache readers disagree on malformed or deep data");
         if(!rejected)require(actual.dump()==expected.dump(),"Cache reader changed exact expanded data");
-        if(!consume)require(input.dump()==storage.dump(),"Read-only cache decoding changed its input");
+        if(mode==0)require(input.dump()==storage.dump(),"Read-only cache decoding changed its input");
     }
 }
+#include "cache_body_array_contract.inc"
+#include "cache_body_reuse_contract.inc"
+#include "cache_json_parser_contract.inc"
 int main() {
     try {
+        cache_json_contract::verify();
         zima::kernel::BodyResult body;
         body.kernel_shape=std::string(8192,'B');
         body.source_fingerprint="stable-input";
         body.volume=17.25;
         body.mesh.vertices={{0,0,0},{1,0,0},{0,1,0},{1,1,0}};
         body.mesh.triangles={0,1,2,1,3,2};
-        zima::kernel::FaceReference face{"body","face:top",{}};
+        zima::kernel::FaceReference face{"body","face:top","/repeated-source/first-occurrence"};
         face.surface_result=true;face.sheet_role=zima::kernel::SheetFaceRole::SideA;
         face.sheet_thickness=2.;face.sheet_owner="sheet";face.display_owner_id="display";
         body.mesh.triangle_references={face,face};
@@ -132,6 +156,20 @@ int main() {
         const auto body_roundtrip=zima::document::load_body_result(body_packet);
         require(zima::document::serialize_body_result(body_roundtrip,false,false)==body_packet,
             "Viewer v2 changed exact topology identities, sheet sides, edge metadata or points");
+        require(body_packet.at("face_references").front().at("instance_path").is_string()&&
+                body_packet.at("face_references").front().at("instance_path")=="/repeated-source/first-occurrence"&&
+                body_roundtrip.mesh.triangle_references.front().instance_path=="/repeated-source/first-occurrence",
+            "Native viewer packet changed the exact occurrence string representation");
+        auto path_snapshot=body_roundtrip;
+        require(path_snapshot.mesh.triangle_references.front().instance_path.shares_with(
+                body_roundtrip.mesh.triangle_references.front().instance_path),
+            "Calculated Body snapshot copied immutable occurrence text");
+        path_snapshot.mesh.triangle_references.front().owner_id="another-body";
+        path_snapshot.mesh.triangle_references.front().semantic_key="face:replacement";
+        path_snapshot.mesh.triangle_references.front().instance_path="/repeated-source/second-occurrence";
+        require(body_roundtrip.mesh.triangle_references.front().instance_path=="/repeated-source/first-occurrence"&&
+                zima::document::serialize_body_result(body_roundtrip,false,false)==body_packet,
+            "Editing a calculated Body snapshot changed original native identity");
         auto shared_body=body;
         const std::string large_identity=std::string(5000,'I')+":side:+0";
         for(auto& reference:shared_body.mesh.triangle_references)
@@ -157,6 +195,8 @@ int main() {
         require(std::ranges::any_of(shared_strings,[](const auto& value) {
                 return value&&value->size()>=4096;
             }),"Part cache did not retain large native strings for direct loading");
+        verify_body_array_sharing(shared_body);
+        verify_body_input_output_sharing(shared_body);
         auto different=body;different.volume=18.5;
         if(!different.kernel_shape.shares_with(body.kernel_shape))
             throw std::runtime_error("Calculated snapshots copied opaque archive bytes");
@@ -278,6 +318,41 @@ int main() {
             {"root",json::array({json{{"$zima_cache",std::size_t(1)}},json{{"$zima_cache",std::size_t(1)}},
                 json{{"$zima_cache",std::size_t(0)}}})}};
         check_readers(shared);
+        // A whole pooled value may itself be a reference. Its descendants must
+        // be expanded before that value is copied or moved to an ancestor.
+        // Interleave root and nested aliases so last-use ownership changes at
+        // different levels; literal geometry arrays must remain byte-exact.
+        const auto ref=[](std::size_t index){return json{{"$zima_cache",index}};};
+        json literal=json::array({nullptr,true,false,-0.0,0.0,1.25,1e30,"Český/Русский"});
+        for(int i=0;i<512;++i)literal.push_back(json::array({i,i*.125,-i*.25}));
+        json graph={{"format","zima-shared-cache-v1"},{"values",json::array({
+            std::string(8192,'s'),literal,ref(1),
+            json{{"curve",ref(2)},{"name",ref(0)},{"literal",literal}},
+            json::array({ref(3),ref(0),ref(2)}),
+            json{{"first",ref(4)},{"second",ref(3)},{"name",ref(0)}}})},
+            {"root",nullptr}};
+        for(const auto& root:{ref(5),json::array({ref(5),ref(2),ref(5),ref(0)}),
+                json::array({ref(0),ref(2),ref(4),ref(3),ref(5)})}) {
+            graph["root"]=root;check_readers(graph);
+            check_readers(zima::document::pack_cache_storage(recursive_decode(
+                root,graph.at("values"),graph.at("values").size())));
+        }
+        std::uint32_t dag_random_state=0x5a17c9u;
+        const auto choose=[&](std::size_t count) {
+            dag_random_state=dag_random_state*1664525u+1013904223u;
+            return std::size_t(dag_random_state)%count;
+        };
+        for(int trial=0;trial<64;++trial) {
+            json values=json::array({json::array({-0.0,trial,"left/右/pravý"}),
+                std::string(4096+trial,'k')});
+            for(std::size_t index=2;index<14;++index) {
+                if(choose(3)==0)values.push_back(ref(choose(index)));
+                else values.push_back(json{{"a",ref(choose(index))},
+                    {"b",ref(choose(index))},{"literal",json::array({trial,-0.0,index})}});
+            }
+            const auto root=trial%2?ref(13):json::array({ref(13),ref(choose(14)),ref(13),ref(0)});
+            check_readers(json{{"format","zima-shared-cache-v1"},{"values",std::move(values)},{"root",root}});
+        }
         for(int depth:{251,252,253,254,255,256,257}) {
             auto at_depth=shared;
             for(int i=0;i<depth;++i)at_depth["root"]=json::array({std::move(at_depth["root"])});

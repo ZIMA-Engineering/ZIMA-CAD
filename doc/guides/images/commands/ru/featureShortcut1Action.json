@@ -1,0 +1,10 @@
+{
+    "action": "featureShortcut1Action",
+    "enabled": true,
+    "height": 23,
+    "image": "featureShortcut1Action.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Ось",
+    "width": 187
+}

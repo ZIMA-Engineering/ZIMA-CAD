@@ -1,0 +1,10 @@
+{
+    "action": "sweep3DAction",
+    "enabled": true,
+    "height": 23,
+    "image": "sweep3DAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Balayage 3D",
+    "width": 165
+}

@@ -569,9 +569,9 @@ private:
         const auto& q=view.camera;
         const auto inverse=QQuaternion(q[0],q[1],q[2],q[3]).normalized().conjugated();
         const auto axis=[&](QVector3D v){const auto p=inverse.rotatedVector(v);return kernel::Vec3{p.x(),p.y(),p.z()};};
-        // Model screen X/Y become local view X/Y. Depth points into the screen;
+        // Model screen X/Y become local view X/Y. Depth points towards the eye;
         // the sheet's right-hand anchor remains a separate rendering transform.
-        return {axis({1,0,0}),axis({0,1,0}),axis({0,0,-1})};
+        return {axis({1,0,0}),axis({0,1,0}),axis({0,0,1})};
     }
     void refresh_named_orientations() {
         const QSignalBlocker block(orientation_);
@@ -774,9 +774,12 @@ private:
 
 using zima::workspace::projection_placement;
 
-// Placement uses already stored bounds data and never loads source geometry.
-// A new view receives its authoritative geometry only when OK commits it.
+// Placement uses the prepared viewer packet and crop, without loading sources.
 QRectF placement_frame(const zima::drawing::DrawingView& view) {
+    if(view.crop) {
+        const auto bounds=zima::drawing_render::crop_screen_path(view,{},1).boundingRect();
+        return {bounds.left(),-bounds.bottom(),bounds.width(),bounds.height()};
+    }
     std::optional<zima::drawing::Point2> low,high;
     const auto include=[&](zima::kernel::Vec3 p) {
         const zima::drawing::Point2 q{zima::kernel::dimension_dot(p,view.camera.horizontal),zima::kernel::dimension_dot(p,view.camera.vertical)};
@@ -875,6 +878,10 @@ class DrawingCanvas final : public QWidget, public SheetRenderer {
         return sheet_&&!align_mode_&&!witness_tool_&&!crop_edit_&&!preview_&&!placed_&&!choose_view_&&!dimension_command_&&!dimension_mode_&&!balloon_command_&&!text_editor_&&!symbol_editor_&&!model_pick_;
     }
     void select_entity(std::optional<AnnotationKey> key,bool toggle) {
+        // A View is an individually selected editing context, never a member
+        // of an annotation selection. Ctrl must not join these two domains.
+        if(key&&key->kind==AnnotationKind::View)toggle=false;
+        else if(key)std::erase_if(entity_selection_,[](const auto& item){return item.kind==AnnotationKind::View;});
         if(key&&key->kind==AnnotationKind::Dimension&&key->end%3==1&&sheet_) {
             const auto found=std::ranges::find(sheet_->dimensions,key->id,&drawing::DrawingDimension::id);
             if(found!=sheet_->dimensions.end()&&!found->chain_group.empty()) {
@@ -892,6 +899,7 @@ class DrawingCanvas final : public QWidget, public SheetRenderer {
             if(it==entity_selection_.end())entity_selection_.push_back(*key);else entity_selection_.erase(it);}
         setProperty("drawingSelectionCount",int(entity_selection_.size()));
     }
+#include "drawing_box_selection.inc"
     void erase_selection() {
         if(!ordinary_selection()||entity_selection_.empty())return;
         // Whole views require the explicit Delete View command.
@@ -966,6 +974,7 @@ public:
     }
     void update(){if(gpu_surface_)gpu_surface_->update();else QWidget::update();}
     void set_sheet(zima::drawing::DrawingSheet* sheet) {
+        selection_box_.reset();
         align_mode_=false;align_first_.clear();
         cancel_witness();witness_handles_.clear();
         select_entity({},false);clear_annotation_snap();sheet_ = sheet;set_render_sheet(sheet);shaded_cache_.clear();annotation_handles_.clear();offered_annotations_.clear();selected_annotation_.reset();hovered_annotation_.reset();dragged_section_end_.reset();
@@ -1301,6 +1310,7 @@ public:
 
     void fit_sheet() { view_zoom_=1;view_pan_={};update(); }
     void navigate_view(const QPointF& pan_pixels,double logarithmic_zoom_in,const QPointF& anchor) {
+        selection_box_.reset();
         if(!sheet_||!std::isfinite(pan_pixels.x())||!std::isfinite(pan_pixels.y())||!std::isfinite(logarithmic_zoom_in))return;
         if(pan_pixels.isNull()&&logarithmic_zoom_in==0)return;
         view_pan_+=pan_pixels;
@@ -1598,6 +1608,13 @@ protected:
         const double pixels=zoom*view.scale;
         if(pixels<=0)return;
         bounds.adjust(-2/pixels,-2/pixels,2/pixels,2/pixels);
+        const QPointF view_origin(origin.x()+(sheet_->width_mm()-view.x)*zoom,
+            origin.y()+(sheet_->height_mm()-view.y)*zoom);
+        const auto crop=drawing_render::crop_screen_path(view,view_origin,pixels);
+        if(view.crop) {
+            bounds=bounds.intersected(placement_frame(view));
+            if(bounds.isEmpty())return;
+        }
         const double device_scale=painter.device()->devicePixelRatioF();
         const bool visible_edges_only=bool(placed_);
         const auto image=drawing_depth_view().render(view,bounds,pixels*device_scale,
@@ -1606,7 +1623,11 @@ protected:
         const QRectF target(origin.x()+(sheet_->width_mm()-view.x+bounds.left()*view.scale)*zoom,
             origin.y()+(sheet_->height_mm()-view.y-bounds.bottom()*view.scale)*zoom,
             bounds.width()*pixels,bounds.height()*pixels);
-        if(!image.isNull()) {painter.drawImage(target,image);return;}
+        // The lightweight placement renderer must use the same local and
+        // inherited crop as the final SheetRenderer, including the GL image.
+        painter.save();
+        if(view.crop)painter.setClipPath(crop,Qt::IntersectClip);
+        if(!image.isNull()) {painter.drawImage(target,image);painter.restore();return;}
 
         // Headless and unsupported GL platforms still show the already
         // projected viewer wire. Precise vector visibility remains reserved
@@ -1616,8 +1637,7 @@ protected:
             const auto fill=drawing_shaded_fill(view,bounds,pixels*device_scale);
             if(!fill.isNull())painter.drawImage(target,fill);
         }
-        if(!visible_edges_only&&view.display_style==drawing::DisplayStyle::Shaded)return;
-        painter.save();
+        if(!visible_edges_only&&view.display_style==drawing::DisplayStyle::Shaded){painter.restore();return;}
         painter.translate(origin.x()+(sheet_->width_mm()-view.x)*zoom,
             origin.y()+(sheet_->height_mm()-view.y)*zoom);
         painter.scale(pixels,-pixels);
@@ -1661,6 +1681,7 @@ protected:
             painter.drawRect(view_bounds(*preview_));painter.restore();
         }else {placement_background_={};paint_sheet(painter,canvas_zoom(),canvas_origin(canvas_zoom()),false);}
         paint_crop(painter);
+        paint_selection_box(painter);
         if(text_editor_&&text_editor_->needs_anchor()&&text_preview_&&underMouse()) {
             const auto zoom=canvas_zoom();const auto p=text_preview_->presentation.position;const auto origin=canvas_origin(zoom);
             const QPointF anchor(origin.x()+(sheet_->width_mm()-p.x)*zoom,origin.y()+(sheet_->height_mm()-p.y)*zoom);
@@ -1709,6 +1730,7 @@ protected:
         }
     }
     void mousePressEvent(QMouseEvent* event) override {
+        if(event->button()!=Qt::LeftButton)selection_box_.reset();
         if(event->button()==Qt::RightButton)
             placement_navigation_context_=event->buttons().testFlag(Qt::MiddleButton);
         if(align_mode_&&event->button()==Qt::LeftButton){
@@ -1815,6 +1837,14 @@ protected:
             if(editable_text(field))key=AnnotationKey{AnnotationKind::Text,{},field,0};
             else if(field.empty()&&!offered_annotations_.empty())key=offered_annotations_[offered_annotation_index_].key;
             else if(field.empty())if(const auto view=view_at(event->position());!view.empty())key=AnnotationKey{AnnotationKind::View,view,{},0};
+            // Dragging a selected View retains its ordinary move operation.
+            // An empty area, including an unselected View's interior, can
+            // start an annotation window; a plain click still selects View.
+            if(field.empty()&&(!key||(key->kind==AnnotationKind::View&&!entity_selected(*key)))) {
+                selection_box_=SelectionBox{event->position(),event->position(),false,
+                    event->modifiers().testFlag(Qt::ControlModifier),key};
+                event->accept();return;
+            }
             if(event->modifiers().testFlag(Qt::ControlModifier)||!key||key->kind!=AnnotationKind::Dimension||!entity_selected(*key)||entity_selection_.size()<2)
                 select_entity(key,event->modifiers().testFlag(Qt::ControlModifier));
             if(event->modifiers().testFlag(Qt::ControlModifier)){
@@ -1872,6 +1902,11 @@ protected:
         update();
     }
     void mouseMoveEvent(QMouseEvent* event) override {
+        if(selection_box_&&(event->buttons()&Qt::LeftButton)) {
+            selection_box_->current=event->position();
+            selection_box_->active|=(selection_box_->current-selection_box_->start).manhattanLength()>=QApplication::startDragDistance();
+            update();event->accept();return;
+        }
         if(align_mode_&&!view_panning_){offer_annotations(event->position());update();event->accept();return;}
         if(witness_tool_&&(event->buttons()&Qt::MiddleButton)&&!view_panning_){event->accept();return;}
         if((witness_tool_||witness_drag_end_>=0)&&!view_panning_){
@@ -2103,6 +2138,15 @@ protected:
         update();
     }
     void mouseReleaseEvent(QMouseEvent* event) override {
+        if(selection_box_&&event->button()==Qt::LeftButton) {
+            const auto box=*selection_box_;selection_box_.reset();
+            if(box.active)select_annotation_box(box);
+            else select_entity(box.click_key,box.additive);
+            selected_=!box.active&&box.click_key&&box.click_key->kind==AnnotationKind::View?box.click_key->view:std::string{};
+            selected_annotation_.reset();selected_field_.clear();selected_dimension_id_.clear();
+            hovered_annotation_.reset();offered_annotations_.clear();drag_view_id_.clear();
+            if(selection_changed_)selection_changed_();update();event->accept();return;
+        }
         if(symbol_editor_&&event->button()==Qt::MiddleButton&&(event->position()-symbol_middle_press_).manhattanLength()<QApplication::startDragDistance()){
             symbol_editor_->end_entry();measurement_offered_.clear();update();
         }
@@ -2153,6 +2197,7 @@ protected:
         event->accept();
     }
     void keyPressEvent(QKeyEvent* event) override {
+        if(selection_box_&&event->key()==Qt::Key_Escape){selection_box_.reset();update();event->accept();return;}
         if(align_mode_&&event->key()==Qt::Key_Escape){start_selection();event->accept();return;}
         if(event->key()==Qt::Key_Escape&&(witness_tool_||witness_draft_)){cancel_witness();if(dimension_command_)dimension_command_->end_entry();event->accept();return;}
         if(event->key()==Qt::Key_Escape&&dragged_detail_label_){
@@ -2758,9 +2803,9 @@ void DrawingWindow::remove_sheet() {
     try{zima::workspace::delete_drawing_sheet(document_,sheet->id);refresh();}catch(const std::exception& e){set_status_message(tr(e.what()));}
 }
 void DrawingWindow::set_sheet_settings(const std::string& id,const zima::workspace::SheetSettings& settings){
-    if(zima::workspace::set_drawing_sheet(document_,id,settings,[this](const auto& view){
-        auto path=view.source_path;if(path.is_relative()&&!path_.empty())path=path_.parent_path()/path;
-        return zima::workspace::read_drawing_source(workspace_,path,view.source_document_id).second;
+    zima::workspace::DrawingProjection projection(workspace_,path_);
+    if(zima::workspace::set_drawing_sheet(document_,id,settings,[&](const auto& view){
+        return projection.placement_source(view);
     }))refresh();
 }
 void DrawingWindow::edit_sheet() {

@@ -116,6 +116,13 @@ int verify_bending_tools_ui(QApplication& application,QWidget& parent) {
             auto* thicknesses=child<QComboBox>(workshop_editor,"bendingThicknesses");
             choose(thicknesses,thicknesses->findData(2.));
             check(workshop_table->rowCount()==(group.id.ends_with("1.0038")?2:1),"Workshop rows missing at 2 mm");
+            for(int row=0;row<workshop_table->rowCount();++row) {
+                auto* mode=qobject_cast<QComboBox*>(workshop_table->cellWidget(row,11));
+                check(mode&&mode->currentIndex()==1&&mode->currentText()==settings.qt_translations.value("90° deduction"),
+                    "Workshop deduction mode is missing or not localized");
+                check(workshop_table->cellWidget(row,12)->isEnabled()&&!workshop_table->cellWidget(row,5)->isEnabled(),
+                    "Workshop deduction exposes the inactive K field");
+            }
         }
         workshop_editor.grab().save(QString("build/bending-tools-ui/workshop-%1-%2.png").arg(language,theme));
         workshop_editor.buttons()->button(QDialogButtonBox::Ok)->click();
@@ -155,6 +162,48 @@ int verify_bending_tools_ui(QApplication& application,QWidget& parent) {
         choose(selection,2);
         check(pending.tooling&&pending.radius==2&&pending.k_factor==.44&&pending.k_factor_override,"Line Bend did not adopt tool Ri and K");
         choose(selection,0);check(!pending.tooling&&pending.radius==2&&pending.k_factor==.44,"Manual Line Bend lost its numeric parameters");
+        dialog.buttons()->button(QDialogButtonBox::Cancel)->click();application.processEvents();
+    }
+    for(bool line:{false,true})for(bool reopened:{false,true}) {
+        auto direct=saved.tools.front();direct.allowance_method=document::BendAllowanceMethod::Deduction90;
+        direct.deduction90_mm=2.6;direct.minimum_angle=direct.maximum_angle=90;
+        document::BendingCatalogue catalogue=saved;catalogue.tools={direct};
+        auto sketch=sketcher::Sketch::create_default();std::set<std::string> locks;
+        document::BendParameters bend;document::LineBendParameters line_bend;
+        bend.sketch_id=line_bend.sketch_id=sketch.id;
+        bend.radius=line_bend.radius=1.5;bend.radius_follows_thickness=false;
+        bend.angle_degrees=line_bend.angle_degrees=90;
+        if(line)line_bend.segment_id=sketch.add_segment(-15,0,15,0);
+        else document::initialize_bend_start_profile(sketch,30);
+        if(reopened) {
+            bend.tooling=line_bend.tooling=direct;
+            bend.k_factor_override=line_bend.k_factor_override=true;
+            bend.k_factor=line_bend.k_factor=direct.k_factor;
+        }
+        app::SketchPropertiesDialog dialog(sketch,{},false,{},[](auto,auto,bool){},&parent);
+        if(line)dialog.set_line_bend_mode(line_bend,{1.5,.5,{}},locks,[&](auto p){line_bend=std::move(p);},{},catalogue,"en");
+        else dialog.set_bend_mode(bend,{1.5,.5,{}},locks,[&](auto p){bend=std::move(p);},{},{},catalogue,"en",false);
+        dialog.show();application.processEvents();
+        auto* selection=child<QComboBox>(dialog,"bendingToolSelection");
+        if(!reopened)choose(selection,1);
+        const QString prefix=line?"lineBend":"bend";
+        auto* radius=dialog.findChild<QDoubleSpinBox*>(prefix+"Radius");
+        auto* factor=dialog.findChild<QDoubleSpinBox*>(prefix+"KFactor");
+        auto* override=dialog.findChild<QCheckBox*>(prefix+"KFactorOverride");
+        check(radius&&factor&&override,"Direct deduction parameter controls missing");
+        for(double value:{3.,6.,1.5}) {
+            radius->setValue(value);application.processEvents();
+            const auto& tooling=line?line_bend.tooling:bend.tooling;
+            check(tooling&&tooling->deduction90_mm==2.6,"Radius edit detached or changed workshop deduction");
+            check((line?line_bend.radius:bend.radius)==value,"Direct deduction radius cannot be edited");
+            check(!factor->isEnabled()&&!override->isEnabled()&&!child<QWidget>(dialog,"bendingKCalibration")->isEnabled(),
+                "Direct deduction left inactive K calibration editable");
+        }
+        choose(selection,0);
+        check(!(line?line_bend.tooling:bend.tooling)&&factor->isEnabled()&&override->isEnabled(),
+            "Manual mode did not restore K editing");
+        choose(selection,1);
+        check(!factor->isEnabled(),"Reselecting direct deduction did not disable K");
         dialog.buttons()->button(QDialogButtonBox::Cancel)->click();application.processEvents();
     }
     check(kernel::body_calculation_count.load()==count,"Editing bending tables or choosing tools calculated a solid");

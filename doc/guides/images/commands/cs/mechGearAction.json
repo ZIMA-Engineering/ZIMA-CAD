@@ -1,0 +1,10 @@
+{
+    "action": "mechGearAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechGearAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Čelní ozubené kolo",
+    "width": 171
+}

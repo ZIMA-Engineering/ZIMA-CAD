@@ -214,7 +214,7 @@ Tab::Tab(Runtime& runtime,QWidget* parent,const QString& local_root):QWidget(par
     rightLayout->addWidget(toolbar);
     view_=new QWebEngineView(right);view_->setObjectName("browserView");view_->setPage(new Page(runtime_,view_,local_root));rightLayout->addWidget(view_,1);
     splitter->setStretchFactor(0,0);splitter->setStretchFactor(1,1);splitter->setSizes({280,920});
-    connect(home,&QAction::triggered,this,[this]{navigate(QUrl(runtime_.preferences.home.isEmpty()?"about:blank":runtime_.preferences.home));});
+    connect(home,&QAction::triggered,this,[this]{navigate(home_url(runtime_.preferences));});
     connect(back,&QAction::triggered,view_,&QWebEngineView::back);
     connect(forward,&QAction::triggered,view_,&QWebEngineView::forward);
     connect(refresh,&QAction::triggered,view_,&QWebEngineView::reload);

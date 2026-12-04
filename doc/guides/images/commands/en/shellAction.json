@@ -1,0 +1,10 @@
+{
+    "action": "shellAction",
+    "enabled": false,
+    "height": 23,
+    "image": "shellAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Shell",
+    "width": 146
+}

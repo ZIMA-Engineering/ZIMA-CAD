@@ -1,10 +1,14 @@
 #include "workspace_internal.hpp"
+#include "../reference_repair_dialog.hpp"
 #include <zima/ui/operation_activity.hpp>
 #include <zima/workspace/document_operations.hpp>
 #include <zima/document/relation_program.hpp>
 #include <zima/workspace/opening_copy.hpp>
 #include <QClipboard>
 #include <QMimeData>
+#include <QTreeWidgetItemIterator>
+#include <QElapsedTimer>
+#include <cstdio>
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -170,6 +174,12 @@ std::optional<std::string> AssemblyWorkspaceWindow::resolve_active_occurrence(
     const std::string& part_document_id) const {
     const auto* assembly = workspace_.open_assembly(workspace_.displayed_document_id());
     if (assembly == nullptr) return std::string{};
+    // The displayed Assembly is the root occurrence, not one of its material
+    // leaves. Its reference commands need the empty root path. Reconstructing
+    // all leaf geometry cannot discover that path and is unnecessary here.
+    if (part_document_id == workspace_.displayed_document_id() &&
+            workspace_.active_document_id() == part_document_id &&
+            workspace_.active_occurrence_path().empty()) return std::string{};
     if (!workspace_.active_occurrence_path().empty()) {
         try {
             const auto address = workspace_.resolve_occurrence(
@@ -248,6 +258,139 @@ AssemblyWorkspaceWindow::active_assembly_local_ray(
     };
 }
 
+void AssemblyWorkspaceWindow::show_reference_repair(bool report_empty) {
+    if(properties_dialog_||!active_sketch_id_.empty()||active_browser_||active_file_manager_||active_preview_||active_render_page_)return;
+    const auto document=workspace_.active_document_id();
+    const auto displayed=workspace_.displayed_document_id();
+    const auto occurrence=workspace_.active_occurrence_path();
+    const auto runtime=[this,document]() -> std::shared_ptr<const int> {
+        if(const auto* part=workspace_.open_part(document))return part->runtime_identity;
+        if(const auto* assembly=workspace_.open_assembly(document))return assembly->runtime_identity;
+        return {};
+    };
+    const auto identity=runtime();if(!identity)return;
+    const auto current=[this,document,displayed,occurrence,runtime,identity] {
+        return !active_browser_&&!active_file_manager_&&!active_preview_&&!active_render_page_ &&
+            workspace_.displayed_document_id()==displayed && workspace_.active_document_id()==document &&
+            workspace_.active_occurrence_path()==occurrence && runtime()==identity;
+    };
+    const auto collect=[this,document,occurrence,current] {
+        std::vector<ReferenceRepairItem> result;
+        if(!current())return result;
+        std::set<std::pair<QString,QString>> seen;
+        for(QTreeWidgetItemIterator it(tree_);*it;++it) {
+            auto* item=*it;
+            const auto issue=item->data(0,reference_issue_role).toString();
+            if(issue.isEmpty()||item->data(0,reference_document_role).toString().toStdString()!=document)continue;
+            // Owned subrows are repaired through their existing owning editor.
+            // The same failed support must not produce several repair steps.
+            for(auto* parent=item->parent();parent;parent=parent->parent()) {
+                if(parent->data(0,Qt::UserRole+3)=="part-body")break;
+                if(parent->data(0,reference_document_role)==item->data(0,reference_document_role))item=parent;
+            }
+            const auto object=item->data(0,reference_object_role).toString();
+            const auto path=item->data(0,Qt::UserRole+1).toString();
+            const auto kind=item->data(0,Qt::UserRole+3).toString();
+            const bool component=kind=="part-occurrence"||kind=="assembly-occurrence";
+            auto owner_path=path.toStdString();
+            if(component) {
+                const auto parent=assembly::InstancePath::decode(owner_path).parent();
+                owner_path=parent?parent->encoded():std::string{};
+            }
+            if(owner_path!=occurrence||object.isEmpty()||!seen.emplace(object,path).second)continue;
+            result.push_back({object,path,kind,item->text(0),issue,item->icon(0)});
+        }
+        return result;
+    };
+    auto issues=collect();
+    if(issues.empty()){
+        if(report_empty)state_->setText(tr("Žádné nevyřešené prvky."));
+        return;
+    }
+    auto* dialog=new ReferenceRepairDialog(this);
+    const QPointer<ReferenceRepairDialog> guide(dialog);
+    const auto find=[this,document,current](const ReferenceRepairItem& target) -> QTreeWidgetItem* {
+        if(!current())return nullptr;
+        for(QTreeWidgetItemIterator it(tree_);*it;++it) {
+            auto* item=*it;
+            if(item->data(0,reference_document_role).toString().toStdString()==document &&
+                item->data(0,reference_object_role).toString()==target.object &&
+                item->data(0,Qt::UserRole+1).toString()==target.path &&
+                item->data(0,Qt::UserRole+3).toString()==target.kind)return item;
+        }
+        return nullptr;
+    };
+    dialog->select_item=[this,guide,find,current](const ReferenceRepairItem& target) {
+        if(!guide)return;
+        if(!current()){guide->reject();return;}
+        if(auto* item=find(target)) {
+            const QSignalBlocker block(tree_);
+            tree_->clearSelection();item->setSelected(true);tree_->setCurrentItem(item);
+            for(auto* parent=item->parent();parent;parent=parent->parent())parent->setExpanded(true);
+            tree_->scrollToItem(item);
+        }
+    };
+    auto* return_to_guide=new QTimer(dialog);
+    return_to_guide->setInterval(100);
+    const auto resume=[this,guide,current,collect,return_to_guide] {
+        if(!guide)return;
+        if(!current()){guide->reject();return;}
+        if(properties_dialog_||!active_sketch_id_.empty())return;
+        return_to_guide->stop();
+        properties_dialog_=guide;
+        guide->set_items(collect());guide->show();guide->raise();
+    };
+    // Owned Sketch editors can destroy and recreate their parent Properties.
+    // Observe only the end of that editing session, without rebuilding a scene
+    // or inspecting geometry while its editor is active.
+    connect(return_to_guide,&QTimer::timeout,dialog,resume);
+    dialog->edit_item=[this,guide,document,current,find,resume,return_to_guide](const ReferenceRepairItem& target) {
+        if(!guide)return;
+        if(!current()){guide->reject();return;}
+        guide->show_submission_error({});
+        guide->hide();
+        if(properties_dialog_==guide)properties_dialog_=nullptr;
+        try {
+            if(const auto* part=workspace_.open_part(document))
+                if(const auto* body=part->session.document().body_owner_for_object(target.object.toStdString()))
+                    if(body->scope.id!=part->session.document().body_history.active_body_id())activate_body(body->scope.id);
+            // Activation and Properties rebuild the Tree. Resolve by current
+            // identity, never retain a QTreeWidgetItem across either operation.
+            if(auto* item=find(target))show_tree_item_properties(item);
+        } catch(const std::exception& error) {
+            guide->show_submission_error(tr(error.what()));
+        }
+        if(auto* editor=properties_dialog_;editor&&editor!=guide) {
+            // Existing editor teardown clears properties_dialog_ on destruction,
+            // after finished(). Resume only after that cleanup has run.
+            connect(editor,&QObject::destroyed,guide,[guide,resume,return_to_guide] {
+                if(guide) {
+                    return_to_guide->start();
+                    QTimer::singleShot(0,guide,resume);
+                }
+            });
+        } else {
+            // The ordinary missing-source picker can be cancelled before an
+            // editor exists. Resume without inventing a submission failure or
+            // replacing a more specific exception reported above.
+            return_to_guide->start();
+            resume();
+        }
+    };
+    connect(dialog,&QDialog::finished,this,[this,guide](int) {
+        if(properties_dialog_==guide)properties_dialog_=nullptr;
+    });
+    const auto check_context=[guide,current] {
+        if(guide)QTimer::singleShot(0,guide,[guide,current] {
+            if(guide&&!current())guide->reject();
+        });
+    };
+    connect(tabs_,&QTabBar::currentChanged,dialog,[check_context](int){check_context();});
+    // Opening/closing a document may replace the Tree with tab signals blocked.
+    connect(tree_->model(),&QAbstractItemModel::modelReset,dialog,check_context);
+    properties_dialog_=dialog;dialog->set_items(std::move(issues));dialog->show();
+}
+
 void AssemblyWorkspaceWindow::regenerate_active_part() {
     auto* part = workspace_.open_part(workspace_.active_document_id());
     if (part == nullptr || properties_dialog_ != nullptr) return;
@@ -270,15 +413,28 @@ void AssemblyWorkspaceWindow::regenerate_active_part() {
             report_operation_error(tr("Regenerace Partu selhala"),tr("Line %1: %2 %3").arg(relation->line).arg(tr(relation->message.c_str()),QString::fromStdString(relation->detail)));
         else report_operation_error(tr("Regenerace Partu selhala"), tr(error.what()));
     }
+    show_reference_repair(false);
 }
 
 void AssemblyWorkspaceWindow::undo() {
     if (properties_dialog_ != nullptr) return;
     if(section_sketch_history(false))return;
     cancel_sketch_segment();
+    const bool retain_drag=component_drag_history_scene_matches(false);
+    if(!retain_drag)discard_component_drag_history_scene();
+    QElapsedTimer timer;timer.start();
     try {
         if (workspace::step_document_history(workspace_, workspace_.active_document_id(),
-                workspace::HistoryDirection::Undo)) refresh_scene();
+                workspace::HistoryDirection::Undo)) {
+            if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+                "Workspace Undo history/dependencies: %.3f ms\n",timer.nsecsElapsed()/1e6);
+            timer.restart();
+            if(workspace_.open_assembly(workspace_.displayed_document_id()))
+                preserve_view_on_refresh_ = true;
+            refresh_scene({},true,retain_drag?restore_component_drag_history_scene(false):std::function<bool()>{});
+            if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+                "Workspace Undo scene: %.3f ms\n",timer.nsecsElapsed()/1e6);
+        }
         refresh_tabs();
     } catch (const std::exception& error) {
         report_operation_error(tr("Zpět"), tr(error.what()));
@@ -289,9 +445,21 @@ void AssemblyWorkspaceWindow::redo() {
     if (properties_dialog_ != nullptr) return;
     if(section_sketch_history(true))return;
     cancel_sketch_segment();
+    const bool retain_drag=component_drag_history_scene_matches(true);
+    if(!retain_drag)discard_component_drag_history_scene();
+    QElapsedTimer timer;timer.start();
     try {
         if (workspace::step_document_history(workspace_, workspace_.active_document_id(),
-                workspace::HistoryDirection::Redo)) refresh_scene();
+                workspace::HistoryDirection::Redo)) {
+            if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+                "Workspace Redo history/dependencies: %.3f ms\n",timer.nsecsElapsed()/1e6);
+            timer.restart();
+            if(workspace_.open_assembly(workspace_.displayed_document_id()))
+                preserve_view_on_refresh_ = true;
+            refresh_scene({},true,retain_drag?restore_component_drag_history_scene(true):std::function<bool()>{});
+            if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+                "Workspace Redo scene: %.3f ms\n",timer.nsecsElapsed()/1e6);
+        }
         refresh_tabs();
     } catch (const std::exception& error) {
         report_operation_error(tr("Znovu"), tr(error.what()));

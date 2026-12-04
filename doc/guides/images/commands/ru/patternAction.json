@@ -1,0 +1,10 @@
+{
+    "action": "patternAction",
+    "enabled": true,
+    "height": 23,
+    "image": "patternAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Массив",
+    "width": 187
+}

@@ -3,6 +3,7 @@
 #include "profile_solid_fixture.hpp"
 #include <zima/document/part_document.hpp>
 #include <zima/document/placement_reference_geometry.hpp>
+#include "placement_index_reference.hpp"
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/kernel/curve_evaluation.hpp>
 #include <zima/kernel/curve_constraints.hpp>
@@ -50,11 +51,24 @@ bool indexed_resolve(document::Placement& p,const kernel::ViewerReferenceGeometr
     document::PlacementReferenceGeometryIndex index(g);
     const auto selected=index.select(p.references);
     const auto bounded=document::PlacementReferenceGeometryIndex(g,p.references).select(p.references);
+    const auto baseline=test::ReferencePlacementGeometryIndex(g).select(p.references);
+    const auto baseline_bounded=test::ReferencePlacementGeometryIndex(g,p.references).select(p.references);
+    check(document::serialize_viewer_reference_geometry(selected).dump()==
+        document::serialize_viewer_reference_geometry(baseline).dump() &&
+        document::serialize_viewer_reference_geometry(bounded).dump()==
+        document::serialize_viewer_reference_geometry(baseline_bounded).dump(),
+        "Hashed curve index differs from the ordered baseline");
     check(document::serialize_viewer_reference_geometry(selected).dump()==
         document::serialize_viewer_reference_geometry(bounded).dump(),
         "Requested-reference index changed exact geometry, order or signed metadata");
     const bool actual=document::resolve_placement(p,selected);
     check(actual==expected && nlohmann::json(p).dump()==nlohmann::json(full).dump(),"Indexed solver changed placement or signed side");
+    kernel::BodyResult complete_dimensions,selected_dimensions;
+    complete_dimensions.mesh.dimensions=document::container_placement_dimensions("placement-dimension-check",p,g);
+    selected_dimensions.mesh.dimensions=document::container_placement_dimensions("placement-dimension-check",p,selected);
+    check(document::serialize_body_result(complete_dimensions,false).dump()==
+          document::serialize_body_result(selected_dimensions,false).dump(),
+          "Selected curve supports changed placement dimension geometry, values or identity");
     const kernel::Vec3 origin{p.x,p.y,p.z};
     check(document::point_constraint_remaining_dof(p.references,g,origin)==
           document::point_constraint_remaining_dof(p.references,selected,origin),"Indexed position degrees of freedom differ");

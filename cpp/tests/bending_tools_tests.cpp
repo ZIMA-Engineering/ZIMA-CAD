@@ -24,7 +24,8 @@
 namespace {
 using namespace zima;
 void check(bool result,const char* message){if(!result)throw std::runtime_error(message);}
-void near(double a,double b,double tolerance=1e-6){check(std::abs(a-b)<=tolerance,"Bending tool geometry mismatch");}
+void near(double a,double b,double tolerance=1e-6){if(std::abs(a-b)>tolerance)
+    throw std::runtime_error("Bending tool geometry mismatch: "+std::to_string(a)+" versus "+std::to_string(b));}
 template<class F> void rejects(F&& f){bool rejected=false;try{f();}catch(const std::exception&){rejected=true;}check(rejected,"Invalid bending tool was accepted");}
 document::BendingToolRecord tool() {
     document::BendingToolRecord t;t.id="shop-dc01-15-v12";t.group_id="steel";t.group_name="Structural steel";
@@ -197,9 +198,12 @@ void bend(bool line_bend) {
     std::cout<<(line_bend?"Line Bend":"Bend")<<" tool assignment, native persistence, drawing, states and transactions passed\n";
 }
 void source_body() {
+    for(bool direct:{false,true})
     for(bool compatible:{false,true}) {
         auto part=document::PartDocument::create_default();static_cast<void>(part.body_history.create_body("Source sheet"));
         auto t=tool();if(!compatible)t.inside_radius_mm=2;
+        if(direct) {t.allowance_method=document::BendAllowanceMethod::Deduction90;
+            t.minimum_angle=t.maximum_angle=90;t.deduction90_mm=2.6;}
         document::set_sheet_metal_defaults(part,{1.5,.5,t});
         auto profile=sketcher::Sketch::create_default();
         static_cast<void>(profile.add_segment(0,0,20,0));
@@ -221,8 +225,8 @@ void source_body() {
         auto converted=workspace::prepare_sheet_from_body(part,input,*seed,1.5,engine);
         const auto bend=std::ranges::find(converted.document.history,document::FeatureKind::Bend,&document::HistoryContainer::feature_kind);
         check(bend!=converted.document.history.end(),"Sheet from Body did not create a bend");
-        near(bend->bend.radius,1.5);check(bend->bend.tooling.has_value()==compatible,"Sheet from Body assigned an incompatible tool");
-        if(!compatible)continue;
+        near(bend->bend.radius,1.5);check(bend->bend.tooling.has_value()==(compatible||direct),"Sheet from Body assigned an incompatible tool");
+        if(!compatible&&!direct)continue;
         near(bend->bend.k_factor,.44);check(bend->bend.k_factor_override,"Converted bend did not adopt tool K");
         const auto bend_id=bend->id;workspace::Workspace live;live.add_part(converted.document,converted.calculated);
         auto& session=live.open_part(part.document_id)->session;
@@ -238,6 +242,13 @@ void source_body() {
         const auto* retained=reopened.find_container(bend_id);
         check(retained&&retained->bend.tooling&&retained->bend.tooling->name=="Per-bend die","Source regeneration lost per-bend tooling");
         near(retained->bend.radius,1.5);near(retained->bend.k_factor,.42);
+        if(direct) {
+            const auto operations=reopened.kernel_operations();
+            const auto regions=kernel::sheet_material::regions_before(operations,operations.size());
+            const auto region=std::ranges::find_if(regions.regions,[&](const auto& region){return region.owner_id==bend_id;});
+            check(region!=regions.regions.end(),"Converted deduction region missing");
+            near(region->angle*region->neutral_radius,2*(1.5+1.5)-2.6);
+        }
     }
     std::cout<<"Sheet from Body radius compatibility, per-bend override and source regeneration passed\n";
 }
@@ -257,6 +268,8 @@ void workshop_data() {
         check(row!=10&&row>=1&&row<=33,"Uncertain row entered the usable catalogue");
         const auto& original=source["rows"][row-1];const double shortening=original["shortening_mm"];
         near(t.thickness_mm,original["thickness_mm"]);near(t.inside_radius_mm,t.thickness_mm);
+        check(t.allowance_method==document::BendAllowanceMethod::Deduction90,"Workshop row does not use direct deduction");
+        near(t.deduction90_mm,-shortening);
         check(t.minimum_angle==90&&t.maximum_angle==90&&!t.preferred&&t.punch=="R1","Workshop tooling convention changed");
         check(!document::bending_tool_matches(t,t.thickness_mm,t.inside_radius_mm,89),"Workshop data leaked to another angle");
         auto part=document::PartDocument::create_default();static_cast<void>(part.body_history.create_body("Workshop verification"));
@@ -270,6 +283,15 @@ void workshop_data() {
         check(workspace::commit_bend(live,engine,part.document_id,feature,sketch),"Workshop Bend did not commit");
         auto& session=live.open_part(part.document_id)->session;
         check(session.undo()&&session.redo(),"Workshop Bend Undo/Redo failed");
+        for(double radius:{t.thickness_mm,2*t.thickness_mm,4*t.thickness_mm}) {
+        auto edited=*session.document().find_container(feature.id);edited.bend.radius=radius;
+        if(radius!=t.thickness_mm) {
+            const auto before=session.document().serialized();
+            check(workspace::commit_bend(live,engine,part.document_id,edited,sketch),"Deduction rejected a changed modeled radius");
+            const auto after=session.document().serialized();
+            check(session.undo()&&session.document().serialized()==before&&session.redo()&&session.document().serialized()==after,
+                "Deduction radius edit Undo/Redo failed");
+        }
         const auto path=std::filesystem::path(directory.path().toStdString())/"workshop.prtz";
         session.document().save(path,session.calculated_boundaries());
         auto reopened=document::PartDocument::load(path);
@@ -280,9 +302,72 @@ void workshop_data() {
         // A 30 mm wide developed cylindrical strip has V = width * t * BA.
         // Recover the length from the independently integrated native BRep.
         const double allowance=volume(cache)/(30*t.thickness_mm);
-        near(allowance-2*(t.inside_radius_mm+t.thickness_mm),shortening);
+        near(allowance-2*(radius+t.thickness_mm),shortening);
+        }
     }
-    std::cout<<"32 workshop records: actual Bend/Unbend lengths, native reopen, cold regeneration and Undo/Redo passed\n";
+    std::cout<<"32 workshop records at Ri/t = 1, 2 and 4: actual Bend/Unbend lengths, native reopen, cold regeneration and Undo/Redo passed\n";
 }
 }
-int main(){try{catalogue();bend(false);bend(true);source_body();workshop_data();return 0;}catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}
+void direct_line_bend() {
+    using namespace zima;
+    double maximum_length_error{};
+    for(int fixed_side:{-1,1}) {
+        auto part=document::PartDocument::create_default();static_cast<void>(part.body_history.create_body("Direct deduction"));
+        auto t=tool();t.thickness_mm=t.inside_radius_mm=2;t.minimum_angle=t.maximum_angle=90;
+        t.allowance_method=document::BendAllowanceMethod::Deduction90;t.deduction90_mm=3.6;
+        document::set_sheet_metal_defaults(part,{2,.5,t});
+        auto flat=document::PartDocument::create_sketch_container();flat.feature_kind=document::FeatureKind::Flat;
+        auto profile=sketcher::Sketch::create_default();profile.owner_container_id=flat.id;
+        static_cast<void>(profile.add_rectangle(-15,-40,15,40));flat.flat.sketch_id=profile.id;
+        flat.flat.direction=document::ExtrusionDirection::Reverse;
+        part.insert_history_entry(document::PartHistoryKind::Feature,flat.id);part.history.push_back(flat);part.sketches.push_back(profile);
+        kernel::OcctKernel engine;const auto initial=workspace::calculate_part_with_resolved_references(engine,part);
+        workspace::Workspace live;live.add_part(part,initial);auto& session=live.open_part(part.document_id)->session;
+        auto feature=document::PartDocument::create_sketch_container();feature.feature_kind=document::FeatureKind::LineBend;
+        auto sketch=sketcher::Sketch::create_default();sketch.owner_container_id=feature.id;
+        auto& p=feature.line_bend;p.sketch_id=sketch.id;p.segment_id=sketch.add_segment(-15,0,15,0);
+        p.fixed_side=fixed_side;p.tooling=t;p.k_factor_override=true;p.k_factor=t.k_factor;
+        QTemporaryDir directory;const auto path=std::filesystem::path(directory.path().toStdString())/"direct-line.prtz";
+        for(double radius:{2.,4.,8.,2.}) {
+            feature.line_bend.radius=radius;
+            auto before=session.document();
+            check(workspace::commit_line_bend(live,engine,part.document_id,feature,sketch),"Direct Line Bend radius edit failed");
+            feature=*session.document().find_container(feature.id);
+            const auto after=session.document().serialized();
+            // Session Undo deliberately retains allocated dimension identities,
+            // including the six placement dimensions of a newly created Bend.
+            before.dimension_identifiers.retain(session.document().dimension_identifiers);
+            check(session.undo(),"Direct Line Bend Undo unavailable");
+            check(session.document().serialized()==before.serialized(),"Direct Line Bend Undo definition changed");
+            check(session.redo(),"Direct Line Bend Redo unavailable");
+            check(session.document().serialized()==after,"Direct Line Bend Redo definition changed");
+            check(volume(session.calculated_boundaries())>0,"Direct Line Bend has no material");
+            const auto request=document::line_bend_request(feature,sketch,document::sheet_metal_defaults(session.document()));
+            near(request.angle*request.neutral_radius-2*(radius+2),-3.6);
+            session.document().save(path,session.calculated_boundaries());
+            auto reopened=document::PartDocument::load(path);
+            auto state=document::PartDocument::create_sketch_container();state.feature_kind=document::FeatureKind::Unbend;
+            state.sheet_state.all=true;
+            reopened.insert_history_entry(document::PartHistoryKind::Feature,state.id);reopened.history.push_back(state);
+            kernel::OcctKernel cold;auto cache=workspace::calculate_part_with_resolved_references(cold,reopened);
+            // Independent recovered length, with a 0.001 mm acceptance budget
+            // stricter than the unchanged 0.05 mm sheet deformation setting.
+            const double recovered_length=volume(cache)/(30*2);
+            maximum_length_error=std::max(maximum_length_error,std::abs(recovered_length-80));
+            near(recovered_length,80,.001);
+        }
+        const auto old_volume=volume(session.calculated_boundaries());
+        feature.line_bend.tooling->deduction90_mm=3.4;
+        check(workspace::commit_line_bend(live,engine,part.document_id,feature,sketch),"Deduction value edit failed");
+        check(std::abs(volume(session.calculated_boundaries())-old_volume)>1e-4,"Deduction edit reused stale folded material");
+        auto invalid=*session.document().find_container(feature.id);invalid.line_bend.angle_degrees=89;
+        const auto before=session.document().serialized();
+        rejects([&]{workspace::commit_line_bend(live,engine,part.document_id,invalid,sketch);});
+        check(session.document().serialized()==before,"Uncalibrated angle changed the document");
+        invalid.line_bend.angle_degrees=90;invalid.line_bend.radius=0.1;invalid.line_bend.tooling->deduction90_mm=10;
+        rejects([&]{workspace::commit_line_bend(live,engine,part.document_id,invalid,sketch);});
+        check(session.document().serialized()==before,"Impossible deduction changed the document");
+    }
+    std::cout<<"Direct Line Bend: both fixed sides, repeated radius edits, deduction invalidation, native reopening, Unbend and rejected inputs passed; maximum length error="<<maximum_length_error<<" mm\n";
+}
+int main(){try{catalogue();bend(false);bend(true);source_body();workshop_data();direct_line_bend();return 0;}catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

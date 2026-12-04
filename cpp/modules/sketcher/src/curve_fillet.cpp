@@ -131,6 +131,8 @@ CornerFilletResult fillet_sketch_curves(Sketch& source,const std::string& first,
         const std::string& second,double radius,bool derived) {
     const auto a=fillet_curve_endpoints(source,first),b=fillet_curve_endpoints(source,second);
     if(!a||!b)throw std::invalid_argument("Corner fillet input is invalid");
+    if(source.geometry_role(first)!=source.geometry_role(second))
+        throw std::invalid_argument("Fillet requires curves of the same type.");
     std::string shared;
     if (!derived) for (const auto& id : {first,second}) {
         if (std::ranges::any_of(source.import_blocks,[&](const auto& block){
@@ -205,6 +207,11 @@ CornerFilletResult fillet_sketch_curves(Sketch& source,const std::string& first,
     const auto p=geometry.contacts[reverse?1:0],q=geometry.contacts[reverse?0:1];
     result.arc_id=next.add_arc(geometry.center.x,geometry.center.y,p.x,p.y,q.x,q.y,false,1e-8);
     auto& inserted=*std::ranges::find(next.arcs,result.arc_id,&SketchArc::id);
+    const auto role=*source.geometry_role(first);
+    inserted.construction=role!=GeometryRole::Profile;
+    inserted.centerline=role==GeometryRole::Centerline;
+    inserted.visible_in_3d=!inserted.centerline ||
+        (source.geometry_visible_in_3d(first)&&source.geometry_visible_in_3d(second));
     inserted.start_point_id=contacts[reverse?1:0];
     inserted.end_point_id=contacts[reverse?0:1];
     result.first_tangent_point_id=contacts[0];result.second_tangent_point_id=contacts[1];

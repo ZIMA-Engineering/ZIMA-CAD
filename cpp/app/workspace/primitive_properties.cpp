@@ -1,4 +1,9 @@
 #include "../parameter_value_labels.hpp"
+#include "../retire_reference_geometry.hpp"
+#include <zima/document/placement_reference_geometry.hpp>
+#include <QScopedValueRollback>
+#include "../assembly_scene_reference.hpp"
+#include <zima/assembly/scene_reference_geometry.hpp>
 #include <zima/workspace/imported_feature_operations.hpp>
 #include <zima/document/solid_state_reference_views.hpp>
 #include <zima/workspace/hole_operations.hpp>
@@ -42,7 +47,7 @@ using namespace workspace_detail;
 void AssemblyWorkspaceWindow::show_primitive_properties(
     zima::document::FeatureKind feature_kind,
     const std::string& container_id, bool sheet_metal,
-    std::optional<zima::document::FeatureType> feature_preset, bool rotation_preset, bool twist_preset, bool wrap_relief_preset, bool projection_relief_preset, bool planar_surface_preset) {
+    std::optional<zima::document::FeatureType> feature_preset, bool rotation_preset, bool twist_preset, bool wrap_relief_preset, bool projection_relief_preset, bool planar_surface_preset, bool internal_gear_preset, bool bevel_gear_preset, bool worm_preset, bool worm_wheel_preset) {
     QElapsedTimer profile_timer;profile_timer.start();
     const bool profile_command=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
     const auto profile_phase=[&](const char* phase) {
@@ -164,6 +169,20 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         return;
     }
     const bool assembly_cut = assembly != nullptr;
+    std::function<bool()> retain_creation_scene;
+    if(assembly && container_id.empty() && feature_kind==document::FeatureKind::Feature &&
+            workspace_.active_document_id()==workspace_.displayed_document_id() &&
+            workspace_.active_occurrence_path().empty() && active_sketch_id_.empty() &&
+            viewer_->mesh().dimensions.empty() && !assembly_cut_rollback_ && !part_rollback_ &&
+            assembly->session.document().effective_history_cursor()==assembly->session.document().complete_history_order().size()) {
+        retain_creation_scene=[this,id=workspace_.active_document_id(),identity=assembly->runtime_identity,
+                generation=assembly->session.data_generation(),publication=viewer_->base_mesh_revision()] {
+            const auto* source=workspace_.open_assembly(id);
+            return source && source->runtime_identity==identity && source->session.data_generation()==generation &&
+                workspace_.active_document_id()==id && workspace_.displayed_document_id()==id &&
+                active_sketch_id_.empty() && viewer_->base_mesh_revision()==publication;
+        };
+    }
     const auto reference_curve_preset=[&] {return feature_preset&&
         (*feature_preset==document::FeatureType::Projection||*feature_preset==document::FeatureType::Wrapping)&&
         !wrap_relief_preset&&!projection_relief_preset;};
@@ -328,7 +347,28 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         : zima::document::PartDocument::create_revolution_container(source_sketch_id);
     if(feature_kind==zima::document::FeatureKind::MechKeyway&&!edit_mode)
         initial.mech_keyway.table_id="din6885-1-maedler";
-    if(feature_kind==zima::document::FeatureKind::MechGear&&!edit_mode)initial.name=tr("Cylindrical gear").toStdString();
+    if(feature_kind==zima::document::FeatureKind::MechGear&&!edit_mode) {
+        initial.name=tr(worm_wheel_preset?"Worm wheel":worm_preset?"Cylindrical worm":bevel_gear_preset?"Straight bevel gear":internal_gear_preset?"Internal cylindrical gear":"Cylindrical gear").toStdString();
+        if(worm_preset) {
+            initial.mech_gear.kind=document::gear_geometry::Kind::Worm;initial.mech_gear.cutter_radius=.25;
+            initial.feature.sides[0].length=6;
+            initial.feature.sides[1].operation=document::FeatureSideOperation::Extrusion;initial.feature.sides[1].length=6;
+        }
+        if(worm_wheel_preset) {
+            initial.mech_gear.kind=document::gear_geometry::Kind::WormWheel;initial.mech_gear.teeth=40;
+            initial.mech_gear.cutter_radius=.25;initial.feature.sides[0].length=4;
+            initial.feature.sides[1].operation=document::FeatureSideOperation::Extrusion;initial.feature.sides[1].length=4;
+        }
+        if(bevel_gear_preset) {
+            initial.mech_gear.kind=document::gear_geometry::Kind::Bevel;
+            initial.feature.sides[0].operation=document::FeatureSideOperation::None;
+            initial.feature.sides[1].operation=document::FeatureSideOperation::Extrusion;initial.feature.sides[1].length=10;
+        }
+        if(internal_gear_preset) {
+            initial.mech_gear.kind=document::gear_geometry::Kind::Internal;
+            initial.mech_gear.teeth=60;
+        }
+    }
     if(feature_kind==zima::document::FeatureKind::MechSpline&&!edit_mode) {
         initial.name=tr("Straight-sided spline").toStdString();
         initial.mech_spline.catalogue="light";initial.mech_spline.row="6x26x30x6";
@@ -558,6 +598,11 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         if (edited_cut != nullptr) selected_targets = edited_cut->target_occurrence_ids;
     }
     auto dialog_slot=std::make_shared<PrimitivePropertiesDialog*>(nullptr);
+    const auto retain_point_input_key=std::make_shared<std::string>();
+    const auto restore_edit_scene=assembly_cut_index
+        ?retain_assembly_command_scene(workspace_,*viewer_,workspace_.active_document_id(),
+            [retain_point_input_key]{return *retain_point_input_key;})
+        :std::function<bool()>{};
     auto* dialog = new PrimitivePropertiesDialog(
         initial, edit_mode, (allow_subtract||initial.extrusion.sheet_cut)&&!initial.revolution.sheet_metal,
         [this, owner_id, edit_mode, assembly_cut, container_id,dialog_slot](
@@ -824,7 +869,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                 preview.placement.references.begin(),
                 preview.placement.references.end(), [](const auto& reference) {
                     return !reference.orientation_only &&
-                        reference.supports_offset &&
+                        reference.supports_offset && !reference.perpendicular_distance &&
                         !reference.owner_id.empty();
                 });
             if (!has_planar_reference) return;
@@ -869,7 +914,68 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         // different interpretation of the same placement and shifted the
         // preview away from the calculated solid.
     };
-    const auto update_owned_profile_context_preview = [this,dialog,owner_id](
+    std::function<bool()> current_point_input;
+    if(assembly && assembly_cut_index && initial.feature_kind==document::FeatureKind::Feature &&
+            initial.feature.type==document::FeatureType::Point &&
+            workspace_.active_document_id()==workspace_.displayed_document_id() &&
+            workspace_.active_occurrence_path().empty() && active_sketch_id_.empty() &&
+            !part_rollback_ && !derived_copy_assembly_preview_) {
+        current_point_input=[this,owner_id,container_id,index=*assembly_cut_index,
+                identity=assembly->runtime_identity,generation=assembly->session.data_generation()] {
+            const auto* source=workspace_.open_assembly(owner_id);
+            return source && source->runtime_identity==identity && source->session.data_generation()==generation &&
+                workspace_.active_document_id()==owner_id && workspace_.displayed_document_id()==owner_id &&
+                workspace_.active_occurrence_path().empty() && active_sketch_id_.empty() &&
+                !part_rollback_ && !derived_copy_assembly_preview_ && assembly_cut_rollback_ &&
+                assembly_cut_rollback_->assembly_document_id==owner_id &&
+                assembly_cut_rollback_->cut_id==container_id && assembly_cut_rollback_->cut_index==index;
+        };
+    }
+    const auto prepared_point_input=std::make_shared<std::optional<zima::kernel::ViewerMesh>>();
+    const auto take_prepared_point_input=[prepared_point_input,current_point_input]() -> std::optional<zima::kernel::ViewerMesh> {
+        if(current_point_input && current_point_input())
+            return std::exchange(*prepared_point_input,std::nullopt);
+        prepared_point_input->reset();
+        return std::nullopt;
+    };
+    const auto empty_reference_sketch=[](const sketcher::Sketch& sketch) {
+        return sketch.points.empty() && sketch.segments.empty() && sketch.circles.empty() && sketch.arcs.empty() &&
+            sketch.ellipses.empty() && sketch.elliptical_arcs.empty() && sketch.bsplines.empty() &&
+            sketch.import_blocks.empty() && sketch.curve_supports.empty() && sketch.curve_trims.empty() &&
+            sketch.offsets.empty() && sketch.texts.empty() && sketch.symbols.empty() &&
+            sketch.external_references.empty() && sketch.constraints.empty() && sketch.dimensions.empty() &&
+            sketch.corner_radii.empty() && sketch.reference_images.empty() && !sketch.drawing_template;
+    };
+    const bool prepare_point_native_input=[&] {
+        if(!current_point_input || initial.feature.profile_source!=document::ProfileSource::Internal ||
+                !property_owned_sketch_draft_ || property_owned_sketch_draft_->id!=initial.feature.sketch_id ||
+                !empty_reference_sketch(*property_owned_sketch_draft_))return false;
+        const auto& sketches=assembly->session.document().sketches;
+        const auto saved=std::ranges::find(sketches,initial.feature.sketch_id,&sketcher::Sketch::id);
+        return saved!=sketches.end() && empty_reference_sketch(*saved);
+    }();
+    const auto reused_point_input=std::make_shared<std::optional<PreparedPropertiesInput>>();
+    if(prepared_properties_input_) {
+        auto& cached=*prepared_properties_input_;
+        if(cached.kind==PreparedPropertiesInput::Kind::PointFeature&&
+                prepare_point_native_input&&restore_edit_scene&&cached.container_id==container_id&&
+                cached.view==viewer_&&cached.normal_scene_current()&&viewer_->has_retained_scene(cached.scene_key))
+            *reused_point_input=std::move(prepared_properties_input_);
+        else {
+            if(cached.view)cached.view->discard_retained_scene(cached.scene_key);
+            retire_reference_geometry(std::move(cached.references));
+        }
+        prepared_properties_input_.reset();
+    }
+    const auto restore_point_input=[this,reused_point_input,current_point_input,owner_id] {
+        if(!*reused_point_input||!current_point_input||!current_point_input()||
+                !(*reused_point_input)->presentation_current())return false;
+        if(!viewer_->restore_retained_scene((*reused_point_input)->scene_key,owner_id+":properties"))return false;
+        viewer_->setProperty("pointPropertiesInputRestoreCount",
+            viewer_->property("pointPropertiesInputRestoreCount").toULongLong()+1);
+        return true;
+    };
+    const auto update_owned_profile_context_preview = [this,dialog,owner_id,retain_creation_scene,current_point_input,empty_reference_sketch](
             zima::document::PartDocument& preview_document,
             const zima::document::HistoryContainer& preview,
             bool resolve_now = true) {
@@ -908,12 +1014,44 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         plane.offset = sketch->plane_offset;
         plane.reference_valid = true;
         preview_document.constructions.push_back(plane);
-        if(resolve_now)
-            preview_document.resolve_constructions(primitive_reference_geometry_);
+        if(resolve_now) {
+            // An isolated reference Feature's empty work-plane carrier consumes only
+            // its placement supports. Preserve the existing resolver, but do
+            // not copy a complete Assembly packet into this tiny private Part.
+            // Authored profiles and other history retain the full input.
+            const bool empty_reference_profile=((retain_creation_scene && retain_creation_scene()) ||
+                (current_point_input && current_point_input())) &&
+                preview.feature_kind==document::FeatureKind::Feature &&
+                (preview.feature.type==document::FeatureType::Point ||
+                 preview.feature.type==document::FeatureType::Axis ||
+                 preview.feature.type==document::FeatureType::Plane) &&
+                preview_document.history.size()==1 && preview_document.constructions.size()==1 &&
+                preview_document.sketches.size()==1 && empty_reference_sketch(*sketch);
+            if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_FEATURE_PREVIEW"))
+                std::fprintf(stderr,"Feature work-plane isolation eligible=%d history=%zu constructions=%zu sketches=%zu empty=%d current_point=%d\n",
+                    empty_reference_profile,preview_document.history.size(),preview_document.constructions.size(),
+                    preview_document.sketches.size(),empty_reference_sketch(*sketch),current_point_input&&current_point_input());
+            if(empty_reference_profile) {
+                kernel::ViewerReferenceGeometry references;
+                if(!preview.placement.references.empty())
+                    references=document::PlacementReferenceGeometryIndex(primitive_placement_geometry(),
+                        preview.placement.references).select(preview.placement.references);
+                preview_document.resolve_constructions(std::move(references));
+            } else preview_document.resolve_constructions(primitive_reference_geometry_);
+        }
         // Body resolution replaces the document, including the Sketch vector.
         sketch = std::find_if(preview_document.sketches.begin(), preview_document.sketches.end(),
             [&](const auto& value) { return value.id == sketch_id; });
         if (sketch == preview_document.sketches.end()) return;
+        // The temporary Body carrier is not a source document. Keep attachment
+        // references owned by the real Part when returning its resolved draft
+        // to Sketcher or comparing an unchanged Properties confirmation.
+        if(preview.feature_kind==document::FeatureKind::Revolution&&
+                preview.revolution.sheet_metal&&preview.revolution.sheet_attachment)
+            for(auto& reference:sketch->external_references)
+                if(reference.id.starts_with(sketch_id+":attachment:")&&
+                        reference.source_document_id==preview_document.document_id)
+                    reference.source_document_id=owner_id;
         if (property_owned_sketch_draft_ &&
             property_owned_sketch_draft_->id == sketch_id) {
             // The preview document already contains the current local draft.
@@ -1275,7 +1413,17 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         zima::kernel::ViewerReferenceGeometry reference_geometry;
         if (part != nullptr) {
             const auto& calculated = part->session.calculated_boundaries();
-            reference_geometry = construction_reference_source_geometry(calculated);
+            if(dialog->is_sheet_revolution()) {
+                // Sheet attachments consume the current boundary, joining
+                // skins and exact endpoint/midpoint datums, as Bend does.
+                // Original-only feature packets omit the midpoint entry.
+                const auto* rollback_input=edit_mode&&part_rollback_&&
+                        part_rollback_->part_document_id==part->session.document().document_id&&
+                        part_rollback_->input_body?&*part_rollback_->input_body:nullptr;
+                if(const auto* input=rollback_input?rollback_input:
+                        workspace::calculated_operation_input(part->session,edit_mode?initial.id:std::string{}))
+                    reference_geometry=document::sheet_attachment_reference_geometry(input->mesh);
+            } else reference_geometry = construction_reference_source_geometry(calculated);
             const auto& document = part->session.document();
             if(!calculated.empty())reference_geometry=zima::document::solid_state_editor_reference_geometry(
                 document,calculated.back(),initial.id,std::move(reference_geometry));
@@ -1299,25 +1447,59 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             const auto body_id = body ? body->scope.id : document.body_history.active_body_id();
             if (!body_id.empty()) reference_geometry = document.construction_reference_geometry_for(
                 body_id, std::move(reference_geometry));
+        } else if(*reused_point_input) {
+            reference_geometry=std::move((*reused_point_input)->references);
+            profile_phase("Assembly retained Point references");
         } else {
             auto document = assembly->session.document();
+            profile_phase("Assembly definition copy");
             if(assembly_cut_index) {
-                const auto& boundary=document.cuts.at(*assembly_cut_index).input_component_bodies;
-                for(auto& component:document.components)
-                    if(const auto found=boundary.find(component.occurrence_id);found!=boundary.end())component.calculated_source=found->second;
-                document.cuts.resize(*assembly_cut_index);
+                document=assembly_input_before_feature(document,initial.id);
             }
-            reference_geometry = document.build_drawing_scene().original_references;
-            append_reference_geometry(reference_geometry,
-                document.origin_viewer_mesh().original_references);
-            append_reference_geometry(reference_geometry,
-                document.construction_viewer_mesh().original_references);
+            auto datums=document.origin_viewer_mesh().original_references;
+            append_reference_geometry(datums,document.construction_viewer_mesh().original_references);
+            profile_phase("Assembly datum preparation");
+            if(!assembly_cut_index && current_assembly_reference_scene(workspace_,*viewer_,owner_id)) {
+                // Follow the existing Derived Copy packet path: copy the
+                // published prefix once with room for its small datum suffix.
+                // Appending Origin rows must not relocate the whole scene.
+                const auto& prepared=viewer_->mesh().original_references;
+                reference_geometry.vertices.reserve(prepared.vertices.size()+datums.vertices.size());
+                reference_geometry.triangles.reserve(prepared.triangles.size()+datums.triangles.size());
+                reference_geometry.triangle_references.reserve(prepared.triangle_references.size()+datums.triangle_references.size());
+                reference_geometry.edges.reserve(prepared.edges.size()+datums.edges.size());
+                reference_geometry.points.reserve(prepared.points.size()+datums.points.size());
+                reference_geometry.axes.reserve(prepared.axes.size()+datums.axes.size());
+                reference_geometry.vertices=prepared.vertices;
+                reference_geometry.triangles=prepared.triangles;
+                reference_geometry.triangle_references=prepared.triangle_references;
+                reference_geometry.edges=prepared.edges;
+                reference_geometry.points=prepared.points;
+                reference_geometry.axes=prepared.axes;
+                profile_phase("Assembly reference packet copy");
+                reference_geometry=assembly::scene_reference_geometry(document,std::move(reference_geometry));
+                profile_phase("Assembly reference frames");
+            } else if(prepare_point_native_input) {
+                // Match the exact input bodies used by the first publication.
+                // Keep its native display packet before adding app-owned
+                // Sketch/Origin/inspection layers in refresh_scene().
+                for(auto& component:document.components)
+                    if(const auto found=edited_cut->input_component_bodies.find(component.occurrence_id);
+                            found!=edited_cut->input_component_bodies.end())component.calculated_source=found->second;
+                *prepared_point_input=document.build_scene();
+                reference_geometry=assembly::scene_reference_geometry(document,(*prepared_point_input)->original_references);
+            } else reference_geometry=document.build_drawing_scene().original_references;
+            append_reference_geometry(reference_geometry,std::move(datums));
+            profile_phase("Assembly reference datums");
         }
         // Ordinary Extrusion never consumes the sheet attachment packet.
         // Retain its common placement inputs once, without a second full STEP copy.
-        if (feature_kind != zima::document::FeatureKind::Extrusion)
-            dialog->set_sheet_reference_geometry(reference_geometry);
         primitive_reference_geometry_ = std::move(reference_geometry);
+        if (feature_kind != zima::document::FeatureKind::Extrusion) {
+            if(assembly && feature_kind==document::FeatureKind::Feature)
+                dialog->borrow_sheet_reference_geometry(primitive_reference_geometry_);
+            else dialog->set_sheet_reference_geometry(primitive_reference_geometry_);
+        }
         if(feature_kind==zima::document::FeatureKind::SheetForm)dialog->set_sheet_form_draft_resolver([this,owner_id](auto& feature) {
             const auto* owner=workspace_.open_part(owner_id);if(!owner)return false;
             auto candidate=owner->session.document();
@@ -1418,10 +1600,23 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             bool orientation_from_reference = false;
             const bool point=resolved_preview.feature_kind==zima::document::FeatureKind::Feature &&
                 resolved_preview.feature.type==zima::document::FeatureType::Point;
+            // These datum previews consume only the exact selected supports.
+            // Rebuild this small selection from the current command packet on
+            // every callback, so source replacement cannot leave a stale index.
+            std::optional<zima::kernel::ViewerReferenceGeometry> placement_subset;
+            if(resolved_preview.feature_kind==document::FeatureKind::Feature &&
+                    (point || resolved_preview.feature.type==document::FeatureType::Axis ||
+                     resolved_preview.feature.type==document::FeatureType::Plane)) {
+                placement_subset.emplace();
+                if(!placement.references.empty())
+                    *placement_subset=document::PlacementReferenceGeometryIndex(
+                        primitive_placement_geometry(),placement.references).select(placement.references);
+            }
+            const auto& placement_geometry=placement_subset?*placement_subset:primitive_reference_geometry_;
             bool placement_valid = resolved_preview.feature_kind==zima::document::FeatureKind::SheetForm
                 ? zima::document::resolve_sheet_form_feature_placement(resolved_preview.sheet_form,placement,primitive_reference_geometry_,&base_rotation,&orientation_from_reference)
                 : (point ? zima::document::resolve_point_placement : zima::document::resolve_placement)(
-                placement, primitive_reference_geometry_, &base_rotation,
+                placement, placement_geometry, &base_rotation,
                 &orientation_from_reference);
             if(resolved_preview.feature_kind==zima::document::FeatureKind::SheetForm&&
                 resolved_preview.sheet_form.support.valid()) {
@@ -1435,20 +1630,20 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             }
             auto effective_references=placement.references;
             if(point) {
-                const auto derived=zima::document::point_circle_plane_offsets(effective_references,primitive_reference_geometry_);
+                const auto derived=zima::document::point_circle_plane_offsets(effective_references,placement_geometry);
                 for(std::size_t i=0;i<derived.size();++i)if(derived[i])effective_references[i].offset=*derived[i];
             }
             const auto constraint_state = resolved_preview.feature_kind==zima::document::FeatureKind::SheetForm&&placement_valid
                 ? zima::document::PointConstraintState{0,{true,true,true}}
                 : zima::document::point_constraint_state(
-                    effective_references, primitive_reference_geometry_, {placement.x,placement.y,placement.z});
+                    effective_references, placement_geometry, {placement.x,placement.y,placement.z});
             primitive_translation_dof_ = constraint_state.remaining_dof;
             primitive_reference_dialog_->set_translation_constraint_state(
                 constraint_state,
                 {placement.x, placement.y, placement.z});
             primitive_reference_dialog_->set_rotation_constraint_state(
                 zima::document::orientation_constraint_state(
-                    placement.references, primitive_reference_geometry_, true,
+                    placement.references, placement_geometry, true,
                     {placement.x, placement.y, placement.z}));
             primitive_reference_dialog_->set_orientation_base_rotation(
                 base_rotation, orientation_from_reference);
@@ -1725,9 +1920,10 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
     const auto profile_scene_signature =
         std::make_shared<std::optional<std::vector<double>>>();
     const auto profile_scene_name=std::make_shared<std::string>();
+    const auto retained_point_input=std::make_shared<std::function<bool()>>();
     const auto publish_profile_preview_scene =
         [this, profile_scene_signature, profile_scene_name, defer_profile_preview,
-         edit_mode](
+         edit_mode, retain_creation_scene, current_point_input, retained_point_input, take_prepared_point_input, restore_point_input](
             const zima::document::PartDocument* preview_document,
             const zima::document::HistoryContainer& preview,
             bool lightweight_context) {
@@ -1743,9 +1939,13 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         if (lightweight_context && !invalid_point)
             append_nonzero_parameter_dimensions(live_dimensions,
                 zima::document::container_placement_dimensions(
-                    preview.id, preview.placement, primitive_reference_geometry_));
+                    preview.id, preview.placement, primitive_placement_geometry()));
         localize_parameter_value_labels(live_dimensions,[this](const char* label){return tr(label);});
-        viewer_->set_transient_dimensions(std::move(live_dimensions));
+        // Dimension layout consumes the published scene bounds. An edited
+        // Point may need to restore its rollback input below; laying out its
+        // angles before that publication uses obsolete bounds.
+        const bool point_dimensions_after_scene=lightweight_context&&static_cast<bool>(current_point_input);
+        if(!point_dimensions_after_scene)viewer_->set_transient_dimensions(std::move(live_dimensions));
 
         const auto& placement = preview.placement;
         std::vector<double> signature{
@@ -1797,19 +1997,74 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             }
         }
         if (*profile_scene_signature &&
-            **profile_scene_signature == signature && *profile_scene_name==preview.name) {
+            **profile_scene_signature == signature && *profile_scene_name==preview.name &&
+            (!lightweight_context || !current_point_input ||
+             (*retained_point_input && (*retained_point_input)()))) {
+            if(lightweight_context && retain_creation_scene && retain_creation_scene())
+                ++primitive_retained_preview_generation_;
+            if(lightweight_context && *retained_point_input && (*retained_point_input)())
+                ++primitive_retained_preview_generation_;
+            if(point_dimensions_after_scene)viewer_->set_transient_dimensions(std::move(live_dimensions));
             return;
         }
         const bool first_scene = !*profile_scene_signature;
+        bool retain_point_tree=lightweight_context && current_point_input &&
+            *profile_scene_name==preview.name && *retained_point_input && (*retained_point_input)();
+        if(retain_point_tree) {
+            // Keep the normal authoritative source handoff. Only a still-current
+            // private Point input with unchanged Tree labels/context can omit
+            // rebuilding the identical Tree and command presentation below.
+            viewer_->setProperty("sourceRefreshCount",viewer_->property("sourceRefreshCount").toULongLong()+1);
+            workspace_.refresh_source_geometry();
+            retain_point_tree=(*retained_point_input)();
+        }
         *profile_scene_signature = std::move(signature);
         *profile_scene_name=preview.name;
         if(lightweight_context) {
-            // A brand-new empty Feature adds only its local Origin/work-plane
-            // context. Keep the already uploaded body and its picking index;
-            // this read-only overlay follows every live placement update.
+            if((retain_creation_scene || current_point_input) && !retain_point_tree) {
+                preserve_view_on_refresh_=true;
+                const auto retain_input=[retained_point_input,restore_point_input] {
+                    return (*retained_point_input&&(*retained_point_input)())||restore_point_input();
+                };
+                refresh_scene({},true,retain_creation_scene?retain_creation_scene:retain_input,
+                    take_prepared_point_input);
+            }
+            if(current_point_input) {
+                if(!current_point_input()) {
+                    // A source refresh invalidated the prepared input. Restore
+                    // the ordinary complete preview rather than reusing it.
+                    *retained_point_input={};primitive_origin_preview_in_overlay_=false;
+                    viewer_->set_transient_context_mesh({});
+                    preserve_view_on_refresh_=true;refresh_scene();
+                    if(point_dimensions_after_scene)viewer_->set_transient_dimensions(std::move(live_dimensions));
+                    if(!pending_primitive_reference_index_ && extrusion_target_dialog_==nullptr)
+                        set_primitive_properties_dimension_selection();
+                    return;
+                }
+                // The first refresh must publish the actual rollback input.
+                // Only subsequent previews may retain that exact publication.
+                *retained_point_input=[this,current_point_input,publication=viewer_->base_mesh_revision(),
+                        origins=visible_local_origin_ids_,occurrences=visible_occurrence_origin_paths_,
+                        inspection=construction_dimension_object_id_] {
+                    return current_point_input() && viewer_->base_mesh_revision()==publication &&
+                        visible_local_origin_ids_==origins && visible_occurrence_origin_paths_==occurrences &&
+                        construction_dimension_object_id_==inspection;
+                };
+            }
+            // An empty Feature adds only its local Origin/work-plane context.
+            // Creation retains the ordinary scene; an edited Assembly Point
+            // retains its separately published, validated rollback input.
             viewer_->set_transient_context_mesh(
                 primitive_origin_preview_mesh_.value_or(
                     zima::kernel::ViewerMesh{}));
+            if(point_dimensions_after_scene)viewer_->set_transient_dimensions(std::move(live_dimensions));
+            if(retain_creation_scene && retain_creation_scene())
+                ++primitive_retained_preview_generation_;
+            if(*retained_point_input && (*retained_point_input)()) {
+                ++primitive_retained_preview_generation_;
+                if(!pending_primitive_reference_index_ && extrusion_target_dialog_==nullptr)
+                    set_primitive_properties_dimension_selection();
+            }
             return;
         }
         viewer_->set_transient_context_mesh({});
@@ -1858,7 +2113,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             tree_->setProperty("commandSelectionActive", true);
             viewer_->clear_selection();
             apply_extrusion_target_selection_contract();
-            state_->setText(dialog->allows_point_end_target()?tr("Vyberte bod předchozí skici, rovinu nebo původní plochu."):tr("Vyberte cílovou rovinnou plochu ve view."));
+            state_->setText(dialog->allows_point_end_target()?tr("Vyberte bod, rovinu nebo původní plochu podle zvoleného typu cíle."):tr("Vyberte cílovou rovinnou plochu ve view."));
         });
         dialog->set_extrusion_target_cancel([this] {
             if (extrusion_target_dialog_ != nullptr)
@@ -1926,7 +2181,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         const auto preview_sources=std::make_shared<std::optional<PreviewSources>>();
         install_profile_preview([this,owner_id,placement_preview,prepare_owned_profile_preview,extent_drag_baseline,
                 update_owned_profile_context_preview,publish_profile_preview_scene,assembly_input,assembly_cut_index,
-                exact_preview,source_generation,preview_sources,dialog](const auto& pending) {
+                exact_preview,source_generation,preview_sources,dialog,retain_creation_scene,current_point_input,empty_reference_sketch](const auto& pending) {
             QElapsedTimer preview_timer;preview_timer.start();
             const auto preview_phase=[&](const char* name) {
                 if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_FEATURE_PREVIEW"))
@@ -1934,6 +2189,24 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                         preview_timer.nsecsElapsed()/1e6);
                 preview_timer.restart();
             };
+            std::optional<kernel::ViewerReferenceGeometry> point_supports;
+            std::optional<QScopedValueRollback<decltype(primitive_confirmation_geometry_)>> borrowed_supports;
+            if(!primitive_confirmation_geometry_ && current_point_input && current_point_input() &&
+                    pending.feature.type==document::FeatureType::Point &&
+                    pending.feature.profile_source==document::ProfileSource::Internal &&
+                    property_owned_sketch_draft_ && property_owned_sketch_draft_->id==pending.feature.sketch_id &&
+                    empty_reference_sketch(*property_owned_sketch_draft_)) {
+                // Numeric/dialog edits need the same exact supports throughout
+                // this synchronous preview. Mouse confirmation already supplies
+                // that packet. Reuse it for placement, the empty owned frame and
+                // dimensions, then restore the complete source before returning.
+                point_supports.emplace();
+                if(!pending.placement.references.empty())
+                    *point_supports=document::PlacementReferenceGeometryIndex(primitive_placement_geometry(),
+                        pending.placement.references).select(pending.placement.references);
+                borrowed_supports.emplace(primitive_confirmation_geometry_,&*point_supports);
+            }
+            preview_phase("selected supports");
             const auto preview=placement_preview?placement_preview(pending):pending;
             preview_phase("placement");
             try {
@@ -1952,6 +2225,29 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                 if(owner&&original==nullptr) {
                     document.document_id=owner->session.document().document_id;
                     document.name=owner->session.document().name;
+                } else if(assembly_owner && original && current_point_input && current_point_input() &&
+                        preview.feature.type==document::FeatureType::Point && property_owned_sketch_draft_ &&
+                        preview.feature.profile_source==document::ProfileSource::Internal &&
+                        original->feature.profile_source==document::ProfileSource::Internal &&
+                        property_owned_sketch_draft_->id==preview.feature.sketch_id &&
+                        empty_reference_sketch(*property_owned_sketch_draft_)) {
+                    // This Point's empty work plane has no local authored
+                    // dependencies. Keep its saved definition/frame for the
+                    // unchanged comparison and resolve edits against the exact
+                    // placement supports, without resolving unrelated history.
+                    const auto& source=assembly_owner->session.document();
+                    const auto saved=std::ranges::find(source.sketches,preview.feature.sketch_id,&sketcher::Sketch::id);
+                    if(saved!=source.sketches.end() && empty_reference_sketch(*saved)) {
+                        document.document_id=source.document_id;document.name=source.name;
+                        document.user_parameters=source.user_parameters;document.user_parameter_order=source.user_parameter_order;
+                        document.user_parameter_labels=source.user_parameter_labels;document.user_parameter_values=source.user_parameter_values;
+                        document.relations=source.relations;
+                        document.document_units=source.document_units;document.document_precision=source.document_precision;
+                        document.dimension_identifiers=source.dimension_identifiers;document.dimension_layouts=source.dimension_layouts;
+                        document.history.push_back(*original);
+                        document.insert_history_entry(document::PartHistoryKind::Feature,original->id);
+                        document.sketches.push_back(*saved);
+                    } else document=source.feature_document();
                 } else document=owner?owner->session.document():
                     assembly_owner->session.document().feature_document();
                 preview_phase("carrier");
@@ -1992,14 +2288,15 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                     input=&part_rollback_->input_body->mesh;
                 else if(owner&&!owner->session.calculated_boundaries().empty())
                     input=&owner->session.calculated_boundaries().back().mesh;
-                else if(assembly_owner&&!zima::document::feature_up_to_requires_exact_preview(preview.feature)) {
+                else if(assembly_owner &&
+                        (preview.feature.type==document::FeatureType::Modeling ||
+                         preview.feature.type==document::FeatureType::Projection ||
+                         preview.feature.type==document::FeatureType::Wrapping) &&
+                        !zima::document::feature_up_to_requires_exact_preview(preview.feature)) {
                     if(!*assembly_input) {
                         auto source=assembly_owner->session.document();
                         if(assembly_cut_index) {
-                            const auto& boundary=source.cuts.at(*assembly_cut_index).input_component_bodies;
-                            for(auto& component:source.components)
-                                if(const auto found=boundary.find(component.occurrence_id);found!=boundary.end())component.calculated_source=found->second;
-                            source.cuts.resize(*assembly_cut_index);
+                            source=assembly_input_before_feature(source,preview.id);
                         }
                         *assembly_input=source.build_scene();
                     }
@@ -2051,10 +2348,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                                 }
                             }
                             if(assembly_cut_index) {
-                                const auto& boundary=source.cuts.at(*assembly_cut_index).input_component_bodies;
-                                for(auto& component:source.components)if(const auto found=boundary.find(component.occurrence_id);found!=boundary.end())
-                                    component.calculated_source=found->second;
-                                source.cuts.resize(*assembly_cut_index);
+                                source=assembly_input_before_feature(source,preview.id);
                             }
                             job.external_sources=zima::workspace::feature_preview_external_sources(source,preview);
                             job.input=zima::workspace::feature_preview_assembly_input(source,targets);
@@ -2096,7 +2390,8 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                          preview.feature.type==document::FeatureType::Wrapping))
                     primitive_origin_preview_mesh_->dimensions=feature_view_cues(
                         preview,*profile,viewer_->transient_edges()).dimensions.dimensions;
-                const bool lightweight_context=owner&&original==nullptr&&
+                const bool lightweight_context=(((owner||(retain_creation_scene&&retain_creation_scene()))&&original==nullptr)||
+                    (preview.feature.type==document::FeatureType::Point&&current_point_input&&current_point_input()))&&
                     profile!=document.sketches.end()&&
                     profile->points.empty()&&profile->segments.empty()&&
                     profile->circles.empty()&&profile->arcs.empty()&&
@@ -2667,7 +2962,8 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
     if (deferred_profile_preview)
         dialog->set_preview_callback(std::move(deferred_profile_preview));
     profile_phase("preview setup");
-    connect(dialog, &QObject::destroyed, this, [this, dialog_container_id,profile_command,
+    connect(dialog, &QObject::destroyed, this, [this, dialog_container_id,profile_command,retain_creation_scene,restore_edit_scene,
+            owner_id,prepare_point_native_input,current_point_input,retained_point_input,retain_point_input_key,
             body_preview_context=(feature_kind==zima::document::FeatureKind::Extrusion&&initial.extrusion.sheet_cut)||
                 (feature_kind==zima::document::FeatureKind::Feature&&part!=nullptr)] {
         QElapsedTimer closing_timer;closing_timer.start();
@@ -2704,6 +3000,15 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             property_owned_sketch_draft_.reset();
             property_owned_feature_draft_.reset();
         }
+        const bool keep_point_input=!entering_owned_profile_sketch&&prepare_point_native_input&&
+            restore_edit_scene&&current_point_input&&current_point_input()&&
+            *retained_point_input&&(*retained_point_input)();
+        const auto input_presentation_current=[this,origins=visible_local_origin_ids_,
+                occurrences=visible_occurrence_origin_paths_,inspection=construction_dimension_object_id_] {
+            return visible_local_origin_ids_==origins&&visible_occurrence_origin_paths_==occurrences&&
+                construction_dimension_object_id_==inspection;
+        };
+        if(keep_point_input)*retain_point_input_key=owner_id+":point-input:"+dialog_container_id;
         if(body_preview_context)sketch_properties_body_id_.clear();
         properties_dialog_ = nullptr;
         edge_treatment_dialog_ = nullptr;
@@ -2724,7 +3029,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         primitive_reference_dialog_ = nullptr;
         pending_primitive_reference_index_.reset();
         primitive_reference_auto_advance_ = false;
-        primitive_reference_geometry_ = {};
+        auto retired_references=std::exchange(primitive_reference_geometry_,{});
         primitive_origin_preview_mesh_.reset();
         primitive_origin_preview_in_overlay_ = false;
         parameter_dimension_preview_.reset();
@@ -2759,17 +3064,36 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         // destroyed handler: closing this dialog must not re-fit/zoom the
         // camera to the just-committed (or reverted) feature geometry.
         preserve_view_on_refresh_ = true;
-        refresh_scene();
+        refresh_scene({},true,restore_edit_scene?restore_edit_scene:retain_creation_scene);
+        if(keep_point_input&&viewer_->has_retained_scene(*retain_point_input_key)&&
+                current_assembly_reference_scene(workspace_,*viewer_,owner_id)) {
+            const auto* source=workspace_.open_assembly(owner_id);
+            const auto normal_scene_current=[this,owner_id,identity=source->runtime_identity,
+                    generation=source->session.data_generation(),publication=viewer_->base_mesh_revision(),
+                    origins=visible_local_origin_ids_,occurrences=visible_occurrence_origin_paths_] {
+                const auto* source=workspace_.open_assembly(owner_id);
+                return source&&source->runtime_identity==identity&&source->session.data_generation()==generation&&
+                    current_assembly_reference_scene(workspace_,*viewer_,owner_id)&&
+                    viewer_->base_mesh_revision()==publication&&visible_local_origin_ids_==origins&&
+                    visible_occurrence_origin_paths_==occurrences;
+            };
+            prepared_properties_input_=PreparedPropertiesInput{dialog_container_id,
+                *retain_point_input_key,viewer_,normal_scene_current,input_presentation_current,std::move(retired_references)};
+        }
         if(profile_command)std::fprintf(stderr,"Profile command close scene: %.3f ms\n",closing_timer.nsecsElapsed()/1e6);
         if (entering_owned_profile_sketch) {
             clear_selected_sketch_geometry();
             tree_->clearSelection();
             viewer_->clear_selection();
         }
+        retire_reference_geometry(std::move(retired_references));
     });
     dialog->show();
+    profile_phase("dialog show");
     if(feature_kind==zima::document::FeatureKind::Feature)install_projection_properties(dialog,owner_id);
+    profile_phase("projection controls");
     if(feature_kind==zima::document::FeatureKind::Feature)install_wrapping_properties(dialog,owner_id);
+    profile_phase("wrapping controls");
     if(feature_kind==zima::document::FeatureKind::MechKeyway)install_mech_keyway_properties(dialog,owner_id);
     // Properties is not a picking command by itself. Keep all model hover
     // disabled until the user explicitly requests one placement/Up-to

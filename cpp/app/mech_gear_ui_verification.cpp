@@ -59,6 +59,270 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
         auto* tree=window.findChild<QTreeWidget*>("documentTree");check(view&&tree,"Gear workspace missing");
         const auto editor=[&]{return dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("mechGearPropertiesDialog"));};
         const auto state=[&]{return window.execute_console_command("documents").data;};
+        if(qEnvironmentVariableIsSet("ZIMA_CAPTURE_GEAR_GUIDES_ONLY")) {
+            const auto destination=qEnvironmentVariable("ZIMA_CAPTURE_GUIDE_DIALOGS");
+            check(QDir::isAbsolutePath(destination),"Gear guide capture requires an absolute output directory");
+            const QDir output(QDir(destination).filePath("dialogs/"+qApp->property("zimaLanguage").toString()));
+            check(QDir().mkpath(output.absolutePath()),"Cannot create gear guide output");
+            const auto baseline=state();const auto calls=kernel::body_calculation_count.load();
+            // Let the shared command-button capture record the enabled actions.
+            QEventLoop settled;QTimer::singleShot(200,&settled,&QEventLoop::quit);settled.exec();
+            for(const auto& [action,slug]:std::array{
+                    std::pair{"mechGearAction","cylindrical-gear"},
+                    std::pair{"mechInternalGearAction","internal-gear"},
+                    std::pair{"mechBevelGearAction","bevel-gear"},
+                    std::pair{"mechWormAction","cylindrical-worm"},
+                    std::pair{"mechWormWheelAction","worm-wheel"}}) {
+                auto* command=window.findChild<QAction*>(action);check(command&&command->isEnabled(),"Gear guide command unavailable");
+                command->trigger();flush();auto* dialog=editor();check(dialog,"Gear guide Properties unavailable");
+                check(dialog->grab().save(output.filePath(QString("gearing-%1.png").arg(slug))),"Cannot capture native gear Properties");
+                dialog->reject();flush();
+                check(state()==baseline&&kernel::body_calculation_count.load()==calls,"Gear guide capture changed or calculated the document");
+            }
+            std::cout<<"Native gear command and Properties captures passed in "<<qApp->property("zimaLanguage").toString().toStdString()<<'\n';
+            return 0;
+        }
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WORM_ONLY")||qEnvironmentVariableIsSet("ZIMA_VERIFY_WORM_WHEEL_ONLY")) {
+            const bool wheel=qEnvironmentVariableIsSet("ZIMA_VERIFY_WORM_WHEEL_ONLY");
+            create=window.findChild<QAction*>(wheel?"mechWormWheelAction":"mechWormAction");
+            check(create&&create->isEnabled(),"Worm command missing");
+            const auto baseline=state();const auto calls=kernel::body_calculation_count.load();
+            create->trigger();flush();auto* dialog=editor();check(dialog,"Worm Properties missing");
+            check(dialog->pending_value().mech_gear.kind==(wheel?document::gear_geometry::Kind::WormWheel:document::gear_geometry::Kind::Worm),"Worm command used another family");
+            check(bool(dialog->findChild<QWidget*>("gear_teeth"))==wheel&&!dialog->findChild<QWidget*>("gear_helix_angle")&&
+                !dialog->findChild<QWidget*>("gear_shift")&&!dialog->findChild<QWidget*>("gearPairCalculation"),"Worm exposes irrelevant spur parameters");
+            dialog->findChild<QSpinBox*>("gear_worm_starts")->setValue(2);flush();
+            check(std::abs(dialog->findChild<QDoubleSpinBox*>("gear_worm_lead")->value()-4*std::numbers::pi)<.001,"Worm lead did not update");
+            dialog->reject();flush();check(state()==baseline&&kernel::body_calculation_count.load()==calls,"Worm draft/Cancel changed the document");
+            create->trigger();flush();dialog=editor();
+            auto* table=dialog->findChild<QTableWidget*>("primitiveReferenceTable");
+            click(table->viewport(),table->visualItemRect(table->item(0,1)).center());
+            QTreeWidgetItem* origin=nullptr;
+            for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==origin_id){origin=*it;break;}
+            check(origin,"Worm Body Origin missing");for(auto* p=origin->parent();p;p=p->parent())p->setExpanded(true);
+            tree->scrollToItem(origin);flush();click(tree->viewport(),tree->visualItemRect(origin).center());
+            check(document::placement_references_use_whole_origin(dialog->pending_value().placement.references),"Worm whole-Origin placement failed");
+            dialog->findChild<QSpinBox*>("gear_worm_starts")->setValue(2);
+            auto* hand=dialog->findChild<QComboBox*>("gear_worm_hand");hand->setCurrentIndex(hand->findData(-1));flush();
+            check(!view->transient_edges().empty()&&kernel::body_calculation_count.load()==calls,"Worm preview missing or calculated material");
+            const auto gear_id=dialog->container_id();dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor(),"Worm creation failed");
+            const auto save=[&]{window.findChild<QAction*>("saveDocumentAction")->trigger();flush();return document::PartDocument::load(file);};
+            auto saved=save();check(saved.reference_errors.empty()&&saved.find_container(gear_id)->mech_gear.worm_hand==-1&&
+                saved.find_container(gear_id)->mech_gear.worm_starts==2&&saved.find_container(gear_id+":blank")&&
+                bool(saved.find_container(gear_id+":pattern"))==wheel,"Worm native definition or owned history differs");
+            const auto reopen=[&]{QTreeWidgetItem* row=nullptr;
+                for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==gear_id){row=*it;break;}
+                check(row,"Worm Tree row missing");window.show_tree_item_properties(row);flush();check(editor(),"Worm edit unavailable");return editor();};
+            dialog=reopen();auto count=kernel::body_calculation_count.load();auto before=state();
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor()&&kernel::body_calculation_count.load()==count&&state()==before,"Unchanged worm OK changed the document");
+            dialog=reopen();before=state();count=kernel::body_calculation_count.load();
+            dialog->findChild<QDoubleSpinBox*>("gear_worm_diameter_quotient")->setValue(12);dialog->reject();flush();
+            check(state()==before&&kernel::body_calculation_count.load()==count,"Worm edit Cancel committed or calculated");
+            dialog=reopen();dialog->findChild<QDoubleSpinBox*>("gear_worm_diameter_quotient")->setValue(12);
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Worm diameter edit failed");
+            window.findChild<QAction*>("undoAction")->trigger();flush();window.findChild<QAction*>("redoAction")->trigger();flush();
+            window.findChild<QAction*>("regeneratePartAction")->trigger();flush();saved=save();
+            check(saved.reference_errors.empty()&&saved.find_container(gear_id)->mech_gear.worm_diameter_quotient==12&&!view->mesh().triangles.empty(),"Worm edit/Undo/Redo/regeneration failed");
+            before=state();dialog=reopen();dialog->findChild<QDoubleSpinBox*>("gear_worm_diameter_quotient")->setValue(1);
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(editor()&&state()==before,"Failed worm draft committed on first OK");
+            count=kernel::body_calculation_count.load();dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor()&&kernel::body_calculation_count.load()==count&&save().reference_errors.contains(gear_id),"Unchanged second worm failure was not retained without recalculation");
+            window.findChild<QAction*>("undoAction")->trigger();flush();check(save().reference_errors.empty(),"Worm failure Undo did not restore valid model");
+            std::cout<<(wheel?"Worm wheel":"Worm")<<" GUI: creation, whole Origin, starts/hand/lead, draft preview, OK, save, reopen, unchanged OK, Cancel, edit, Undo/Redo, regeneration and failed confirmation passed\n";
+            return 0;
+        }
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_BEVEL_GEAR_ONLY")) {
+            create=window.findChild<QAction*>("mechBevelGearAction");
+            check(create&&create->isEnabled()&&!create->icon().isNull(),"Bevel gear command is missing");
+            const auto baseline=state();const auto calls=kernel::body_calculation_count.load();
+            create->trigger();flush();auto* dialog=editor();check(dialog,"Bevel gear Properties did not open");
+            check(dialog->pending_value().mech_gear.kind==document::gear_geometry::Kind::Bevel,"Bevel command used a cylindrical default");
+            check(dialog->findChild<QSpinBox*>("gear_mating_teeth")&&dialog->findChild<QDoubleSpinBox*>("gear_shaft_angle"),"Bevel pair parameters are missing");
+            check(dialog->findChild<QDoubleSpinBox*>("gear_pitch_cone_angle")->isReadOnly()&&
+                dialog->findChild<QDoubleSpinBox*>("gear_apex_distance")->isReadOnly()&&
+                std::abs(dialog->findChild<QDoubleSpinBox*>("gear_apex_distance")->value()-40)<1e-8,
+                "Bevel pitch apex is not displayed as a derived distance");
+            check(!dialog->findChild<QWidget*>("gear_helix_angle")&&!dialog->findChild<QWidget*>("gearPairCalculation"),"Bevel command exposes cylindrical controls");
+            dialog->findChild<QDoubleSpinBox*>("gear_shaft_angle")->setValue(80);dialog->reject();flush();
+            check(state()==baseline&&kernel::body_calculation_count.load()==calls,"Bevel draft or Cancel changed the document");
+            create->trigger();flush();dialog=editor();check(dialog,"Bevel gear could not restart");
+            auto* references=dialog->findChild<QTableWidget*>("primitiveReferenceTable");
+            check(references&&references->item(0,1),"Bevel shared placement entry unavailable");
+            click(references->viewport(),references->visualItemRect(references->item(0,1)).center());
+            QTreeWidgetItem* origin=nullptr;
+            for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==origin_id){origin=*it;break;}
+            check(origin,"Bevel gear Body Origin missing");for(auto* parent=origin->parent();parent;parent=parent->parent())parent->setExpanded(true);
+            tree->scrollToItem(origin);flush();click(tree->viewport(),tree->visualItemRect(origin).center());
+            check(document::placement_references_use_whole_origin(dialog->pending_value().placement.references),"Bevel whole-Origin placement failed");
+            check(dialog->set_inline_parameter_value("side0_length",3)&&dialog->set_inline_parameter_value("side1_length",7),"Bevel signed widths unavailable");
+            const auto gear_id=dialog->container_id();
+            check(kernel::body_calculation_count.load()==calls&&!view->transient_edges().empty(),"Bevel draft calculated material or lost preview");
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Bevel gear creation failed");
+            const auto save=[&]{window.findChild<QAction*>("saveDocumentAction")->trigger();flush();return document::PartDocument::load(file);};
+            const auto saved=save();check(saved.reference_errors.empty()&&saved.find_container(gear_id)->mech_gear.kind==document::gear_geometry::Kind::Bevel,"Bevel gear did not persist");
+            check(saved.find_container(gear_id+":cut")->feature_kind==document::FeatureKind::Loft,"Bevel tooth space lost its Loft history");
+            const auto reopen=[&]{
+                tree=window.findChild<QTreeWidget*>("documentTree");QTreeWidgetItem* row=nullptr;
+                for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==gear_id&&
+                    (*it)->data(0,Qt::UserRole+3)=="part-container"){row=*it;break;}
+                check(row,"Bevel gear Tree row missing");window.show_tree_item_properties(row);flush();check(editor(),"Bevel edit did not open");return editor();
+            };
+            dialog=reopen();auto unchanged=kernel::body_calculation_count.load();
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor()&&kernel::body_calculation_count.load()==unchanged,"Unchanged bevel OK recalculated");
+            const auto before_cancel=state();dialog=reopen();unchanged=kernel::body_calculation_count.load();
+            dialog->findChild<QSpinBox*>("gear_mating_teeth")->setValue(45);dialog->reject();flush();
+            check(state()==before_cancel&&kernel::body_calculation_count.load()==unchanged,"Bevel edit Cancel changed the document");
+            dialog=reopen();dialog->findChild<QDoubleSpinBox*>("gear_shaft_angle")->setValue(80);
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Bevel shaft-angle edit failed");
+            window.findChild<QAction*>("undoAction")->trigger();flush();window.findChild<QAction*>("redoAction")->trigger();flush();
+            window.findChild<QAction*>("regeneratePartAction")->trigger();flush();const auto final=save();
+            check(final.reference_errors.empty()&&final.find_container(gear_id)->mech_gear.shaft_angle_degrees==80,"Bevel edit/Undo/Redo/regeneration lost its parameters");
+            check(!view->mesh().triangles.empty(),"Bevel final model is missing");
+            const auto before_failure=state();dialog=reopen();dialog->findChild<QDoubleSpinBox*>("side1_length")->setValue(1000);flush();
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(editor()&&state()==before_failure,"First failed bevel OK changed the document");
+            const auto failed_calls=kernel::body_calculation_count.load();dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor()&&kernel::body_calculation_count.load()==failed_calls,"Second failed bevel OK recalculated or remained open");
+            check(save().reference_errors.contains(gear_id),"Invalid bevel width was not retained for repair");
+            window.findChild<QAction*>("undoAction")->trigger();flush();check(save().reference_errors.empty(),"Undo did not repair the bevel failure");
+            // Use the ordinary Point command and shared mouse picker to attach
+            // a real container to the exact reference-section pitch circle.
+            auto* point_action=window.findChild<QAction*>("featureShortcut0Action");
+            check(point_action&&point_action->isEnabled(),"Point command is unavailable for pitch attachment");point_action->trigger();flush();
+            PrimitivePropertiesDialog* point_dialog=nullptr;
+            for(auto* candidate:window.findChildren<QDialog*>())if(auto* p=dynamic_cast<PrimitivePropertiesDialog*>(candidate);p&&p->isVisible())point_dialog=p;
+            check(point_dialog,"Pitch attachment Point Properties did not open");
+            view->set_camera_frame({0,0,100},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,100,45);flush();
+            std::optional<QPointF> hit;
+            for(unsigned sample=0;sample<128&&!hit;++sample) {
+                const double angle=2*std::numbers::pi*sample/128;
+                const QPointF pixel(view->width()/2.+20*std::cos(angle)*view->height()/100.,view->height()/2.-20*std::sin(angle)*view->height()/100.);
+                const auto offers=view->selection_candidates_at(pixel);
+                if(std::ranges::any_of(offers,[&](const auto& c){return c.owner_id==gear_id&&c.semantic_key==document::gear_pitch_centerline_key;}))hit=pixel;
+            }
+            check(hit.has_value(),"Common picker does not offer the bevel pitch circle");
+            QMouseEvent move(QEvent::MouseMove,*hit,QPointF(view->mapToGlobal(hit->toPoint())),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(view,&move);flush();
+            for(unsigned i=0;i<32&&(!view->offered_candidate()||view->offered_candidate()->semantic_key!=document::gear_pitch_centerline_key);++i)
+                click(view,*hit,Qt::RightButton);
+            check(view->offered_candidate()&&view->offered_candidate()->semantic_key==document::gear_pitch_centerline_key,"Pitch circle cycling failed");
+            const auto pitch_calls=kernel::body_calculation_count.load();click(view,*hit);
+            const auto attached=point_dialog->pending_value();
+            check(attached.placement.references.size()==1&&attached.placement.references.front().owner_id==gear_id&&
+                attached.placement.references.front().semantic_key==document::gear_pitch_centerline_key,"Point did not retain the pitch-circle identity");
+            check(std::abs(std::hypot(attached.placement.x,attached.placement.y)-20)<1e-7&&std::abs(attached.placement.z)<1e-7,
+                "Point is not on the bevel reference-section pitch circle");
+            check(kernel::body_calculation_count.load()==pitch_calls,"Pitch-circle pick calculated material");
+            point_dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(save().find_container(attached.id)->placement.references==attached.placement.references,"Pitch-circle attachment did not persist");
+            check(std::ranges::count_if(view->mesh().axes,[&](const auto& a){return a.reference.owner_id==gear_id&&
+                a.reference.semantic_key==document::gear_rotation_axis_key;})==1,"Bevel rotation axis missing or duplicated");
+            point_action->trigger();flush();point_dialog=nullptr;
+            for(auto* candidate:window.findChildren<QDialog*>())if(auto* p=dynamic_cast<PrimitivePropertiesDialog*>(candidate);p&&p->isVisible())point_dialog=p;
+            check(point_dialog,"Axis attachment Point Properties did not open");
+            view->set_camera_frame({100,0,0},{-1,0,0},{0,0,1},viewer::ProjectionMode::Orthographic,100,45);
+            view->set_selection_filter(viewer::SelectionFilter::Axes);flush();hit.reset();
+            for(int y=-30;y<=30&&!hit;++y) {
+                const QPointF pixel(view->width()/2.,view->height()/2.+y);
+                const auto offers=view->selection_candidates_at(pixel);
+                if(std::ranges::any_of(offers,[&](const auto& c){return c.owner_id==gear_id&&c.semantic_key==document::gear_rotation_axis_key;}))hit=pixel;
+            }
+            check(hit.has_value(),"Common picker does not offer the bevel rotation axis");
+            QMouseEvent axis_move(QEvent::MouseMove,*hit,QPointF(view->mapToGlobal(hit->toPoint())),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(view,&axis_move);flush();
+            for(unsigned i=0;i<32&&(!view->offered_candidate()||view->offered_candidate()->semantic_key!=document::gear_rotation_axis_key);++i)
+                click(view,*hit,Qt::RightButton);
+            check(view->offered_candidate()&&view->offered_candidate()->semantic_key==document::gear_rotation_axis_key,"Rotation axis cycling failed");
+            const auto rotation_calls=kernel::body_calculation_count.load();click(view,*hit);
+            const auto axis_attached=point_dialog->pending_value();
+            check(axis_attached.placement.references.size()==1&&axis_attached.placement.references.front().owner_id==gear_id&&
+                axis_attached.placement.references.front().semantic_key==document::gear_rotation_axis_key,"Point lost the gear rotation axis identity");
+            check(std::hypot(axis_attached.placement.x,axis_attached.placement.y)<1e-8,"Point is not on the bevel rotation axis");
+            check(kernel::body_calculation_count.load()==rotation_calls,"Rotation-axis pick calculated material");
+            point_dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(save().find_container(axis_attached.id)->placement.references==axis_attached.placement.references,"Rotation-axis attachment did not persist");
+            window.findChild<QAction*>("undoAction")->trigger();flush();window.findChild<QAction*>("redoAction")->trigger();flush();
+            window.findChild<QAction*>("regeneratePartAction")->trigger();flush();
+            const auto axis_saved=save();check(axis_saved.reference_errors.empty()&&
+                axis_saved.find_container(axis_attached.id)->placement.references==axis_attached.placement.references,"Rotation-axis attachment failed regeneration or Undo/Redo");
+            view->set_selection_filter(viewer::SelectionFilter::All);
+            view->set_camera_frame({100,0,0},{-1,0,0},{0,0,1},viewer::ProjectionMode::Orthographic,70,45);flush();
+            check(view->grabFramebuffer().save(QString::fromStdWString((directory/"bevel-rotation-axis.png").wstring())),"Cannot capture the bevel rotation axis");
+            std::cout<<"PASS bevel gear GUI creation, whole-Origin placement, preview without OCCT, Cancel, unchanged OK, shaft-angle edit, Undo/Redo, regeneration, native persistence and failed confirmation.\n";
+            return 0;
+        }
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_INTERNAL_GEAR_ONLY")) {
+            create=window.findChild<QAction*>("mechInternalGearAction");
+            check(create&&create->isEnabled()&&!create->icon().isNull(),"Internal gear command is missing");
+            const auto baseline=state();const auto calls=kernel::body_calculation_count.load();
+            create->trigger();flush();auto* dialog=editor();check(dialog,"Internal gear Properties did not open");
+            check(dialog->pending_value().mech_gear.kind==document::gear_geometry::Kind::Internal&&
+                dialog->pending_value().mech_gear.teeth==60,"Internal command used the external default");
+            for(const auto* key:{"gear_pinion_cutter_teeth","gear_pinion_cutter_shift","gear_rim_thickness"})
+                check(dialog->findChild<QWidget*>(key),"Internal gear parameter is missing");
+            check(!dialog->findChild<QWidget*>("gear_helix_angle"),"Unsupported internal helix is offered");
+            dialog->findChild<QDoubleSpinBox*>("gear_rim_thickness")->setValue(8);
+            dialog->reject();flush();check(state()==baseline&&kernel::body_calculation_count.load()==calls,
+                "Internal gear draft or Cancel changed the document");
+            create->trigger();flush();dialog=editor();check(dialog,"Internal gear could not restart");
+            dialog->findChild<QPushButton*>("gearPairCalculation")->click();flush();
+            auto* pair=window.findChild<QDialog*>("gearPairDialog");check(pair,"Internal pair helper did not open");
+            check(pair->findChild<QSpinBox*>("gearMateTeeth")->value()==30&&
+                pair->findChild<QDoubleSpinBox*>("gearCenterDistance")->value()==30,"Internal nominal center uses a sum of radii");
+            pair->findChild<QDoubleSpinBox*>("gearCenterDistance")->setValue(31);flush();
+            pair->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            const auto expected=document::gear_geometry::fixed_center_pair(dialog->pending_value().mech_gear,30,0,31);
+            check(std::abs(dialog->pending_value().mech_gear.shift-expected.shift)<1e-10,"Internal pair shift is wrong");
+            dialog->findChild<QDoubleSpinBox*>("gear_shift")->setValue(0);
+            auto* references=dialog->findChild<QTableWidget*>("primitiveReferenceTable");
+            check(references&&references->item(0,1),"Internal shared placement entry unavailable");
+            click(references->viewport(),references->visualItemRect(references->item(0,1)).center());
+            QTreeWidgetItem* origin=nullptr;
+            for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==origin_id){origin=*it;break;}
+            check(origin,"Internal gear Body Origin missing");for(auto* parent=origin->parent();parent;parent=parent->parent())parent->setExpanded(true);
+            tree->scrollToItem(origin);flush();click(tree->viewport(),tree->visualItemRect(origin).center());
+            check(document::placement_references_use_whole_origin(dialog->pending_value().placement.references),"Internal whole-Origin placement failed");
+            check(dialog->set_inline_parameter_value("side0_length",7)&&dialog->set_inline_parameter_value("side1_length",3),"Internal signed widths unavailable");
+            const auto gear_id=dialog->container_id();
+            check(kernel::body_calculation_count.load()==calls&&!view->transient_edges().empty(),"Internal draft calculated material or lost preview");
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Internal gear creation failed");
+            const auto save=[&]{window.findChild<QAction*>("saveDocumentAction")->trigger();flush();return document::PartDocument::load(file);};
+            const auto saved=save();check(saved.reference_errors.empty()&&saved.find_container(gear_id)->mech_gear.kind==document::gear_geometry::Kind::Internal,
+                "Internal gear did not persist");
+            const auto reopen=[&]{
+                tree=window.findChild<QTreeWidget*>("documentTree");QTreeWidgetItem* row=nullptr;
+                for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==gear_id&&
+                    (*it)->data(0,Qt::UserRole+3)=="part-container"){row=*it;break;}
+                check(row,"Internal gear Tree row missing");window.show_tree_item_properties(row);flush();
+                check(editor(),"Internal edit did not open");return editor();
+            };
+            dialog=reopen();auto unchanged=kernel::body_calculation_count.load();
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor()&&kernel::body_calculation_count.load()==unchanged,"Unchanged internal OK recalculated");
+            const auto before_cancel=state();dialog=reopen();unchanged=kernel::body_calculation_count.load();
+            dialog->findChild<QDoubleSpinBox*>("gear_rim_thickness")->setValue(9);dialog->reject();flush();
+            check(state()==before_cancel&&kernel::body_calculation_count.load()==unchanged,"Internal edit Cancel changed the document");
+            dialog=reopen();dialog->findChild<QDoubleSpinBox*>("gear_rim_thickness")->setValue(7);
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Internal rim edit failed");
+            window.findChild<QAction*>("undoAction")->trigger();flush();window.findChild<QAction*>("redoAction")->trigger();flush();
+            window.findChild<QAction*>("regeneratePartAction")->trigger();flush();const auto final=save();
+            check(final.reference_errors.empty()&&final.find_container(gear_id)->mech_gear.rim_thickness==7,"Internal edit/Undo/Redo/regeneration lost its parameters");
+            check(!view->mesh().triangles.empty(),"Internal final model is missing");
+            const auto before_failure=state();dialog=reopen();
+            dialog->findChild<QSpinBox*>("gear_pinion_cutter_teeth")->setValue(60);flush();
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(editor()&&state()==before_failure,"First failed internal OK changed the document");
+            const auto failed_calls=kernel::body_calculation_count.load();
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor()&&kernel::body_calculation_count.load()==failed_calls,"Second failed internal OK recalculated or remained open");
+            check(save().reference_errors.contains(gear_id),"Invalid internal cutter was not retained for repair");
+            window.findChild<QAction*>("undoAction")->trigger();flush();
+            check(save().reference_errors.empty(),"Undo did not repair the internal cutter failure");
+            std::cout<<"PASS internal gear GUI creation, pair calculation, whole-Origin placement, preview without OCCT, Cancel, unchanged OK, rim edit, Undo/Redo, regeneration, native persistence and failed confirmation.\n";
+            return 0;
+        }
         const auto baseline=state();auto calls=kernel::body_calculation_count.load();
         create->trigger();flush();check(editor()&&editor()->mech_gear_panel(),"Gear creation dialog missing");
         std::cerr<<"Gear GUI: first dialog\n";

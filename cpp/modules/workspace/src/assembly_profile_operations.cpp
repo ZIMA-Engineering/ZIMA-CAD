@@ -3,6 +3,9 @@
 #include <zima/document/profile_targets.hpp>
 #include <zima/document/feature_up_to.hpp>
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <set>
 
 namespace zima::workspace {
@@ -32,6 +35,15 @@ void commit_assembly_profile(Workspace& live, const kernel::OcctKernel& kernel,
     const std::string& id, document::HistoryContainer value,
     std::vector<std::string> targets, ProfileEditMode mode,
     const std::optional<sketcher::Sketch>& owned_sketch) {
+    const bool profiling=std::getenv("ZIMA_CPP_PROFILE_COMMAND")!=nullptr;
+    auto phase_start=profiling?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
+    const auto phase=[&](const char* name) {
+        if(!profiling)return;
+        const auto now=std::chrono::steady_clock::now();
+        std::fprintf(stderr,"Assembly profile commit %s: %.3f ms\n",name,
+            std::chrono::duration<double,std::milli>(now-phase_start).count());
+        phase_start=now;
+    };
     auto* state = live.open_assembly(id);
     if (!state) throw ProfileOperationError("unsupported_document", "Cut operations require an open Assembly.");
     if (value.feature_kind!=document::FeatureKind::Extrusion && value.feature_kind!=document::FeatureKind::Revolution && value.feature_kind!=document::FeatureKind::Feature)
@@ -146,12 +158,32 @@ void commit_assembly_profile(Workspace& live, const kernel::OcctKernel& kernel,
 
     // Resolve dependencies into a private document. A rejected cutter must not
     // publish an intermediate refresh or alter the source Part or its history.
-    auto next = live.prepare_assembly_calculation(id);
+    const auto datum=[](const auto& definition) {
+        return definition.feature_kind==document::FeatureKind::Feature &&
+            (definition.feature.type==document::FeatureType::Point ||
+             definition.feature.type==document::FeatureType::Axis ||
+             definition.feature.type==document::FeatureType::Plane);
+    };
+    const bool reference_only=datum(value)&&std::ranges::all_of(before.cuts,
+        [&](const auto& cut){return datum(cut.definition);});
+    phase("definition preparation");
+    auto next = [&] {
+        if(!reference_only)return live.prepare_assembly_calculation(id);
+        // A reference-only edit consumes current calculated source geometry.
+        // Re-solving every nested Assembly (including its material operations)
+        // belongs to explicit Regenerate, not to creating a datum here. Keep
+        // the refresh private so a rejected definition changes no live state.
+        auto sources=live;
+        sources.refresh_source_geometry();
+        auto result=sources.open_assembly(id)->session.document();
+        if(!result.constructions.empty()||!result.sketch_containers.empty())
+            result.resolve_constructions();
+        return result;
+    }();
+    phase("source preparation");
     next.sketches = std::move(sketches);
     if(feature) {
-        auto geometry=next.build_drawing_scene().original_references;
-        append_reference_geometry(geometry,next.origin_viewer_mesh().original_references);
-        append_reference_geometry(geometry,next.construction_viewer_mesh().original_references);
+        std::optional<kernel::ViewerReferenceGeometry> geometry;
         for(std::size_t index=0;index<(value.feature.symmetric?1u:2u);++index) {
             auto& side=value.feature.sides[index];const auto effective=value.feature.effective_side(index);
             const bool up_to=(effective.operation==document::FeatureSideOperation::Extrusion&&effective.extrusion_extent==document::EndCondition::UpTo) ||
@@ -161,9 +193,14 @@ void commit_assembly_profile(Workspace& live, const kernel::OcctKernel& kernel,
             if(side.targets.empty())throw ProfileOperationError("missing_reference","Select at least one Feature end reference.");
             if(value.feature.type==document::FeatureType::Axis&&side.targets.size()!=1)
                 throw ProfileOperationError("missing_reference","Select exactly one extrusion end reference.");
+            if(!geometry) {
+                geometry=next.build_drawing_scene().original_references;
+                append_reference_geometry(*geometry,next.origin_viewer_mesh().original_references);
+                append_reference_geometry(*geometry,next.construction_viewer_mesh().original_references);
+            }
             for(std::size_t row=0;row<side.targets.size();++row) {
                 auto& target=side.targets[row];
-                const auto resolved=document::resolve_profile_target(target,geometry);
+                const auto resolved=document::resolve_profile_target(target,*geometry);
                 if(!resolved) {
                     if(document::feature_uses_extended_up_to(value.feature))
                         throw kernel::OrderedUpToError(kernel::OrderedUpToFailure::InvalidInput,row,row);
@@ -199,7 +236,10 @@ void commit_assembly_profile(Workspace& live, const kernel::OcctKernel& kernel,
     next.synchronize_history();
     validate_assembly_history_order(next);
     next.validate_sketch_containers();
+    phase("history validation");
     calculate_resolved_assembly_cuts(kernel, next,false,&live);
+    phase("calculation");
     state->session.commit(std::move(next));
+    phase("transaction");
 }
 } // namespace zima::workspace

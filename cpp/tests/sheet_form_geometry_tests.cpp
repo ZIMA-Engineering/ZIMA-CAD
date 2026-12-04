@@ -1468,15 +1468,16 @@ int main(int argc,char** argv){try {
     check(result.back().volume!=baseline.back().volume,"FORM left the spatial sheet unchanged");
     const bool single_copy_scenario=argc==3&&
         std::string_view(argv[1])=="--copy-scenario";
+    const bool copy_exclusions=argc==2&&std::string_view(argv[1])=="--copy-exclusions";
     if((argc==2&&(std::string_view(argv[1])=="--copy-matrix"||
             std::string_view(argv[1])=="--copy-after-unbend"))||
-            single_copy_scenario) {
-        const bool after_unbend=!single_copy_scenario&&
+            single_copy_scenario||copy_exclusions) {
+        const bool after_unbend_only=!single_copy_scenario&&
             std::string_view(argv[1])=="--copy-after-unbend";
         const int first_scenario=single_copy_scenario?std::stoi(argv[2]):
-            (after_unbend?6:0);
+            (after_unbend_only?6:copy_exclusions?2:0);
         const int last_scenario=single_copy_scenario?first_scenario+1:
-            (after_unbend?7:6);
+            (after_unbend_only||copy_exclusions?7:6);
         check(first_scenario>=0&&last_scenario<=7,
             "FORM copy scenario is outside the verification matrix");
         auto large=part;for(auto& p:large.sketches.front().points){p.x*=3;p.y*=3;}
@@ -1484,6 +1485,8 @@ int main(int argc,char** argv){try {
         auto source_form=form;auto source_request=request;source_request.position.y=-80;
         source_form.primitive=source_request;source_form.sheet_material->origin=source_request.position;
         for(int scenario=first_scenario;scenario<last_scenario;++scenario) {
+            if(copy_exclusions&&scenario==5)continue;
+            const bool after_unbend=after_unbend_only||(copy_exclusions&&scenario==6);
             auto chain=stock_ops;chain.push_back(source_form);
             const auto single=kernel.evaluate_history(chain);valid(single.back());
             const auto single_volume=single.back().volume-stock_result.back().volume;
@@ -1499,6 +1502,10 @@ int main(int argc,char** argv){try {
             if(scenario==2) {p.circular=true;p.count=2;p.angle_degrees=180;p.full_circle=false;}
             else if(scenario>=3) {p.circular=false;p.linear[0].local_axis=1;p.linear[0].direction={0,1,0};p.linear[0].count=2;p.linear[0].spacing=160;
                 if(scenario==4){p.linear[1].local_axis=0;p.linear[1].direction={1,0,0};p.linear[1].count=2;p.linear[1].spacing=150;}}
+            if(copy_exclusions) {
+                if(scenario==2){p.count=3;p.full_circle=true;p.excluded_copies={"copy-1"};}
+                else p.excluded_copies={scenario==4?"copy-x1-y1-z0":"copy-x0-y1-z0"};
+            }
             copied.feature_copy=copy;chain.push_back(copied);
             if(scenario==5) {auto nested=copied;nested.owner_id="nested-form-mirror";nested.feature_copy->source_feature_id=copied.owner_id;
                 nested.feature_copy->combination=kernel::BodyCombination::Mirror;nested.feature_copy->mirror_plane={{75,0,0},{1,0,0}};chain.push_back(nested);}
@@ -1516,7 +1523,8 @@ int main(int argc,char** argv){try {
                 spatial.back().volume,1e-5);
             const auto state=kernel::sheet_material::regions_before(chain,chain.size());
             const auto count=std::ranges::count_if(state.regions,[](const auto& r){return r.kind==kernel::SheetMaterialDefinition::Kind::Form;});
-            check(count==(scenario==4?4:scenario==5?3:2),"FORM copies lost material instances");
+            const int expected_count=copy_exclusions?(scenario==2?2:scenario==4?3:1):(scenario==4?4:scenario==5?3:2);
+            check(count==expected_count,"FORM copies lost material instances or retained an excluded copy");
             // Boolean trimming changes the rational integration domains. Bound
             // the independent additive-volume comparison by the actual BRep
             // surface area and shape tolerance, not an arbitrary absolute mass.

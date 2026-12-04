@@ -18,7 +18,7 @@ void detach_all(document::PartDocument& doc) {
     }));
 }
 void assembly_history(const fs::path& dir) {
-    kernel::OcctKernel kernel;test_support::ContextReferenceFixture f(kernel,dir);
+    kernel::OcctKernel kernel;test_support::ContextReferenceFixture f(kernel,dir,true);
     detach_all(f.target);f.inner.dependencies.clear();f.inner.cuts.clear();f.inner.sketches.clear();
     workspace::Workspace live;f.load(live);auto cwd=dir;command_host::Host host(live,kernel,cwd);
     auto renamed=live.open_assembly(f.inner.document_id)->session.document();renamed.name="First rename";
@@ -69,7 +69,7 @@ void closed_context_regeneration(const fs::path& dir) {
     require(assembly::AssemblyDocument::load(dir/"context-inner.asmz").dependencies.empty(),"Reconciled native owner did not persist");
 }
 void reverse_after_detach(const fs::path& dir) {
-    kernel::OcctKernel kernel;test_support::ContextReferenceFixture f(kernel,dir);workspace::Workspace live;f.load(live);
+    kernel::OcctKernel kernel;test_support::ContextReferenceFixture f(kernel,dir,false,true);workspace::Workspace live;f.load(live);
     require(live.remove(f.top.document_id)&&live.remove(f.inner.document_id),"Cannot close reverse-reference context");
     auto detached=live.open_part(f.target.document_id)->session.document();detach_all(detached);
     workspace::commit_part_document(live,f.target.document_id,std::move(detached),{});

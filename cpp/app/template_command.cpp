@@ -155,9 +155,10 @@ const zima::sketcher::Sketch* AssemblyWorkspaceWindow::template_sketch() const {
     const auto* part=workspace_.open_part(workspace_.active_document_id());
     if(!part||part->session.document().sketches.empty())return nullptr;
     if(part->native_drawing_template) {
-        const auto& sketches=part->session.document().sketches;
-        const auto found=std::ranges::find(sketches,active_sketch_id_,&zima::sketcher::Sketch::id);
-        return found!=sketches.end()&&found->drawing_template?&*found:nullptr;
+        // Native libraries use the ordinary owned Sketch editor. Its pending
+        // regions must be visible and editable before the parent commits them.
+        const auto* sketch=active_sketch();
+        return sketch&&sketch->drawing_template?sketch:nullptr;
     }
     const auto& sketch=part->session.document().sketches.front();return sketch.drawing_template?&sketch:nullptr;
 }
@@ -216,13 +217,31 @@ void AssemblyWorkspaceWindow::show_template_region_properties(const std::string&
     const auto owner=workspace_.active_document_id();
     auto* dialog=new RepeatRegionDialog(*initial,[this,owner,id,sketch_id=sketch->id](auto region){
         auto* part=workspace_.open_part(owner);if(!part)throw std::runtime_error(QObject::tr("Šablona již není otevřená.").toStdString());
-        static_cast<void>(workspace::commit_template_region(workspace_,owner,id,std::move(region),sketch_id));
+        if(!sweep_profile_sketch_draft_||sweep_profile_sketch_draft_->id!=sketch_id) {
+            static_cast<void>(workspace::commit_template_region(workspace_,owner,id,std::move(region),sketch_id));
+            return;
+        }
+        zima::drawing::validate_repeat_region(region);
+        static_cast<void>(mutate_active_sketch([&](auto& target){
+            auto& regions=target.drawing_template->repeat_regions;
+            const auto found=std::ranges::find(regions,id,&zima::sketcher::SketchRepeatRegion::id);
+            if(found==regions.end())regions.push_back(std::move(region));
+            else *found=std::move(region);
+        }));
     },this);properties_dialog_=dialog;
     connect(dialog,&QDialog::finished,this,[this,dialog]{if(properties_dialog_==dialog)properties_dialog_=nullptr;preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();});dialog->show();
 }
 void AssemblyWorkspaceWindow::remove_template_region(const std::string& id) {
-    auto* part=workspace_.open_part(workspace_.active_document_id());if(!part||!template_sketch()||properties_dialog_)return;
-    static_cast<void>(workspace::remove_template_region(workspace_,workspace_.active_document_id(),id));selected_template_region_.clear();viewer_->clear_selection();preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+    const auto owner=workspace_.active_document_id();const auto* sketch=template_sketch();
+    if(!workspace_.open_part(owner)||!sketch||properties_dialog_)return;
+    if(!sweep_profile_sketch_draft_||sweep_profile_sketch_draft_->id!=sketch->id)
+        static_cast<void>(workspace::remove_template_region(workspace_,owner,id));
+    else static_cast<void>(mutate_active_sketch([&](auto& target){
+        std::erase_if(target.drawing_template->repeat_regions,
+            [&](const auto& region){return region.id==id;});
+    }));
+    selected_template_region_.clear();viewer_->clear_selection();
+    preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
 }
 void AssemblyWorkspaceWindow::select_template_region(const std::string& id) {
     clear_selected_sketch_geometry();selected_template_region_=id;const QSignalBlocker blocked(tree_);tree_->clearSelection();

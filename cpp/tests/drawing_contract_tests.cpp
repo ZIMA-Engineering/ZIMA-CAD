@@ -455,7 +455,7 @@ Data={"points":{"a":{"x":-10,"y":-5},"b":{"x":-20,"y":-5}},"geometry":{"line":{"
                 "Front Drawing projection does not follow viewer convention");
         zima::kernel::ViewerMesh occluded;
         occluded.edges.push_back({{{0, 0, 0}, {10, 0, 0}}, {"box", "edge:hidden", ""}});
-        occluded.vertices = {{-1, -1, -1}, {11, -1, -1}, {5, -1, 1}};
+        occluded.vertices = {{-1, 1, -1}, {11, 1, -1}, {5, 1, 1}};
         occluded.triangles = {0, 1, 2};
         const auto hidden = zima::drawing::project_edges(
             occluded, zima::drawing::ViewOrientation::Front);
@@ -467,7 +467,7 @@ Data={"points":{"a":{"x":-10,"y":-5},"b":{"x":-20,"y":-5}},"geometry":{"line":{"
         // Force multiple spatial-index levels, including disjoint and coplanar
         // triangles. Broad-phase pruning must preserve exact clipping lengths.
         for(unsigned i=0;i<64;++i){const auto offset=static_cast<unsigned>(occluded.vertices.size());const double x=100+i*20;
-            occluded.vertices.insert(occluded.vertices.end(),{{x,-1,-1},{x+10,-1,-1},{x+5,-1,1}});
+            occluded.vertices.insert(occluded.vertices.end(),{{x,1,-1},{x+10,1,-1},{x+5,1,1}});
             occluded.triangles.insert(occluded.triangles.end(),{offset,offset+1,offset+2});}
         for(int pass=0;pass<2;++pass) {
             double hidden_sum=0,visible_sum=0;

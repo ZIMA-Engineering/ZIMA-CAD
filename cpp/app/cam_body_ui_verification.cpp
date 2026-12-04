@@ -237,7 +237,12 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         check(calculated->contacts.size()==1&&std::abs(calculated->contacts[0].remaining_mm2-200)<1e-6,"GUI clamping contact report differs from exact geometry");
         check(session.revision()==calculation_revision+1,"CAM calculation did not publish exactly one transaction");
         const auto inspection_revision=session.revision();const auto nc_count=kernel::body_calculation_count.load();
-        const auto exported=std::filesystem::absolute(directory/"verified-program.nc.txt");
+        // A rerun must exercise export without waiting on an overwrite prompt
+        // for an artifact left by a previous verification process.
+        QTemporaryDir output_directory;
+        check(output_directory.isValid(),"Missing CAM output verification directory");
+        const auto output_path=std::filesystem::u8path(output_directory.path().toStdString());
+        const auto exported=output_path/"verified-program.nc.txt";
         choose_file(nc->findChild<QPushButton*>("camNcExport"),exported);QFile nc_file(QString::fromStdString(document::path_to_utf8(exported)));
         check(nc_file.open(QIODevice::ReadOnly)&&nc_file.readAll().toStdString()==nc->program_text(),"Generic NC export differs from the calculated program");nc_file.close();
         nc->findChild<QPushButton*>("camNcNext")->click();nc->findChild<QSlider*>("camNcFraction")->setValue(700);nc->findChild<QCheckBox*>("camNcRemaining")->setChecked(true);flush();
@@ -338,8 +343,10 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         // Use the actual GUI document factory and normal ownership/commands.
         // A .toolz file changes library selection, not the Part editing model.
         for(const auto* unit:{"mm","in"}) {
-            window.working_directory_=directory;window.application_settings_.units["Length"]=unit;
-            const auto error=window.create_document("tool",QString("tool-template-")+unit);check(error.isEmpty(),"GUI tool template creation failed");flush();
+            window.working_directory_=output_path;window.application_settings_.units["Length"]=unit;
+            const auto error=window.create_document("tool",QString("tool-template-")+unit);
+            if(!error.isEmpty())std::cerr<<"Tool template creation: "<<error.toStdString()<<'\n';
+            check(error.isEmpty(),"GUI tool template creation failed");flush();
             const auto tool_id=window.workspace_.active_document_id();
             auto& tool_session=window.workspace_.open_part(tool_id)->session;
             const auto& tool=tool_session.document();
@@ -363,10 +370,10 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 if(!window.console_operation_error_.isEmpty())throw std::runtime_error(window.console_operation_error_.toStdString());
             }
             flush();
-            check(std::filesystem::exists(directory/(std::string("tool-template-")+unit+".toolz")),"GUI tool save failed");
-            const auto reopened=document::PartDocument::load(directory/(std::string("tool-template-")+unit+".toolz"));
+            check(std::filesystem::exists(output_path/(std::string("tool-template-")+unit+".toolz")),"GUI tool save failed");
+            const auto reopened=document::PartDocument::load(output_path/(std::string("tool-template-")+unit+".toolz"));
             check(reopened.sketches.size()==1&&reopened.body_history.active_body_id()==shank,"Tool save/reopen lost Sketch or active Body");
-            check(!std::filesystem::exists(directory/(std::string("tool-template-")+unit+".prtz")),"Tool save silently changed the extension");
+            check(!std::filesystem::exists(output_path/(std::string("tool-template-")+unit+".prtz")),"Tool save silently changed the extension");
         }
         {
             const auto tool_path=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/lib/CAM/Tools/Milling/End_mill_10.toolz";

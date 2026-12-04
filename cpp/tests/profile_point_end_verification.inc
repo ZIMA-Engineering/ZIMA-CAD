@@ -53,5 +53,45 @@ void point_end_targets(const kernel::OcctKernel& kernel,fs::path directory) {
         f.run("save");auto reopened=document::PartDocument::load(f.directory/(f.doc().name+".prtz"));kernel::OcctKernel cold;
         const auto bodies=workspace::calculate_part_with_resolved_references(cold,reopened);require(bodies.back().calculation_errors.empty(),"Unified Feature point target failed reopen");near(exact_volume(cold,bodies.back()),4*std::numbers::pi*8*(symmetric?2:1));
     }
-    std::cout<<"Point end targets: "<<count<<" result/direction/extent combinations, repeated source motion, Undo/Redo and cold reopen passed\n";
+    for(int point_type:{0,1,2})for(bool reverse:{false,true}) {
+        Fixture f(kernel,directory);f.run("new",{{"type","part"},{"name",std::string(point_type==2?"feature-point":point_type==1?"datum-point":"segment-end")+(reverse?"-reverse":"-forward")}});
+        std::string source,point,object;
+        const double sign=reverse?-1.:1.;
+        if(point_type==2) {
+            document::FeatureParameters parameters;parameters.type=document::FeatureType::Point;
+            source=f.create_feature(f.sketch(),parameters,{{"placement",{{"x",13},{"y",4},{"z",sign*7}}}}).at("container").get<std::string>();
+            object=source;point="point";
+        } else if(point_type==1) {
+            const auto created=f.run("construction.create",{{"kind","point"},{"name","Stop"},{"values",{{"x",13},{"y",4},{"z",sign*7}}}});
+            object=created.at("construction").get<std::string>();source=created.at("origin").get<std::string>();point="point";
+        } else {
+            source=f.run("sketch.create",{{"name","Stop segment"},{"plane","XZ"}}).at("sketch").get<std::string>();
+            const auto line=f.line(source,13,-sign*7,16,-sign*4);
+            const auto& sketch=*std::ranges::find(f.doc().sketches,source,&sketcher::Sketch::id);
+            point="point:"+std::ranges::find_if(sketch.segments,[&](const auto& segment){return segment.id==line;})->first_point_id;
+        }
+        const auto profile=f.sketch();f.run("sketch.circle.create",{{"sketch",profile},{"center",{0,0}},{"radius_mm",2}});
+        document::FeatureParameters parameters;parameters.sides[0].extrusion_extent=document::EndCondition::UpTo;
+        document::ExtrusionParameters::EndTarget target;target.kind=document::EndTargetKind::Point;target.reference={source,point,{}};parameters.sides[0].targets={target};
+        Json placement=Json::object();if(reverse)placement["placement"]={{"rotation_x",180}};
+        const auto id=f.create_feature(profile,parameters,placement).at("container").get<std::string>();
+        const auto verify=[&](double length) {
+            const auto& body=f.part().session.calculated_boundaries().back();
+            require(body.calculation_errors.empty(),"Endpoint/datum Up To calculation failed");near(exact_volume(kernel,body),4*std::numbers::pi*length);
+            double low=body.mesh.vertices.front().z,high=low;for(const auto& p:body.mesh.vertices){low=std::min(low,p.z);high=std::max(high,p.z);}
+            near(low,reverse?-length:0);near(high,reverse?0:length);
+            require(f.doc().find_container(id)->feature.sides[0].targets.front().reference==target.reference,"Endpoint/datum Up To lost its exact source identity");
+        };
+        verify(7);
+        for(double length:{9.,6.,8.}) {
+            if(point_type==2)f.set_feature(object,[](auto&){},{{"placement",{{"x",13},{"y",4},{"z",sign*length}}}});
+            else if(point_type==1)f.run("construction.set",{{"construction",object},{"values",{{"z",sign*length}}}});
+            else f.run("sketch.point.move",{{"sketch",source},{"point",point.substr(6)},{"position",{13,-sign*length}}});
+            f.run("regenerate");verify(length);f.run("undo");f.run("redo");verify(length);
+        }
+        f.run("save");auto reopened=document::PartDocument::load(f.directory/(f.doc().name+".prtz"));kernel::OcctKernel cold;
+        const auto bodies=workspace::calculate_part_with_resolved_references(cold,reopened);
+        require(bodies.back().calculation_errors.empty(),"Endpoint/datum Up To failed cold reopen");near(exact_volume(cold,bodies.back()),32*std::numbers::pi);
+    }
+    std::cout<<"Point end targets: "<<count<<" result/direction/extent combinations and six segment-end/Point-container cases, repeated source motion, Undo/Redo and cold reopen passed\n";
 }

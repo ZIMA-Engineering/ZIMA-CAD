@@ -1,0 +1,10 @@
+{
+    "action": "featureShortcut4Action",
+    "enabled": true,
+    "height": 23,
+    "image": "featureShortcut4Action.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Tažení",
+    "width": 146
+}

@@ -1,12 +1,14 @@
 #include "profile_solid_fixture.hpp"
 #include <zima/workspace/native_documents.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/document/document_copy_json.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <filesystem>
 #include <fstream>
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <future>
 #include <iomanip>
 #include <iostream>
@@ -20,6 +22,7 @@ template<class F>void fails(F&& f,const char* message){bool failed=false;try{f()
 std::string bytes(const std::filesystem::path& path){std::ifstream in(zima::document::native_file_io_path(path),std::ios::binary);return {std::istreambuf_iterator<char>(in),{}};}
 }
 #include "start_drawing_contract.inc"
+#include "native_assembly_handoff_contract.inc"
 int main(){
     using namespace zima;using namespace zima::workspace;namespace fs=std::filesystem;
     try {
@@ -397,6 +400,57 @@ int main(){
         const auto stored_group_id=insert_native_document(workspace,read_native_document(directory/"stored.asmz"));
         const auto& restored_component=workspace.open_assembly(stored_group_id)->session.document().components.front();
         require(restored_component.source_document_id==model_id && restored_component.occurrence_id==component.occurrence_id,"Assembly open changed occurrence identity");
+        {
+            // A cold Assembly read hands its already hydrated closed Parts to
+            // the Workspace. First refresh and opening a source share exactly
+            // that packet instead of reading/building it for a second time.
+            Workspace cold;
+            const auto cold_id=insert_native_document(cold,read_native_document(directory/"stored.asmz"));
+            const auto packet=cold.open_assembly(cold_id)->session.document().components.front().calculated_source;
+            const auto calculation_count=kernel::body_calculation_count.load();
+            cold.refresh_source_geometry();
+            require(cold.open_assembly(cold_id)->session.document().components.front().calculated_source.shares_with(packet),
+                "First Assembly refresh replaced an already hydrated Part packet");
+            require(cold.open_cached_part_source(model_path,model_id),
+                "Cold Assembly read did not retain its authored native source");
+            require(cold.open_part(model_id)->source_geometry&&cold.open_part(model_id)->source_geometry->shares_with(packet)&&
+                    kernel::body_calculation_count.load()==calculation_count,
+                "Promoting a hydrated source changed geometry or calculated material");
+            require(cold.open_part(model_id)->session.document().serialized(cold.open_part(model_id)->session.calculated_boundaries())==
+                    model.serialized(boundaries),"Hydrated source handoff changed native content");
+
+            // An open unsaved Part wins over disk data retained by a background
+            // read, even when it opens between preparation and insertion.
+            auto delayed=read_native_document(directory/"stored.asmz");
+            Workspace authoritative;
+            auto unsaved=model;unsaved.name="Current unsaved source";
+            authoritative.add_part(unsaved,boundaries,model_path);
+            const auto current_id=insert_native_document(authoritative,std::move(delayed));
+            authoritative.refresh_source_geometry();
+            require(authoritative.open_assembly(current_id)->session.document().components.front().source_name==unsaved.name&&
+                    authoritative.open_part(model_id)->session.document().name==unsaved.name,
+                "Loaded source cache overrode an open authoritative Part");
+
+            const auto race_part=directory/"source-cache-race.prtz";
+            model.save(race_part,boundaries);
+            auto race_group=stored_group;race_group.document_id=assembly::AssemblyDocument::create_default().document_id;
+            race_group.components.front().source_path=race_part;
+            const auto race_assembly=directory/"source-cache-race.asmz";race_group.save(race_assembly);
+            auto pending=read_native_document(race_assembly);
+            auto newer=model;newer.name="Newer saved source";
+            newer.save(race_part,boundaries);
+            fs::last_write_time(race_part,fs::last_write_time(race_part)+std::chrono::seconds(2));
+            Workspace raced;
+            const auto race_id=insert_native_document(raced,std::move(pending));
+            require(!raced.open_cached_part_source(race_part,model_id),
+                "Changed source file was adopted from a stale background read");
+            raced.refresh_source_geometry();
+            require(raced.open_assembly(race_id)->session.document().components.front().source_name==newer.name,
+                "First display ignored the source changed during background loading");
+            std::cout<<"Native Assembly hydration handoff, first refresh, source promotion and changed-source guards passed\n";
+        }
+        verify_many_source_handoff(directory,model,boundaries);
+        verify_nested_hydration_handoff(directory,model,boundaries);
         auto stored_drawing=drawing::DrawingDocument::create_default();stored_drawing.source_document_id=model_id;stored_drawing.source_path=model_path;
         stored_drawing.save(directory/"stored.drwz");
         const auto stored_drawing_id=insert_native_document(workspace,read_native_document(directory/"stored.drwz"));

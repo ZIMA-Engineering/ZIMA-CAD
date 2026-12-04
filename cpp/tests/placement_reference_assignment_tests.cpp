@@ -193,6 +193,17 @@ void removal_widget() {
     callbacks.clear();click(section.reference_table(),2);
     require(callbacks==std::vector<std::size_t>{99,88,2}&&section.references().size()==2&&section.references()[1]==second,
         "GUI did not remove trailing position while retaining the earlier hole");
+    callbacks.clear();click(section.reference_table(),1);
+    require(callbacks==std::vector<std::size_t>{99,88,0}&&section.combined_references(3).empty()&&section.reference_table()->rowCount()==1,
+        "Deleting the final nonzero row did not restart input in the first visible field");
+    // A user may leave only an independent TOP reference before clearing it.
+    section.initialize_from_references({top},{});section.refresh_reference_table();section.refresh_orientation_table();
+    callbacks.clear();click(section.orientation_table(),1);
+    require(callbacks==std::vector<std::size_t>{99,88,0}&&section.combined_references(3).empty(),
+        "Deleting the last orientation reference did not restart position input");
+    require(section.set_reference(0,first,"First replacement",nullptr,false),"Cannot enter a new reference after clearing all");
+    require(section.references().size()==1&&section.references()[0].owner_id==first.owner_id,
+        "Fresh reference was assigned to an invisible former row");
 }
 void final_removal_preserves_frame() {
     QWidget owner;auto* layout=new QVBoxLayout(&owner);ui::ContainerPlacementSection section(&owner,layout,true,true);

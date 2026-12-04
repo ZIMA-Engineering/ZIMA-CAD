@@ -227,7 +227,7 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
             // faces of separate Parts have opposite winding; combining them
             // would promote their internal tessellation edges to silhouettes.
             // Keep ordinary feature owners together inside that occurrence.
-            const Owner scope{thread?ref->owner_id:std::string{},ref?ref->instance_path:std::string{}};
+            const Owner scope{thread?ref->owner_id:std::string{},ref?ref->instance_path.get():std::string{}};
             auto& edge=boundaries[{ka,kb,scope}];edge.a=pa;edge.b=pb;++edge.count;edge.thread=thread;
             if(edge.count==1)edge.face=ref;
             else edge.same_face&=ref&&edge.face&&face_key(*ref)==face_key(*edge.face);

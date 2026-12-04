@@ -477,9 +477,11 @@ void verify_reference_themes(QApplication& application,const QString& relative_r
 
 #include "portable_factory_file_manager_ui_contract.hpp"
 #include "work_examples_file_manager_ui.hpp"
+#include "directory_prototypes_ui_contract.hpp"
 int main(int argc,char** argv){
     QApplication application(argc,argv);std::cout.setf(std::ios::unitbuf);
     try{
+        if(argc==2&&std::string(argv[1])=="--directory-prototypes") {verify_directory_prototypes(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--work-examples") {verify_work_examples(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-controls") {verify_checkbox_gestures(application);verify_file_controls(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--drawing-thumbnails") {verify_drawing_part_thumbnails(application);return 0;}

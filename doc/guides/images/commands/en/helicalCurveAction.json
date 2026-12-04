@@ -1,0 +1,10 @@
+{
+    "action": "helicalCurveAction",
+    "enabled": true,
+    "height": 23,
+    "image": "helicalCurveAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Helical curve",
+    "width": 146
+}

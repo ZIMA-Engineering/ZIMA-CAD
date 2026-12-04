@@ -365,6 +365,74 @@ void verify_curved_hover(QApplication& application) {
     }
     std::cout<<"Curved-face hover: four quarter turns and both viewing sides passed without persisted wire edges\n";
 }
+void verify_replaced_edge_metadata(QApplication& application) {
+    kernel::ViewerMesh mesh;
+    mesh.vertices={{-2,-2,-.1},{2,2,.1}};
+    for(int i=0;i<3;++i) {
+        kernel::ViewerEdge edge{{{-1.,i-.75,0},{1.,i-.75,0}},
+            {"owner","thread:wire:"+std::to_string(i),"occurrence"}};
+        edge.color="#FF3020";edge.display_owner_id="owner";
+        mesh.edges.push_back(std::move(edge));
+    }
+    for(const auto key:{"render:marker:test","hole:cosmetic-thread:test","","","ordinary"}) {
+        const auto row=mesh.edges.size();
+        kernel::ViewerEdge edge{{{-.8,1.4-(row-3)*.1,0},{.8,1.4-(row-3)*.1,0}},
+            {*key?"owner":"",key,"occurrence"}};
+        if(row!=5)edge.color="#FF3020";
+        mesh.edges.push_back(std::move(edge));
+    }
+    viewer::MeshView view;view.resize(420,420);view.set_mesh(mesh);view.show();view.fit_all();
+    QCursor::setPos(view.mapToGlobal(QPoint(-20,-20)));
+    const auto camera=view.camera_state();
+    const auto render=[&] {
+        application.processEvents();auto frame=view.grabFramebuffer();
+        check(!frame.isNull(),"Replaced edge metadata has no framebuffer");return frame;
+    };
+    unsigned comparisons=0;
+    for(const bool dark:{false,true,false}) {
+        auto palette=view.palette();
+        palette.setColor(QPalette::Window,dark?QColor(30,34,40):QColor(240,240,240));
+        palette.setColor(QPalette::WindowText,dark?QColor(Qt::white):QColor(Qt::black));
+        view.setPalette(palette);
+        for(const auto mode:{viewer::DisplayMode::Wire,viewer::DisplayMode::HiddenEdges,
+                viewer::DisplayMode::NoHiddenEdges,viewer::DisplayMode::ShadedWithEdges,
+                viewer::DisplayMode::Shaded})for(const bool selected:{false,true}) {
+            view.set_display_mode(mode);view.set_mesh(mesh,false);view.set_camera_state(camera);
+            static_cast<void>(render());
+            check(view.property("gpuDisplayHelperLineCount").toUInt()==6,
+                "Helper index omitted a marker/thread or included an ordinary edge");
+            const auto uploads=view.property("gpuMeshUploadCount").toULongLong();
+            auto changed=mesh;
+            for(auto& edge:changed.edges)edge.color="#30FF20";
+            changed.edges[6].color.clear(); // Remove one helper and activate the other without a GPU upload.
+            // Same uploaded geometry, but every draw slot now has a different
+            // position in the owning packet. The overlay has no GL line range.
+            kernel::ViewerEdge overlay{{{-1.,-1.4,0},{1.,-1.4,0}},
+                {"overlay","section:sketch",{}}};overlay.overlay=true;
+            changed.edges.insert(changed.edges.begin(),overlay);
+            changed.edges.insert(changed.edges.begin()+2,overlay);
+            kernel::ViewerEdge text{{{-.3,-.4,.1},{.3,-.4,.1},{.3,.4,.1},{-.3,.4,.1}},
+                {"label","text:filled",{}}};
+            text.filled_text=text.overlay=true;text.color="#FF20D0";
+            changed.edges.push_back(std::move(text));
+            view.set_mesh(changed,false);
+            if(selected)view.confirm_occurrence("occurrence");
+            const auto reused=render();
+            check(view.property("gpuDisplayHelperLineCount").toUInt()==6,
+                "Equal-geometry replacement retained an obsolete helper index");
+            check(view.property("gpuMeshUploadCount").toULongLong()==uploads,
+                "Metadata/overlay replacement reuploaded unchanged line geometry");
+            view.set_mesh({},false);static_cast<void>(render());
+            view.set_mesh(changed,false);view.set_camera_state(camera);
+            if(selected)view.confirm_occurrence("occurrence");
+            const auto fresh=render();
+            check(reused==fresh,"Reused edge slots differ from fresh metadata/selection rendering");
+            ++comparisons;
+        }
+    }
+    std::cout<<"Edge metadata replacement: "<<comparisons
+        <<" fresh-frame comparisons, five modes, Light/Dark/Light, selection and shifted overlay slots passed\n";
+}
 int main(int argc,char** argv){QApplication application(argc,argv);try {
     viewer::MeshView view;view.resize(800,600);
     kernel::ViewerMesh mesh;std::string owner="cut";
@@ -483,6 +551,6 @@ int main(int argc,char** argv){QApplication application(argc,argv);try {
     std::cout<<"source="<<owner<<" edges="<<mesh.edges.size()<<" source_vertices="<<view.property("gpuSourceWireVertexCount").toInt()
         <<" initial_source_uploads="<<source_uploads<<" camera_frames=40 extra_source_uploads=0 extra_base_uploads=0 extra_color_builds=0 idle_median_ms="<<idle_times[idle_times.size()/2]<<" selected_median_ms="<<times[times.size()/2]<<" p90_ms="<<times[36]<<'\n';
     if(argc>2)render().save(QString::fromUtf8(argv[2]));
-    if(argc==1){verify_assembly_provider(application);verify_curved_hover(application);verify_occluded_occurrence(application);verify_occluded_selection(application);verify_import_batches(application);verify_sheet_state_correspondence(application);}
+    if(argc==1){verify_assembly_provider(application);verify_curved_hover(application);verify_occluded_occurrence(application);verify_occluded_selection(application);verify_import_batches(application);verify_sheet_state_correspondence(application);verify_replaced_edge_metadata(application);}
     return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

@@ -1,0 +1,10 @@
+{
+    "action": "mechInternalGearAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechInternalGearAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Internal cylindrical gear",
+    "width": 168
+}

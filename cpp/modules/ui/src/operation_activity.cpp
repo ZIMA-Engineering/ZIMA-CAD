@@ -1,7 +1,9 @@
 #include <zima/ui/operation_activity.hpp>
+#include <zima/ui/operation_elapsed.hpp>
 
 #include <QApplication>
 #include <QEvent>
+#include <QElapsedTimer>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
@@ -91,6 +93,7 @@ public:
         }
     }
     int angle{};
+    QElapsedTimer elapsed;
     QWidget* spinner{};
     QLabel* label{};
 protected:
@@ -110,6 +113,10 @@ protected:
         return QWidget::eventFilter(object, event);
     }
 };
+}
+
+QString operation_elapsed_text(const QString& message, qint64 milliseconds) {
+    return QObject::tr("%1 — %2 s").arg(message,QString::number(std::max<qint64>(0,milliseconds)/1000));
 }
 
 OperationActivity::OperationActivity(QWidget* window, QWidget* view)
@@ -134,6 +141,8 @@ OperationActivity::OperationActivity(QWidget* window, QWidget* view)
         };
         animate(overlay_);
         for (const auto& frame : frames_) if (frame.indicator) animate(frame.indicator);
+        if(overlay_->property("elapsedSeconds").toLongLong()!=operation_elapsed_milliseconds(*this)/1000)
+            refresh();
     });
     if (window_) window_->installEventFilter(this);
     if (view_) view_->installEventFilter(this);
@@ -149,6 +158,7 @@ OperationActivity::Token OperationActivity::begin(const QString& message, QWidge
     const auto token = ++next_token_;
     frames_.push_back({token, message, indicator});
     if (first) {
+        static_cast<ActivityIndicator*>(overlay_)->elapsed.start();
         angle_ = 0;
         try { if (started) started(); }
         catch (...) { frames_.pop_back(); if (finished) finished(); throw; }
@@ -197,10 +207,19 @@ void OperationActivity::end(Token token) {
 void OperationActivity::refresh() {
     if (!active()) return;
     auto* indicator = static_cast<ActivityIndicator*>(overlay_);
-    indicator->label->setText(frames_.back().message);
-    for (const auto& frame : frames_) if (frame.indicator)
+    const auto elapsed=operation_elapsed_milliseconds(*this);
+    overlay_->setProperty("elapsedSeconds",elapsed/1000);
+    indicator->label->setText(operation_elapsed_text(frames_.back().message,elapsed));
+    for (const auto& frame : frames_) if (frame.indicator) {
+        if(auto* compact=dynamic_cast<ActivityIndicator*>(frame.indicator.data()))
+            compact->label->setText(operation_elapsed_text(QObject::tr("Pracuji…"),elapsed));
         frame.indicator->setVisible(overlay_->isVisible());
+    }
     if (overlay_->isVisible()) { place_overlay(); overlay_->raise(); }
+}
+
+qint64 operation_elapsed_milliseconds(const OperationActivity& activity) {
+    return activity.active()?static_cast<ActivityIndicator*>(activity.overlay())->elapsed.elapsed():-1;
 }
 
 void OperationActivity::place_overlay() {

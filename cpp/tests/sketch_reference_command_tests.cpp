@@ -486,6 +486,16 @@ void verify(const kernel::OcctKernel& kernel,fs::path directory) {
         auto removed=reopened;removed.remove_geometry(edge_id);
         require(removed.external_references.empty(),
             "Deleting an external edge left its derived endpoints behind");
+        auto retired=reopened;retired.retire_external_references({edge_id});
+        require(retired.external_references.size()+1==reopened.external_references.size(),
+            "Retiring one helper removed independently retained endpoint references");
+        for(const auto& reference:retired.external_references)
+            require(reference==*std::ranges::find(reopened.external_references,reference.id,&sketcher::SketchExternalReference::id),
+                "Retiring an edge changed an independently retained endpoint");
+        const auto retirement_before=retired.serialized();
+        bool rejected{};try{retired.retire_external_references({endpoints.front(),"missing-reference"});}
+        catch(const std::invalid_argument&){rejected=true;}
+        require(rejected&&retired.serialized()==retirement_before,"Invalid helper retirement partially changed the Sketch");
         auto part=document::PartDocument::create_default();
         auto feature=document::PartDocument::create_sketch_container();
         auto authored=sketch;authored.owner_container_id=feature.id;
@@ -519,7 +529,11 @@ void verify(const kernel::OcctKernel& kernel,fs::path directory) {
         const auto native_segments=sketch.segments;const auto native_dimensions=sketch.dimensions;
         for(const auto& reference:ids) {
             const auto count=sketch.external_references.size();
+            auto retired=sketch;retired.retire_external_references({reference.id});
+            require(retired.points==native_points&&retired.segments==native_segments&&retired.dimensions==native_dimensions,
+                "Temporary reference retirement changed independent dimensioned geometry");
             sketch.remove_geometry(reference.id);sketch.validate();
+            require(retired.serialized()==sketch.serialized(),"Single helper retirement left a different native definition");
             require(sketch.external_references.size()+1==count,"Broken reference was not independently removed");
             require(sketch.points==native_points&&sketch.segments==native_segments&&sketch.dimensions==native_dimensions,
                 "Removing a broken reference changed unrelated dimensioned geometry");

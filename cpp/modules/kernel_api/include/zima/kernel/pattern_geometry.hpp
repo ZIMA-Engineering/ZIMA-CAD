@@ -1,7 +1,35 @@
 #pragma once
 #include <zima/kernel/mirror_geometry.hpp>
+#include <charconv>
 #include <numbers>
 namespace zima::kernel {
+inline bool valid_pattern_exclusion(std::string_view key) {
+    const auto integer=[](std::string_view& text,int& value) {
+        const auto first=text.data(),last=first+text.size();
+        const auto parsed=std::from_chars(first,last,value);
+        if(parsed.ec!=std::errc{}||parsed.ptr==first)return false;
+        const std::string canonical=std::to_string(value);
+        if(std::string_view(first,parsed.ptr-first)!=canonical)return false;
+        text.remove_prefix(parsed.ptr-first);return true;
+    };
+    if(key.starts_with("copy-x")) {
+        key.remove_prefix(6);std::array<int,3> coordinates{};
+        for(unsigned axis=0;axis<3;++axis) {
+            if(axis) {
+                const std::string_view separator=axis==1?"-y":"-z";
+                if(!key.starts_with(separator))return false;
+                key.remove_prefix(separator.size());
+            }
+            if(!integer(key,coordinates[axis])||coordinates[axis]<-999||coordinates[axis]>999)return false;
+        }
+        return key.empty()&&coordinates!=std::array<int,3>{};
+    }
+    if(key.starts_with("copy-path-"))key.remove_prefix(10);
+    else if(key.starts_with("copy-"))key.remove_prefix(5);
+    else return false;
+    int index{};
+    return integer(key,index)&&key.empty()&&index>0&&index<1000;
+}
 inline std::pair<unsigned,unsigned> pattern_direction_counts(const LinearPatternDirection& d) {
     if (d.local_axis < 0) return {0,0};
     if (d.count < 2 || d.count > 1000 || d.reverse_count > 999)
@@ -17,7 +45,7 @@ inline std::pair<unsigned,unsigned> pattern_direction_counts(const LinearPattern
     throw std::invalid_argument("Neplatný směr Pole.");
 }
 inline unsigned pattern_instance_count(const PatternRequest& p) {
-    if (p.circular) return p.count;
+    if (p.circular||p.path) return p.count;
     unsigned total=1;
     for (const auto& d : p.linear) {
         const auto [forward,reverse]=pattern_direction_counts(d);
@@ -29,11 +57,26 @@ inline unsigned pattern_instance_count(const PatternRequest& p) {
 }
 inline PatternRequest validated_pattern(PatternRequest p) {
     p.count=pattern_instance_count(p);
+    if(std::ranges::any_of(p.excluded_copies,[](const auto& key){return !valid_pattern_exclusion(key);}))
+        throw std::invalid_argument("Invalid Pattern occurrence exclusion.");
     if(p.count<2||p.count>1000)throw std::invalid_argument("Vyberte alespoň jeden směr; Pole může mít 2 až 1000 výskytů.");
     for(double v:{p.angle_degrees,p.origin.x,p.origin.y,p.origin.z,p.axis.x,p.axis.y,p.axis.z})
         if(!std::isfinite(v))throw std::invalid_argument("Parametry Pole musí být konečné.");
     p.axis=normalized_mirror_plane({{},p.axis}).normal;
-    if(p.circular) {
+    if(p.path) {
+        const auto& path=*p.path;
+        if(p.circular||!std::isfinite(path.start)||path.start<0||!std::isfinite(path.spacing)||path.spacing<=0||path.stations.size()!=p.count)
+            throw std::invalid_argument("Invalid Pattern path distribution.");
+        for(const auto& station:path.stations) {
+            const auto v=station.point,t=station.tangent;
+            if(!std::isfinite(v.x)||!std::isfinite(v.y)||!std::isfinite(v.z)||
+                    !std::isfinite(t.x)||!std::isfinite(t.y)||!std::isfinite(t.z)||
+                    std::abs(std::hypot(t.x,t.y,t.z)-1)>1e-8||
+                    std::abs(t.x*p.axis.x+t.y*p.axis.y+t.z*p.axis.z)>1e-8)
+                throw std::invalid_argument("Invalid Pattern path distribution.");
+        }
+        p.origin=path.stations.front().point;
+    }else if(p.circular) {
         if(p.full_circle)p.angle_degrees=360.0/p.count;
         if(std::abs(p.angle_degrees)<1e-9||std::abs(p.angle_degrees)*(p.count-1)>=360-1e-9)
             throw std::invalid_argument("Úhel Pole musí rozlišovat výskyty v jedné otáčce.");
@@ -60,13 +103,32 @@ inline Vec3 pattern_translation(const PatternRequest& p,unsigned index) {
     return result;
 }
 inline std::string pattern_copy_id(const PatternRequest& p,unsigned index) {
+    if(p.path)return "copy-path-"+std::to_string(index);
     if(p.circular)return "copy-"+std::to_string(index);
     std::array<int,3> coordinate{};
     for(const auto& d:p.linear){const auto [forward,reverse]=pattern_direction_counts(d);const auto count=1+forward+reverse,slot=index%count;index/=count;
         if(d.local_axis>=0&&d.local_axis<3)coordinate[d.local_axis]=slot<=forward?static_cast<int>(slot):-static_cast<int>(slot-forward);}
     return "copy-x"+std::to_string(coordinate[0])+"-y"+std::to_string(coordinate[1])+"-z"+std::to_string(coordinate[2]);
 }
+inline bool pattern_copy_enabled(const PatternRequest& p,unsigned index) {
+    return index==0||p.excluded_copies.empty()||!p.excluded_copies.contains(pattern_copy_id(p,index));
+}
+inline unsigned pattern_enabled_copy_count(const PatternRequest& p) {
+    const auto total=pattern_instance_count(p);
+    unsigned count{};
+    for(unsigned index=1;index<total;++index)count+=pattern_copy_enabled(p,index);
+    return count;
+}
 inline Vec3 pattern_vector(Vec3 v,const PatternRequest& p,unsigned index) {
+    if(p.path) {
+        if(!p.path->follow_tangent||index==0)return v;
+        const auto first=p.path->stations.front().tangent,next=p.path->stations.at(index).tangent,n=p.axis;
+        const auto cross=[](Vec3 a,Vec3 b){return Vec3{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};};
+        const auto dot=[](Vec3 a,Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;};
+        const auto before=cross(n,first),after=cross(n,next);
+        const double x=dot(v,first),y=dot(v,before),z=dot(v,n);
+        return {next.x*x+after.x*y+n.x*z,next.y*x+after.y*y+n.y*z,next.z*x+after.z*y+n.z*z};
+    }
     if(!p.circular)return v;
     const double a=p.angle_degrees*index*std::numbers::pi/180.0,c=std::cos(a),s=std::sin(a);
     const auto n=p.axis;const double d=n.x*v.x+n.y*v.y+n.z*v.z;
@@ -74,6 +136,12 @@ inline Vec3 pattern_vector(Vec3 v,const PatternRequest& p,unsigned index) {
         v.y*c+(n.z*v.x-n.x*v.z)*s+n.y*d*(1-c),v.z*c+(n.x*v.y-n.y*v.x)*s+n.z*d*(1-c)};
 }
 inline Vec3 pattern_point(Vec3 v,const PatternRequest& p,unsigned index) {
+    if(p.path) {
+        if(index==0)return v;
+        const auto first=p.path->stations.front().point,next=p.path->stations.at(index).point;
+        const auto rotated=pattern_vector({v.x-first.x,v.y-first.y,v.z-first.z},p,index);
+        return {next.x+rotated.x,next.y+rotated.y,next.z+rotated.z};
+    }
     if(!p.circular){const auto t=pattern_translation(p,index);return {v.x+t.x,v.y+t.y,v.z+t.z};}
     v=pattern_vector({v.x-p.origin.x,v.y-p.origin.y,v.z-p.origin.z},p,index);
     return {v.x+p.origin.x,v.y+p.origin.y,v.z+p.origin.z};

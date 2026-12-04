@@ -612,6 +612,8 @@ def package(args):
     shutil.copy2(source / 'LICENSE', root / 'LICENSE')
     shutil.copy2(source / 'LICENSE', licenses / 'ZIMA-CAD.txt')
     shutil.copy2(source / 'cpp/third_party/qtkeychain/COPYING', licenses / 'qtkeychain.txt')
+    shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE', licenses / 'simdjson.txt')
+    shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE-MIT', licenses / 'simdjson-MIT.txt')
     shutil.copy2(source / 'cpp/third_party/qdxf/LICENSE', licenses / 'ZIMA-libqdxf-libdxfrw.txt')
     if args.gmsh_sdk:
         shutil.copy2(gmsh_sdk / 'gmsh-4.15.2-source/LICENSE.txt', licenses / 'Gmsh.txt')

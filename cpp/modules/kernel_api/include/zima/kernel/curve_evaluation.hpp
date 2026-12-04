@@ -78,7 +78,11 @@ inline CurveProjection project_bspline(const BSplineGeometry& c, const Vec3& p,
             const Vec3 d{last.x-first.x,last.y-first.y,last.z-first.z};
             const double square=d.x*d.x+d.y*d.y+d.z*d.z;
             const double fraction=square>0?std::clamp(((p.x-first.x)*d.x+(p.y-first.y)*d.y+(p.z-first.z)*d.z)/square,0.,1.):0;
-            offer(a+(b-a)*fraction);continue;
+            // A rational linear span has a straight locus but nonuniform
+            // parameter speed. Convert the geometric foot to its parameter.
+            const double w0=c.weights[k-1],w1=c.weights[k];
+            const double parameter=fraction*w0/((1-fraction)*w1+fraction*w0);
+            offer(a+(b-a)*parameter);continue;
         }
         const unsigned pieces = std::max(8u, c.degree*4);
         for (unsigned i = 0; i < pieces; ++i) {

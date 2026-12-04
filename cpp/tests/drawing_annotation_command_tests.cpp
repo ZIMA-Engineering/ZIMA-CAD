@@ -93,6 +93,7 @@ void verify_opening_axis_bounds(const kernel::OcctKernel& kernel,fs::path direct
     const auto sources=workspace::drawing_annotation_sources(nullptr,doc,path);
     for(const double scale:{.5,1.,2.})for(bool head_on:{false,true}) {
         drawing::DrawingView view;view.source_document_id=doc;view.scale=scale;
+        view.camera.horizontal=head_on?kernel::Vec3{1,0,0}:kernel::Vec3{-1,0,0};
         view.camera.vertical=head_on?kernel::Vec3{0,1,0}:kernel::Vec3{0,0,1};
         view.camera.depth=head_on?kernel::Vec3{0,0,1}:kernel::Vec3{0,1,0};
         drawing::refresh_model_annotations(view,sources);unsigned count{};
@@ -119,7 +120,7 @@ void verify_opening_axis_bounds(const kernel::OcctKernel& kernel,fs::path direct
 void verify(const kernel::OcctKernel& kernel,fs::path directory) {
     {
         drawing::DrawingView view;view.source_document_id="axis-part";
-        view.camera.vertical={0,1,0};view.camera.depth={0,0,1};
+        view.camera.horizontal={1,0,0};view.camera.vertical={0,1,0};view.camera.depth={0,0,1};
         drawing::ModelAnnotationSource source;source.document_id="axis-part";
         kernel::ViewerEdge line;line.reference={"sketch","segment:axis",{}};
         line.points={{0,0,0},{10,0,0}};line.construction=line.dash_dot=true;

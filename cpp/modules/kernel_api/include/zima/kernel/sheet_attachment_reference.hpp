@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/kernel/geometry_kernel.hpp>
+#include <zima/kernel/edge_midpoint_reference.hpp>
 #include <optional>
 
 namespace zima::kernel {
@@ -54,5 +55,17 @@ inline void append_sheet_edge_midpoints(ViewerReferenceGeometry& geometry) {
         if(std::ranges::none_of(geometry.points,[&](const auto& existing) {
                 return existing.reference==point->reference;
             }))geometry.points.push_back(*point);
+}
+
+// Ordinary container midpoints and existing sheet-attachment midpoints retain
+// separate persisted identities and eligibility rules.
+template<class Geometry>
+[[nodiscard]] std::optional<ViewerPoint> find_reference_midpoint(
+        const Geometry& geometry,const VertexReference& reference) {
+    if(reference.semantic_key.starts_with(edge_midpoint_prefix))return find_edge_midpoint(geometry,reference);
+    return find_sheet_edge_midpoint(geometry,reference);
+}
+[[nodiscard]] inline bool is_reference_midpoint(std::string_view key) {
+    return key.starts_with(edge_midpoint_prefix)||key.starts_with("sheet-midpoint:edge:");
 }
 }

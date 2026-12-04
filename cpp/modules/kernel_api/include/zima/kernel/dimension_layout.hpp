@@ -104,27 +104,47 @@ object_envelopes(const ViewerMesh &mesh, std::map<ObjectEnvelopeKey, ModelEnvelo
     // preserve these pointers; reuse only the lookup, never calculated bounds.
     const ObjectEnvelopeKey *last_key = nullptr;
     ModelEnvelope *last_bounds = nullptr;
-    const auto add = [&](const auto &ref, Vec3 point) {
-        if (!ref.valid()) return;
+    const auto bounds_for = [&](const auto &ref) -> ModelEnvelope* {
+        if (!ref.valid()) return nullptr;
         if (!last_key || last_key->first != ref.owner_id || last_key->second != ref.instance_path) {
             const auto entry = result.try_emplace(ObjectEnvelopeKey{ref.owner_id, ref.instance_path}).first;
             last_key = &entry->first;
             last_bounds = &entry->second;
         }
-        last_bounds->include(point);
+        return last_bounds;
+    };
+    const auto add = [&](const auto &ref, Vec3 point) {
+        if (auto* bounds=bounds_for(ref)) bounds->include(point);
     };
     const auto triangles = [&](const auto &packet) {
-        for (std::size_t i = 0; i < packet.triangles.size(); ++i)
-            if (i / 3 < packet.triangle_references.size() &&
-                packet.triangles[i] < packet.vertices.size())
-                add(packet.triangle_references[i / 3], packet.vertices[packet.triangles[i]]);
+        if (packet.triangles.empty() || packet.triangle_references.empty()) return;
+        // Each indexed vertex contributes once to the same owner/occurrence.
+        // Map nodes keep stable addresses; a different owner replaces the slot.
+        // Retain first-visit order, invalid-index handling and exact frame math.
+        std::vector<const ModelEnvelope*> included(
+            packet.triangles.size()>packet.vertices.size()?packet.vertices.size():0);
+        for (std::size_t first=0; first<packet.triangles.size(); first+=3) {
+            if (first/3>=packet.triangle_references.size()) break;
+            const auto& ref=packet.triangle_references[first/3];
+            ModelEnvelope* bounds=nullptr;
+            for (std::size_t corner=first; corner<std::min(first+3,packet.triangles.size()); ++corner) {
+                const auto index=packet.triangles[corner];
+                if (index>=packet.vertices.size()) continue;
+                if (!bounds) bounds=bounds_for(ref);
+                if (bounds && (included.empty() || included[index]!=bounds)) {
+                    bounds->include(packet.vertices[index]);
+                    if (!included.empty()) included[index]=bounds;
+                }
+            }
+        }
     };
     triangles(mesh);
     triangles(mesh.original_references);
     for (const auto *edges : {&mesh.edges, &mesh.original_references.edges})
         for (const auto &edge : *edges)
-            for (auto point : edge.points)
-                add(edge.reference, point);
+            if (!edge.points.empty())
+                if (auto* bounds=bounds_for(edge.reference))
+                    for (auto point : edge.points) bounds->include(point);
     for (const auto &point : mesh.points)
         add(point.reference, point.position);
     for (const auto &point : mesh.original_references.points)

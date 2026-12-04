@@ -678,6 +678,7 @@ void thin_and_cut(const kernel::OcctKernel& kernel,fs::path directory){
     f.run("undo");near(f.volume(),980);f.run("redo");near(f.volume(),960);
 }
 #include "profile_point_end_verification.inc"
+#include "profile_native_point_end_verification.inc"
 void up_to_corrections(const kernel::OcctKernel& kernel,fs::path directory) {
     Fixture f(kernel,directory);f.run("new",{{"type","part"},{"name","profile-target-corrections"}});
     const auto upper=f.run("construction.create",{{"kind","plane"},{"name","Correction end"},{"base_plane","xy"},{"offset_mm",7}});
@@ -998,6 +999,12 @@ int main(int argc,char** argv){try{const auto root=fs::canonical(fs::temp_direct
     require(fs::create_directory(directory),"Cannot create fixture directory");
     if((argc==3||argc==4)&&std::string_view(argv[1])=="--imported-datums") {imported_datums(fs::absolute(fs::u8path(argv[2])),directory,argc==4&&std::string_view(argv[3])=="--large-probe");fs::remove_all(directory);return 0;}
     kernel::OcctKernel kernel;
+    if(argc==2&&std::string_view(argv[1])=="--body-point-end-targets") {
+        body_vertex_end_targets(kernel,directory);fs::remove_all(directory);return 0;
+    }
+    if(argc==2&&std::string_view(argv[1])=="--point-end-targets") {
+        point_end_targets(kernel,directory);fs::remove_all(directory);return 0;
+    }
     if(argc==2&&std::string_view(argv[1])=="--feature-type-transition") {
         feature_to_sketch_type_transition(kernel,directory);fs::remove_all(directory);
         std::cout<<"Feature-to-Sketch placement resolution, Undo/Redo and reverse transition passed\n";return 0;
@@ -1010,6 +1017,7 @@ int main(int argc,char** argv){try{const auto root=fs::canonical(fs::temp_direct
     }
     retired_profile_commands(kernel,directory);front_reference();touching_features(kernel,directory);drafted_feature(kernel,directory);unified_feature(kernel,directory);surfaces(kernel,directory);sheet_cut_methods(kernel,directory);extrusion(kernel,directory);thin_and_cut(kernel,directory);end_targets(kernel,directory);original_body_target_commands(kernel,directory);revolution(kernel,directory);
     point_end_targets(kernel,directory);
+    body_vertex_end_targets(kernel,directory);
     directed_rotation_targets(kernel,directory);
     retained_definitions(kernel,directory);
     require(directory.parent_path()==root,"Unexpected cleanup path");fs::remove_all(directory);std::cout<<"Profile commands: native ownership, exact solid volumes, Thin walls, cuts, dimensions, locks, atomic errors and Undo/Redo passed\n";return 0;

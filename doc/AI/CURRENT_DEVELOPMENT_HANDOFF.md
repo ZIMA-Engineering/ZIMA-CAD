@@ -1,12 +1,155 @@
 # Current Development Handoff
 
-Date: 2026-12-01
+Date: 2026-12-04
 
 This file preserves the current development context across Codex restarts. A
 new chat must read `AGENTS.md` completely and then read this handoff before
 taking any action.
 
-## 2026-12-01 current handoff
+## 2026-12-04 continuation checkpoint
+
+- RELEASE SCOPE OVERRIDE (latest user decision, December 4): publish the completed
+  fixes now. Ordinary Sketch Fillets remain independent native arcs; changing a
+  support's role does not automatically remove the arc or restore the supports.
+  Creating a Fillet from mixed roles remains rejected. The user explicitly
+  accepted this behavior instead of adding provenance for this release. Do not
+  hold this release for provenance, extended Sheet Revolution, complete Hypoid,
+  further performance research or the airplane model. Complete relevant release
+  regressions, local Windows build, commit/push and GitHub Windows publication;
+  continue deferred work afterward. No new provenance format is authorized or
+  needed by this release-scope decision.
+
+- New user reports: delayed Assembly display after an unsaved Part Hole; missing
+  context-menu activation for nested Parts/Assemblies; very slow Ctrl+Z after
+  moving a component with its purple origin handle. The observed normal runtime
+  was built on December 3 at 10:09. Nested activation now passes the actual View
+  and Tree menu checks, including closed intermediate owners and repeated paths;
+  see [verification](../development/20261204-nested-activation-menu.md).
+  Assembly Undo's dependency reconciliation was rereading all closed native
+  sources. Checked cache borrowing passed source-change/missing-source tests and
+  paired native measurements: 96–115 seconds became 19–28 milliseconds for this
+  phase. A subsequent guarded prepared-scene reuse now makes direct top-level
+  purple-handle Undo/Redo ready in 206–255 ms. A paired full-GUI comparison fell
+  from a median 8,253.57 to 235.046 ms (35.1 times faster). Exact geometry,
+  reference definitions, no Body calculations and no reference-index rebuilding
+  passed. Closed-source change, Cancel, no-motion, rename, visibility and camera
+  guards also passed. This uses one retained scene/GPU upload and about 3 GB
+  additional peak memory in the large fixture; it does not yet accelerate the
+  initial 16–17-second drag or general/nested history operations.
+  See [scope and timings](../performance/20261204-assembly-history-source-reuse.md).
+  The large-Assembly Sketch lifecycle also passed actual View selection, Tree
+  synchronization, double-click dimensions and tab return in the current
+  candidate. Final Sketch confirmation remains about 5.7 seconds. The corrected
+  Part Hole GUI fixture passed: an unsaved Hole appears in every visible
+  occurrence of its source Part; Part Undo restores exact Assembly geometry,
+  with no Assembly-triggered Body calculation. Ready time is still 13.9 seconds
+  after the Hole and 13.35 seconds after its Undo; retained-tab first presentation
+  is about 11 ms. Source refresh takes 3–3.8 s and GPU adjacency preparation about
+  3.1 s. Logs: `build/assembly-part-update-corrected-part-hole.*.log`.
+  Follow-up audit reproduced and fixed stale physical analysis after an unsaved
+  descendant edit beneath a closed subassembly: its unchanged file stamp was
+  incorrectly used to retain the old volume. New source Undo/Redo/analysis
+  checks and the Save-properties suite pass; see
+  [verification](../development/20261204-descendant-physical-analysis.md).
+- Skeleton Point Up To and exact analytic planar targets passed their native
+  and GUI checks; see [scope and gaps](../development/20261204-skeleton-point-end-targets.md).
+  This does not complete the temporary ordinary-Part target policy.
+
+- The user reaffirmed completion and verification before commit, push and a new
+  Windows release. Packaging/publication has not started for the current work.
+  The normal executable and root `zima-cad.bat` are preserved while isolated
+  candidate executables are tested. Do not equate private candidates with a
+  delivered local build or an immutable release.
+- Native source retention now uses append-only deques, avoiding repeated copies
+  of large loaded Part histories during queue growth. Six full-process runs
+  measured median first-complete-frame time 35.8171 to 32.1138 seconds (10.34%).
+  Native source handoff, exact geometry/reference identity, GUI refresh,
+  navigation, tab switching and appearance checks passed. See
+  [measured scope](../performance/20261204-native-source-retention.md).
+  Subsequent viewer base64 and JSON map-insertion experiments were not retained;
+  faster isolated helpers did not establish a useful full-operation benefit.
+- Native Body vertices are supported as single Up To point targets, including
+  exact authored ancestry and required history input retention. Windows native
+  equations, GUI selection, persistence and Undo/Redo checks are recorded in
+  [point-target verification](../development/20261204-native-point-end-targets.md).
+  Do not substitute cached fallback coordinates for a missing exact vertex.
+- Ordinary Sketch Fillet provenance is deferred by the latest release-scope
+  decision above. The exact inverse-trim
+  probe found nonunique original control coordinates and possible 502,144-fold
+  amplification of a spline control edit. Do not restore an old Sketch snapshot
+  or blindly invert trimming. See the [scope and protected-project backup](../development/20261203-sketch-fillet-provenance-scope.md).
+  A concrete new persisted contract still requires the protected Toyota project
+  to be explicitly included in the format-change agreement. No original project
+  files have been converted or overwritten.
+- The draft hypoid C++ arithmetic now has a native regression target. A pinion
+  ratio unsigned-negation defect was fixed; pitch, envelope/derivative, join and
+  independent paired-contact checks pass. This remains research arithmetic,
+  with no product command or complete-solid acceptance. Bounded tensor-Hermite
+  surface patches now reuse the worm's shared helper. Both members pass 109,440
+  principal-fixture sample checks, 3,456 scaled fixture checks and 288 joined-pole
+  checks; the existing worm and bevel suites pass after extraction. Exact blank
+  trimming and complete-solid contact/interference acceptance remain pending. See
+  [current results and gaps](../HYPOID_GEAR_RESEARCH.md).
+- The reference repair guide is implemented and verified in the scope recorded
+  [here](../development/20261203-reference-repair-and-skeleton-scope.md).
+  New temporary non-Skeleton references now retire at GUI Sketch finish while
+  retaining native geometry; exact Skeleton occurrences remain associative.
+  Native and real View selection/drag/Cancel/Undo checks pass. Atomic `sketch.edit`
+  and existing profile/Section batches use the same finalizer. See
+  [verification and remaining scope](../development/20261204-temporary-sketch-references.md).
+  Individual reference commands now reject new/replaced non-Skeleton Part
+  bindings and direct callers to an atomic Sketch edit batch. Native guard and
+  dependency tests, refreshed reference suites, translations and the full CLI
+  process suite pass. Real mouse tests cover standalone and Feature-owned
+  Sketches with ordinary/Skeleton sources; owned material-profile batches also
+  pass independent solid equations, repeated edits, persistence and Undo/Redo.
+  Other embedded owners and the remaining Up To policy still need completion.
+  Assembly-owned references to component Parts remain available, with one-way
+  dependency checks. No native format or factory asset was changed here.
+- Sheet Revolution's new end-profile/correction behavior remains pending under
+  the agreed scope below. Final command-lifecycle coverage and release validation
+  are also pending. Further Assembly loading optimizations are not exhausted;
+  the user explicitly accepted continuing functional completion before release.
+  Do not claim that every Assembly operation now meets the one-second target.
+
+## 2026-12-02 additions agreed during the active work
+
+- The user reported a missing rotation axis in a bevel gear. The shared gear
+  datum producer now adds one exact local-Z axis owned by the gear parent,
+  alongside its pitch circle. It uses both authored widths for presentation,
+  preserves identity through parameter changes, and participates in the ordinary
+  axis picker and placement solver without OCCT. A 90-case datum matrix and a
+  bevel GUI axis-pick/persistence regression are added; execution is pending.
+- Drawing handedness and the reported Bend attachment/failed-confirmation defects
+  take priority. The larger agreed scope remains in progress; commit, push and a
+  new Windows GitHub release are authorized after completion and verification.
+- The user approved extending Sheet Revolution with an initial profile, its
+  rotation-axis definition and derived end profiles. End-profile reference points
+  retain the authored initial endpoints' identities transformed by the exact
+  axis/angle. They cannot be independently deleted or moved. Signed endpoint
+  corrections relative to these points extend or shorten the profile. Repeated
+  source/axis/angle edits must preserve corrections and reference identity.
+- One-side mode has one end profile; two-side mode has two independently editable
+  end profiles. Symmetric mode shares the angular extent and the end corrections.
+  Preserve the existing convention that the symmetric angle is applied on each
+  side. Use controlled transitions for the corrected ends; do not claim exact
+  development for a doubly curved transition. Cylinder/cone boundary corrections
+  that preserve the supporting surface should preserve exact development.
+- Automatic edge attachment uses one side. Derive the rotation direction from
+  the join and axis; lock it when the attachment permits only one valid direction,
+  retaining a choice when both are valid. Angle and end corrections stay editable.
+  Free placement retains all three extent modes. These Sheet Revolution changes
+  are agreed design/implementation scope, not completed or verified behavior.
+- The user requested removing the three optional profile-origin/centroid axis
+  checkboxes from Sheet Revolution. The rotation axis remains part of its
+  definition. The UI-only removal preserves existing stored flags and ordinary
+  Extrusion/Revolution controls; validation is pending.
+- Sheet Revolution must also offer the same two-endpoint and exact midpoint
+  attachment choices as Bend. The selected anchor follows source-edge edits;
+  changing the anchor must preserve the attachment direction and material side.
+  Reuse the existing shared reference identities and placement contract.
+
+## 2026-12-01 previous handoff
 
 - The post-release Drawing fixes are complete: shaft silhouette dimensioning,
   pitch-circle diameter/radius, cone angles, outline-axis-outline symmetric

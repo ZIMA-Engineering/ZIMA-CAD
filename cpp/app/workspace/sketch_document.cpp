@@ -127,6 +127,7 @@ void AssemblyWorkspaceWindow::accept_sketch_external_reference(
             throw std::runtime_error("Source face cannot be projected into the Sketch plane");
         const auto reference_id=reference.id;
         const auto reference_kind=reference.kind;
+        const bool persistent=workspace::persistent_sketch_reference_source(workspace_,owner,reference);
         pending.add_external_reference(std::move(reference));
         // A finite face-outline candidate is persisted as a Face reference so
         // its source-side identity survives refresh, but it still owns the
@@ -140,7 +141,8 @@ void AssemblyWorkspaceWindow::accept_sketch_external_reference(
         // publishes the derived Assembly dependency together with the Sketch.
         if(!mutate_active_sketch([&](auto& target){target=std::move(pending);}))return;
         preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
-        state_->setText(tr("Reference byla uložena. Vyberte další zdroj."));
+        state_->setText(persistent?tr("Reference byla uložena. Vyberte další zdroj."):
+            tr("Temporary reference added. Finishing the Sketch keeps the geometry and removes the external link. Select another source."));
     }catch(const std::exception& error) {
         state_->setText(tr("Referenci nelze vytvořit: %1").arg(QObject::tr(error.what())));
     }
@@ -198,7 +200,9 @@ void AssemblyWorkspaceWindow::accept_sketch_intersection_reference(const viewer:
             const auto found=std::ranges::find_if(sketch_intersection_choices_,[&](const auto& branch) {
                 return candidate.semantic_key==(sketcher::is_external_point_kind(branch.kind)?"external_point:":"external_edge:")+branch.id;
             });
-            auto pending=*active;const auto branch=*found;pending.add_external_reference(branch);
+            auto pending=*active;const auto branch=*found;
+            const bool persistent=workspace::persistent_sketch_reference_source(workspace_,workspace_.active_document_id(),branch);
+            pending.add_external_reference(branch);
             if(sketch_external_profile_active_) {
                 if(sketcher::is_external_point_kind(branch.kind)) {
                     const auto& p=branch.cached_points.front();auto point=sketcher::Sketch::create_point(p[0],p[1]);
@@ -209,8 +213,10 @@ void AssemblyWorkspaceWindow::accept_sketch_intersection_reference(const viewer:
             if(!mutate_active_sketch([&](auto& target){target=std::move(pending);}))return;
             std::erase_if(sketch_intersection_choices_,[&](const auto& value){return value.id==branch.id;});sketch_intersection_inputs_=sketch_intersection_inputs();
             preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
-            state_->setText(sketch_intersection_choices_.empty()?tr("Intersection reference saved. Select another face or curve."):
-                tr("Select another intersection branch. Short middle click returns to source selection."));return;
+            auto message=sketch_intersection_choices_.empty()?tr("Intersection reference saved. Select another face or curve."):
+                tr("Select another intersection branch. Short middle click returns to source selection.");
+            if(!persistent)message=tr("Temporary reference: finishing the Sketch keeps the geometry and removes the external link.")+" "+message;
+            state_->setText(message);return;
         }
         if(!sketch_external_reference_has_stable_geometry(candidate,false,true))return;
         const auto source=candidate.kind==viewer::CandidateKind::Face?sketch_external_reference_source_candidate(candidate):candidate;
@@ -555,6 +561,12 @@ zima::kernel::ViewerMesh AssemblyWorkspaceWindow::sketch_input_mesh(
 }
 
 void AssemblyWorkspaceWindow::show_sketch_drag_preview(const zima::sketcher::Sketch& sketch) {
+    if(retain_sketch_scene_&&retain_sketch_scene_()&&
+            !sketch_external_reference_active_&&!sketch_external_intersection_active_&&
+            viewer_->set_editing_sketch_mesh(sketch.id,place_sketch_mesh(sketch,sketch.viewer_mesh(false)))) {
+        sketch_drag_overlay_active_=true;
+        return;
+    }
     const bool interactive_drag = sketch_drag_document_ ||
         assembly_sketch_drag_document_ || !section_drag_sketches_.empty();
     if (interactive_drag) {
@@ -660,6 +672,8 @@ void AssemblyWorkspaceWindow::clear_sketch_drag_preview() {
     viewer_->set_transient_context_mesh({});
     viewer_->set_transient_dimensions({});
     sketch_drag_overlay_active_ = false;
+    if(retain_sketch_scene_&&retain_sketch_scene_())if(const auto* sketch=active_sketch())
+        static_cast<void>(viewer_->set_editing_sketch_mesh(sketch->id,sketch_viewer_mesh(*sketch)));
 }
 
 zima::kernel::ViewerMesh AssemblyWorkspaceWindow::sketch_viewer_mesh(
@@ -865,6 +879,16 @@ void AssemblyWorkspaceWindow::finish_active_sketch() {
     if (active_sketch_id_.empty() || properties_dialog_ != nullptr) return;
     // Flush a pending trim before validating or copying an embedded Sketch.
     if (sketch_trim_active_ && !finish_sketch_trim()) return;
+    if(sketch_edit_initial_&&workspace_.open_part(workspace_.active_document_id())) {
+        try {
+            if(const auto* active=active_sketch()) {
+                auto pending=*active;
+                if(workspace::retire_temporary_sketch_references(workspace_,workspace_.active_document_id(),
+                        *sketch_edit_initial_,pending)&&
+                    !mutate_active_sketch([&](auto& target){target=std::move(pending);}))return;
+            }
+        }catch(const std::exception& error){state_->setText(QObject::tr(error.what()));return;}
+    }
     sketch_edit_initial_.reset();
     if (sweep_profile_sketch_draft_ && embedded_sketch_finished_) {
         // Returning to Properties must also allow an incomplete Section draft,

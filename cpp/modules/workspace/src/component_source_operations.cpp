@@ -85,6 +85,10 @@ ComponentSourceOpen open_component_source(Workspace& workspace,const std::string
     const auto path=std::filesystem::absolute(*file).lexically_normal();
     if(const auto same_path=workspace.document_id_for_path(path);same_path && *same_path!=parent_id)
         throw ComponentOperationError("dependency_identity","The component source file belongs to a different document.");
+    if(parent_id==id && expected==NativeDocumentType::Part && workspace.open_cached_part_source(path,id))
+        return {id,path,source,true};
+    if(parent_id==id && expected==NativeDocumentType::Assembly && workspace.open_cached_assembly_source(path,id))
+        return {id,path,source,true};
     const auto active=workspace.active_document_id(),displayed=workspace.displayed_document_id(),active_path=workspace.active_occurrence_path();
     const auto runtime=top->runtime_identity;const auto revision=top->session.revision(),generation=top->session.data_generation();
     if(before_read)before_read(path);

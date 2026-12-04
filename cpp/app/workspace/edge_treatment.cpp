@@ -528,7 +528,7 @@ void AssemblyWorkspaceWindow::refresh_edge_treatment_preview() {
                 // falls back to the default spike as a whole.
                 if(new_endpoint&&(all_no_cut||!uniform))
                     edge_treatment_dialog_->set_edge_route_end_modes(
-                        node.route_ends,Mode::RoundedJoin);
+                        node.route_ends,Mode::RoundedJoin,true);
             }
             edge_treatment_preview_parameters_=
                 edge_treatment_dialog_->pending_value().edge_treatment;
@@ -1143,6 +1143,7 @@ void AssemblyWorkspaceWindow::apply_extrusion_target_selection_contract() {
     const auto* part =
         workspace_.open_part(workspace_.active_document_id());
     const bool points=part&&!extrusion_target_assembly_cut_&&extrusion_target_dialog_->allows_point_end_target();
+    const bool faces=extrusion_target_dialog_->allows_face_end_target();
     const bool skeleton=part&&!extrusion_target_assembly_cut_&&extrusion_target_dialog_->allows_skeleton_end_target();
     std::set<std::string> skeleton_paths;
     if(skeleton)if(const auto* top=workspace_.open_assembly(workspace_.displayed_document_id())) {
@@ -1160,14 +1161,15 @@ void AssemblyWorkspaceWindow::apply_extrusion_target_selection_contract() {
         };
         visit(visit,top->session.document().components,{},0);
     }
-    std::vector<zima::viewer::CandidateKind> kinds{zima::viewer::CandidateKind::Face,zima::viewer::CandidateKind::Plane};
-    if(points)kinds.push_back(zima::viewer::CandidateKind::SketchPoint);
+    std::vector<zima::viewer::CandidateKind> kinds;
+    if(faces)kinds={zima::viewer::CandidateKind::Face,zima::viewer::CandidateKind::Plane};
+    if(points) {kinds.push_back(zima::viewer::CandidateKind::SketchPoint);kinds.push_back(zima::viewer::CandidateKind::Vertex);}
     viewer_->set_selection_contract(std::move(kinds));
     const auto expected_path = part == nullptr
         ? std::optional<std::string>{}
         : resolve_active_occurrence(part->session.document().document_id);
     viewer_->set_candidate_filter(
-        [this,points,skeleton_paths=std::move(skeleton_paths),path = expected_path.value_or(std::string{}),
+        [this,points,faces,skeleton_paths=std::move(skeleton_paths),path = expected_path.value_or(std::string{}),
          assembly_cut = extrusion_target_assembly_cut_](
             const auto& candidate) {
             bool owned_path = candidate.instance_path == path;
@@ -1177,12 +1179,13 @@ void AssemblyWorkspaceWindow::apply_extrusion_target_selection_contract() {
                 owned_path=decoded.occurrence_ids.size()>=prefix.occurrence_ids.size()&&
                     std::equal(prefix.occurrence_ids.begin(),prefix.occurrence_ids.end(),decoded.occurrence_ids.begin());
             }
-            if(!owned_path&&(candidate.kind==viewer::CandidateKind::Face||candidate.kind==viewer::CandidateKind::Plane))
+            if(!owned_path)
                 owned_path=skeleton_paths.contains(candidate.instance_path);
             const bool target_kind =
-                candidate.kind == zima::viewer::CandidateKind::Face ||
-                (points&&candidate.kind==zima::viewer::CandidateKind::SketchPoint) ||
-                (candidate.kind == zima::viewer::CandidateKind::Plane &&
+                (faces&&candidate.kind == zima::viewer::CandidateKind::Face) ||
+                (points&&((candidate.kind==zima::viewer::CandidateKind::SketchPoint&&candidate.semantic_key.starts_with("point:"))||
+                    candidate.kind==zima::viewer::CandidateKind::Vertex)) ||
+                (faces&&candidate.kind == zima::viewer::CandidateKind::Plane &&
                  (candidate.semantic_key == "plane" || candidate.semantic_key.starts_with("origin:plane:")));
             // A visible Body fragment is intentionally offered as Display,
             // but it still carries the persisted owner/semantic identity of
@@ -1296,14 +1299,16 @@ void AssemblyWorkspaceWindow::finish_sheet_profile_target_selection() {
 
 void AssemblyWorkspaceWindow::accept_extrusion_target(
     const zima::viewer::ViewerCandidate& candidate) {
-    const bool solid_face =
+    const bool faces=extrusion_target_dialog_&&extrusion_target_dialog_->allows_face_end_target();
+    const bool solid_face = faces&&
         candidate.kind == zima::viewer::CandidateKind::Face;
     const bool construction_plane =
-        candidate.kind == zima::viewer::CandidateKind::Plane &&
+        faces&&candidate.kind == zima::viewer::CandidateKind::Plane &&
         (candidate.semantic_key == "plane" || candidate.semantic_key.starts_with("origin:plane:"));
     const bool point=!extrusion_target_assembly_cut_&&extrusion_target_dialog_&&extrusion_target_dialog_->allows_point_end_target()&&
         workspace_.open_part(workspace_.active_document_id())&&
-        candidate.kind==zima::viewer::CandidateKind::SketchPoint;
+        ((candidate.kind==zima::viewer::CandidateKind::SketchPoint&&candidate.semantic_key.starts_with("point:"))||
+         candidate.kind==zima::viewer::CandidateKind::Vertex);
     // Confirmation must consume the exact candidate already offered by the
     // common Viewer list. Visible result fragments are Display packets, but
     // carry the persisted source-face owner/semantic identity and are valid
@@ -1316,7 +1321,7 @@ void AssemblyWorkspaceWindow::accept_extrusion_target(
         !stable_target ||
         candidate.owner_id.empty() || candidate.semantic_key.empty()) {
         state_->setText(extrusion_target_dialog_&&extrusion_target_dialog_->allows_point_end_target()
-            ?tr("Vyberte bod předchozí skici, rovinu nebo původní plochu.")
+            ?tr("Vyberte bod, rovinu nebo původní plochu podle zvoleného typu cíle.")
             :tr("Vyberte rovinnou plochu nebo konstrukční rovinu Partu."));
         return;
     }
@@ -1442,9 +1447,9 @@ void AssemblyWorkspaceWindow::accept_extrusion_target(
             requested.label=candidate.semantic_key;
             const auto source=placement_reference_source_candidate(candidate);
             requested.reference={source.owner_id,source.semantic_key,external?source.instance_path:std::string{}};
-            if(const auto* feature=native.find_container(candidate.owner_id))requested.label=feature->name+" / "+tr("Plocha").toStdString();
+            if(const auto* feature=native.find_container(candidate.owner_id))requested.label=feature->name+" / "+(point?tr("Bod"):tr("Plocha")).toStdString();
             if(point)for(const auto& sketch:native.sketches)if(sketch.id==candidate.owner_id)requested.label=sketch.name+" / "+tr("Bod").toStdString();
-            for(const auto& object:native.constructions)if(object.entity_id==candidate.owner_id || object.id==candidate.owner_id)requested.label=object.name;
+            for(const auto& object:native.constructions)if(object.entity_id==candidate.owner_id || object.id==candidate.owner_id||object.container_origin.id==candidate.owner_id)requested.label=object.name;
             const auto target=external?zima::workspace::prepare_skeleton_end_target(workspace_,native,frame,requested):
                 zima::workspace::resolve_profile_end_target(native,part->session.calculated_boundaries(),frame,requested);
             prepare_feature_target(target);

@@ -72,6 +72,8 @@ public:
         HighlightsChangedCallback callback);
     void set_reference_geometry(
         zima::kernel::ViewerReferenceGeometry geometry);
+    // The owning command keeps this packet alive through dialog teardown.
+    void borrow_reference_geometry(const zima::kernel::ViewerReferenceGeometry& geometry);
     void set_preview_callback(PreviewCallback callback);
     bool mutate_sketch(const std::string& id,
         const std::function<void(zima::sketcher::Sketch&)>& mutation);
@@ -206,6 +208,10 @@ private:
     std::unique_ptr<zima::ui::ContainerPlacementSection> placement_;
     ReferenceRequestCallback reference_request_;
     zima::kernel::ViewerReferenceGeometry reference_geometry_;
+    const zima::kernel::ViewerReferenceGeometry* borrowed_reference_geometry_{};
+    const zima::kernel::ViewerReferenceGeometry& reference_geometry() const {
+        return borrowed_reference_geometry_ ? *borrowed_reference_geometry_ : reference_geometry_;
+    }
     std::string reference_document_id_;
     PreviewCallback preview_;
     bool reference_update_{};

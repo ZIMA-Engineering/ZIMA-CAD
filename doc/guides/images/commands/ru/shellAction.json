@@ -1,0 +1,10 @@
+{
+    "action": "shellAction",
+    "enabled": false,
+    "height": 23,
+    "image": "shellAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Оболочка",
+    "width": 187
+}

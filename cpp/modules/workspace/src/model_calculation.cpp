@@ -121,6 +121,9 @@ history_boundary_reference_demands(
         if (feature.feature_kind == document::FeatureKind::Sweep3D)
             sweep_trajectories.register_construction(feature.sweep3d.path, feature.id);
     for(const auto& [consumer,path,owner,key]:graph.references) {
+        if(path.empty()&&sketch_owners.contains(owner))
+            if(const auto edge=kernel::edge_midpoint_source(kernel::VertexReference{owner,key,path});
+                    edge&&edge->semantic_key.starts_with("segment:"))continue;
         if(path.empty()&&key.starts_with("generated:sheet-boundary:"))continue;
         // A 2D Sweep owns an ordinary native path Sketch. Ordered resolution
         // publishes it before the Point; calculated material is not its source.
@@ -237,11 +240,31 @@ static kernel::HistoryOutputPolicy history_output_policy(
                 feature.feature_kind==document::FeatureKind::Chamfer||
                 feature.feature_kind==document::FeatureKind::DrillPoint)
             result.input_boundary_consumers.insert(feature.id);
+    // Native point limits need the same real rollback input for replacement
+    // and inspection. Retain it during the explicit calculation; opening the
+    // unchanged editor must not reconstruct a compact dependency-only row.
+    const auto native_point_limit=[](const auto& self,const auto& value)->bool {
+        if constexpr(requires {value.target_is_point;}) {
+            if((value.extent==kernel::ExtrusionRequest::Extent::UpToPlane||
+                    value.extent==kernel::ExtrusionRequest::Extent::UpToSurface)&&value.target_is_point)return true;
+            if(value.reverse_limit&&value.reverse_limit->native_point)return true;
+        }
+        if constexpr(requires {value.ordered_end_limit;})
+            if(value.ordered_end_limit&&std::ranges::any_of(value.ordered_end_limit->patches,
+                    [](const auto& patch){return patch.target.native_point;}))return true;
+        using Request=std::decay_t<decltype(value)>;
+        if constexpr(std::is_same_v<Request,kernel::FeatureGroupRequest>)
+            for(const auto& child:value.children)if(std::visit([&](const auto& request){return self(self,request);},child))return true;
+        if constexpr(std::is_same_v<Request,kernel::ThreadSurfaceRequest>)
+            for(const auto& group:{value.cuts_before,value.cuts_after})if(group&&self(self,*group))return true;
+        return false;
+    };
     for(std::size_t index=1;index<operations.size();++index) {
         const auto* feature=document.find_container(operations[index].owner_id);
         if(!feature||feature->suppressed||
                 (feature->feature_kind!=document::FeatureKind::Fillet&&
-                 feature->feature_kind!=document::FeatureKind::Chamfer))continue;
+                 feature->feature_kind!=document::FeatureKind::Chamfer&&
+                 !std::visit([&](const auto& request){return native_point_limit(native_point_limit,request);},operations[index].primitive)))continue;
         for(std::size_t previous=index;previous>0;--previous)
             if(operations[previous-1].body.id==operations[index].body.id) {
                 result.retained_output_owners.insert(operations[previous-1].owner_id);
@@ -553,7 +576,16 @@ static kernel::ViewerReferenceGeometry select_visible_references(
 
 static kernel::ViewerReferenceGeometry select_boundary_references(
         const kernel::BodyResult& boundary,
-        const std::vector<document::ConstructionReference>& references) {
+        const std::vector<document::ConstructionReference>& references,
+        bool sheet_attachment=false) {
+    // Sheet attachments use the current branch boundary. An authored thickness
+    // face may have acquired a later coplanar extension under its oldest identity;
+    // its original creation packet does not contain that joining region.
+    if(sheet_attachment&&!boundary.mesh.triangles.empty()) {
+        auto result=select_visible_references(boundary.mesh,references);
+        kernel::append_sheet_edge_midpoints(result);
+        return result;
+    }
     const document::PlacementReferenceGeometryIndex originals(
         boundary.mesh.original_references,references);
     auto result=originals.select(references);
@@ -565,10 +597,10 @@ static kernel::ViewerReferenceGeometry select_boundary_references(
     // A newly selected midpoint may not have been requested when this exact
     // saved boundary was calculated. Derive the datum from that boundary's
     // current native edge without replaying the solid or changing its identity.
-    for(const auto& reference:missing)if(reference.semantic_key.starts_with("sheet-midpoint:edge:")) {
+    for(const auto& reference:missing)if(kernel::is_reference_midpoint(reference.semantic_key)) {
         const kernel::VertexReference datum{reference.owner_id,reference.semantic_key,reference.instance_path};
-        auto point=kernel::find_sheet_edge_midpoint(boundary.mesh,datum);
-        if(!point)point=kernel::find_sheet_edge_midpoint(boundary.mesh.original_references,datum);
+        auto point=kernel::find_reference_midpoint(boundary.mesh,datum);
+        if(!point)point=kernel::find_reference_midpoint(boundary.mesh.original_references,datum);
         if(point)
             if(std::ranges::none_of(result.points,[&](const auto& p){return p.reference==point->reference;}))
                 result.points.push_back(*point);
@@ -634,6 +666,24 @@ std::map<std::string,HistoryReferenceStatus> cached_history_placement_reference_
         for(const auto& reference:demand.references)
             if(!reference.semantic_key.starts_with("origin:"))
                 status.requested.add(reference);
+        // Native Feature points, axes and planes are authored datums, not
+        // faces of the material boundary. Use the same native generator and
+        // ordered-source eligibility as placement_history_reference_views.
+        // This is a read-only identity check: no solving or kernel replay.
+        const auto output=std::ranges::find(operations,demand.output_owner,
+            &kernel::HistoryOperation::owner_id);
+        std::set<std::string> native_owners;
+        for(const auto& reference:demand.references)
+            if(reference.instance_path.empty()&&native_owners.insert(reference.owner_id).second)
+                if(const auto* source=document.find_container(reference.owner_id);
+                        source&&source->feature_kind==document::FeatureKind::Feature&&
+                        !source->suppressed&&source->placement.reference_valid) {
+                    const auto operation=std::ranges::find(operations,source->id,
+                        &kernel::HistoryOperation::owner_id);
+                    if(operation!=operations.end()&&operation<=output)
+                        status.available.add_geometry(
+                            document.feature_result_mesh(*source).original_references);
+                }
         if(calculated.back().calculation_errors.contains(demand.output_owner))continue;
         if(const auto* boundary=find_exact_operation_output(operations,calculated,demand.output_owner))
             status.available.add_geometry(select_boundary_references(*boundary,demand.references));
@@ -750,6 +800,13 @@ static PlacementHistoryReferenceViews placement_history_reference_views(
                     reference.semantic_key,reference.instance_path).second)
                 requested.push_back(reference);
         if(requested.empty())continue;
+        const auto* attached=document.find_container(consumer);
+        const bool sheet_attachment=attached&&(
+            (attached->feature_kind==document::FeatureKind::Bend&&attached->bend.sheet_attachment)||
+            (attached->feature_kind==document::FeatureKind::Flat&&attached->flat.sheet_attachment)||
+            (attached->feature_kind==document::FeatureKind::Revolution&&attached->revolution.sheet_metal&&attached->revolution.sheet_attachment)||
+            (attached->feature_kind==document::FeatureKind::TwistedSheet&&attached->twisted_sheet.sheet_attachment)||
+            (attached->feature_kind==document::FeatureKind::SheetProfile&&attached->sheet_profile.sheet_attachment));
         const auto output_operation=std::ranges::find(operations,demand.output_owner,&kernel::HistoryOperation::owner_id);
         const auto native_source_available=[&](const document::HistoryContainer& source) {
             const auto operation=std::ranges::find(operations,source.id,&kernel::HistoryOperation::owner_id);
@@ -771,7 +828,7 @@ static PlacementHistoryReferenceViews placement_history_reference_views(
                 saved->source_fingerprint==boundary.source_fingerprint;
             if(same_output) {
                 auto saved_geometry=select_boundary_references(
-                    *saved,requested);
+                    *saved,requested,sheet_attachment);
                 const document::PlacementReferenceGeometryIndex index(
                     saved_geometry,requested);
                 // A compact saved display face can retain its identity and
@@ -845,7 +902,7 @@ static PlacementHistoryReferenceViews placement_history_reference_views(
         // geometry as a result of any failed source operation.
         if(!output_failed)
             view.geometry=select_boundary_references(
-                resolved_boundary,requested);
+                resolved_boundary,requested,sheet_attachment);
         else {
             const auto graph=part_history_dependency_graph(document);
             auto retained=requested;
@@ -855,7 +912,7 @@ static PlacementHistoryReferenceViews placement_history_reference_views(
                 const auto* source=document.find_container(owner->second);
                 return !source||!native_source_available(*source);
             });
-            view.geometry=select_boundary_references(resolved_boundary,retained);
+            view.geometry=select_boundary_references(resolved_boundary,retained,sheet_attachment);
         }
         {
             // Feature work-frame datums are native document geometry, not
@@ -1340,15 +1397,65 @@ void calculate_resolved_assembly_cuts(
     kernel::AggregatePropertyScope properties(refresh_physical_properties?
         kernel::AggregatePropertyDemand::All:kernel::AggregatePropertyDemand::Deferred);
     kernel::FaceMeasurementScope face_measurements(std::getenv("ZIMA_CPP_EAGER_FACE_MEASUREMENTS")!=nullptr);
+    const bool profile_assembly=std::getenv("ZIMA_CPP_PROFILE_COMMAND")!=nullptr;
+    auto assembly_phase_start=profile_assembly?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
+    const auto assembly_phase=[&](const char* name) {
+        if(!profile_assembly)return;
+        const auto now=std::chrono::steady_clock::now();
+        std::fprintf(stderr,"Assembly calculation %s: %.3f ms\n",name,
+            std::chrono::duration<double,std::milli>(now-assembly_phase_start).count());
+        assembly_phase_start=now;
+    };
     // Assembly-owned cutters use the exact same persisted placement solver
     // as Part history containers.  The input universe is the Assembly's real
     // pre-cut component geometry plus its own Origin/constructions; no OCCT
     // topology is traversed to define or recover a reference here.
-    auto reference_geometry = document.build_drawing_scene().original_references;
-    append_reference_geometry(reference_geometry,
-        document.origin_viewer_mesh().original_references);
-    append_reference_geometry(reference_geometry,
-        document.construction_viewer_mesh().original_references);
+    kernel::ViewerReferenceGeometry reference_geometry;
+    if(!document.cuts.empty()) {
+        // Match the established Assembly construction resolver's own-Origin
+        // boundary. Pure datums with only local Origin references have no
+        // component surface/curve input. Keep every other case on the complete
+        // source path, including external profiles, Sketch supports and Up To.
+        const auto origin_id=document.document_id+":origin";
+        const auto own_origin=[&](const auto& reference) {
+            return reference.instance_path.empty()&&reference.owner_id==origin_id&&
+                reference.branch_sources.empty()&&!reference.perpendicular_distance;
+        };
+        const bool origin_only=std::ranges::all_of(document.cuts,[&](const auto& cut) {
+            const auto& definition=cut.definition;
+            if(definition.feature_kind!=document::FeatureKind::Feature ||
+                    definition.feature.profile_source!=document::ProfileSource::Internal ||
+                    (definition.feature.type!=document::FeatureType::Point &&
+                     definition.feature.type!=document::FeatureType::Axis &&
+                     definition.feature.type!=document::FeatureType::Plane))return false;
+            for(std::size_t side=0;side<2;++side) {
+                const auto effective=definition.feature.effective_side(side);
+                if(effective.operation==document::FeatureSideOperation::Extrusion &&
+                        effective.extrusion_extent==document::EndCondition::UpTo)return false;
+            }
+            return std::ranges::all_of(definition.placement.references,own_origin);
+        })&&std::ranges::all_of(document.constructions,[&](const auto& object) {
+            return object.kind!=document::ConstructionKind::Curve3D&&object.curve_points.empty()&&
+                !object.axis_ends[0].up_to&&!object.axis_ends[1].up_to&&
+                std::ranges::all_of(object.references,own_origin);
+        })&&std::ranges::all_of(document.sketch_containers,[&](const auto& feature) {
+            return feature.feature_kind==document::FeatureKind::Sketch&&
+                std::ranges::all_of(feature.placement.references,own_origin);
+        })&&std::ranges::all_of(document.sketches,[](const auto& sketch) {
+            return sketch.external_references.empty()&&sketch.plane_reference_owner_id.empty();
+        });
+        if(!origin_only)reference_geometry = document.build_drawing_scene().original_references;
+        if(profile_assembly)std::fprintf(stderr,"Assembly calculation component reference scenes: %u\n",
+            origin_only?0u:1u);
+        append_reference_geometry(reference_geometry,
+            document.origin_viewer_mesh().original_references);
+        append_reference_geometry(reference_geometry,
+            document.construction_viewer_mesh().original_references);
+    }
+    assembly_phase("input references");
+    // Without a cut/profile definition this packet has no consumer. Keep
+    // standalone Sketch intersections, derived copies and Sections below:
+    // each still prepares its own current exact input when required.
     // Curves enter the resolver only after their current explicit calculation.
     // Old persisted results remain displayable, never duplicate active inputs.
     const auto old_curve=[&](const auto& item) {
@@ -1420,7 +1527,9 @@ void calculate_resolved_assembly_cuts(
             }
         }
         cutter_document.history = {cut.definition};
+        assembly_phase("definition and supports");
         cutter_document.resolve_constructions(reference_geometry);
+        assembly_phase("owned frame resolution");
         cut.definition = cutter_document.history.front();
         const auto owned_sketch = std::find_if(cutter_document.sketches.begin(),
             cutter_document.sketches.end(), [&](const auto& sketch) {
@@ -1526,7 +1635,7 @@ void calculate_resolved_assembly_cuts(
                 auto* target=document.find_occurrence(target_id);
                 const auto input=cut.input_component_bodies.find(target_id);
                 if(!target||input==cut.input_component_bodies.end())continue;
-                auto body=input->second;
+                auto body=input->second.get();
                 body.calculation_errors[cut.definition.id]=error.what();
                 target->calculated_source=std::move(body);retained=true;
             }
@@ -1534,6 +1643,7 @@ void calculate_resolved_assembly_cuts(
             if(!retained)throw;
         }
     }
+    assembly_phase("feature results");
     refresh_standalone_before(order.size());
     // Publish new exact curve results to their dependent construction frames
     // during explicit calculation, before derived copies consume those frames.
@@ -1541,6 +1651,7 @@ void calculate_resolved_assembly_cuts(
             return assembly::is_reference_curve_feature(cut.definition);
         }))document.resolve_constructions();
     document.calculate_derived_copies(kernel);
+    assembly_phase("dependent constructions and copies");
     if(!document.sections.empty()){
         auto geometry=document.build_drawing_scene().original_references;
         append_reference_geometry(geometry,document.origin_viewer_mesh().original_references);
@@ -1548,6 +1659,7 @@ void calculate_resolved_assembly_cuts(
         zima::document::resolve_section_placements(document.sections,geometry);
         for(auto& section:document.sections)refresh_intersection(section.sketch);
     }
+    assembly_phase("sections");
 }
 
 PartRegenerationResult regenerate_part(Workspace& workspace,
@@ -1680,6 +1792,11 @@ bool complete_history_geometry(const kernel::BodyResult& value,
         &operation.primitive);
     const bool datum=group&&group->allow_empty&&group->children.empty();
     if(!value.mesh.triangles.empty()) {
+        // A compact dependency packet can contain a few valid display faces
+        // (for example Hole cylinders) while omitting the rest of the solid.
+        // The material flag without its native shape is not a complete input
+        // for Properties, even though the packet contains some triangles.
+        if(value.has_solid()&&value.kernel_shape.empty())return false;
         // A datum passes through the preceding solid. A saved intermediate
         // packet can retain a B-Rep and some triangles without representing
         // the exact material at this boundary. Verify the prefix once before
@@ -1894,7 +2011,8 @@ bool materialize_part_history_input_boundary(Workspace& workspace,
             rollback->input_body->calculation_errors.contains(
                 preceding_owner)) {
         const auto& input=*rollback->input_body;
-        if((!input.mesh.triangles.empty()&&std::ranges::any_of(input.mesh.triangle_references,
+        if(((!input.has_solid()||!input.kernel_shape.empty())&&
+                !input.mesh.triangles.empty()&&std::ranges::any_of(input.mesh.triangle_references,
                 [](const auto& face){return face.valid();}))||(!input.has_solid()&&
                 input.kernel_shape.empty()&&
                 input.mesh.original_references.triangle_references.empty()))return false;

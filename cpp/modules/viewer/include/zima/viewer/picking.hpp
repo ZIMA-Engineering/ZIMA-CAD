@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <limits>
 #include <optional>
 #include <set>
 #include <string>
@@ -30,11 +31,22 @@ struct PickCandidate {
     bool operator==(const PickCandidate&) const = default;
 };
 
-// Disposable acceleration of one immutable packet; indices never define
-// reference identity. Rebuild whenever packet geometry changes.
+// Disposable acceleration; indices never define reference identity. The indexed
+// prefixes are immutable. Optional tails are tested without spatial culling and
+// may change coordinates, but must retain their size, order and reference IDs.
+// Rebuild when any indexed geometry or packet structure/identity changes.
 class PickingIndex {
 public:
-    explicit PickingIndex(const kernel::ViewerMesh& mesh);
+    explicit PickingIndex(const kernel::ViewerMesh& mesh,
+        std::size_t dynamic_edge_begin=std::numeric_limits<std::size_t>::max(),
+        std::size_t dynamic_triangle_begin=std::numeric_limits<std::size_t>::max(),
+        const PickingIndex* previous=nullptr);
+    // Reuse is limited to identical broad-phase boxes at identical packet
+    // indices. Current face identities and uncullable tails are always rebuilt;
+    // exact intersection tests continue to read the current geometry.
+    // A shortened dense prefix may retain the prior tree, excluding all old
+    // suffix indices from queries (including nonfinite-ray fallback).
+    [[nodiscard]] std::size_t spatial_tree_build_count() const;
     [[nodiscard]] std::vector<std::size_t> triangles(const kernel::Vec3& origin,
         const kernel::Vec3& direction) const;
     [[nodiscard]] std::vector<std::size_t> edges(const kernel::Vec3& origin,
@@ -93,6 +105,23 @@ struct ViewerCandidate {
     bool marker_derived{};
 
     bool operator==(const ViewerCandidate&) const = default;
+};
+
+// Membership/ancestry metadata shared by picks of the same display/reference
+// packets. Owns its identity storage; camera changes and rescaling helper
+// coordinates do not invalidate it. Rebuild whenever either packet's identities
+// change. This cache contains no hit results or authored reference geometry.
+class PickingMetadata {
+public:
+    PickingMetadata(const kernel::ViewerMesh& mesh,const kernel::ViewerMesh& references,
+        const PickingIndex* display_index=nullptr,const PickingIndex* reference_index=nullptr);
+private:
+    struct Impl;
+    std::shared_ptr<const Impl> impl_;
+    friend std::vector<ViewerCandidate> ordered_viewer_candidates(
+        const kernel::ViewerMesh&,const kernel::ViewerMesh&,const kernel::Vec3&,const kernel::Vec3&,
+        double,bool,bool,bool,const PickingIndex*,const PickingIndex*,
+        const std::function<bool(const kernel::ViewerEdge&)>&,const PickingMetadata*);
 };
 
 [[nodiscard]] bool matches_selection_filter(const ViewerCandidate& candidate,
@@ -194,7 +223,8 @@ struct EdgeKey {
     double world_tolerance, bool offer_result_faces = false,
     bool offer_original_containers = false, bool offer_original_faces = false,
     const PickingIndex* display_index = nullptr, const PickingIndex* reference_index = nullptr,
-    const std::function<bool(const zima::kernel::ViewerEdge&)>& edge_visible = {});
+    const std::function<bool(const zima::kernel::ViewerEdge&)>& edge_visible = {},
+    const PickingMetadata* metadata = nullptr);
 
 [[nodiscard]] std::vector<ViewerCandidate> filter_candidates(
     const std::vector<ViewerCandidate>& candidates,

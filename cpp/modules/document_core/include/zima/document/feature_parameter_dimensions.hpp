@@ -118,7 +118,7 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                 using zima::document::FeatureKind;
                 if(container->feature_kind==FeatureKind::MechGear) {
                     const auto values=gear_parameter_values(*container);
-                    const auto value=[&](const char* key){return std::ranges::find(values,std::string(key),&GearParameterValue::key)->value;};
+                    const auto value=[&](const char* key){const auto found=std::ranges::find(values,std::string(key),&GearParameterValue::key);return found==values.end()?0.:found->value;};
                     const double r=value("gear_reference_diameter")/2;
                     unsigned index=0;
                     for(const auto* key:{"gear_tip_diameter","gear_reference_diameter","gear_base_diameter","gear_root_diameter"}) {
@@ -148,6 +148,18 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                         {container->id,"parameter:gear_pressure_angle",{}},"","°"};
                     angle.kind=kernel::ViewerDimensionKind::Angular;angle.sweep_degrees=degrees;
                     angle.plane_normal=local_vector({0,-sb,-cb});angle.driving=false;
+                    if(container->mech_gear.kind==gear_geometry::Kind::Bevel) {
+                        const double delta=value("gear_pitch_cone_angle")*std::numbers::pi/180.;
+                        // Normal pressure plane at the pitch-cone generator.
+                        angle.line_second=local(r+arm*std::sin(alpha)*std::cos(delta),arm*std::cos(alpha),-arm*std::sin(alpha)*std::sin(delta));
+                        angle.plane_normal=local_vector({-std::sin(delta),0,-std::cos(delta)});
+                    }
+                    if(container->mech_gear.kind==gear_geometry::Kind::Worm) {
+                        // ZA worm pressure angle belongs to the axial section.
+                        angle.line_first=local(r,0,arm);
+                        angle.line_second=local(r+arm*std::sin(alpha),0,arm*std::cos(alpha));
+                        angle.plane_normal=local_vector({0,1,0});
+                    }
                     if(beta!=0)angle.label_prefix="αₙ ";
                     mesh.dimensions.push_back(std::move(angle));
                     if(beta!=0){
@@ -196,7 +208,7 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                         container->placement.references.end(),
                         [](const auto& reference) {
                             return !reference.orientation_only &&
-                                reference.supports_offset &&
+                                reference.supports_offset && !reference.perpendicular_distance &&
                                 !reference.owner_id.empty();
                         });
                     const auto axial = [&](double distance) {
@@ -307,7 +319,7 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                             container->placement.references.end(),
                             [](const auto& reference) {
                                 return !reference.orientation_only &&
-                                    reference.supports_offset &&
+                                    reference.supports_offset && !reference.perpendicular_distance &&
                                     !reference.owner_id.empty();
                             });
                     const auto axial = [&](double distance) {

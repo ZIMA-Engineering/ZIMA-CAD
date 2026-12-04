@@ -1,17 +1,17 @@
 {
   "format": "zima-bending-catalogue",
-  "version": 1,
+  "version": 2,
   "groups": [
     {
       "id": "steel",
-      "name": "Structural steel",
       "labels": {
-        "en": "Structural steel",
         "cs": "Konstrukční ocel",
         "de": "Baustahl",
+        "en": "Structural steel",
         "fr": "Acier de construction",
         "ru": "Конструкционная сталь"
       },
+      "name": "Structural steel",
       "thicknesses": [
         0.3,
         0.5,
@@ -33,14 +33,14 @@
     },
     {
       "id": "stainless",
-      "name": "Stainless steel",
       "labels": {
-        "en": "Stainless steel",
         "cs": "Nerezová ocel",
         "de": "Edelstahl",
+        "en": "Stainless steel",
         "fr": "Acier inoxydable",
         "ru": "Нержавеющая сталь"
       },
+      "name": "Stainless steel",
       "thicknesses": [
         0.3,
         0.5,
@@ -62,14 +62,14 @@
     },
     {
       "id": "aluminum",
-      "name": "Aluminum",
       "labels": {
-        "en": "Aluminum",
         "cs": "Hliník",
         "de": "Aluminium",
+        "en": "Aluminum",
         "fr": "Aluminium",
         "ru": "Алюминий"
       },
+      "name": "Aluminum",
       "thicknesses": [
         0.3,
         0.5,
@@ -105,7 +105,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t0.3:v6",
@@ -121,7 +123,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t0.5:v4",
@@ -137,7 +141,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t0.5:v6",
@@ -153,7 +159,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t0.8:v6",
@@ -169,7 +177,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t0.8:v7",
@@ -185,7 +195,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t1:v6",
@@ -201,7 +213,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t1:v7",
@@ -217,7 +231,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t1.2:v8",
@@ -233,7 +249,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t1.2:v10",
@@ -249,7 +267,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t1.5:v10",
@@ -265,7 +285,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t1.5:v12",
@@ -281,7 +303,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t2:v12",
@@ -297,7 +321,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t2:v14",
@@ -313,7 +339,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t2.5:v16",
@@ -329,7 +357,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t2.5:v18",
@@ -345,7 +375,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t3:v25",
@@ -361,7 +393,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t3:v32",
@@ -377,7 +411,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t4:v32",
@@ -393,7 +429,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t4:v40",
@@ -409,7 +447,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t5:v40",
@@ -425,7 +465,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t5:v50",
@@ -441,7 +483,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t6:v50",
@@ -457,7 +501,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t6:v63",
@@ -473,7 +519,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t8:v80",
@@ -489,7 +537,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t8:v100",
@@ -505,7 +555,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t10:v100",
@@ -521,7 +573,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t10:v125",
@@ -537,7 +591,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t12:v125",
@@ -553,7 +609,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t12:v160",
@@ -569,7 +627,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t15:v200",
@@ -585,7 +645,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:steel:t15:v250",
@@ -601,7 +663,9 @@
       "k_factor": 0.44,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t0.3:v4",
@@ -617,7 +681,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t0.3:v6",
@@ -633,7 +699,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t0.5:v4",
@@ -649,7 +717,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t0.5:v6",
@@ -665,7 +735,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t0.8:v6",
@@ -681,7 +753,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t0.8:v7",
@@ -697,7 +771,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t1:v6",
@@ -713,7 +789,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t1:v7",
@@ -729,7 +807,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t1.2:v8",
@@ -745,7 +825,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t1.2:v10",
@@ -761,7 +843,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t1.5:v10",
@@ -777,7 +861,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t1.5:v12",
@@ -793,7 +879,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t2:v12",
@@ -809,7 +897,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t2:v14",
@@ -825,7 +915,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t2.5:v16",
@@ -841,7 +933,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t2.5:v18",
@@ -857,7 +951,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t3:v25",
@@ -873,7 +969,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t3:v32",
@@ -889,7 +987,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t4:v32",
@@ -905,7 +1005,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t4:v40",
@@ -921,7 +1023,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t5:v40",
@@ -937,7 +1041,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t5:v50",
@@ -953,7 +1059,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t6:v50",
@@ -969,7 +1077,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t6:v63",
@@ -985,7 +1095,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t8:v80",
@@ -1001,7 +1113,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t8:v100",
@@ -1017,7 +1131,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t10:v100",
@@ -1033,7 +1149,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t10:v125",
@@ -1049,7 +1167,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t12:v125",
@@ -1065,7 +1185,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t12:v160",
@@ -1081,7 +1203,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t15:v200",
@@ -1097,7 +1221,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:stainless:t15:v250",
@@ -1113,7 +1239,9 @@
       "k_factor": 0.25,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t0.3:v4",
@@ -1129,7 +1257,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t0.3:v6",
@@ -1145,7 +1275,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t0.5:v4",
@@ -1161,7 +1293,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t0.5:v6",
@@ -1177,7 +1311,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t0.8:v6",
@@ -1193,7 +1329,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t0.8:v7",
@@ -1209,7 +1347,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t1:v6",
@@ -1225,7 +1365,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t1:v7",
@@ -1241,7 +1383,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t1.2:v8",
@@ -1257,7 +1401,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t1.2:v10",
@@ -1273,7 +1419,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t1.5:v10",
@@ -1289,7 +1437,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t1.5:v12",
@@ -1305,7 +1455,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t2:v12",
@@ -1321,7 +1473,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t2:v14",
@@ -1337,7 +1491,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t2.5:v16",
@@ -1353,7 +1509,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t2.5:v18",
@@ -1369,7 +1527,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t3:v25",
@@ -1385,7 +1545,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t3:v32",
@@ -1401,7 +1563,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t4:v32",
@@ -1417,7 +1581,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t4:v40",
@@ -1433,7 +1599,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t5:v40",
@@ -1449,7 +1617,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t5:v50",
@@ -1465,7 +1635,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t6:v50",
@@ -1481,7 +1653,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t6:v63",
@@ -1497,7 +1671,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t8:v80",
@@ -1513,7 +1689,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t8:v100",
@@ -1529,7 +1707,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t10:v100",
@@ -1545,7 +1725,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t10:v125",
@@ -1561,7 +1743,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t12:v125",
@@ -1577,7 +1761,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t12:v160",
@@ -1593,7 +1779,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t15:v200",
@@ -1609,7 +1797,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     },
     {
       "id": "zc-starter-v1:aluminum:t15:v250",
@@ -1625,7 +1815,9 @@
       "k_factor": 0.6,
       "minimum_angle": 90,
       "maximum_angle": 90,
-      "preferred": false
+      "preferred": false,
+      "allowance_method": "k_factor",
+      "deduction90_mm": 0
     }
   ]
 }

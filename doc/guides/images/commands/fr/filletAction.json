@@ -1,0 +1,10 @@
+{
+    "action": "filletAction",
+    "enabled": false,
+    "height": 23,
+    "image": "filletAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Congé",
+    "width": 165
+}

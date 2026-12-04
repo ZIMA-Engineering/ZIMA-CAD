@@ -99,8 +99,10 @@ public:
     void set_sketch(unsigned stage,const sketcher::Sketch& sketch) override {
         pending.sweep2d.sketch_data(stage)=sketch.serialized();
         if(stage==0) {
-            std::erase_if(pending.sweep2d.profiles,[&](const auto& p){return !sketch.find_point(p.point_id);});
             try {
+                // Rounded corners own stable evaluated tangent-point IDs.
+                // They are route stations even though the authored Sketch's
+                // point table contains only the original sharp design corner.
                 const auto route=document::PartDocument::sweep2d_route(pending);
                 std::erase_if(pending.sweep2d.profiles,[&](const auto& p){return std::ranges::none_of(route.stations,
                     [&](const auto& s){return s.point_id==p.point_id&&s.incoming==p.incoming;});});

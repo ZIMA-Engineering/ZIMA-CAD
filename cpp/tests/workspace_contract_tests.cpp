@@ -7,6 +7,7 @@
 #include <zima/document/file_path.hpp>
 #include <zima/assembly/physical_properties.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 
 #include <iostream>
 #include <fstream>
@@ -21,10 +22,118 @@ namespace {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
+
+void verify_calculation_source_reuse() {
+    using namespace zima;
+    namespace fs=std::filesystem;
+    kernel::OcctKernel kernel;
+    auto part=document::PartDocument::create_default();
+    part.history.push_back(test::rectangular_feature(part,{4,5,6}));
+    auto boundaries=kernel.evaluate_history(part.kernel_operations());
+    const auto directory=fs::temp_directory_path()/("zima-calculation-sources-"+part.document_id);
+    fs::create_directories(directory);
+    const auto file=directory/"source.prtz";
+    part.save(file,boundaries);
+    auto assembly=assembly::AssemblyDocument::create_default();
+    for(int i=0;i<8;++i) {
+        auto occurrence=assembly::AssemblyDocument::create_part_occurrence(
+            "Repeated source",part.document_id,"source.prtz",boundaries.back());
+        occurrence.placement={i*13.,i*-7.,i*5.,i*11.,i*3.,i*-9.};
+        occurrence.visible=i!=6;occurrence.suppressed=i==7;
+        assembly.components.push_back(std::move(occurrence));
+    }
+    workspace::Workspace live;
+    live.add_assembly(assembly,directory/"owner.asmz");
+    const auto original=live.open_assembly(assembly.document_id)->session.document().serialized();
+    const auto revision=live.open_assembly(assembly.document_id)->session.revision();
+    const auto calculate=[&] {
+        const auto calls=kernel::body_calculation_count.load();
+        auto result=live.prepare_assembly_calculation(assembly.document_id);
+        require(kernel::body_calculation_count.load()==calls,"Source reuse recalculated Part material");
+        require(live.open_assembly(assembly.document_id)->session.document().serialized()==original&&
+            live.open_assembly(assembly.document_id)->session.revision()==revision,
+            "Private source calculation changed the owning Assembly");
+        for(const auto& occurrence:result.components)
+            require(occurrence.calculated_source.shares_with(result.components.front().calculated_source),
+                "Repeated closed Part occurrences did not share one calculated source");
+        return result;
+    };
+    const auto first=calculate();
+    require(live.documents().size()==1,"Dependency calculation opened source document tabs");
+    workspace::Workspace oracle;
+    std::vector<kernel::BodyResult> disk_boundaries;
+    auto disk=document::PartDocument::load(file,&disk_boundaries);
+    oracle.add_part(disk,disk_boundaries,file);
+    oracle.add_assembly(assembly,directory/"owner.asmz");
+    require(first.serialized()==oracle.prepare_assembly_calculation(assembly.document_id).serialized(),
+        "Shared closed-Part sources differ from the current open-source result");
+    const auto nested_file=directory/"nested.asmz";
+    assembly.save(nested_file);
+    auto root=assembly::AssemblyDocument::create_default();
+    for(int i=0;i<2;++i) {
+        auto occurrence=assembly::AssemblyDocument::create_assembly_occurrence(
+            "Repeated nested source",assembly.document_id,"nested.asmz",assembly);
+        occurrence.placement={i*37.,i*-19.,i*23.,i*17.,i*31.,i*-13.};
+        root.components.push_back(std::move(occurrence));
+    }
+    root.components.push_back(assembly.components.front());
+    workspace::Workspace nested_live,nested_oracle;
+    nested_live.add_assembly(root,directory/"root.asmz");
+    nested_oracle.add_part(disk,disk_boundaries,file);
+    nested_oracle.add_assembly(root,directory/"root.asmz");
+    const auto nested_calls=kernel::body_calculation_count.load();
+    const auto nested_result=nested_live.prepare_assembly_calculation(root.document_id);
+    require(nested_result.serialized()==nested_oracle.prepare_assembly_calculation(root.document_id).serialized()&&
+        kernel::body_calculation_count.load()==nested_calls&&nested_live.documents().size()==1&&
+        nested_live.open_assembly(root.document_id)->session.document().serialized()==root.serialized(),
+        "Cross-level Part reuse changed nested geometry, occurrence identities or live state");
+    auto wrong_identity=assembly;
+    wrong_identity.components.back().source_document_id=document::PartDocument::create_default().document_id;
+    workspace::Workspace rejected;rejected.add_assembly(wrong_identity,directory/"rejected.asmz");
+    bool identity_rejected=false;
+    try {static_cast<void>(rejected.prepare_assembly_calculation(wrong_identity.document_id));}
+    catch(const std::exception&){identity_rejected=true;}
+    require(identity_rejected&&rejected.open_assembly(wrong_identity.document_id)->session.document().serialized()==wrong_identity.serialized(),
+        "A cached filename bypassed source identity validation or published a partial result");
+    test::profile_dimension(part,part.history.front(),2)=10.;
+    boundaries=kernel.evaluate_history(part.kernel_operations());part.save(file,boundaries);
+    const auto changed=calculate();
+    require(!changed.components.front().calculated_source.shares_with(first.components.front().calculated_source)&&
+        std::abs(changed.components.front().calculated_source->volume-200.)<1e-8&&
+        std::abs(first.components.front().calculated_source->volume-120.)<1e-8,
+        "A later calculation reused an obsolete native Part or modified its previous snapshot");
+    auto alternate=part;
+    test::profile_dimension(alternate,alternate.history.front(),2)=12.;
+    const auto alternate_boundaries=kernel.evaluate_history(alternate.kernel_operations());
+    const auto alternate_file=directory/"alternate.prtz";alternate.save(alternate_file,alternate_boundaries);
+    auto two_files=assembly;two_files.components.back().source_path="alternate.prtz";
+    workspace::Workspace distinct;distinct.add_assembly(two_files,directory/"distinct.asmz");
+    const auto distinct_result=distinct.prepare_assembly_calculation(two_files.document_id);
+    require(std::abs(distinct_result.components.front().calculated_source->volume-200.)<1e-8&&
+        std::abs(distinct_result.components.back().calculated_source->volume-240.)<1e-8&&
+        !distinct_result.components.front().calculated_source.shares_with(distinct_result.components.back().calculated_source),
+        "Source reuse aliased different native files sharing a document identity");
+    live.add_part(part,boundaries,file);
+    test::profile_dimension(part,part.history.front(),2)=14.;
+    boundaries=kernel.evaluate_history(part.kernel_operations());
+    live.open_part(part.document_id)->session.commit(part,boundaries);
+    const auto source_revision=live.open_part(part.document_id)->session.revision();
+    const auto unsaved=calculate();
+    require(std::abs(unsaved.components.front().calculated_source->volume-280.)<1e-8&&
+        live.open_part(part.document_id)->session.revision()==source_revision&&
+        live.open_part(part.document_id)->session.is_dirty(),
+        "Source reuse ignored or committed an authoritative unsaved Part");
+    disk=document::PartDocument::load(file,&disk_boundaries);
+    require(std::abs(disk_boundaries.back().volume-200.)<1e-8,
+        "Dependency calculation saved the unsaved Part");
+    fs::remove(file);fs::remove(alternate_file);fs::remove(nested_file);fs::remove(directory);
+    std::cout<<"Assembly calculation source reuse: exact native oracle, eight occurrences, repeated nested Assemblies, saved/unsaved changes and source isolation passed\n";
+}
 }
 
 int main() {
     try {
+        verify_calculation_source_reuse();
 #ifdef _WIN32
         {
             namespace fs=std::filesystem;

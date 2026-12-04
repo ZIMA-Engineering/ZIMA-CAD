@@ -253,6 +253,10 @@ struct ConstructionObject {
 // Branch identity is retained even when two intersections coincide at tangency.
 void initialize_placement_solution_branch(std::vector<ConstructionReference>&,
     const zima::kernel::ViewerReferenceGeometry&, zima::kernel::Vec3 seed);
+[[nodiscard]] bool placement_reference_supports_perpendicular_distance(
+    const ConstructionReference&,const zima::kernel::ViewerReferenceGeometry&);
+[[nodiscard]] bool set_placement_perpendicular_distance(ConstructionReference&,
+    const std::vector<ConstructionReference>&,const zima::kernel::ViewerReferenceGeometry&,zima::kernel::Vec3);
 [[nodiscard]] std::vector<Placement> placement_solution_branches(Placement,
     const zima::kernel::ViewerReferenceGeometry&);
 [[nodiscard]] bool resolve_construction(
@@ -1059,6 +1063,9 @@ struct GeneralSurfaceBoundary {
     std::optional<ConstructionObject> curve;
     std::optional<HistoryContainer> sketch_feature;
     std::string sketch_parent_id;
+    // General Surface interior constraint. Owned definition order and identity
+    // remain shared with perimeter curves and their ordinary editing lifecycle.
+    bool guide{};
     bool operator==(const GeneralSurfaceBoundary&)const=default;
 };
 

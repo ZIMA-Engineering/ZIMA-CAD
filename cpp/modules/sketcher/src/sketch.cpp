@@ -3333,32 +3333,7 @@ void Sketch::set_geometry_construction(
     if (geometry_id.empty()) {
         throw std::invalid_argument("Geometry ID is required");
     }
-    bool found = false;
-    const auto update = [&](auto& values) {
-        const auto item = std::find_if(values.begin(), values.end(),
-            [&](const auto& value) { return value.id == geometry_id; });
-        if (item == values.end()) return;
-        item->construction = construction;
-        item->centerline = false;
-        found = true;
-    };
-    update(points);
-    update(segments);
-    update(circles);
-    update(arcs);
-    update(ellipses);
-    update(elliptical_arcs);
-    update(bsplines);
-    if (!construction) {
-        const auto segment = std::find_if(segments.begin(), segments.end(),
-            [&](const auto& value) { return value.id == geometry_id; });
-        if (segment != segments.end()) segment->centerline = false;
-    }
-    if (!found) {
-        throw std::invalid_argument(
-            "Sketch geometry does not support a construction role");
-    }
-    validate();
+    set_geometry_role({geometry_id},construction?GeometryRole::Construction:GeometryRole::Profile);
 }
 
 namespace {
@@ -3372,16 +3347,35 @@ template<class S,class F> bool visit_sketch_geometry(S& sketch,const std::string
 bool Sketch::geometry_is_centerline(const std::string& id) const {
     bool result=false;visit_sketch_geometry(*this,id,[&](const auto& v){result=v.centerline;});return result;
 }
+std::optional<GeometryRole> Sketch::geometry_role(const std::string& id) const {
+    std::optional<GeometryRole> result;
+    visit_sketch_geometry(*this,id,[&](const auto& v){result=v.centerline?GeometryRole::Centerline:
+        v.construction?GeometryRole::Construction:GeometryRole::Profile;});
+    return result;
+}
+void Sketch::set_geometry_role(const std::vector<std::string>& ids,GeometryRole role) {
+    auto next=*this;
+    for(const auto& id:ids)if(!visit_sketch_geometry(next,id,[&](auto& v){
+        if(role==GeometryRole::Centerline&&!v.centerline)v.visible_in_3d=false;
+        v.centerline=role==GeometryRole::Centerline;
+        v.construction=role!=GeometryRole::Profile;
+    }))throw std::invalid_argument("Sketch geometry does not support a construction role");
+    // Test the final batch state. Changing both legs together must not disable
+    // their corner merely because an intermediate single-leg state differs.
+    for(auto& corner:next.corner_radii)
+        if(next.geometry_role(corner.first_segment_id)!=next.geometry_role(corner.second_segment_id))
+            corner.suppressed=true;
+    next.validate();
+    *this=std::move(next);
+}
 bool Sketch::geometry_visible_in_3d(const std::string& id) const {
     bool result=false;visit_sketch_geometry(*this,id,[&](const auto& v){result=v.visible_in_3d;});return result;
 }
 void Sketch::set_geometry_centerline(const std::string& id,bool enabled) {
-    if(!visit_sketch_geometry(*this,id,[&](auto& v){
-        if(enabled&&!v.centerline)v.visible_in_3d=false;
-        v.centerline=enabled;if(enabled)v.construction=true;
-    }))
-        throw std::invalid_argument("Sketch geometry does not support a construction role");
-    validate();
+    const auto role=geometry_role(id);
+    if(!role)throw std::invalid_argument("Sketch geometry does not support a construction role");
+    set_geometry_role({id},enabled?GeometryRole::Centerline:
+        *role==GeometryRole::Centerline?GeometryRole::Construction:*role);
 }
 void Sketch::set_geometry_visible_in_3d(const std::string& id,bool visible) {
     if(!visit_sketch_geometry(*this,id,[&](auto& v){v.visible_in_3d=visible;}))
@@ -7408,10 +7402,25 @@ void Sketch::remove_dimension(const std::string& dimension_id) {
 }
 
 void Sketch::remove_geometry(const std::string& geometry_id) {
+    remove_geometry_impl(geometry_id,true);
+}
+
+void Sketch::retire_external_references(const std::vector<std::string>& reference_ids) {
+    auto next=*this;
+    const std::set<std::string> ids(reference_ids.begin(),reference_ids.end());
+    for(const auto& id:ids) {
+        const auto source=std::ranges::find(next.external_references,id,&SketchExternalReference::id);
+        if(source==next.external_references.end())throw std::invalid_argument("Sketch geometry does not exist");
+    }
+    for(const auto& id:ids)next.remove_geometry_impl(id,false);
+    next.validate();*this=std::move(next);
+}
+
+void Sketch::remove_geometry_impl(const std::string& geometry_id,bool remove_external_endpoints) {
     if (geometry_id.empty()) throw std::invalid_argument("Geometry ID is required");
     auto next = *this;
     const auto source_edge=std::ranges::find(next.external_references,geometry_id,&SketchExternalReference::id);
-    if(source_edge!=next.external_references.end() &&
+    if(remove_external_endpoints&&source_edge!=next.external_references.end() &&
             (source_edge->kind==ExternalReferenceKind::Edge ||
              (source_edge->kind==ExternalReferenceKind::Face &&
               is_face_curve_key(source_edge->source_semantic_key)))) {
@@ -7437,7 +7446,7 @@ void Sketch::remove_geometry(const std::string& geometry_id) {
         if (block != next.import_blocks.end()) {
             // Detach the dependency, retaining the owned geometry and its IDs.
             next.import_blocks.erase(block);
-            next.remove_geometry(geometry_id);
+            next.remove_geometry_impl(geometry_id,remove_external_endpoints);
             *this = std::move(next);
             return;
         }
@@ -8459,6 +8468,8 @@ static CornerFilletResult materialize_corner_fillet(
         first_segment_id == second_segment_id) {
         throw std::invalid_argument("Corner fillet input is invalid");
     }
+    if(source.geometry_role(first_segment_id)!=source.geometry_role(second_segment_id))
+        throw std::invalid_argument("Fillet requires curves of the same type.");
     auto next = source;
     auto first_segment = std::find_if(next.segments.begin(), next.segments.end(),
         [&](const auto& value) { return value.id == first_segment_id; });
@@ -8629,6 +8640,12 @@ static CornerFilletResult materialize_corner_fillet(
         : next.add_arc(center[0], center[1],
             first_tangent[0], first_tangent[1],
             second_tangent[0], second_tangent[1], false, snap_tolerance);
+    auto& rounded=*std::ranges::find(next.arcs,result.arc_id,&SketchArc::id);
+    const auto role=*source.geometry_role(first_segment_id);
+    rounded.construction=role!=GeometryRole::Profile;
+    rounded.centerline=role==GeometryRole::Centerline;
+    rounded.visible_in_3d=!rounded.centerline ||
+        (source.geometry_visible_in_3d(first_segment_id)&&source.geometry_visible_in_3d(second_segment_id));
     if (analytically_derived) {
         // The construction above computes the two tangent points and the arc
         // centre analytically.  A materialized profile is a disposable view of

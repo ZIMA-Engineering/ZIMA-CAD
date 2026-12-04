@@ -395,8 +395,9 @@ unsigned assembly_limit_sources(const std::filesystem::path& source_file,const s
     // or a geometric nearest-face lookup in the test.
     for(std::size_t row=0;row<target_parents.size();++row) {
         std::string suffix=":limit";
-        for(const auto& text:{target_parents[row].owner_id,target_parents[row].semantic_key,target_parents[row].instance_path})
-            suffix+=":"+std::to_string(text.size())+":"+text;
+        for(const std::string_view text:std::array<std::string_view,3>{target_parents[row].owner_id,
+                target_parents[row].semantic_key,target_parents[row].instance_path})
+            suffix+=":"+std::to_string(text.size())+":"+std::string(text);
         std::optional<kernel::FaceReference> selected;
         for(const auto& ref:native_source.mesh.original_references.triangle_references)
             if(ref.owner_id==source_feature&&ref.semantic_key.starts_with("end:from:")&&
@@ -413,8 +414,23 @@ unsigned assembly_limit_sources(const std::filesystem::path& source_file,const s
         check(selected.has_value(),"Source cap ancestry is missing");
         document::ExtrusionParameters::EndTarget target;target.reference=*selected;cut.feature.sides[0].targets.push_back(target);
     }
-    workspace::commit_assembly_profile(live,engine,id,cut,{block_id},workspace::ProfileEditMode::Create,sketch);
-    auto* state=live.open_assembly(id);near(state->session.document().find_occurrence(block_id)->calculated_source->volume,657.);
+    auto* state=live.open_assembly(id);
+    const auto initial=state->session.document().serialized();
+    const auto initial_revision=state->session.revision(),initial_calls=kernel::body_calculation_count.load();
+    bool creation_rejected=false;
+    try {workspace::commit_assembly_profile(live,engine,id,cut,{block_id},workspace::ProfileEditMode::Create,sketch);}
+    catch(const workspace::ProfileOperationError& error) {creation_rejected=std::string_view(error.code)=="unsupported_document";}
+    check(creation_rejected&&state->session.document().serialized()==initial&&
+        state->session.revision()==initial_revision&&kernel::body_calculation_count.load()==initial_calls,
+        "Assembly allowed new material authoring or changed state on rejection");
+    // Existing authored Assembly cuts retain editing/regeneration support.
+    // Seed that native history rather than bypassing the authoring restriction.
+    auto authored=state->session.document();
+    authored.sketches.push_back(sketch);authored.cuts.push_back({cut,{block_id}});
+    authored.synchronize_history();authored.validate_sketch_containers();
+    workspace::calculate_resolved_assembly_cuts(engine,authored,false,&live);
+    state->session.commit(std::move(authored));
+    near(state->session.document().find_occurrence(block_id)->calculated_source->volume,657.);
     check(state->session.document().find_occurrence(input_id)->calculated_source->source_fingerprint==native_source.source_fingerprint,
         "Assembly cutter changed the source Part snapshot");
     const auto accepted=state->session.document().serialized();

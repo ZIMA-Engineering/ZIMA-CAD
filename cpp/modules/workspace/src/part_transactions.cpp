@@ -86,6 +86,8 @@ public:
         if(auto found=assemblies_.find(id);found!=assemblies_.end())return found->second;
         if(const auto* open=live_.open_assembly(id))return assemblies_.emplace(id,NativeAssembly{
             assembly_candidate_&&assembly_candidate_->document_id==id?*assembly_candidate_:open->session.document(),open->path}).first->second;
+        if(const auto* cached=live_.cached_assembly_source_document(path,id))
+            return assemblies_.emplace(id,NativeAssembly{*cached,path}).first->second;
         if(path.empty()||!std::filesystem::is_regular_file(path))throw DocumentDependencyError("dependency_unavailable","A native source document required to verify the dependency is unavailable.");
         assembly::AssemblyDocument doc;
         try {doc=read_family_assembly(&live_,path,id);}
@@ -108,6 +110,7 @@ public:
                 const auto remember=[&](const auto& doc){inspect(references_.emplace(id,signatures(doc)).first->second);};
                 if(candidate_&&candidate_->document_id==id){remember(*candidate_);return true;}
                 if(const auto* open=live_.open_part(id)){remember(open->session.document());return true;}
+                if(const auto* cached=live_.cached_part_source_document(file,id)){remember(*cached);return true;}
                 if(file.empty()||!std::filesystem::is_regular_file(file))return false;
                 std::vector<kernel::BodyResult> cache;const auto doc=read_family_part(&live_,file,id,cache);
                 if(doc.document_id!=id)return false;

@@ -83,6 +83,11 @@
     <file alias="icons/new.svg">../../resources/icons/new.svg</file>
     <file alias="icons/open.svg">../../resources/icons/open.svg</file>
     <file alias="icons/import.svg">../../resources/icons/import.svg</file>
+    <file alias="icons/import-step.svg">../../resources/icons/import-step.svg</file>
+    <file alias="icons/import-iges.svg">../../resources/icons/import-iges.svg</file>
+    <file alias="icons/import-stl.svg">../../resources/icons/import-stl.svg</file>
+    <file alias="icons/import-dxf.svg">../../resources/icons/import-dxf.svg</file>
+    <file alias="icons/geometry.svg">../../resources/icons/geometry.svg</file>
     <file alias="icons/export.svg">../../resources/icons/export.svg</file>
     <file alias="icons/save.svg">../../resources/icons/save.svg</file>
     <file alias="icons/save-as.svg">../../resources/icons/save-as.svg</file>
@@ -129,6 +134,7 @@
     <file alias="icons/sketch-segment.svg">../../resources/icons/sketch-segment.svg</file>
     <file alias="icons/sketch-common-tangent.svg">../../resources/icons/sketch-common-tangent.svg</file>
     <file alias="icons/sketch-construction.svg">../../resources/icons/sketch-construction.svg</file>
+    <file alias="icons/sketch-auxiliary.svg">../../resources/icons/sketch-auxiliary.svg</file>
     <file alias="icons/sketch-polyline.svg">../../resources/icons/sketch-polyline.svg</file>
     <file alias="icons/sketch-rectangle.svg">../../resources/icons/sketch-rectangle.svg</file>
     <file alias="icons/sketch-slot.svg">../../resources/icons/sketch-slot.svg</file>

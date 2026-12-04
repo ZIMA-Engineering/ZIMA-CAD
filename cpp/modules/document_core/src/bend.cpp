@@ -129,7 +129,7 @@ bool sheet_attachment_at_midpoint(
             ref.semantic_key==midpoint.semantic_key&&ref.instance_path==midpoint.instance_path;
     });
 }
-void center_sheet_attachment_profile(sketcher::Sketch& sketch,bool flat) {
+void center_sheet_attachment_profile(sketcher::Sketch& sketch,bool flat,bool already_reframed) {
     if(flat&&std::ranges::any_of(sketch.dimensions,[&](const auto& d) {
             return d.id==sketch.id+":midpoint:first";
         }))return;
@@ -149,7 +149,7 @@ void center_sheet_attachment_profile(sketcher::Sketch& sketch,bool flat) {
     std::ranges::sort(anchors);anchors.erase(std::unique(anchors.begin(),anchors.end()),anchors.end());
     if(anchors.size()!=2)return;
     std::ranges::sort(anchors,{},[&](const auto& id){return draft.find_point(id)->x;});
-    const double center=(draft.find_point(anchors[0])->x+draft.find_point(anchors[1])->x)*.5;
+    const double center=already_reframed?0.:(draft.find_point(anchors[0])->x+draft.find_point(anchors[1])->x)*.5;
     for(auto& point:draft.points)point.x-=center;
     for(auto& reference:draft.external_references)
         for(auto& point:reference.cached_points)point[0]-=center;
@@ -182,7 +182,7 @@ void center_sheet_attachment_profile(sketcher::Sketch& sketch,bool flat) {
         throw std::invalid_argument("The profile dimensions conflict with the edge midpoint attachment.");
     sketch=std::move(draft);
 }
-void restore_sheet_endpoint_profile(sketcher::Sketch& sketch,bool flat) {
+void restore_sheet_endpoint_profile(sketcher::Sketch& sketch,bool flat,bool preserve_geometry) {
     auto draft=sketch;
     if(flat) {
         std::array<std::string,2> points;
@@ -214,6 +214,14 @@ void restore_sheet_endpoint_profile(sketcher::Sketch& sketch,bool flat) {
             dimension.first_point_id=draft.id+(last?":attachment:last":":attachment:first");
             dimension.value=std::copysign(0.,last?-1.:1.);
             dimension.solution_side=last?-1:1;
+            if(preserve_geometry) {
+                const auto reference=std::ranges::find(draft.external_references,dimension.first_point_id,&sketcher::SketchExternalReference::id);
+                const auto* point=draft.find_point(dimension.second_point_id);
+                if(reference==draft.external_references.end()||reference->cached_points.size()!=1||!point)
+                    throw std::invalid_argument("Incomplete Bend sheet attachment.");
+                dimension.value=point->x-reference->cached_points.front()[0];
+                dimension.solution_side=std::signbit(dimension.value)?-1:1;
+            }
         }
     sketch=std::move(draft);
 }
@@ -413,7 +421,8 @@ void update_bend_sheet_profile(HistoryContainer& feature,sketcher::Sketch& sketc
     update_sheet_edge_profile(feature.placement,feature.bend.thickness,sketch,geometry,document_id);
 }
 void update_sheet_edge_profile(const Placement& placement,double& thickness,sketcher::Sketch& sketch,
-        const kernel::ViewerReferenceGeometry& geometry,const std::string& document_id) {
+        const kernel::ViewerReferenceGeometry& geometry,const std::string& document_id,
+        bool retain_midpoint_endpoints) {
     if(placement.references.size()<3||std::ranges::count_if(sketch.segments,[](const auto& s){return !s.construction;})!=1)
         throw std::invalid_argument("Incomplete Bend sheet attachment.");
     const auto source=std::ranges::find_if(placement.references,
@@ -444,7 +453,8 @@ void update_sheet_edge_profile(const Placement& placement,double& thickness,sket
     // The edge supplies the frame and inherited thickness. The section's own
     // origin dimensions supply its width; changing the source edge length
     // must not replace them by offsets from its endpoints.
-    if(sheet_attachment_at_midpoint(placement.references))return;
+    const bool midpoint=sheet_attachment_at_midpoint(placement.references);
+    if(midpoint&&!retain_midpoint_endpoints)return;
     struct Endpoint {double first;kernel::VertexReference second;kernel::Vec3 position;};
     std::array<Endpoint,2> ends;
     for(std::size_t i=0;i<2;++i) {
@@ -514,6 +524,7 @@ void update_sheet_edge_profile(const Placement& placement,double& thickness,sket
         // omits separate point markers. Keep the position with its identity
         // through endpoint ordering instead of dereferencing a missing marker.
         external.cached_points={sketch.local_point(end.position)};external.broken=false;
+        if(midpoint)continue;
         const auto dimension=std::ranges::find(sketch.dimensions,sketch.id+":position"+suffix,&sketcher::SketchDimension::id);
         if(dimension==sketch.dimensions.end())throw std::invalid_argument("Missing Bend endpoint offset dimension.");
         dimension->first_point_id=reference_id;
@@ -525,6 +536,7 @@ void update_sheet_edge_profile(const Placement& placement,double& thickness,sket
         auto* point=sketch.find_point(target);
         point->x=end.first+dimension->value;point->y=0;
     }
+    if(midpoint)return;
     auto& directed_segment=*std::ranges::find_if(sketch.segments,[](const auto& s){return !s.construction;});
     directed_segment.first_point_id=std::ranges::find(sketch.dimensions,sketch.id+(reversed?":position:last":":position:first"),&sketcher::SketchDimension::id)->second_point_id;
     directed_segment.second_point_id=std::ranges::find(sketch.dimensions,sketch.id+(reversed?":position:first":":position:last"),&sketcher::SketchDimension::id)->second_point_id;
@@ -555,6 +567,85 @@ void initialize_bend_start_profile(sketcher::Sketch& sketch,double width) {
         sketch.dimensions.push_back(std::move(dimension));
     }
     sketch.validate();
+}
+bool preserve_sheet_revolution_anchor_geometry(sketcher::Sketch& sketch,
+        const std::array<kernel::Vec3,4>& old_frame,const Placement& placement,
+        const kernel::ViewerReferenceGeometry& geometry) {
+    const auto near=[](V a,V b){const auto d=add(a,scale(b,-1));return dot(d,d)<1e-14;};
+    if(near(old_frame[0],sketch.resolved_origin)||!near(old_frame[1],sketch.resolved_x_axis)||
+            !near(old_frame[2],sketch.resolved_y_axis)||!near(old_frame[3],sketch.resolved_normal))return false;
+    const auto* edge=current_sheet_attachment_edge(placement.references,geometry);
+    if(!edge||edge->edge_treatment_endpoint_references.size()!=2)return false;
+    const std::array<V,3> anchors{edge->points.front(),edge->points.back(),
+        scale(add(edge->points.front(),edge->points.back()),.5)};
+    const auto previous=std::ranges::find_if(anchors,[&](V point){return near(old_frame[0],point);});
+    const auto current=std::ranges::find_if(anchors,[&](V point){return near(sketch.resolved_origin,point);});
+    if(previous==anchors.end()||current==anchors.end()||previous==current)return false;
+    // Both cached source endpoints must still have their exact world positions.
+    // A changed/moved source is ordinary associative placement, not rebasing.
+    std::string source_document;
+    for(std::size_t i=0;i<2;++i) {
+        const auto& endpoint=edge->edge_treatment_endpoint_references[i];
+        const auto cached=std::ranges::find_if(sketch.external_references,[&](const auto& ref){
+            return (ref.id==sketch.id+":attachment:first"||ref.id==sketch.id+":attachment:last")&&
+                ref.source_owner_id==endpoint.owner_id&&ref.source_semantic_key==endpoint.semantic_key&&
+                ref.source_instance_path==endpoint.instance_path&&!ref.broken&&ref.cached_points.size()==1;
+        });
+        if(cached==sketch.external_references.end())return false;
+        if(i==0)source_document=cached->source_document_id;
+        else if(cached->source_document_id!=source_document)return false;
+        const auto& point=cached->cached_points.front();
+        const auto world=add(old_frame[0],add(scale(old_frame[1],point[0]),scale(old_frame[2],point[1])));
+        if(!near(world,anchors[i]))return false;
+    }
+    const auto delta=add(old_frame[0],scale(sketch.resolved_origin,-1));
+    const double dx=dot(delta,sketch.resolved_x_axis);
+    if(std::abs(dot(delta,sketch.resolved_y_axis))>1e-7||std::abs(dot(delta,sketch.resolved_normal))>1e-7)return false;
+    for(auto& point:sketch.points)point.x+=dx;
+    for(auto& reference:sketch.external_references)
+        for(auto& point:reference.cached_points)point[0]+=dx;
+    for(auto& dimension:sketch.dimensions)if(dimension.placement)(*dimension.placement)[0]+=dx;
+    const bool needs_origin=std::ranges::any_of(sketch.dimensions,[&](const auto& d){
+        return d.id!=sketch.id+":position:first"&&d.id!=sketch.id+":position:last"&&
+            (d.first_point_id=="sketch_origin"||d.second_point_id=="sketch_origin");
+    })||std::ranges::any_of(sketch.constraints,[](const auto& c){
+        return c.first_point_id=="sketch_origin"||c.second_point_id=="sketch_origin"||
+            (c.kind==sketcher::ConstraintKind::PointOnLine&&c.geometry_id=="sketch_axis:y");
+    });
+    if(!needs_origin)return true;
+    const auto endpoint=previous==anchors.begin()+2?kernel::sheet_edge_midpoint_reference(edge->reference):
+        edge->edge_treatment_endpoint_references[static_cast<std::size_t>(previous-anchors.begin())];
+    auto origin=std::ranges::find_if(sketch.external_references,[&](const auto& reference){
+        return reference.kind==sketcher::ExternalReferenceKind::Point&&reference.source_document_id==source_document&&
+            reference.source_owner_id==endpoint.owner_id&&reference.source_semantic_key==endpoint.semantic_key&&
+            reference.source_instance_path==endpoint.instance_path;
+    });
+    if(origin==sketch.external_references.end()) {
+        sketcher::SketchExternalReference reference;
+        // Keep the attachment namespace so Body-local carriers publish the
+        // containing Part identity, just like the two retained edge endpoints.
+        reference.id=sketch.id+":attachment:anchor:"+sketcher::Sketch::create_point(0,0).id;
+        reference.kind=sketcher::ExternalReferenceKind::Point;
+        reference.source_document_id=source_document;reference.source_owner_id=endpoint.owner_id;
+        reference.source_semantic_key=endpoint.semantic_key;reference.source_instance_path=endpoint.instance_path;
+        reference.cached_points={sketch.local_point(old_frame[0])};
+        sketch.external_references.push_back(std::move(reference));origin=std::prev(sketch.external_references.end());
+    }
+    const auto id=origin->id;
+    // Authored origin-based dimensions keep their values and locks: their
+    // reference remains the original physical anchor, now expressed explicitly.
+    for(auto& d:sketch.dimensions)if(d.id!=sketch.id+":position:first"&&d.id!=sketch.id+":position:last") {
+        if(d.first_point_id=="sketch_origin")d.first_point_id=id;
+        if(d.second_point_id=="sketch_origin")d.second_point_id=id;
+    }
+    for(auto& c:sketch.constraints) {
+        if(c.first_point_id=="sketch_origin")c.first_point_id=id;
+        if(c.second_point_id=="sketch_origin")c.second_point_id=id;
+        if(c.kind==sketcher::ConstraintKind::PointOnLine&&c.geometry_id=="sketch_axis:y") {
+            c.kind=sketcher::ConstraintKind::Vertical;c.geometry_id.clear();c.second_point_id=id;
+        }
+    }
+    return true;
 }
 void initialize_sheet_revolution(HistoryContainer& feature,sketcher::Sketch& sketch,const SheetMetalDefaults& defaults) {
     feature.feature_kind=FeatureKind::Revolution;feature.name="Rotační plech";
@@ -943,7 +1034,8 @@ kernel::SheetMaterialDefinition bend_material_definition(const HistoryContainer&
     kernel::SheetMaterialDefinition definition;
     definition.kind=kernel::SheetMaterialDefinition::Kind::Cylinder;definition.owner_id=feature.id;
     definition.origin=f.anchor;definition.along=f.along;definition.tangent=f.normal;definition.radial=scale(f.inward,-1);
-    definition.radius=p.radius+p.thickness;definition.neutral_radius=p.radius+p.k_factor*p.thickness;
+    definition.radius=p.radius+p.thickness;
+    definition.neutral_radius=bending_development_radius(p.tooling,p.thickness,p.radius,p.k_factor,p.angle_degrees);
     definition.angle=p.angle_degrees*std::numbers::pi/180;definition.thickness=p.thickness;
     const auto path=sketcher::Sketch::from_serialized(feature.bend.auxiliary_sketches[0]);
     definition.curved_source_id=path.arcs.front().id;

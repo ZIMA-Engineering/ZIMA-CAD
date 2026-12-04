@@ -1,0 +1,10 @@
+{
+    "action": "projectionAction",
+    "enabled": true,
+    "height": 23,
+    "image": "projectionAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Projeter une esquisse",
+    "width": 165
+}

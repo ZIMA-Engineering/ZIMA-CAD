@@ -74,7 +74,7 @@ Resolved resolve(const HistoryContainer& feature,const sketcher::Sketch& sketch,
     request.radial=radial;request.along_min=0;
     request.along_max=std::sqrt(dot(sub(b,a),sub(b,a)));
     request.radius=radius;
-    request.neutral_radius=parameters.radius+k_factor*thickness;
+    request.neutral_radius=bending_development_radius(parameters.tooling,thickness,parameters.radius,k_factor,parameters.angle_degrees);
     request.angle=parameters.angle_degrees*std::numbers::pi/180;
     request.thickness=thickness;
     // The authored line is the press-brake tool centre in the developed

@@ -4,6 +4,7 @@
 #include <zima/document/placement_exact_surface.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include "placement_index_reference.hpp"
 #include <chrono>
 #include <iostream>
 #include <cstdlib>
@@ -18,11 +19,24 @@ bool indexed_resolve(document::Placement& p,const kernel::ViewerReferenceGeometr
     document::PlacementReferenceGeometryIndex index(g);
     const auto selected=index.select(p.references);
     const auto bounded=document::PlacementReferenceGeometryIndex(g,p.references).select(p.references);
+    const auto baseline=test::ReferencePlacementGeometryIndex(g).select(p.references);
+    const auto baseline_bounded=test::ReferencePlacementGeometryIndex(g,p.references).select(p.references);
+    check(document::serialize_viewer_reference_geometry(selected).dump()==
+        document::serialize_viewer_reference_geometry(baseline).dump() &&
+        document::serialize_viewer_reference_geometry(bounded).dump()==
+        document::serialize_viewer_reference_geometry(baseline_bounded).dump(),
+        "Hashed surface index differs from the ordered baseline");
     check(document::serialize_viewer_reference_geometry(selected).dump()==
         document::serialize_viewer_reference_geometry(bounded).dump(),
         "Requested-reference index changed exact surface geometry or retained side");
     const bool actual=document::resolve_placement(p,selected);
     check(actual==expected && nlohmann::json(p).dump()==nlohmann::json(full).dump(),"Indexed solver changed placement or signed side");
+    kernel::BodyResult complete_dimensions,selected_dimensions;
+    complete_dimensions.mesh.dimensions=document::container_placement_dimensions("placement-dimension-check",p,g);
+    selected_dimensions.mesh.dimensions=document::container_placement_dimensions("placement-dimension-check",p,selected);
+    check(document::serialize_body_result(complete_dimensions,false).dump()==
+          document::serialize_body_result(selected_dimensions,false).dump(),
+          "Selected surface supports changed placement dimension geometry, values or identity");
     const kernel::Vec3 origin{p.x,p.y,p.z};
     check(document::point_constraint_remaining_dof(p.references,g,origin)==
           document::point_constraint_remaining_dof(p.references,selected,origin),"Indexed position degrees of freedom differ");
@@ -61,6 +75,112 @@ kernel::ViewerReferenceGeometry bowl(int count=20) {
         g.triangle_references.insert(g.triangle_references.end(),2,face);
     }
     return g;
+}
+void index_identity_and_order() {
+    auto geometry=bowl(3);
+    std::vector<document::ConstructionReference> queries;
+    for(unsigned i=0;i<512;++i) {
+        // Adjacent fields deliberately contain separators and shared prefixes.
+        // They are three exact identity strings, never a concatenated path.
+        const auto owner=i%2 ? "a/b" : "a";
+        const std::string key=i%2 ? "c" : "b/c";
+        const auto path="nested/"+std::to_string(i/2);
+        queries.push_back({path,owner,key});
+        kernel::ViewerEdge edge;edge.reference={owner,key,path};
+        edge.points={{double(i),-0.,7},{double(i)+1.,0.,9}};
+        edge.exact_spline=kernel::BSplineGeometry{1,edge.points,{0,0,1,1},{1,4}};
+        geometry.edges.push_back(edge);
+        geometry.points.push_back({edge.points[0],{owner,key,path}});
+        geometry.axes.push_back({edge.points[0],{0,1,0},37,{owner,key,path}});
+    }
+    queries.push_back(surface());
+    // Non-consecutive duplicate references retain every distinct fragment.
+    auto duplicate=geometry.edges[17];duplicate.points[0].z=-13;
+    geometry.edges.push_back(duplicate);
+    geometry.points.push_back({{17,-0.,-13},geometry.points[17].reference});
+    std::reverse(queries.begin(),queries.end());queries.push_back(queries[11]);
+    queries.push_back({"absent","a/b","c"});
+    document::PlacementReferenceGeometryIndex index(geometry);
+    {
+        document::PlacementReferenceGeometryIndex deferred(geometry);
+        const auto empty=deferred.select({});
+        check(empty.vertices.empty()&&empty.triangles.empty()&&empty.triangle_references.empty()&&
+            empty.edges.empty()&&empty.points.empty()&&empty.axes.empty(),
+            "Empty selection acquired unrelated geometry");
+        // History preparation appends additional native geometry while asking
+        // the existing index which original references were already present.
+        // Force source-vector relocation without rebuilding that snapshot.
+        const auto expected=document::serialize_viewer_reference_geometry(index.select(queries)).dump();
+        const auto original_count=geometry.points.size();
+        const auto edge_count=geometry.edges.size(),axis_count=geometry.axes.size();
+        const auto face_count=geometry.triangle_references.size(),triangle_count=geometry.triangles.size();
+        // Extending the final equal-identity run must also stay outside the
+        // construction-time snapshot, for every indexed geometry kind.
+        const auto last_point=geometry.points.back();
+        const auto last_edge=geometry.edges.back();
+        const auto last_axis=geometry.axes.back();
+        const auto last_face=geometry.triangle_references.back();
+        const std::array last_triangle{geometry.triangles[triangle_count-3],
+            geometry.triangles[triangle_count-2],geometry.triangles[triangle_count-1]};
+        geometry.points.push_back(last_point);
+        for(unsigned i=0;i<4096;++i) {
+            geometry.edges.push_back(last_edge);geometry.axes.push_back(last_axis);
+            geometry.triangle_references.push_back(last_face);
+            geometry.triangles.insert(geometry.triangles.end(),last_triangle.begin(),last_triangle.end());
+        }
+        for(unsigned i=0;i<4096;++i)geometry.points.push_back({{double(i),2,3},
+            {"appended","new-point:"+std::to_string(i),"new/occurrence"}});
+        check(document::serialize_viewer_reference_geometry(index.select(queries)).dump()==expected,
+            "Appending source storage invalidated the existing index snapshot");
+        check(!index.contains({"new/occurrence","appended","new-point:0"}),
+            "Old index unexpectedly included appended ordinary references");
+        check(!deferred.contains({"new/occurrence","appended","new-point:0"})&&
+            document::serialize_viewer_reference_geometry(deferred.select(queries)).dump()==expected,
+            "Deferred first lookup changed the construction-time source snapshot");
+        geometry.points.resize(original_count);
+        geometry.edges.resize(edge_count);geometry.axes.resize(axis_count);
+        geometry.triangle_references.resize(face_count);geometry.triangles.resize(triangle_count);
+    }
+    for(int pass=0;pass<4;++pass) {
+        if(pass) {
+            // Same packet address, replaced contents: rebuild via the existing
+            // owner lifecycle, including changed keys and an empty packet.
+            if(pass==3)geometry={};
+            else {
+                geometry.points.front().position.x+=19;
+                geometry.edges.front().reference.owner_id+="changed";
+                std::reverse(geometry.edges.begin(),geometry.edges.end());
+            }
+            index=document::PlacementReferenceGeometryIndex(geometry);
+        }
+        const test::ReferencePlacementGeometryIndex baseline(geometry);
+        const auto selected=index.select(queries);
+        const auto encoded=document::serialize_viewer_reference_geometry(selected).dump();
+        check(encoded==document::serialize_viewer_reference_geometry(baseline.select(queries)).dump(),
+            "Index hash changed mixed reference contents or source order");
+        check(encoded==document::serialize_viewer_reference_geometry(
+            document::PlacementReferenceGeometryIndex(geometry,queries).select(queries)).dump(),
+            "Bounded hash index differs from the complete index");
+        for(const auto& ref:queries)check(index.contains(ref)==baseline.contains(ref),
+            "Hash index changed exact occurrence/owner/key lookup");
+        if(pass==0) {
+            check(selected.edges.size()==513&&selected.points.size()==513&&selected.axes.size()==512,
+                "Mixed lookup lost or merged a reference fragment");
+            for(unsigned i=0;i<512;++i) {
+                near(selected.edges[i].points[0].x,i);
+                near(selected.points[i].position.x,i);
+                near(selected.axes[i].point.x,i);
+                check(std::signbit(selected.points[i].position.y),"Index normalized signed zero");
+            }
+            near(selected.edges.back().points[0].z,-13);
+        }
+        if(pass==1||pass==2)near(selected.points.front().position.x,19.*pass);
+    }
+    auto analytic=bowl(2);analytic.triangles.clear();
+    check(document::serialize_viewer_reference_geometry(
+        document::PlacementReferenceGeometryIndex(analytic).select({surface()})).dump()==
+        document::serialize_viewer_reference_geometry(analytic).dump(),
+        "Analytic-only source fallback changed during indexing");
 }
 void constraints() {
     auto g=bowl();plane(g,"y",{0,1,0});plane(g,"z",{0,0,1});
@@ -258,6 +378,32 @@ void elliptical_fixed_points() {
             if(offset==0)near((placed.x-.0001)*(placed.x-.0001)/1600+placed.y*placed.y/900,1.,1e-12);
         }
 }
+void trim_boundary_fixed_points() {
+    auto generator=std::make_shared<kernel::ExactSurfaceGenerator>();
+    generator->kind=kernel::ExactSurfaceGenerator::Kind::Ellipse;
+    generator->radius=40;generator->minor_radius=30;
+    auto support=std::make_shared<kernel::ExactSurface>();
+    support->kind=kernel::ExactSurface::Kind::Extrusion;support->generator=generator;
+    for(double boundary:{.2,.4})for(double offset:{0.,1.,-1.})for(double height:{.13,4.1400000421526677,5.91}) {
+        auto patch=std::make_shared<kernel::ExactSurfaceGeometry>();patch->support=support;
+        patch->u_min=.2;patch->u_max=.4;patch->v_max=6;patch->validate();
+        kernel::ViewerReferenceGeometry geometry;kernel::FaceReference face{"patch","face",{}};
+        face.exact_surface=patch;geometry.triangle_references.push_back(face);
+        const auto seed=kernel::evaluate_exact_surface(*patch,boundary==.2?.1:.5,height,offset).point;
+        document::Placement placed;placed.x=seed.x;placed.y=seed.y;placed.z=seed.z;
+        placed.references={surface()};placed.references.front().offset=offset;
+        check(document::resolve_placement(placed,geometry),"Finite trim contact did not resolve");
+        const auto contact=kernel::evaluate_exact_surface(*patch,boundary,height,offset).point;
+        near(placed.x,contact.x,1e-8);near(placed.y,contact.y,1e-8);near(placed.z,contact.z,2e-6);
+        const auto snapshot=nlohmann::json(placed).dump();
+        for(unsigned pass=0;pass<12;++pass) {
+            check(document::resolve_placement(placed,geometry),"Repeated finite trim contact did not resolve");
+            if(nlohmann::json(placed).dump()!=snapshot)std::cerr<<"Trim drift boundary="<<boundary<<", offset="<<offset<<", height="<<height
+                <<", pass="<<pass<<", difference="<<nlohmann::json::diff(nlohmann::json::parse(snapshot),nlohmann::json(placed)).dump()<<'\n';
+            check(nlohmann::json(placed).dump()==snapshot,"Trim contact drifts on repeated resolution");
+        }
+    }
+}
 }
 int main(){try {
     if(const char* path=std::getenv("ZIMA_VERIFY_EXACT_SURFACE_SETTLING")) {
@@ -275,14 +421,14 @@ int main(){try {
         }
         throw std::runtime_error("Repeated exact surface resolution did not settle");
     }
-    constraints();sides();transformed();tessellation_and_packet();elliptical_fixed_points();benchmark(bowl(10000),surface());
+    index_identity_and_order();constraints();sides();transformed();tessellation_and_packet();elliptical_fixed_points();trim_boundary_fixed_points();benchmark(bowl(10000),surface());
     indexed_benchmark(bowl(),surface());
     if(const char* path=std::getenv("ZIMA_VERIFY_EXACT_SURFACE_SOURCE")) {
         std::vector<kernel::BodyResult> results;auto part=document::PartDocument::load(path,&results);
         check(!results.empty(),"Representative Part has no saved reference geometry");
         const auto& g=results.back().mesh.original_references;
         if(const char* key=std::getenv("ZIMA_VERIFY_EXACT_SURFACE_FACE")) {
-            const auto face=std::ranges::find(g.triangle_references,std::string(key),&kernel::FaceReference::semantic_key);
+            const auto face=std::ranges::find(g.triangle_references,key,&kernel::FaceReference::semantic_key);
             check(face!=g.triangle_references.end(),"Measured face is missing");
             indexed_benchmark(g,{face->instance_path,face->owner_id,face->semantic_key,0,true,"front",true});
             std::cout<<"Representative indexed placement passed\n";return 0;

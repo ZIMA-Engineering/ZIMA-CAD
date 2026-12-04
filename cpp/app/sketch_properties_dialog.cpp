@@ -1,3 +1,4 @@
+#include <zima/document/placement_reference_geometry.hpp>
 #include "k_factor_calibration.hpp"
 #include "bending_tools_editor.hpp"
 #include "work_plane_selection.hpp"
@@ -37,6 +38,13 @@ namespace {
 // plane_reference_ -- distinct from any real owner_id string, matched
 // against a userData() of an empty QString.
 constexpr const char* kNoPlaneReference = "";
+void refresh_bending_k_controls(QWidget* dialog,const QString& prefix,
+        const std::optional<document::BendingToolRecord>& tool,bool overridden) {
+    const bool direct=tool&&tool->allowance_method==document::BendAllowanceMethod::Deduction90;
+    if(auto* field=dialog->findChild<QDoubleSpinBox*>(prefix+"KFactor"))field->setEnabled(!direct&&overridden);
+    if(auto* field=dialog->findChild<QCheckBox*>(prefix+"KFactorOverride"))field->setEnabled(!direct);
+    if(auto* field=dialog->findChild<QWidget*>("bendingKCalibration"))field->setEnabled(!direct&&overridden);
+}
 
 void bind_bending_tool_locks(BendingToolPicker* picker,QDoubleSpinBox* radius,
         QDoubleSpinBox* factor,const std::set<std::string>& locks,bool preserve_radius) {
@@ -558,6 +566,7 @@ void SketchPropertiesDialog::set_bend_mode(zima::document::BendParameters initia
     };
     const auto publish=[this,pending,changed,refresh_radius,defaults,preserve_radius]{
         refresh_radius();
+        refresh_bending_k_controls(this,"bend",pending->tooling,pending->k_factor_override);
         if(bending_tool_)bending_tool_->set_context(pending->thickness_override||pending->sheet_attachment?pending->thickness:defaults.thickness_mm.value_or(1),
             bend_radius_->value(),pending->k_factor_override?pending->k_factor:defaults.k_factor,pending->angle_degrees,preserve_radius);
         changed(*pending);notify_preview();};
@@ -605,6 +614,7 @@ void SketchPropertiesDialog::set_bend_mode(zima::document::BendParameters initia
             auto* calibration=new KFactorCalibration(spin,
                 [pending,defaults]{return pending->thickness_override?pending->thickness:defaults.thickness_mm.value_or(1);},
                 [pending]{return pending->angle_degrees;},this);
+            calibration->setObjectName("bendingKCalibration");
             calibration->setEnabled(local);form->addRow(tr("Correction"),calibration);
             connect(override,&QCheckBox::toggled,calibration,&QWidget::setEnabled);
         }
@@ -633,6 +643,7 @@ void SketchPropertiesDialog::set_bend_mode(zima::document::BendParameters initia
         bend_radius_->value(),initial.k_factor_override?initial.k_factor:defaults.k_factor,initial.angle_degrees,preserve_radius);
     bind_bending_tool_locks(bending_tool_,bend_radius_,findChild<QDoubleSpinBox*>("bendKFactor"),locks,preserve_radius);
     form->addRow(bending_tool_);
+    refresh_bending_k_controls(this,"bend",pending->tooling,pending->k_factor_override);
     auto* corners=new QWidget(this);auto* corner_layout=new QHBoxLayout(corners);corner_layout->setContentsMargins(0,0,0,0);
     auto* corner_first=field("bendCornerFirst",initial.corner[0],0,1,Quantity::Scalar);
     auto* corner_last=field("bendCornerLast",initial.corner[1],0,1,Quantity::Scalar);
@@ -752,6 +763,7 @@ void SketchPropertiesDialog::set_line_bend_mode(
         "Strana je určena ve směru od prvního ke druhému bodu čáry."));
     form->addRow(tr("Pevná strana"),fixed);
     const auto publish=[this,pending,changed,defaults]{
+        refresh_bending_k_controls(this,"lineBend",pending->tooling,pending->k_factor_override);
         if(bending_tool_)bending_tool_->set_context(pending->thickness_override?pending->thickness:defaults.thickness_mm.value_or(1),
             pending->radius,pending->k_factor_override?pending->k_factor:defaults.k_factor,pending->angle_degrees,false);
         changed(*pending);notify_preview();};
@@ -782,6 +794,7 @@ void SketchPropertiesDialog::set_line_bend_mode(
             auto* calibration=new KFactorCalibration(spin,
                 [pending,defaults]{return pending->thickness_override?pending->thickness:defaults.thickness_mm.value_or(1);},
                 [pending]{return pending->angle_degrees;},this);
+            calibration->setObjectName("bendingKCalibration");
             calibration->setEnabled(local);form->addRow(tr("Correction"),calibration);
             connect(override,&QCheckBox::toggled,calibration,&QWidget::setEnabled);
         }
@@ -819,6 +832,7 @@ void SketchPropertiesDialog::set_line_bend_mode(
         initial.radius,initial.k_factor_override?initial.k_factor:defaults.k_factor,initial.angle_degrees,false);
     bind_bending_tool_locks(bending_tool_,radius,findChild<QDoubleSpinBox*>("lineBendKFactor"),locks,false);
     form->addRow(bending_tool_);
+    refresh_bending_k_controls(this,"lineBend",pending->tooling,pending->k_factor_override);
     auto* note=new QLabel(tr(
         "Skica musí obsahovat právě jednu běžnou přímou úsečku. Jedna strana plechu zůstane pevná."),this);
     note->setWordWrap(true);form->addRow(note);
@@ -885,7 +899,15 @@ void SketchPropertiesDialog::set_reference_highlights_changed_callback(
 
 void SketchPropertiesDialog::set_reference_geometry(
         zima::kernel::ViewerReferenceGeometry geometry) {
+    borrowed_reference_geometry_ = nullptr;
     reference_geometry_ = std::move(geometry);
+    refresh_resolved_placement();
+}
+
+void SketchPropertiesDialog::borrow_reference_geometry(
+        const zima::kernel::ViewerReferenceGeometry& geometry) {
+    reference_geometry_ = {};
+    borrowed_reference_geometry_ = &geometry;
     refresh_resolved_placement();
 }
 
@@ -931,10 +953,10 @@ SketchPropertiesDialog::current_values() const {
         // not describe this command-specific profile plane.
         sketch.plane=zima::sketcher::SketchPlane::XZ;
     } else if (sketch.plane_auto && bend_radius_ &&
-            zima::document::bend_attachment_profile_direction(placement.references, reference_geometry_))
+            zima::document::bend_attachment_profile_direction(placement.references, reference_geometry()))
         sketch.plane = zima::sketcher::SketchPlane::XY;
     else zima::document::apply_automatic_sketch_work_plane(
-        sketch,placement.references,reference_geometry_);
+        sketch,placement.references,reference_geometry());
     if((bend_pending_&&bend_pending_->sheet_attachment)||
        (flat_pending_&&flat_pending_->sheet_attachment)||
        (sheet_profile_pending_&&sheet_profile_pending_->sheet_attachment)) {
@@ -948,7 +970,7 @@ SketchPropertiesDialog::current_values() const {
         else if(flat_pending_) {feature.feature_kind=zima::document::FeatureKind::Flat;feature.flat=*flat_pending_;}
         else {feature.feature_kind=zima::document::FeatureKind::SheetProfile;feature.sheet_profile=*sheet_profile_pending_;}
         feature.placement=placement;
-        carrier.history={feature};carrier.sketches={sketch};carrier.resolve_constructions(reference_geometry_);
+        carrier.history={feature};carrier.sketches={sketch};carrier.resolve_constructions(reference_geometry());
         sketch=carrier.sketches.front();
         if(flat_pending_) {flat_pending_->thickness=carrier.history.front().flat.thickness;flat_changed_(*flat_pending_);}
     }
@@ -994,7 +1016,7 @@ void SketchPropertiesDialog::add_sheet_anchor_controls(QFormLayout* form,const Q
     layout->addWidget(other);layout->addWidget(midpoint);form->addRow(row);
     const auto select=[this](bool center) {
         const auto refs=placement_->combined_references(3);
-        const auto* edge=zima::document::current_sheet_attachment_edge(refs,reference_geometry_);
+        const auto* edge=zima::document::current_sheet_attachment_edge(refs,reference_geometry());
         if(!edge||refs.size()<3||edge->edge_treatment_endpoint_references.size()!=2)return;
         auto point=edge->edge_treatment_endpoint_references.front();
         if(center)point=zima::kernel::sheet_edge_midpoint_reference(edge->reference);
@@ -1142,15 +1164,15 @@ void SketchPropertiesDialog::prepare_flat_default_origin() {
 
 bool SketchPropertiesDialog::sheet_reference_allowed(std::size_t index,const zima::document::ConstructionReference& reference) const {
     if(!is_sheet_edge_feature())return true;
-    const auto edge=std::ranges::find_if(reference_geometry_.edges,[&](const auto& e) {
+    const auto edge=std::ranges::find_if(reference_geometry().edges,[&](const auto& e) {
         return e.reference.owner_id==reference.owner_id&&e.reference.semantic_key==reference.semantic_key&&e.reference.instance_path==reference.instance_path;
     });
-    if(edge!=reference_geometry_.edges.end()) {
+    if(edge!=reference_geometry().edges.end()) {
         if(zima::kernel::sheet_edge_role(*edge)==zima::kernel::SheetEdgeRole::Thickness)return false;
         if(flat_pending_&&index==0) {
             const bool sheet=zima::kernel::sheet_edge_role(*edge)!=zima::kernel::SheetEdgeRole::Unknown;
             if(sheet) {
-                try{return zima::document::bend_attachment_profile_direction(zima::document::flat_sheet_references(*edge),reference_geometry_).has_value();}
+                try{return zima::document::bend_attachment_profile_direction(zima::document::flat_sheet_references(*edge),reference_geometry()).has_value();}
                 catch(const std::exception&){return false;}
             }
         }
@@ -1160,13 +1182,13 @@ bool SketchPropertiesDialog::sheet_reference_allowed(std::size_t index,const zim
             try {
                 return zima::document::bend_attachment_profile_direction(
                     zima::document::bend_sheet_references(*edge),
-                    reference_geometry_).has_value();
+                    reference_geometry()).has_value();
             } catch(const std::exception&) {return false;}
         }
         if(!bend_pending_&&!(flat_pending_&&flat_pending_->sheet_attachment)&&
            !(sheet_profile_pending_&&sheet_profile_pending_->sheet_attachment))return true;
         if(index==0&&zima::kernel::sheet_edge_role(*edge)==zima::kernel::SheetEdgeRole::Boundary) {
-            try {return zima::document::bend_attachment_profile_direction(zima::document::bend_sheet_references(*edge),reference_geometry_).has_value();}
+            try {return zima::document::bend_attachment_profile_direction(zima::document::bend_sheet_references(*edge),reference_geometry()).has_value();}
             catch(const std::exception&){return false;}
         }
     }
@@ -1176,7 +1198,7 @@ bool SketchPropertiesDialog::sheet_reference_allowed(std::size_t index,const zim
     if(index!=2)return false;
     const auto refs=placement_->combined_references(3);
     if(refs.empty())return false;
-    for(const auto& e:reference_geometry_.edges)if(e.reference.owner_id==refs[0].owner_id&&e.reference.semantic_key==refs[0].semantic_key&&e.reference.instance_path==refs[0].instance_path) {
+    for(const auto& e:reference_geometry().edges)if(e.reference.owner_id==refs[0].owner_id&&e.reference.semantic_key==refs[0].semantic_key&&e.reference.instance_path==refs[0].instance_path) {
         const auto matches=[&](const auto& p){return p.owner_id==reference.owner_id&&p.semantic_key==reference.semantic_key&&p.instance_path==reference.instance_path;};
         return matches(zima::kernel::sheet_edge_midpoint_reference(e.reference))||
             std::ranges::any_of(e.edge_treatment_endpoint_references,matches);
@@ -1207,11 +1229,15 @@ void SketchPropertiesDialog::refresh_resolved_placement() {
     auto value = placement_->numeric_placement();
     value.references = placement_->combined_references(3);
     zima::document::normalize_container_front_references(value.references);
+    std::optional<zima::kernel::ViewerReferenceGeometry> selected;
+    if(!is_sheet_edge_feature())selected=zima::document::PlacementReferenceGeometryIndex(
+        reference_geometry(),value.references).select(value.references);
+    const auto& placement_geometry=selected?*selected:reference_geometry();
     const auto resolved_automatic_plane =
         zima::document::automatic_sketch_work_plane(
-            value.references, reference_geometry_);
+            value.references, placement_geometry);
     const auto automatic_plane = bend_radius_ &&
-        zima::document::bend_attachment_profile_direction(value.references, reference_geometry_)
+        zima::document::bend_attachment_profile_direction(value.references, placement_geometry)
         ? zima::sketcher::SketchPlane::XY : resolved_automatic_plane.value_or(initial_.plane);
     if (resolved_automatic_plane.has_value() &&
         plane_->itemData(plane_->findData(QStringLiteral("auto")), Qt::UserRole + 1).toInt() !=
@@ -1220,15 +1246,15 @@ void SketchPropertiesDialog::refresh_resolved_placement() {
     zima::kernel::Vec3 base_rotation;
     bool orientation_from_reference = false;
     const bool placement_valid = zima::document::resolve_placement(
-        value, reference_geometry_, &base_rotation,
+        value, placement_geometry, &base_rotation,
         &orientation_from_reference);
     const auto state = zima::document::point_constraint_state(
-        value.references, reference_geometry_, {value.x,value.y,value.z});
+        value.references, placement_geometry, {value.x,value.y,value.z});
     placement_->set_translation_constraint_state(
         state, {value.x, value.y, value.z});
     placement_->set_rotation_constraint_state(
         zima::document::orientation_constraint_state(
-            value.references, reference_geometry_, true,
+            value.references, placement_geometry, true,
             {value.x, value.y, value.z}));
     placement_->set_orientation_base_rotation(
         base_rotation, orientation_from_reference);
@@ -1307,7 +1333,7 @@ bool SketchPropertiesDialog::set_reference(std::size_t index,
                 } catch(const std::exception& failure) {error_->setText(tr(failure.what()));return false;}
                 previous_anchor_sketch=initial_;initial_=std::move(changed);
                 if(center&&sheet_profile_width_panel_) {
-                    const auto* edge=zima::document::current_sheet_attachment_edge(refs,reference_geometry_);
+                    const auto* edge=zima::document::current_sheet_attachment_edge(refs,reference_geometry());
                     if(edge&&edge->points.size()>=2) {
                         const auto a=edge->points.front(),b=edge->points.back();
                         midpoint_half_width=std::hypot(b.x-a.x,b.y-a.y,b.z-a.z)*.5;
@@ -1317,18 +1343,18 @@ bool SketchPropertiesDialog::set_reference(std::size_t index,
         }
     }
     if(sheet_profile_pending_&&index==0) {
-        const auto edge=std::ranges::find_if(reference_geometry_.edges,
+        const auto edge=std::ranges::find_if(reference_geometry().edges,
             [&](const auto& value) {
                 return value.reference.owner_id==reference.owner_id&&
                     value.reference.semantic_key==reference.semantic_key&&
                     value.reference.instance_path==reference.instance_path;
             });
-        if(edge!=reference_geometry_.edges.end()&&
+        if(edge!=reference_geometry().edges.end()&&
            zima::kernel::sheet_edge_role(*edge)==
                 zima::kernel::SheetEdgeRole::Boundary) {
             const auto refs=zima::document::bend_sheet_references(*edge);
             const auto side=zima::document::bend_attachment_profile_direction(
-                refs,reference_geometry_);
+                refs,reference_geometry());
             if(!side)return false;
             sheet_profile_pending_->sheet_attachment=true;
             sheet_profile_pending_->material_side=1;
@@ -1360,10 +1386,10 @@ bool SketchPropertiesDialog::set_reference(std::size_t index,
         }
     }
     if(flat_pending_&&index==0) {
-        const auto edge=std::ranges::find_if(reference_geometry_.edges,[&](const auto& e) {
+        const auto edge=std::ranges::find_if(reference_geometry().edges,[&](const auto& e) {
             return e.reference.owner_id==reference.owner_id&&e.reference.semantic_key==reference.semantic_key&&e.reference.instance_path==reference.instance_path;
         });
-        if(edge!=reference_geometry_.edges.end()&&zima::kernel::sheet_edge_role(*edge)==zima::kernel::SheetEdgeRole::Boundary) {
+        if(edge!=reference_geometry().edges.end()&&zima::kernel::sheet_edge_role(*edge)==zima::kernel::SheetEdgeRole::Boundary) {
             const auto refs=zima::document::flat_sheet_references(*edge);
             flat_pending_->direction=zima::document::ExtrusionDirection::Reverse;
             flat_pending_->sheet_attachment=true;flat_pending_->thickness_override=false;
@@ -1377,10 +1403,10 @@ bool SketchPropertiesDialog::set_reference(std::size_t index,
         }
     }
     if(bend_pending_&&index==0) {
-        const auto edge=std::ranges::find_if(reference_geometry_.edges,[&](const auto& e) {
+        const auto edge=std::ranges::find_if(reference_geometry().edges,[&](const auto& e) {
             return e.reference.owner_id==reference.owner_id&&e.reference.semantic_key==reference.semantic_key&&e.reference.instance_path==reference.instance_path;
         });
-        if(edge!=reference_geometry_.edges.end()&&zima::kernel::sheet_edge_role(*edge)==zima::kernel::SheetEdgeRole::Boundary) {
+        if(edge!=reference_geometry().edges.end()&&zima::kernel::sheet_edge_role(*edge)==zima::kernel::SheetEdgeRole::Boundary) {
             const auto refs=zima::document::bend_sheet_references(*edge);
             auto pending=*bend_pending_;pending.sheet_attachment=true;
             pending.thickness=edge->edge_treatment_side_references.front().sheet_thickness;set_bend_parameters_(pending);
@@ -1389,7 +1415,7 @@ bool SketchPropertiesDialog::set_reference(std::size_t index,
         }
     }
     reference=prepare_reference_candidate(index,std::move(reference));
-    const bool first_plane_reference = index == 0 && reference.supports_offset;
+    const bool first_plane_reference = index == 0 && reference.supports_offset && !reference.perpendicular_distance;
     // Shared normalization keeps later positional planes from replacing
     // FRONT. Preserve explicit direction rows: after an anchor point, the
     // curve in row 1 must orient the frame using its tangent at that point.
@@ -1409,7 +1435,7 @@ bool SketchPropertiesDialog::set_reference(std::size_t index,
         notify_preview();
     } else if (accepted && first_plane_reference) {
         update_automatic_work_plane(plane_, static_cast<int>(zima::document::automatic_sketch_work_plane(
-            placement_->combined_references(3), reference_geometry_).value_or(
+            placement_->combined_references(3), reference_geometry()).value_or(
                 zima::sketcher::SketchPlane::XY)), label);
         notify_preview();
     }
@@ -1417,7 +1443,7 @@ bool SketchPropertiesDialog::set_reference(std::size_t index,
         refresh_resolved_placement();
         if(bend_radius_&&bend_seed_from_edge_&&!bend_pending_->sheet_attachment) {
             auto [sketch,placement]=current_values();
-            zima::document::orient_bend_start_toward_edge(sketch,placement,reference_geometry_);
+            zima::document::orient_bend_start_toward_edge(sketch,placement,reference_geometry());
             initial_=std::move(sketch);notify_preview();
         }
     }

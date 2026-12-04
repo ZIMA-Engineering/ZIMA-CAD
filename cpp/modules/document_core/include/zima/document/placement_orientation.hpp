@@ -59,7 +59,7 @@ inline void normalize_container_front_references(
             continue;
         }
         if (ref.use_angle || ref.orientation_role == placement_position_only_role) continue;
-        if (!ref.supports_offset && !ref.orientation_drives_rotation) continue;
+        if ((!ref.supports_offset || ref.perpendicular_distance) && !ref.orientation_drives_rotation) continue;
         // An authored TOP/BOTTOM/FRONT/BACK is already a real orientation
         // equation. Normalization must not reinterpret it as another axis.
         if(ref.orientation_drives_rotation && ref.orientation_role!="none") {

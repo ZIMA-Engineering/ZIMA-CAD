@@ -1,49 +1,41 @@
 # File Manager
 
-## Queued: metadata presets and directory prototypes
+## Directory prototypes and metadata templates
 
-Requested on 2026-12-01, after the current bending/helical-gear delivery:
+File Manager settings expose two independent paths. Both use the ordinary
+layered configuration resolution and may point to a personal library:
 
-- Store named, reusable metadata presets under the File Manager configuration
-  in `config`. Include a factory example named **CAD file**, based on the user's
-  existing home-directory field structure after read-only inspection. Do not
-  copy private paths, values or browser data into factory defaults.
-- Expose two independently configurable paths: directory prototypes and metadata
-  presets. Directory Properties must be able to load/copy a selected definition
-  into its pending state; configuration must not silently overwrite directory data.
-- Directory Properties must allow loading/assigning a selected preset and
-  reviewing its pending field definitions before confirmation. Preserve existing
-  directory values unless an explicit selected-field replacement is confirmed.
-- New Directory must offer an optional named directory prototype. Define which
-  metadata, subdirectories and template files it creates, and keep the ordinary
-  empty-directory path available. Reuse shared property/reference controls and
-  complete all five localizations.
+- `FileManager/DirectoryPrototypes`, default `file-manager/directory-prototypes`
+  relative to the owning configuration directory.
+- `FileManager/MetadataPrototypes`, default `file-manager/metadata-prototypes`.
 
-This is a recorded follow-up, not implemented functionality. Establish the exact
-metadata/prototype storage contract by tracing the existing File Manager first.
+New Folder offers **Empty folder** and each immediate prototype directory.
+Choosing a prototype copies its files, metadata and subdirectories into a private
+sibling staging directory, then publishes the completed directory by rename.
+Existing destinations, recursive self-copy and symbolic links are rejected.
+Each copied directory metadata file receives a new directory ID. Native model
+bytes are copied using the established ordinary-file copy convention. Source
+prototypes remain unchanged. The shipped Engineering project prototype contains
+Parts, Drawings and Exports directories with five-language directory labels.
+Ordinary name validation, source permissions and inherited content protection
+still apply before opening the dialog and again at confirmation.
 
-Read-only integration survey (2026-12-01):
+Directory Properties lists `.ini` metadata templates from the configured path.
+**Load metadata template** populates the pending dialog; Cancel discards it and
+OK uses the existing atomic metadata save. Parameter definitions merge by their
+stable IDs, retaining existing columns and their order while appending new IDs.
+The destination directory ID and per-file/native parameter values are preserved.
+A template may additionally provide the existing editable directory labels,
+visibility/protection settings, logo and source-directory inclusions. Relative
+template inclusion and logo paths resolve from the template file location.
 
-- `cpp/app/file_manager_tab.cpp` owns `DirectoryEditor`, an existing shared
-  `PropertiesSubWindow`, and its pending `DirectoryValues`. The Parameters tab
-  already edits ordered IDs and labels in all five languages. A preset should
-  populate this pending table and retain its ordinary OK/Cancel boundary.
-- Directory metadata lives in `0000-index/metadata.ini`; `Directory/Parameters`
-  stores column order and `Parameters/<id>/Label/<language>` stores labels.
-  A field definition is distinct from a document's native parameter value.
-- The inspected home-directory schema contains `nazev`, `norma`, `polotovar`,
-  `material`, `mnozstvi`, `hmotnost`, `kreslil`, `schvalil`, `verze`, and `datum`
-  (name, standard, stock, material, quantity, mass, author, approver, revision,
-  and date). Only this schema is a candidate for the **CAD file** example;
-  private values, paths and source-directory inclusion links are not defaults.
-- `FileManagerTab::create_directory()` currently uses `PathNameDialog` and
-  checks write permission both before opening and on confirmation. Keep its
-  empty-directory behavior, name validation, read-only source checks and
-  inherited protection when adding a prototype choice.
-- `cpp/tests/file_manager_ui_tests.cpp` already covers ordinary creation,
-  invalid names, protection, directory properties and independent navigation.
-  Extend those contracts with preset Cancel/save/reopen, retained values,
-  prototype contents and failed creation; the new behavior is not yet tested.
+The factory **CAD file** template contains definitions for `nazev`, `norma`,
+`polotovar`, `material`, `mnozstvi`, `hmotnost`, `kreslil`, `schvalil`, `verze`,
+and `datum`. All five labels are supplied. Its `Template/Label/<language>` keys
+name the template without renaming the destination directory. It contains no
+private values, paths or source-directory links.
+
+Verification is recorded with the 2026-12-01 File Manager prototype change.
 
 ZIMA-CAD provides a native File Manager as a top-level application tab. Each
 File Manager tab keeps its own selected source, current directory, navigation

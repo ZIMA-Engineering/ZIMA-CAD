@@ -118,6 +118,18 @@ static void verify_feature_profile_axes(QApplication& application,const std::fil
                 probe.set_reference_visibility(viewer::ReferenceVisibility::Axes,true);
                 check(image()==hidden,"Reenabling axes exposed permanent axis endpoints");
                 probe.set_selection_contract({viewer::CandidateKind::Vertex});
+                // Command endpoints are offered at the pointer, not all drawn
+                // permanently merely because reference entry is active.
+                std::optional<QPointF> endpoint_pixel;
+                for(int x=0;x<probe.width()&&!endpoint_pixel;x+=2)
+                    for(int y=0;y<probe.height()&&!endpoint_pixel;y+=2)
+                        for(const auto& hit:probe.selection_candidates_at({double(x),double(y)}))
+                            if(hit.owner_id=="test-axis"&&hit.semantic_key=="axis:point:start")
+                                endpoint_pixel=QPointF(x,y);
+                check(endpoint_pixel.has_value(),"Explicit command entry cannot pick the exact axis endpoint");
+                QMouseEvent endpoint_move(QEvent::MouseMove,*endpoint_pixel,
+                    probe.mapToGlobal(endpoint_pixel->toPoint()),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(&probe,&endpoint_move);
                 const auto command_visible=image();
                 check(command_visible!=hidden,
                     "Explicit command entry did not reveal transient axis endpoints");
@@ -176,6 +188,16 @@ static void verify_feature_profile_axes(QApplication& application,const std::fil
                 probe.set_mesh(support);
                 const auto passive_hidden=image();const auto passive_revision=probe.base_mesh_revision();
                 probe.set_selection_contract({viewer::CandidateKind::SketchPoint});
+                endpoint_pixel.reset();
+                for(int x=0;x<probe.width()&&!endpoint_pixel;x+=2)
+                    for(int y=0;y<probe.height()&&!endpoint_pixel;y+=2)
+                        for(const auto& hit:probe.selection_candidates_at({double(x),double(y)}))
+                            if(hit.owner_id==construction.id&&hit.semantic_key==support.points.front().reference.semantic_key)
+                                endpoint_pixel=QPointF(x,y);
+                check(endpoint_pixel.has_value(),"Explicit Sketch command cannot pick the persisted passive endpoint");
+                QMouseEvent passive_move(QEvent::MouseMove,*endpoint_pixel,
+                    probe.mapToGlobal(endpoint_pixel->toPoint()),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(&probe,&passive_move);
                 check(image()!=passive_hidden&&probe.base_mesh_revision()==passive_revision,
                     "Explicit Sketch command did not reveal its real passive axis endpoint");
                 probe.set_selection_contract({});
@@ -851,6 +873,16 @@ static void verify_placed_origin_visibility(QApplication& application,AssemblyWo
         throw std::runtime_error("Placed feature editor missing");
     };
     auto* dialog=edit();
+    const auto icon_capture=qEnvironmentVariable("ZIMA_PLACEMENT_ICON_CAPTURE");
+    if(!icon_capture.isEmpty())for(const auto* theme:{"light","dark"}) {
+        ApplicationSettings appearance;appearance.theme=theme;
+        apply_application_appearance(application,appearance);flush();
+        auto* flip=dialog->findChild<QPushButton*>("containerOrientationFlipButton");
+        auto* rotate=dialog->findChild<QPushButton*>("containerOrientationRotateButton");
+        const auto bounds=QRect(flip->mapTo(dialog,QPoint{}),flip->size()).united(
+            QRect(rotate->mapTo(dialog,QPoint{}),rotate->size())).adjusted(-6,-6,6,6);
+        dialog->grab(bounds).save(icon_capture+"/placement-orientation-"+theme+".png");
+    }
     const auto pending_origin_id=dialog->pending_value().container_origin.id;
     check(count_origin_axes(body_origin_id)==3,
         "Active Body Origin disappeared while placement Properties is open");
@@ -1698,11 +1730,13 @@ static void verify_feature_empty_preview(QApplication& application, AssemblyWork
     auto* offset=dialog()->findChild<QDoubleSpinBox*>("featureProfileOffset");
     check(plane&&offset,"Feature work-plane controls missing");
     const auto check_plane=[&](int axis,double value) {
-        const auto& edges=view->mesh().edges;
-        const auto border=std::ranges::find_if(edges,[&](const auto& edge){
-            return edge.reference.owner_id==pending.feature_id&&edge.reference.semantic_key=="border";
-        });
-        check(border!=edges.end()&&border->points.size()==5,"Empty Feature has no offset-plane border");
+        const kernel::ViewerEdge* border{};
+        // A private empty profile uses the transient context channel while
+        // keeping the calculated base scene intact.
+        for(const auto* mesh:{&view->mesh(),&view->transient_context_mesh()})
+            for(const auto& edge:mesh->edges)
+                if(edge.reference.owner_id==pending.feature_id&&edge.reference.semantic_key=="border")border=&edge;
+        check(border&&border->points.size()==5,"Empty Feature has no offset-plane border");
         for(const auto& point:border->points) {
             const double coordinate=axis==0?point.z:axis==1?point.y:point.x;
             check(std::abs(coordinate-value)<1e-7,"Feature plane/offset preview is stale before entering Sketcher");
@@ -1852,7 +1886,9 @@ static void verify_feature_sketch_visibility(QApplication& application, Assembly
                 open_properties();
                 const auto inactive=dialog()->pending_value().feature;
                 auto* selector=dialog()->findChild<QComboBox*>("featureType");
-                check(selector&&selector->count()==6,"Feature type selector missing");
+                check(selector&&selector->count()==10&&
+                    selector->findData(static_cast<int>(document::FeatureType::Wrapping))>=0,
+                    "Feature type selector is missing its complete current type set");
                 selector->setCurrentIndex(type);flush();
                 const auto pending=dialog()->pending_value();
                 check(std::ranges::count_if(view->mesh().axes,[&](const auto& axis){return axis.reference.owner_id==pending.container_origin.id;})>=3,
@@ -1864,7 +1900,7 @@ static void verify_feature_sketch_visibility(QApplication& application, Assembly
                       pending.feature.centroid_centerline==inactive.centroid_centerline&&
                       pending.feature.individual_centroid_centerlines==inactive.individual_centroid_centerlines,
                       "Type switch discarded inactive settings");
-                check(dialog()->findChild<QGroupBox*>("featurePlaneGroup")->isVisible()==(type>=2),"Wrong work-plane controls for Feature type");
+                check(dialog()->findChild<QGroupBox*>("featurePlaneGroup")->isVisible()==(type>=1),"Wrong work-plane/direction controls for Feature type");
                 check(dialog()->findChild<QGroupBox*>("featureSketchGroup")->isVisible()==(type>=3),"Wrong Sketch controls for Feature type");
                 check(dialog()->findChild<QGroupBox*>("featureResultGroup")->isVisible()==(type==4),"Wrong modeling controls for Feature type");
                 check(dialog()->findChild<QCheckBox*>("featureOriginAxis")->isVisible()==(type==4)&&

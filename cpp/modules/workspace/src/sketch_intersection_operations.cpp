@@ -156,7 +156,7 @@ kernel::ViewerReferenceGeometry assembly_sketch_face_intersection(const Workspac
         if(cut) {
             const auto input=cut->input_component_bodies.find(root->occurrence_id);
             if(input==cut->input_component_bodies.end())throw SketchOperationError("intersection_source","Intersection input boundary is unavailable.");
-            source=&input->second;
+            source=&input->second.get();
         }
     }
 

@@ -1,20 +1,24 @@
 #pragma once
 #include <zima/workspace/reference_index.hpp>
+#include <zima/kernel/edge_midpoint_reference.hpp>
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/document/edge_treatment_selection.hpp>
 #include "construction_reference_index.hpp"
 #include <algorithm>
 #include <set>
 #include <tuple>
+#include <optional>
 
 namespace zima::app {
-inline std::string placement_reference_issue(const document::Placement& placement,const zima::workspace::ReferenceIndex& index,
+template<class Index> std::string placement_reference_issue(const document::Placement& placement,const Index& index,
         const workspace::HistoryReferenceStatus* history=nullptr) {
     std::string issue=placement.reference_valid ? "" : "placement";
-    for (const auto& ref : placement.references) issue+=history?history->missing(ref,index):index.missing(ref);
+    for (const auto& ref : placement.references)
+        issue+=history&&history->requested.contains(ref.owner_id,ref.semantic_key,ref.instance_path)
+            ?history->available.missing(ref):index.missing(ref);
     return issue;
 }
-inline std::string construction_reference_issue(const document::ConstructionObject& object,const zima::workspace::ReferenceIndex& index) {
+template<class Index> std::string construction_reference_issue(const document::ConstructionObject& object,const Index& index) {
     std::string issue=object.reference_valid ? "" : "construction";
     for (const auto& ref : object.references) issue+=index.missing(ref);
     for (const auto& point : object.curve_points) issue+=construction_reference_issue(point,index);
@@ -33,8 +37,8 @@ template<class Document> std::string sketch_reference_issue(const sketcher::Sket
         if (ref.broken) issue+="external:"+ref.id+":"+ref.source_owner_id+":"+ref.source_semantic_key;
     return issue;
 }
-template<class Document> std::string feature_reference_issue(const document::HistoryContainer& feature,
-        const Document& document,const zima::workspace::ReferenceIndex& index,const kernel::ViewerMesh* input=nullptr,
+template<class Document,class Index> std::string feature_reference_issue(const document::HistoryContainer& feature,
+        const Document& document,const Index& index,const kernel::ViewerMesh* input=nullptr,
         const workspace::HistoryReferenceStatus* history=nullptr) {
     std::string issue=placement_reference_issue(feature.placement,index,history);
     const auto profile=[&](const std::string& id) {
@@ -131,12 +135,43 @@ inline zima::workspace::ReferenceIndex assembly_reference_index(const assembly::
     // Visibility is a presentation choice, not a lost persisted reference.
     auto reference_document=document;
     for (auto& component : reference_document.components) component.visible=true;
-    index.add_geometry(reference_document.build_scene().original_references);
+    auto geometry=reference_document.build_scene().original_references;
+    kernel::append_edge_midpoints(geometry);
+    index.add_geometry(geometry);
     for(const auto& object:document.constructions)
         add_construction_origin_references(index,object);
     return index;
 }
-inline std::string occurrence_reference_issue(const assembly::PartOccurrence& component,const zima::workspace::ReferenceIndex& index) {
+// One immutable Tree publication owns this lookup. Local datum identities are
+// an exact subset of the established full builder, independent of solid meshes.
+// A query outside that subset still uses the complete visibility-independent
+// builder once. Never retain this object across edits or source refreshes.
+class AssemblyTreeReferenceIndex {
+public:
+    explicit AssemblyTreeReferenceIndex(const assembly::AssemblyDocument& document)
+        : document_(document) {
+        auto datums=document.origin_viewer_mesh().original_references;
+        kernel::append_edge_midpoints(datums);
+        local_.add_geometry(datums);
+        for(const auto& object:document.constructions)
+            add_construction_origin_references(local_,object);
+    }
+    bool contains(const std::string& owner,const std::string& semantic,const std::string& path={}) const {
+        if(local_.contains(owner,semantic,path))return true;
+        if(!complete_)complete_=assembly_reference_index(document_);
+        return complete_->contains(owner,semantic,path);
+    }
+    template<class Ref> std::string missing(const Ref& ref) const {
+        if(contains(ref.owner_id,ref.semantic_key,ref.instance_path))return {};
+        return "["+ref.instance_path+"|"+ref.owner_id+"|"+ref.semantic_key+"]";
+    }
+    bool full_index_materialized() const { return complete_.has_value(); }
+private:
+    const assembly::AssemblyDocument& document_;
+    workspace::ReferenceIndex local_;
+    mutable std::optional<workspace::ReferenceIndex> complete_;
+};
+template<class Index> std::string occurrence_reference_issue(const assembly::PartOccurrence& component,const Index& index) {
     std::string issue;
     for (const auto& row : component.placement_references) {
         for (const auto* ref : {&row.component_reference,&row.target_reference})

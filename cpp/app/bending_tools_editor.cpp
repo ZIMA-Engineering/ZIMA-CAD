@@ -58,20 +58,25 @@ void BendingToolPicker::refresh() {
     std::ranges::sort(choices_,[](const auto& a,const auto& b){return std::tie(a.opening_mm,a.name)<std::tie(b.opening_mm,b.name);});
     for(std::size_t i=0;i<choices_.size();++i) {
         const auto& t=choices_[i];
-        tools_->addItem(QStringLiteral("%1 · V%2 · Ri %3 · K %4").arg(QString::fromStdString(t.name))
-            .arg(t.opening_mm,0,'g',9).arg(t.inside_radius_mm,0,'g',9).arg(t.k_factor,0,'g',9),static_cast<int>(i));
+        const auto text=t.allowance_method==document::BendAllowanceMethod::Deduction90
+            ? tr("%1 · V%2 · 90° deduction %3 mm").arg(QString::fromStdString(t.name)).arg(t.opening_mm,0,'g',9).arg(t.deduction90_mm,0,'g',9)
+            : QStringLiteral("%1 · V%2 · Ri %3 · K %4").arg(QString::fromStdString(t.name))
+                .arg(t.opening_mm,0,'g',9).arg(t.inside_radius_mm,0,'g',9).arg(t.k_factor,0,'g',9);
+        tools_->addItem(text,static_cast<int>(i));
     }
     tools_->setCurrentIndex(selected_?1:0);
     QString text;
     if(selected_) {
-        text=tr("V: %1 mm; Ri: %2 mm; outer radius: %3 mm; K: %4")
+        text=selected_->allowance_method==document::BendAllowanceMethod::Deduction90
+            ? tr("90° deduction: %1 mm. Subtract this value from the sum of outside leg dimensions. The modeled radius may change; other angles are not calibrated.").arg(selected_->deduction90_mm,0,'g',9)
+            : tr("V: %1 mm; Ri: %2 mm; outer radius: %3 mm; K: %4")
             .arg(selected_->opening_mm,0,'g',9).arg(selected_->inside_radius_mm,0,'g',9)
             .arg(selected_->inside_radius_mm+thickness_,0,'g',9).arg(selected_->k_factor,0,'g',9);
-        if(!document::bending_tool_matches(*selected_,thickness_,radius_,angle_)||std::abs(selected_->k_factor-k_factor_)>1e-7)
-            text+=QStringLiteral("\n")+tr("The selected bending tool does not match this bend. Select a compatible tool or use manual values.");
+        try {document::validate_bending_assignment(selected_,thickness_,radius_,k_factor_,angle_);}
+        catch(const std::exception& error){text+=QStringLiteral("\n")+tr(error.what());}
         if(!selected_->note.empty())text+=QStringLiteral("\n")+QString::fromStdString(selected_->note);
     } else if(choices_.empty())text=tr("No compatible tools. Manual values remain available.");
-    if(preserve_radius_)text+=QStringLiteral("\n")+tr("Sheet from Body keeps the source radius. Tool selection changes K and the manufacturing note only.");
+    if(preserve_radius_)text+=QStringLiteral("\n")+tr("Sheet from Body keeps the source radius. Tool selection changes the development rule and manufacturing note only.");
     description_->setText(text.trimmed());
 }
 document::BendingCatalogue read_bending_catalogue(const QString& directory) {
@@ -115,15 +120,19 @@ BendingToolsEditor::BendingToolsEditor(document::BendingCatalogue initial,QStrin
     form->addRow(tr("New thickness"),new_thickness_row);content_layout()->addLayout(form);
     auto* note=new QLabel(tr("Each row describes a material/thickness/tool combination. Starter presets are estimates to calibrate in your workshop. Ri is the inner radius; the outer radius is Ri + thickness. K is not a universal die property."),this);
     note->setWordWrap(true);content_layout()->addWidget(note);
-    table_=new QTableWidget(0,11,this);table_->setObjectName("bendingToolsTable");
+    table_=new QTableWidget(0,13,this);table_->setObjectName("bendingToolsTable");
     table_->setHorizontalHeaderLabels({tr("Default"),tr("Die / tool"),tr("Manufacturer"),tr("V opening"),
-        tr("Inner radius Ri"),tr("K factor"),tr("Minimum bend angle"),tr("Maximum bend angle"),tr("Punch"),tr("Note"),tr("ID")});
+        tr("Inner radius Ri"),tr("K factor"),tr("Minimum bend angle"),tr("Maximum bend angle"),tr("Punch"),tr("Note"),tr("ID"),
+        tr("Development rule"),tr("90° deduction")});
     table_->setColumnHidden(10,true);table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setSelectionMode(QAbstractItemView::SingleSelection);table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     table_->setColumnWidth(0,65);for(int i:{3,4,5,6,7})table_->setColumnWidth(i,110);
     for(int i=0;i<9;++i)table_->setColumnWidth(i,std::max(table_->columnWidth(i),
         table_->fontMetrics().horizontalAdvance(table_->horizontalHeaderItem(i)->text())+20));
     table_->horizontalHeader()->setSectionResizeMode(9,QHeaderView::Stretch);
+    table_->setColumnWidth(11,165);table_->setColumnWidth(12,135);
+    table_->horizontalHeader()->moveSection(table_->horizontalHeader()->visualIndex(11),5);
+    table_->horizontalHeader()->moveSection(table_->horizontalHeader()->visualIndex(12),6);
     table_->setMinimumHeight(180);content_layout()->addWidget(table_,1);
     auto* actions=new QHBoxLayout;
     auto* add=new QPushButton(tr("Add tool"),this);add->setObjectName("bendingAddTool");actions->addWidget(add);
@@ -220,6 +229,23 @@ void BendingToolsEditor::refresh_tools() {
         number(5,&document::BendingToolRecord::k_factor,0,1,ui::InputQuantity::Scalar);
         number(6,&document::BendingToolRecord::minimum_angle,0,180,ui::InputQuantity::Angle);
         number(7,&document::BendingToolRecord::maximum_angle,0,180,ui::InputQuantity::Angle);
+        number(12,&document::BendingToolRecord::deduction90_mm,0,1000000,ui::InputQuantity::Length);
+        auto* method=new QComboBox(table_);method->addItem(tr("K factor"));method->addItem(tr("90° deduction"));
+        method->setCurrentIndex(t.allowance_method==document::BendAllowanceMethod::Deduction90?1:0);
+        table_->setCellWidget(row,11,method);select_on_focus(method);
+        const auto refresh=[this,row,get,id] {
+            const bool direct=get(id).allowance_method==document::BendAllowanceMethod::Deduction90;
+            table_->cellWidget(row,5)->setEnabled(!direct);table_->cellWidget(row,12)->setEnabled(direct);
+            for(int column:{6,7})table_->cellWidget(row,column)->setEnabled(!direct);
+        };
+        connect(method,&QComboBox::currentIndexChanged,this,[this,row,get,id,refresh](int index){
+            auto& current=get(id);current.allowance_method=index?document::BendAllowanceMethod::Deduction90:document::BendAllowanceMethod::KFactor;
+            if(index) {
+                current.minimum_angle=current.maximum_angle=90;
+                for(int column:{6,7})qobject_cast<QDoubleSpinBox*>(table_->cellWidget(row,column))->setValue(90);
+            }
+            refresh();
+        });refresh();
     }
 }
 void BendingToolsEditor::add_tool(bool copy) {

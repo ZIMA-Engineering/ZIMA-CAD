@@ -828,6 +828,9 @@ int main(int argc,char** argv){
         // Local template path belongs to the project's config, not to base.ini.
         const auto local_templates=project/fs::path(u8"šablony; s mezerou");fs::create_directory(local_templates);
         fs::copy_file(repository/"config/templates/START_PART_mm.prtz",local_templates/"custom.prtz");
+        auto local_drawing=drawing::DrawingDocument::create_default();
+        local_drawing.sheets.front().name="Authored template sheet";
+        local_drawing.save(local_templates/"custom.drwz");
         const auto catalogue_directory=project/"catalogue";fs::create_directory(catalogue_directory);
         write(catalogue_directory/"en.ini",QByteArray("[QtTranslations]\nQObject|Těleso 1 = Body from context\nQMainWindow|Není otevřený dokument. = Context-specific empty document\n"));
         write(catalogue_directory/"en.qt.json",QByteArray("{\"Tažení\":\"Extrude from JSON\",\"List\":\"Sheet from JSON\"}"));
@@ -836,6 +839,7 @@ int main(int argc,char** argv){
             local.setValue("Paths/Templates",qpath(local_templates.filename()));
             local.setValue("Paths/Localization","catalogue");
             local.setValue("Templates/Part","custom.prtz");local.setValue("Units/Length","m");
+            local.setValue("Templates/Drawing","custom.drwz");
             local.setValue("Paths/Images",QByteArray("unused GUI-only setting"));local.sync();
         }
         result=launch(executable,root,common+QStringList{"--command","new part local","--command","save"});
@@ -845,9 +849,10 @@ int main(int argc,char** argv){
         require(result.exit_code==1&&result.results().front().at("message")=="Context-specific empty document","Command translation context differs from GUI");
         result=launch(executable,root,common+QStringList{"--stdin"},
             "new part json-names\n@fixture.rectangular 2 3 4\nsave\nnew drawing json-sheet\nsave\n");
-        require(result.exit_code==0 && zima::test::load_part_with_properties(project/"json-names.prtz").history.back().name=="Extrude from JSON 01" &&
-            drawing::DrawingDocument::load(project/"json-sheet.drwz").sheets.front().name=="Sheet from JSON 1",
-            "CLI supplemental catalog did not localize new feature and sheet names");
+        if(result.exit_code!=0)throw std::runtime_error("CLI supplemental catalog fixture failed: "+result.output.toStdString()+result.diagnostics.toStdString());
+        require(zima::test::load_part_with_properties(project/"json-names.prtz").history.back().name=="Extrude from JSON 01" &&
+            drawing::DrawingDocument::load(project/"json-sheet.drwz").sheets.front().name=="Authored template sheet",
+            "CLI supplemental catalog did not translate a new feature or changed an authored template sheet name");
         fs::remove(project/"config.ini");
         // Scripts use launch-directory paths; document paths follow working_directory.
         const auto script=root/fs::path(u8"dávka příkazů.txt");
@@ -1394,13 +1399,13 @@ int main(int argc,char** argv){
         require(result.exit_code==0,"CLI reference detach failed");const auto detached=zima::test::load_part_with_properties(project/"cli-projection.prtz");
         require(detached.sketches.back().external_references.empty() && detached.sketches.back().segments==projected.sketches.back().segments,"CLI detach destroyed native projection");
         {
-            test_support::ContextReferenceFixture context(kernel,project);
+            test_support::ContextReferenceFixture context(kernel,project,true);
             auto shifted=context.calculated;auto& exact=shifted.back().mesh.original_references.edges.back();
             for(auto& p:exact.points)p.x+=.02;for(auto& p:exact.exact_spline->poles)p.x+=.02;
             // Original references and the current body edge describe the same
             // source. Profile projection consumes the current body boundary.
             shifted.back().mesh.edges.back() = exact;
-            context.source.save(project/"context-source.prtz",shifted);
+            context.source.save(project/context.source_name,shifted);
             const auto activate_context=command({{"command","component.activate"},{"arguments",{{"instance_path",context.target_path.encoded()}}}});
             const auto refresh_context=command({{"command","sketch.reference.refresh"},{"arguments",{{"sketch",context.sketch_id}}}});
             result=launch(executable,root,common+QStringList{"--command","open context-top.asmz","--command",activate_context,"--command",refresh_context,"--command","save"});

@@ -17,7 +17,11 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     const auto box=zima::test::rectangular_commands([&](const char* n,commands::Json a){return run(n,std::move(a));},{{"length_mm","10"},{"width_mm","20"},{"height_mm","30"}}).at("container").get<std::string>();
     const auto state=[&]{return live.open_part(part_id);};const auto body=state()->session.document().body_history.active_body_id();
     const auto original=*state()->session.document().find_container(box);const auto cache=state()->session.calculated_boundaries().back();
-    const Json ref={{"owner",box},{"key","parameter:length_forward"}};
+    auto measured=cache;kernel.ensure_body_properties(measured);
+    require(std::abs(measured.volume-6000.)<1e-7,"Dimension-layout fixture has incorrect physical volume");
+    require(original.feature_kind==document::FeatureKind::Feature&&original.feature.symmetric&&
+        original.feature.sides[0].length==15,"Dimension-layout fixture must use the authored symmetric Feature");
+    const Json ref={{"owner",box},{"key","parameter:side0_length"}};
     const auto get=[&]{return run("dimension.layout.get",{{"reference",ref}});};
     const auto initial=get();require(!initial.at("has_override").get<bool>()&&initial.at("layout").at("text_style").is_null(),"Initial layout did not inherit the dimension style");
     const auto list=run("dimension.layout.list",{{"owner",box}});require(list.at("total")>=3&&list.at("items")[0].at("reference").at("owner")==box,"Dimension list lost native parameter identities");
@@ -30,7 +34,12 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     layout["text_style"]=document::dimension_text_style_json(style);
     const auto changed=run("dimension.layout.set",{{"reference",ref},{"layout",layout}});
     require(changed.at("changed")==true&&changed.at("has_override")==true&&changed.at("body_calculated")==false&&state()->session.revision()==rev+1,"Layout did not commit exactly one metadata transaction");
-    require(*state()->session.document().find_container(box)==original&&state()->session.calculated_boundaries().back().kernel_shape==cache.kernel_shape&&state()->session.calculated_boundaries().back().volume==6000&&state()->session.calculated_boundaries().back().mesh.vertices==cache.mesh.vertices,"Layout changed feature values or calculated body geometry");
+    require(*state()->session.document().find_container(box)==original,"Layout changed feature values");
+    const auto& after=state()->session.calculated_boundaries().back();
+    require(after.kernel_shape==cache.kernel_shape&&after.volume==cache.volume&&
+        after.physical_properties_current==cache.physical_properties_current&&after.mesh.vertices==cache.mesh.vertices&&
+        after.mesh.triangles==cache.mesh.triangles&&after.mesh.triangle_references==cache.mesh.triangle_references,
+        "Layout changed calculated body geometry or its analysis state");
     const auto current=state()->session.revision();const auto* unchanged_cache=state()->session.calculated_boundaries().data();
     require(run("dimension.layout.set",{{"reference",ref},{"layout",layout}}).at("changed")==false&&state()->session.revision()==current&&state()->session.calculated_boundaries().data()==unchanged_cache&&!host.change(),"Repeated layout changed history or cache");
     run("undo");require(get().at("has_override")==false,"Layout Undo failed");run("redo");require(get().at("layout")==layout,"Layout Redo lost complete text properties");
@@ -39,7 +48,8 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     require(state()->session.calculated_boundaries().back().kernel_shape==cache.kernel_shape,"Basic style replaced body geometry");
     state()->session.document().save(dir/"basic-layout.prtz");
     const auto basic_saved=document::PartDocument::load(dir/"basic-layout.prtz");
-    require(kernel::find_dimension_layout(basic_saved.dimension_layouts,{box,"parameter:length_forward",{}})->text_style->tolerance_mode=="basic","Native Part lost basic dimension style");
+    const auto* basic_style=kernel::find_dimension_layout(basic_saved.dimension_layouts,{box,"parameter:side0_length",{}});
+    require(basic_style&&basic_style->text_style&&basic_style->text_style->tolerance_mode=="basic","Native Part lost basic dimension style");
     run("undo");require(get().at("layout")==layout,"Basic style Undo lost deviations");
     run("redo");require(get().at("layout")==basic,"Basic style Redo lost the box");run("undo");
     const auto fail=[&](Json args,const char* code) {
@@ -85,7 +95,7 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     const Json body_ref={{"owner",other},{"key","parameter:placement:x"}};
     run("dimension.layout.set",{{"reference",body_ref},{"layout",layout}});require(run("dimension.layout.get",{{"reference",body_ref}}).at("has_override")==true,"Body-level metadata became inaccessible outside its active Body");
     run("save");std::vector<kernel::BodyResult> saved_cache;const auto saved=document::PartDocument::load(dir/"dimension-layout.prtz",&saved_cache);
-    const auto* stored=kernel::find_dimension_layout(saved.dimension_layouts,{box,"parameter:length_forward",{}});
+    const auto* stored=kernel::find_dimension_layout(saved.dimension_layouts,{box,"parameter:side0_length",{}});
     require(stored&&document::dimension_layout_json(*stored)==layout&&!saved_cache.empty()&&zima::test::profile_dimension(saved,*saved.find_container(box),0)==10,"Native file lost layout or changed the dimension value");
     run("new",{{"type","assembly"},{"name","dimension-context"}});const auto top=live.active_document_id();
     const auto first=run("component.insert",{{"source",part_id}}).at("occurrence").get<std::string>();

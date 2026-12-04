@@ -1,4 +1,4 @@
-/* Select a language only for the neutral website entry page. */
+/* Select a language only for neutral website entry pages. */
 (() => {
   'use strict';
   const supported = ['cs', 'en', 'de', 'fr', 'ru'];

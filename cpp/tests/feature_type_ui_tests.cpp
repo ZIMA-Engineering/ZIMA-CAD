@@ -396,7 +396,7 @@ static void verify_ordered_limits(QApplication& application,QWidget& parent) {
     check(std::signbit(dialog.pending_value().feature.sides[0].up_to.length_correction),"Opening the table lost signed zero");
     for(int row=0;row<3;++row) {
         field(row);check(limits->active_row()==row,"Reference field did not arm the selected row");
-        check(dialog.allows_point_end_target()==(row==0),"Point picking was offered for a multi-face chain");
+        check(!dialog.allows_point_end_target()&&dialog.allows_face_end_target(),"A face target did not retain face-only entry");
         assign(row==0?"source-a":row==1?"source-b":"source-c");
     }
     check(picks==3&&dialog.pending_value().feature.sides[0].targets.size()==3,"Appending references replaced an earlier row");
@@ -446,6 +446,39 @@ static void verify_ordered_limits(QApplication& application,QWidget& parent) {
         dialog.pending_value().feature.sides[0].up_to.angle_correction_degrees==-4.5,"Axis transition lost inactive Modeling corrections");
     check(commits==0&&inspections>0,"Draft interaction committed a document transaction");
     dialog.reject();check(commits==0&&authored.feature.sides[0].targets.empty(),"Cancel changed the source definition");
+    app::PrimitivePropertiesDialog point_dialog(authored,true,true,[&](auto){++commits;},&parent);
+    point_dialog.show();flush();
+    auto* point_limits=static_cast<app::FeatureLimitTable*>(point_dialog.findChild<QWidget*>("featureSideLimits0"));
+    check(point_limits,"Point limit table missing");point_limits->begin_entry(0);
+    check(point_dialog.allows_point_end_target()&&point_dialog.allows_face_end_target(),"Empty Up To did not offer both target kinds");
+    const auto clear_point_limit=[&] {
+        auto* remove=point_limits->table()->cellWidget(0,2)->findChild<QPushButton*>();
+        check(remove,"Up To clear control missing");click(remove,remove->rect().center());
+        check(point_dialog.pending_value().feature.sides[0].targets.empty()&&
+            point_dialog.allows_point_end_target()&&point_dialog.allows_face_end_target(),"Clearing the last target did not unlock its kind");
+    };
+    for(const auto key:{"point:segment-end","point"}) {
+        point_dialog.set_extrusion_target({"stop",key,{}},{12,8,7},{0,0,1},"Stop",document::EndTargetKind::Point);flush();
+        point_limits->begin_entry(0);
+        check(point_dialog.allows_point_end_target()&&!point_dialog.allows_face_end_target(),"A point target did not retain point-only entry");
+        point_limits->begin_entry(1);
+        check(point_limits->active_row()==0&&!(point_limits->table()->item(1,3)->flags()&Qt::ItemIsEnabled),"Point mode allowed an additional target row");
+        const auto before=point_dialog.pending_value();bool rejected_kind=false;
+        try {point_dialog.set_extrusion_target({"plane","plane",{}},{0,0,9},{0,0,1});}
+        catch(const std::invalid_argument&){rejected_kind=true;}
+        check(rejected_kind&&point_dialog.pending_value()==before,"Replacing a point with a face changed the locked draft");
+        point_dialog.set_extrusion_target({"replacement",key,{}},{10,4,9},{0,0,1},"Replacement",document::EndTargetKind::Point);
+        check(point_dialog.pending_value().feature.sides[0].targets.size()==1,"Point replacement appended another target");
+        clear_point_limit();
+        point_dialog.set_extrusion_target({"plane","plane",{}},{0,0,9},{0,0,1});point_limits->begin_entry(0);
+        check(!point_dialog.allows_point_end_target()&&point_dialog.allows_face_end_target(),"A face target offered point replacement");
+        const auto face_before=point_dialog.pending_value();rejected_kind=false;
+        try {point_dialog.set_extrusion_target({"stop",key,{}},{0,0,7},{0,0,1},"Stop",document::EndTargetKind::Point);}
+        catch(const std::invalid_argument&){rejected_kind=true;}
+        check(rejected_kind&&point_dialog.pending_value()==face_before,"Replacing a face with a point changed the locked draft");
+        clear_point_limit();
+    }
+    point_dialog.reject();check(commits==0,"Point target draft created a transaction");
     std::cout<<"Ordered Up To: append/replace/reorder/retained sides/inspection/corrections/Cancel passed"<<std::endl;
 }
 static void verify_rendering(QApplication& application,QWidget& parent) {

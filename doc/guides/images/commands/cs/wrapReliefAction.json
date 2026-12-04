@@ -1,0 +1,10 @@
+{
+    "action": "wrapReliefAction",
+    "enabled": true,
+    "height": 23,
+    "image": "wrapReliefAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Nabalit reliéf",
+    "width": 146
+}

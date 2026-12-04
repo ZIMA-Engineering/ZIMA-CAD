@@ -57,7 +57,7 @@ void validate_drawing_view(const drawing::DrawingView& view) {
     for(const auto v:{c.horizontal,c.vertical,c.depth}) {for(double n:{v.x,v.y,v.z})bounded(n,-1.000001,1.000001);if(std::abs(dot(v,v)-1)>1e-6)invalid_view();}
     if(std::abs(dot(c.horizontal,c.vertical))>1e-6||std::abs(dot(c.horizontal,c.depth))>1e-6||std::abs(dot(c.vertical,c.depth))>1e-6)invalid_view();
     const kernel::Vec3 cross{c.horizontal.y*c.vertical.z-c.horizontal.z*c.vertical.y,c.horizontal.z*c.vertical.x-c.horizontal.x*c.vertical.z,c.horizontal.x*c.vertical.y-c.horizontal.y*c.vertical.x};
-    if(std::abs(dot(cross,c.depth)+1)>1e-6)invalid_view();
+    if(std::abs(dot(cross,c.depth)-1)>1e-6)invalid_view();
 }
 drawing::Point2 projection_placement(drawing::ProjectionDirection direction,double distance) {
     constexpr double diagonal=.7071067811865475244;

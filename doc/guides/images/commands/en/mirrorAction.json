@@ -1,0 +1,10 @@
+{
+    "action": "mirrorAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mirrorAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Mirror",
+    "width": 146
+}

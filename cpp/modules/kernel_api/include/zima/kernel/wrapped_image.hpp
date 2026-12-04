@@ -108,7 +108,7 @@ inline bool wrapped_image_face_matches(const FaceReference& face,const FaceRefer
         const auto encoded=field(key);if(!encoded)return false;
         auto parent=*encoded;const auto owner=field(parent),semantic=field(parent),path=field(parent);
         if(!owner||!semantic||!path||!parent.empty())return false;
-        FaceReference ancestor{std::string(*owner),std::string(*semantic),path->empty()?face.instance_path:std::string(*path)};
+        FaceReference ancestor{std::string(*owner),std::string(*semantic),path->empty()?face.instance_path:ReferencePath(*path)};
         if(wrapped_image_face_matches(ancestor,target,depth+1))return true;
     }
     return false;

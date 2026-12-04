@@ -44,7 +44,7 @@ void AssemblyWorkspaceWindow::install_wrapping_properties(PrimitivePropertiesDia
             if(workspace_.open_assembly(document_id))reference=assembly_curve_scene_reference(std::move(reference),path);
             viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Face;candidate.geometry=viewer::CandidateGeometry::Display;
             candidate.owner_id=reference.owner_id;candidate.semantic_key=reference.semantic_key;
-            candidate.instance_path=reference.instance_path.empty()?path:reference.instance_path;faces.push_back(std::move(candidate));
+            candidate.instance_path=reference.instance_path.empty()?path:reference.instance_path.get();faces.push_back(std::move(candidate));
         }
         viewer_->set_inspected_faces(std::move(faces));viewer_->set_constraint_reference_highlights({},{});
     };

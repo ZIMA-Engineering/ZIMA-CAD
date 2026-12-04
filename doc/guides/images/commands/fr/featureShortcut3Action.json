@@ -1,0 +1,10 @@
+{
+    "action": "featureShortcut3Action",
+    "enabled": true,
+    "height": 23,
+    "image": "featureShortcut3Action.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Esquisse",
+    "width": 165
+}

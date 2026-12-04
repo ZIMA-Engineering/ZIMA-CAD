@@ -4,6 +4,8 @@
 #include <zima/workspace/part_transactions.hpp>
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/operation_input.hpp>
+#include <zima/workspace/sheet_profile_operations.hpp>
+#include <zima/document/bend.hpp>
 #include <zima/workspace/sketch_operations.hpp>
 #include <zima/workspace/history_policy.hpp>
 #include <zima/workspace/history_deletion.hpp>
@@ -287,7 +289,13 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
     }
     if (source == document::ProfileSource::Internal) {
         profile->owner_container_id = value.id;
-        document::apply_automatic_sketch_work_plane(*profile,value.placement.references);
+        // An attached Sheet Revolution owns the same edge section as Bend.
+        // Applying generic FRONT here would turn XY into XZ just for the
+        // no-op comparison, then turn it back during sheet resolution.
+        if(value.feature_kind==document::FeatureKind::Revolution&&
+                value.revolution.sheet_metal&&value.revolution.sheet_attachment) {
+            profile->plane_auto=true;profile->plane=sketcher::SketchPlane::XY;
+        } else document::apply_automatic_sketch_work_plane(*profile,value.placement.references);
         profile->plane_offset = feature ? value.feature.profile_plane_offset : extrusion ? value.extrusion.profile_plane_offset : value.revolution.profile_plane_offset;
     }
     // Confirming an unchanged definition must keep its current calculation and
@@ -391,10 +399,19 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
         before_projection_state&&next_projection_state&&
         *before_projection_state==*next_projection_state;
     if(!reuse_resolved_profile_frame) {
-        auto geometry = construction_reference_source_geometry(previous);
+        kernel::ViewerReferenceGeometry geometry;
+        bool attached_input=false;
+        if(pending_container->feature_kind==document::FeatureKind::Revolution&&
+                pending_container->revolution.sheet_metal&&pending_container->revolution.sheet_attachment)
+            if(const auto* input=calculated_operation_input(state->session,existing?container_id:std::string{})) {
+                geometry=document::sheet_attachment_reference_geometry(input->mesh);
+                attached_input=true;
+            }
+        if(!attached_input)geometry=construction_reference_source_geometry(previous);
         append_reference_geometry(geometry, next.origin_viewer_mesh().original_references);
         append_reference_geometry(geometry, next.construction_viewer_mesh().original_references);
-        next.resolve_constructions(geometry);
+        if(attached_input)resolve_sheet_feature_drafts(next,{container_id},std::move(geometry));
+        else next.resolve_constructions(geometry);
         next_projection_state=local_sketch_reference_projection_state(next);
     }
     if(!next.find_container(container_id)->placement.reference_valid)

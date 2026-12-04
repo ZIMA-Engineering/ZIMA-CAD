@@ -159,13 +159,19 @@ void coincident_transparent_surface() {
   }
   std::cout<<"Coincident stock/target: opaque pixels retained in top/isometric views and both mesh orders; nearer stock blends\n";
 }
+#include "editing_sketch_layer_ui.inc"
+#include "retained_scene_exchange_ui.inc"
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
   try {
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_EDITING_SKETCH_LAYER_ONLY")) {
+        editing_sketch_layer(app);return 0;
+    }
     mirrored_appearance();
     mirrored_view_presentation();
     coincident_transparent_surface();
     copied_axis_presentation();
+    retained_scene_exchange();
     kernel::Appearance a;
     a.body = {"#4DC57D5C", .12, 1};
     a.bodies["body"] = {"#225FC2", .3, 0};

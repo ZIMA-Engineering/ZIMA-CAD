@@ -1,4 +1,5 @@
 #include <zima/ui/operation_activity.hpp>
+#include <zima/ui/operation_elapsed.hpp>
 #include <zima/ui/background_task.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/workspace/model_calculation.hpp>
@@ -240,14 +241,28 @@ int main(int argc, char** argv) {
         check(properties.findChild<QLabel*>("propertiesSubmitError")->isVisible(),"Calculation exception was not shown");
         properties.reject();
         const auto outer=activity.begin("Outer operation");wait(270);
+        const auto elapsed=[&]{return ui::operation_elapsed_milliseconds(activity);};
+        const auto initial_elapsed=elapsed();
         const auto inner=activity.begin("Inner phase");
-        check(activity.overlay()->findChild<QLabel*>()->text()=="Inner phase","Nested phase text did not update");
+        check(elapsed()>=initial_elapsed,"Nested phase reset elapsed time");
+        check(activity.overlay()->findChild<QLabel*>()->text()==ui::operation_elapsed_text("Inner phase",elapsed()),"Nested phase text did not update");
+        wait(1100);
+        check(activity.overlay()->property("elapsedSeconds").toLongLong()>=1&&
+            activity.overlay()->findChild<QLabel*>()->text()==ui::operation_elapsed_text("Inner phase",elapsed()),
+            "Elapsed seconds did not advance while waiting");
+        check(activity.update_message(inner,"Next phase")&&elapsed()>=initial_elapsed,
+            "Progress message change reset elapsed time");
         activity.end(inner);
-        check(activity.active()&&activity.overlay()->findChild<QLabel*>()->text()=="Outer operation","Nested completion retired its parent");
+        check(activity.active()&&activity.overlay()->findChild<QLabel*>()->text()==ui::operation_elapsed_text("Outer operation",elapsed()),"Nested completion retired its parent");
         view.resize(700,700);app.processEvents();
         check((activity.overlay()->geometry().center()-QRect(view.mapTo(&window,QPoint{}),view.size()).center()).manhattanLength()<=2,"Activity did not follow View resize");
         static_cast<void>(activity.begin("Unfinished child"));activity.end(outer);
         check(!activity.active()&&!activity.overlay()->isVisible()&&starts==finishes,"Outer exit left a nested activity or executor active");
+        check(elapsed()==-1,"Finished operation retained an active clock");
+        const auto next=activity.begin("New operation");
+        check(elapsed()<100,"New operation did not reset its clock");activity.end(next);
+        check(ui::operation_elapsed_text("Load 50%",61000)=="Load 50% — 61 s",
+            "Elapsed duration wrapped minutes or modified percentage text");
         std::cout<<"Operation activity: delayed center overlay, foreground, OK indicator, live worker animation, private geometry, navigation-only input gate, exceptions and nested retirement passed\n";
         return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}

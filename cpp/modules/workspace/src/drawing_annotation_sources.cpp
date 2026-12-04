@@ -405,6 +405,10 @@ drawing_annotation_sources(const Workspace *workspace,
             const auto axis=kernel::dimension_unit(circle.plane_normal);
             circle.line_first=kernel::dimension_sub(circle.witness_first,kernel::dimension_scale(axis,width(1)));
             circle.line_second=kernel::dimension_add(circle.witness_first,kernel::dimension_scale(axis,width(0)));
+            // A bevel gear has a reference-section circle, not a pitch cylinder.
+            // Do not publish parallel cylinder generators for its conical pitch surface.
+            if(feature.mech_gear.kind==document::gear_geometry::Kind::Bevel)
+                circle.line_first=circle.line_second=circle.witness_first;
             packet.dimensions.push_back(std::move(circle));
           }
         }
@@ -494,6 +498,7 @@ drawing_annotation_sources(const Workspace *workspace,
                 kernel::validated_pattern(*component.derived_copy->pattern);
             for (unsigned index = 1;
                  index < kernel::pattern_instance_count(pattern); ++index) {
+              if(!kernel::pattern_copy_enabled(pattern,index))continue;
               for(const auto& source_id:component.derived_copy->source_ids) {
                 const auto* source=assembly.find_occurrence(source_id);
                 if(!source)throw std::runtime_error(

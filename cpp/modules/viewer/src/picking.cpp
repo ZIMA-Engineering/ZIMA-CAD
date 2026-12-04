@@ -5,6 +5,7 @@
 #include <zima/kernel/boolean_face_ancestry.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <iterator>
@@ -54,6 +55,12 @@ std::string source_face_owner(const kernel::FaceReference& face) {
 struct PickingIndex::Impl {
     struct Box {
         std::array<double,3> low{INFINITY,INFINITY,INFINITY}, high{-INFINITY,-INFINITY,-INFINITY};
+        bool operator==(const Box& other) const {
+            for(int i=0;i<3;++i)
+                if(std::bit_cast<std::uint64_t>(low[i])!=std::bit_cast<std::uint64_t>(other.low[i])||
+                   std::bit_cast<std::uint64_t>(high[i])!=std::bit_cast<std::uint64_t>(other.high[i]))return false;
+            return true;
+        }
         void add(const Vec3& p) {
             const std::array value{p.x,p.y,p.z};
             for(int i=0;i<3;++i){low[i]=std::min(low[i],value[i]);high[i]=std::max(high[i],value[i]);}
@@ -78,7 +85,25 @@ struct PickingIndex::Impl {
     struct Item {Box box;std::size_t index;};
     struct Tree {
         struct Node {Box box;std::size_t begin,end,left{},right{};};
-        std::vector<Item> items;std::vector<Node> nodes;std::vector<std::size_t> uncullable;
+        std::vector<Item> items;std::vector<Node> nodes;
+        bool matches(const Tree& unsorted) const {
+            if(items.size()<unsorted.items.size())return false;
+            // Clearing a scene must release its index. Rebuild a much smaller
+            // prefix as well, instead of keeping a large retired tree alive.
+            if(unsorted.items.empty()||items.size()-unsorted.items.size()>unsorted.items.size())return false;
+            // Dense prefixes cover ordinary face packets. A sparse prefix
+            // conservatively rebuilds instead of allocating an identity map.
+            // History rollback may remove a suffix. The retained tree can
+            // still cull its unchanged prefix; query excludes every old tail.
+            std::size_t matched=0;
+            for(const auto& item:items) {
+                if(item.index>=unsorted.items.size())continue;
+                const auto& next=unsorted.items[item.index];
+                if(next.index!=item.index||next.box!=item.box)return false;
+                ++matched;
+            }
+            return matched==unsorted.items.size();
+        }
         std::size_t build(std::size_t begin,std::size_t end) {
             const auto slot=nodes.size();nodes.push_back({{},begin,end});
             for(auto i=begin;i<end;++i)nodes[slot].box.add(items[i].box);
@@ -91,62 +116,80 @@ struct PickingIndex::Impl {
             const auto left=build(begin,middle),right=build(middle,end);
             nodes[slot].left=left;nodes[slot].right=right;return slot;
         }
-        std::vector<std::size_t> query(const Vec3& o,const Vec3& d,double tolerance) const {
+        std::vector<std::size_t> query(const Vec3& o,const Vec3& d,double tolerance,
+                const std::vector<std::size_t>& uncullable,std::size_t retained_limit) const {
             auto result=uncullable;
+            if(retained_limit==0)return result;
             if(!std::isfinite(o.x)||!std::isfinite(o.y)||!std::isfinite(o.z)||
                !std::isfinite(d.x)||!std::isfinite(d.y)||!std::isfinite(d.z)||!std::isfinite(tolerance)) {
-                for(const auto& item:items)result.push_back(item.index);
+                for(const auto& item:items)if(item.index<retained_limit)result.push_back(item.index);
             } else if(!nodes.empty()) {
                 std::vector<std::size_t> stack{0};
                 while(!stack.empty()) {
                     const auto slot=stack.back();stack.pop_back();const auto& node=nodes[slot];
                     if(!node.box.hit(o,d,tolerance))continue;
                     if(node.left){stack.push_back(node.right);stack.push_back(node.left);}
-                    else for(auto i=node.begin;i<node.end;++i)if(items[i].box.hit(o,d,tolerance))result.push_back(items[i].index);
+                    else for(auto i=node.begin;i<node.end;++i)if(items[i].index<retained_limit&&items[i].box.hit(o,d,tolerance))result.push_back(items[i].index);
                 }
             }
             // Existing scan order breaks equal-depth ties. Tree order is private.
             std::sort(result.begin(),result.end());return result;
         }
     };
-    Tree triangles,edges;
+    std::shared_ptr<const Tree> triangles,edges;
+    std::vector<std::size_t> triangle_uncullable,edge_uncullable;
     std::vector<kernel::FaceReference> faces;
+    std::size_t tree_build_count{};
+    std::size_t triangle_retained_limit=std::numeric_limits<std::size_t>::max();
+    std::size_t edge_retained_limit=std::numeric_limits<std::size_t>::max();
 };
 
-PickingIndex::PickingIndex(const kernel::ViewerMesh& mesh) {
+PickingIndex::PickingIndex(const kernel::ViewerMesh& mesh,
+        std::size_t dynamic_edge_begin,std::size_t dynamic_triangle_begin,
+        const PickingIndex* previous) {
     auto data=std::make_shared<Impl>();
+    auto triangles=std::make_shared<Impl::Tree>(),edges=std::make_shared<Impl::Tree>();
     std::set<std::tuple<std::string,std::string,std::string>> identities;
-    const kernel::FaceReference* previous{};
+    const kernel::FaceReference* previous_face{};
     for(const auto& face:mesh.triangle_references) {
-        if(!previous||previous->owner_id!=face.owner_id||previous->semantic_key!=face.semantic_key||
-                previous->instance_path!=face.instance_path)
+        if(!previous_face||previous_face->owner_id!=face.owner_id||previous_face->semantic_key!=face.semantic_key||
+                previous_face->instance_path!=face.instance_path)
             if(identities.emplace(face.owner_id,face.semantic_key,face.instance_path).second)data->faces.push_back(face);
-        previous=&face;
+        previous_face=&face;
     }
-    data->triangles.items.reserve(mesh.triangles.size()/3);
-    data->edges.items.reserve(mesh.edges.size());
+    triangles->items.reserve(mesh.triangles.size()/3);
+    edges->items.reserve(mesh.edges.size());
     for(std::size_t i=0;i*3+2<mesh.triangles.size();++i) {
+        if(i>=dynamic_triangle_begin){data->triangle_uncullable.push_back(i);continue;}
         Impl::Box box;bool valid=true;
         for(int j=0;j<3;++j){const auto v=mesh.triangles[i*3+j];if(v>=mesh.vertices.size()){valid=false;break;}box.add(mesh.vertices[v]);}
-        if(valid&&box.finite())data->triangles.items.push_back({box,i});else data->triangles.uncullable.push_back(i);
+        if(valid&&box.finite())triangles->items.push_back({box,i});else data->triangle_uncullable.push_back(i);
     }
     for(std::size_t i=0;i<mesh.edges.size();++i) {
+        if(i>=dynamic_edge_begin){data->edge_uncullable.push_back(i);continue;}
         Impl::Box box;for(const auto& p:mesh.edges[i].points)box.add(p);
-        if(!mesh.edges[i].infinite&&box.finite())data->edges.items.push_back({box,i});else data->edges.uncullable.push_back(i);
+        if(!mesh.edges[i].infinite&&box.finite())edges->items.push_back({box,i});else data->edge_uncullable.push_back(i);
     }
-    if(!data->triangles.items.empty()) {
-        data->triangles.nodes.reserve(data->triangles.items.size()/4+1);
-        data->triangles.build(0,data->triangles.items.size());
-    }
-    if(!data->edges.items.empty()) {
-        data->edges.nodes.reserve(data->edges.items.size()/4+1);
-        data->edges.build(0,data->edges.items.size());
-    }
+    const auto prepare=[&](auto next,const std::shared_ptr<const Impl::Tree>& old,std::size_t& retained_limit)
+            ->std::shared_ptr<const Impl::Tree> {
+        if(old&&old->matches(*next)) {
+            retained_limit=next->items.size();
+            return old;
+        }
+        if(!next->items.empty()) {
+            next->nodes.reserve(next->items.size()/4+1);
+            next->build(0,next->items.size());++data->tree_build_count;
+        }
+        return next;
+    };
+    data->triangles=prepare(std::move(triangles),previous&&previous->impl_?previous->impl_->triangles:nullptr,data->triangle_retained_limit);
+    data->edges=prepare(std::move(edges),previous&&previous->impl_?previous->impl_->edges:nullptr,data->edge_retained_limit);
     impl_=std::move(data);
 }
-std::vector<std::size_t> PickingIndex::triangles(const Vec3& o,const Vec3& d) const {return impl_->triangles.query(o,d,0);}
-std::vector<std::size_t> PickingIndex::edges(const Vec3& o,const Vec3& d,double tolerance) const {return impl_->edges.query(o,d,tolerance);}
+std::vector<std::size_t> PickingIndex::triangles(const Vec3& o,const Vec3& d) const {return impl_->triangles->query(o,d,0,impl_->triangle_uncullable,impl_->triangle_retained_limit);}
+std::vector<std::size_t> PickingIndex::edges(const Vec3& o,const Vec3& d,double tolerance) const {return impl_->edges->query(o,d,tolerance,impl_->edge_uncullable,impl_->edge_retained_limit);}
 const std::vector<kernel::FaceReference>& PickingIndex::faces() const {return impl_->faces;}
+std::size_t PickingIndex::spatial_tree_build_count() const {return impl_->tree_build_count;}
 
 std::vector<std::string> edge_treatment_boundary_owners(const kernel::ViewerEdge& edge) {
     std::set<std::string> owners(edge.edge_treatment_owner_ids.begin(),edge.edge_treatment_owner_ids.end());
@@ -169,11 +212,11 @@ std::vector<PickCandidate> ordered_ray_candidates(
     bool include_occurrence_surfaces, const PickingIndex* index) {
     constexpr double epsilon = 1.0e-9;
     std::vector<PickCandidate> candidates;
-    std::vector<std::size_t> slots;
-    if(index)slots=index->triangles(ray_origin,ray_direction);
-    const auto count=index?slots.size():mesh.triangles.size()/3;
+    std::vector<std::size_t> candidate_slots;
+    if(index)candidate_slots=index->triangles(ray_origin,ray_direction);
+    const auto count=index?candidate_slots.size():mesh.triangles.size()/3;
     for (std::size_t slot = 0; slot < count; ++slot) {
-        const auto triangle=index?slots[slot]:slot;
+        const auto triangle=index?candidate_slots[slot]:slot;
         if (triangle >= mesh.triangle_references.size() ||
             (!mesh.triangle_references[triangle].valid() &&
              !(include_occurrence_surfaces &&
@@ -222,6 +265,10 @@ std::vector<PickCandidate> ordered_ray_candidates(
 std::vector<ViewerCandidate> inspected_face_candidates(
     const kernel::ViewerMesh& mesh,const std::set<EdgeKey>& references,
     const std::vector<ViewerCandidate>& confirmed_faces) {
+    // Confirmation only chooses a fragment of a requested reference. Without
+    // references there is nothing to inspect, even if an old choice remains.
+    // Avoid visiting every displayed/original triangle on ordinary tab return.
+    if(references.empty())return {};
     const auto identity=[](const auto& face) {return EdgeKey{face.owner_id,face.semantic_key,face.instance_path};};
     const auto source_identity=[&](const auto& face) {
         auto key=identity(face);
@@ -366,11 +413,11 @@ std::vector<EdgePickCandidate> ordered_edge_candidates(
     std::vector<EdgePickCandidate> candidates;
     const double ray_length_squared = dot(ray_direction, ray_direction);
     if (ray_length_squared <= 1.0e-18 || world_tolerance < 0.0) return candidates;
-    std::vector<std::size_t> slots;
-    if(index)slots=index->edges(ray_origin,ray_direction,world_tolerance);
-    const auto count=index?slots.size():mesh.edges.size();
+    std::vector<std::size_t> candidate_slots;
+    if(index)candidate_slots=index->edges(ray_origin,ray_direction,world_tolerance);
+    const auto count=index?candidate_slots.size():mesh.edges.size();
     for (std::size_t slot = 0; slot < count; ++slot) {
-        const auto edge_index=index?slots[slot]:slot;
+        const auto edge_index=index?candidate_slots[slot]:slot;
         const auto& edge = mesh.edges[edge_index];
         if (edge.reference.semantic_key.starts_with("placement-evaluated:")) continue;
         const bool cosmetic_thread = !edge.display_owner_id.empty() &&
@@ -582,46 +629,37 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
         mesh, references, ray_origin, ray_direction, world_tolerance);
 }
 
-std::vector<ViewerCandidate> ordered_viewer_candidates(
-    const zima::kernel::ViewerMesh& mesh,
-    const zima::kernel::ViewerMesh& references,
-    const Vec3& ray_origin,
-    const Vec3& ray_direction,
-    double world_tolerance, bool offer_result_faces, bool offer_original_containers, bool offer_original_faces,
-    const PickingIndex* display_index, const PickingIndex* reference_index,
-    const std::function<bool(const zima::kernel::ViewerEdge&)>& edge_visible) {
-    std::vector<ViewerCandidate> result;
+struct PickingMetadata::Impl {
     using FaceIdentity = std::tuple<std::string_view,std::string_view,std::string_view>;
-    const auto identity = [](const auto& ref) -> FaceIdentity { return {ref.owner_id,ref.semantic_key,ref.instance_path}; };
+    static FaceIdentity identity(const kernel::FaceReference& ref) { return {ref.owner_id,ref.semantic_key,ref.instance_path}; }
     using StateOccurrence=std::pair<std::string,std::string>;
+    // The string views below refer only to these immutable owned vectors, never
+    // to the caller's packet (which may be retired asynchronously).
+    const std::vector<kernel::FaceReference> display_faces,reference_faces;
+    std::vector<std::size_t> thread_edges;
+    std::array<std::vector<std::size_t>,2> external_origins;
     std::map<StateOccurrence,std::set<std::string>> current_state_owners;
-    const auto state_source=[](const auto& ref) {
+    template<class Reference> static StateOccurrence state_source(const Reference& ref) {
         auto owner=ref.owner_id,key=ref.semantic_key;
         while(const auto parent=kernel::solid_state_parent(key)){owner=parent->first;key=parent->second;}
         return StateOccurrence{std::move(owner),ref.instance_path};
-    };
-    const auto& display_faces=display_index?display_index->faces():mesh.triangle_references;
-    const auto& reference_faces=reference_index?reference_index->faces():references.triangle_references;
-    for(const auto& ref:display_faces)if(kernel::solid_state_parent(ref.semantic_key))
-        current_state_owners[state_source(ref)].insert(ref.owner_id);
-    const auto obsolete_state_reference=[&](const auto& ref) {
+    }
+    template<class Reference> bool obsolete_state_reference(const Reference& ref) const {
         const auto current=current_state_owners.find(state_source(ref));
         return current!=current_state_owners.end()&&!current->second.contains(ref.owner_id);
-    };
-    // These sets answer membership only; candidate order still comes from the
-    // same geometric hit lists. Views remain valid for this one pick call.
-    const auto identity_hash = [](const FaceIdentity& value) {
+    }
+    struct IdentityHash {std::size_t operator()(const FaceIdentity& value) const {
         std::size_t seed{};
         const auto combine = [&](std::string_view field) {
             seed ^= std::hash<std::string_view>{}(field) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
         };
         combine(std::get<0>(value)); combine(std::get<1>(value)); combine(std::get<2>(value));
         return seed;
-    };
-    std::unordered_set<FaceIdentity, decltype(identity_hash)> persisted_identities(0, identity_hash);
-    for (const auto& ref : reference_faces)
-        if (ref.valid()) persisted_identities.insert(identity(ref));
-    const auto has_persisted_source=[&](const auto& ref) {
+    }};
+    std::unordered_set<FaceIdentity,IdentityHash> persisted_identities;
+    std::unordered_set<std::string_view> displayed_source_paths;
+    bool has_local_display_faces{};
+    bool has_persisted_source(const kernel::FaceReference& ref) const {
         if(persisted_identities.contains(identity(ref)))return true;
         if(!ref.semantic_key.starts_with("boolean:"))return false;
         auto source=ref;
@@ -629,16 +667,50 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
             source.owner_id=parent->first;source.semantic_key=parent->second;
         }
         return persisted_identities.contains(identity(source));
-    };
-    std::unordered_set<std::string_view> displayed_source_paths;
-    for (const auto& ref : display_faces)
-        if (!ref.instance_path.empty() && ref.valid() && has_persisted_source(ref))
-            displayed_source_paths.insert(ref.instance_path);
-    const bool has_local_display_faces = std::any_of(
-        display_faces.begin(), display_faces.end(),
-        [](const auto& reference) {
-            return reference.valid() && reference.instance_path.empty();
-        });
+    }
+    Impl(const kernel::ViewerMesh& mesh,const kernel::ViewerMesh& references,
+            const PickingIndex* display_index,const PickingIndex* reference_index)
+        :display_faces(display_index?display_index->faces():mesh.triangle_references),
+         reference_faces(reference_index?reference_index->faces():references.triangle_references) {
+        for(std::size_t i=0;i<mesh.edges.size();++i)
+            if(!mesh.edges[i].display_owner_id.empty()&&mesh.edges[i].reference.semantic_key.starts_with("thread:wire:"))
+                thread_edges.push_back(i);
+        const std::array packets{&mesh,&references};
+        for(std::size_t packet=0;packet<packets.size();++packet)
+            for(std::size_t i=0;i<packets[packet]->points.size();++i)
+                if(packets[packet]->points[i].reference.semantic_key=="external_point:sketch_origin")
+                    external_origins[packet].push_back(i);
+        for(const auto& ref:display_faces)if(kernel::solid_state_parent(ref.semantic_key))
+            current_state_owners[state_source(ref)].insert(ref.owner_id);
+        for(const auto& ref:reference_faces)if(ref.valid())persisted_identities.insert(identity(ref));
+        for(const auto& ref:display_faces) {
+            if(!ref.instance_path.empty()&&ref.valid()&&has_persisted_source(ref))displayed_source_paths.insert(ref.instance_path);
+            has_local_display_faces|=ref.valid()&&ref.instance_path.empty();
+        }
+    }
+};
+
+PickingMetadata::PickingMetadata(const kernel::ViewerMesh& mesh,const kernel::ViewerMesh& references,
+        const PickingIndex* display_index,const PickingIndex* reference_index)
+    :impl_(std::make_shared<const Impl>(mesh,references,display_index,reference_index)) {}
+
+std::vector<ViewerCandidate> ordered_viewer_candidates(
+    const zima::kernel::ViewerMesh& mesh,
+    const zima::kernel::ViewerMesh& references,
+    const Vec3& ray_origin,
+    const Vec3& ray_direction,
+    double world_tolerance, bool offer_result_faces, bool offer_original_containers, bool offer_original_faces,
+    const PickingIndex* display_index, const PickingIndex* reference_index,
+    const std::function<bool(const zima::kernel::ViewerEdge&)>& edge_visible,
+    const PickingMetadata* metadata) {
+    std::vector<ViewerCandidate> result;
+    std::optional<PickingMetadata> local_metadata;
+    if(!metadata){local_metadata.emplace(mesh,references,display_index,reference_index);metadata=&*local_metadata;}
+    const auto& data=*metadata->impl_;
+    const auto obsolete_state_reference=[&](const auto& ref){return data.obsolete_state_reference(ref);};
+    const auto has_persisted_source=[&](const auto& ref){return data.has_persisted_source(ref);};
+    const auto& displayed_source_paths=data.displayed_source_paths;
+    const bool has_local_display_faces=data.has_local_display_faces;
     const auto persisted_face_hits = ordered_ray_candidates(
         references, ray_origin, ray_direction, false, reference_index);
     std::optional<std::pair<std::string,std::string>> visible_treatment;
@@ -657,7 +729,7 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
             };
             using ThreadOccurrence = std::pair<std::string, std::string>;
             std::map<ThreadOccurrence, ThreadRings> rings;
-            for (std::size_t index = 0; index < source.edges.size(); ++index) {
+            for (const auto index : data.thread_edges) {
                 const auto& edge = source.edges[index];
                 if (edge.display_owner_id.empty() ||
                     !edge.reference.semantic_key.starts_with("thread:wire:")) {
@@ -1074,7 +1146,7 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
         // Offer the real persisted Origin reference whenever both Sketch axes
         // are hit; keep both axes available for explicit candidate cycling.
         const double ray_squared=dot(ray_direction,ray_direction);
-        if(ray_squared>1e-18)for(std::size_t index=0;index<source.points.size();++index) {
+        if(ray_squared>1e-18)for(const auto index:data.external_origins[geometry==CandidateGeometry::Display?0:1]) {
             const auto& point=source.points[index];const auto& ref=point.reference;
             if(ref.semantic_key!="external_point:sketch_origin"||!ref.valid())continue;
             const auto matches=[&](const auto& candidate,const char* key) {

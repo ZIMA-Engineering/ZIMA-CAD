@@ -517,25 +517,14 @@ ConstructionPropertiesDialog::ConstructionPropertiesDialog(
     refresh_offset_enabled_state();
 
     error_ = new QLabel(this);
+    error_->setObjectName("constructionPreviewError");
     error_->setStyleSheet("color: #d96b6b;");
     error_->setWordWrap(true);
     content_layout()->addWidget(error_);
     connect(name_, &QLineEdit::textChanged, this, [this] { notify_preview(); });
-    for (auto* input : origin_) {
-        connect(input, &QDoubleSpinBox::valueChanged, this,
-            [this] { notify_preview(); });
-    }
-    for (auto* input : rotation_) {
-        if (input != nullptr) connect(input, &QDoubleSpinBox::valueChanged,
-            this, [this] {
-                if (updating_rotation_fields_) return;
-                notify_preview();
-            });
-    }
-    for (auto* input : rotation_offset_) {
-        if (input != nullptr) connect(input, &QDoubleSpinBox::valueChanged,
-            this, [this] { notify_preview(); });
-    }
+    // ContainerPlacementSection already notifies the command for translation,
+    // rotation and correction edits. Connecting its fields a second time ran
+    // the same exact preview and scene/Tree update twice for every numeric edit.
     if (display_size_ != nullptr) connect(display_size_,
         &QDoubleSpinBox::valueChanged, this, [this] { notify_preview(); });
     if (direction_combo_ != nullptr) connect(direction_combo_,
@@ -1087,7 +1076,7 @@ bool ConstructionPropertiesDialog::set_reference(std::size_t index,
     zima::document::ConstructionDefinition definition) {
     const bool first_plane_reference = initial_.kind ==
             zima::document::ConstructionKind::Plane && index == 0 &&
-        reference.supports_offset;
+        reference.supports_offset && !reference.perpendicular_distance;
     QString error;
     // A new Plane's position rows keep the same automatically assigned
     // front/top flags every other container kind gets (see

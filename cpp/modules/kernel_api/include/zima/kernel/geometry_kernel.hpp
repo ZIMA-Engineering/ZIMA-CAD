@@ -2,8 +2,10 @@
 
 #include <zima/kernel/kernel_shape_archive.hpp>
 #include <zima/kernel/immutable_vector.hpp>
+#include <zima/kernel/reference_path.hpp>
 #include <zima/kernel/ordered_up_to_diagnostic.hpp>
 #include <zima/kernel/appearance.hpp>
+#include <zima/kernel/worm_gear_parameters.hpp>
 
 #include <cstdint>
 #include <cmath>
@@ -63,7 +65,7 @@ struct ExactSurfaceGeometry;
 struct FaceReference {
     std::string owner_id;
     std::string semantic_key;
-    std::string instance_path;
+    ReferencePath instance_path;
     std::shared_ptr<const SurfaceGeometry> surface;
     std::optional<double> measured_area; // Captured only during explicit calculation.
     bool surface_result{}; // Non-volumetric modeling surface; not part of identity.
@@ -107,7 +109,7 @@ struct FaceReference {
 struct EdgeReference {
     std::string owner_id;
     std::string semantic_key;
-    std::string instance_path;
+    ReferencePath instance_path;
     // See FaceReference::display_owner_id.  It is deliberately excluded from
     // topology identity comparisons.
     std::string display_owner_id;
@@ -233,7 +235,7 @@ struct EdgeReference {
 struct VertexReference {
     std::string owner_id;
     std::string semantic_key;
-    std::string instance_path;
+    ReferencePath instance_path;
     [[nodiscard]] bool valid() const {
         return !owner_id.empty() && !semantic_key.empty();
     }
@@ -243,7 +245,7 @@ struct VertexReference {
 struct AxisReference {
     std::string owner_id;
     std::string semantic_key;
-    std::string instance_path;
+    ReferencePath instance_path;
     [[nodiscard]] bool valid() const {
         return !owner_id.empty() && !semantic_key.empty();
     }
@@ -619,6 +621,9 @@ struct ExtrusionLimit {
     Vec3 origin;
     Vec3 normal{0.0, 0.0, 1.0};
     std::vector<Vec3> triangles;
+    // Resolve a native original vertex at calculation time. Its exact position
+    // defines the plane through that point with the authored sweep normal.
+    bool native_point{};
 };
 
 // Feature-local ordered limits. Shared Hole/Thread/Opening targets continue to
@@ -772,6 +777,7 @@ struct ExtrusionRequest {
     // choice; the native document stores the planar-surface Feature convention.
     bool planar_profile{};
     std::string open_profile_end_id;
+    bool target_is_point{};
 };
 
 // Exact coaxial bound of a rotary tool. Finite end caps are never material
@@ -858,8 +864,18 @@ struct Sweep3DRequest {
         Vec3 origin;
         double positive_width{},negative_width{},radians_per_length{};
         double tip_radius{},overrun{},surface_tolerance{};
+        bool clip_to_tip{true};
     };
     std::optional<GearScrew> gear_screw;
+    // Exact ZA cutter-envelope law. Adaptive bounded surface construction runs
+    // only during explicit kernel calculation, never document serialization.
+    struct WormWheel {
+        gearing::WormParameters parameters;
+        Vec3 origin{},x_axis{1,0,0},normal{0,0,1};
+        double low{-4},high{4},surface_tolerance{.00025};
+        std::string profile_id;
+    };
+    std::optional<WormWheel> worm_wheel;
     struct Twist {
         double length{100},angle_degrees{90};
         bool smooth{true};
@@ -1050,6 +1066,22 @@ struct LinearPatternDirection {
     Vec3 direction{1,0,0}; // Resolved at calculation/preview from the local Origin.
     bool operator==(const LinearPatternDirection&) const = default;
 };
+struct PatternPathStation {
+    Vec3 point;
+    Vec3 tangent;
+    bool operator==(const PatternPathStation&) const = default;
+};
+struct PlanarPatternRequest {
+    double start{};
+    double spacing{20};
+    bool full_path{true};
+    bool reversed{};
+    bool follow_tangent{true};
+    // Resolved from authored Sketch geometry before geometry/preview calculation.
+    // Retained native stations preserve the last valid frame after reference loss.
+    std::vector<PatternPathStation> stations;
+    bool operator==(const PlanarPatternRequest&) const = default;
+};
 struct PatternRequest {
     bool circular{};
     unsigned count{4}; // Circular occurrences including source; computed total for validated linear requests.
@@ -1058,6 +1090,10 @@ struct PatternRequest {
     Vec3 origin;
     Vec3 axis{0,0,1};
     std::array<LinearPatternDirection,3> linear{{{0}, {}, {}}};
+    // Authored occurrence identities, not positions in the current copy list.
+    // Keep out-of-range entries so shrinking and restoring a grid retains them.
+    std::set<std::string> excluded_copies;
+    std::optional<PlanarPatternRequest> path;
     bool operator==(const PatternRequest&) const = default;
 };
 enum class BodyCombination { Separate, Add, Subtract, Intersect, Mirror, Pattern, Scale };
@@ -1181,6 +1217,9 @@ struct BoundarySurfaceRequest {
     // source point/curve identities use the same packet as Sketch profiles.
     std::vector<ExtrusionRequest> boundaries{4};
     std::vector<std::string> source_owners{4};
+    // Empty means all curves form the perimeter. Interior curves constrain the
+    // same smooth surface without becoming trimming edges or separate patches.
+    std::vector<bool> interior;
     // Empty means unconstrained authored curves. Otherwise one row per boundary.
     // Original source topology is resolved only during explicit calculation.
     std::vector<BoundarySurfaceConstraint> constraints;

@@ -8,6 +8,7 @@
 #include "../sheet_transition_dialog.hpp"
 #include "../general_surface_dialog.hpp"
 #include "../sweep2d_profile_context.hpp"
+#include "../sweep2d_station_markers.hpp"
 #include <zima/workspace/general_surface_operations.hpp>
 #include <zima/viewer/view_theme.hpp>
 #include "../../common/interaction_colors.hpp"
@@ -312,7 +313,10 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
             if(general) {
                 preview_mesh=zima::document::general_surface_definition_mesh(c);
             }
-            else if(planar)preview_mesh=zima::document::PartDocument::sweep2d_preview_mesh(c);
+            else if(planar) {
+                preview_mesh=zima::document::PartDocument::sweep2d_preview_mesh(c);
+                append_sweep2d_station_markers(preview_mesh,c);
+            }
             else if(transition)preview_mesh=zima::document::sheet_transition_preview(c,sheet_defaults);
             else edges=zima::document::PartDocument::helical_preview_edges(c);
             dialog->set_status(general?QString{}:transition?tr("Upravte obě skici a polohu druhého počátku. OK vytvoří plech."):c.feature_kind==document::FeatureKind::HelicalSweep && c.helical.curve_only

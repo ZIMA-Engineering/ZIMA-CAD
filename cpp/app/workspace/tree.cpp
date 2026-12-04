@@ -5,6 +5,7 @@
 #include "../surface_intersection_dialog.hpp"
 #include "../surface_trim_dialog.hpp"
 #include "workspace_internal.hpp"
+#include "../sketch_geometry_roles.hpp"
 #include <zima/workspace/fem_condition_operations.hpp>
 #include <zima/workspace/calculated_body_source.hpp>
 #include <zima/sketcher/point_presentation.hpp>
@@ -233,11 +234,11 @@ void AssemblyWorkspaceWindow::populate_sketch_tree(
         return item;
     };
     const auto indexed_geometry_label = [&](const QString& kind, int index,
-                                            bool construction) {
+                                            bool construction,bool centerline=false) {
         const auto indexed = kind + QStringLiteral("%1").arg(
             index, 3, 10, QLatin1Char('0'));
         return construction
-            ? tr("Pomocná geometrie · %1").arg(indexed)
+            ? sketch_geometry_role_label(centerline?SketchGeometryRole::Centerline:SketchGeometryRole::Construction)+QStringLiteral(" · ")+indexed
             : indexed;
     };
     int point_index = 0;
@@ -246,7 +247,7 @@ void AssemblyWorkspaceWindow::populate_sketch_tree(
     for (const auto& point : sketch.points) {
         if(hidden_poles.contains(point.id))continue;
         const QString label = indexed_geometry_label(
-            tr("Bod"), ++point_index, point.construction);
+            tr("Bod"), ++point_index, point.construction,point.centerline);
         point_labels.emplace(point.id, label);
         auto* item = geometry_item(point.id, label, "point");
         item->setSelected(point.id == selected_sketch_point_id_);
@@ -255,7 +256,7 @@ void AssemblyWorkspaceWindow::populate_sketch_tree(
     for (const auto& segment : sketch.segments) {
         const int index = ++segment_index;
         const QString segment_label = segment.centerline
-            ? tr("Konstrukční čára%1").arg(
+            ? sketch_geometry_role_label(SketchGeometryRole::Centerline)+QStringLiteral("%1").arg(
                 index, 3, 10, QLatin1Char('0'))
             : indexed_geometry_label(tr("Úsečka"), index,
                 segment.construction);
@@ -284,28 +285,28 @@ void AssemblyWorkspaceWindow::populate_sketch_tree(
     for (const auto& circle : sketch.circles) {
         auto* item = geometry_item(circle.id,
             indexed_geometry_label(tr("Kružnice"), ++circle_index,
-                circle.construction), "sketch");
+                circle.construction,circle.centerline), "sketch");
         item->setSelected(circle.id == selected_sketch_circle_id_);
     }
     int arc_index = 0;
     for (const auto& arc : sketch.arcs) geometry_item(arc.id,
-        indexed_geometry_label(tr("Oblouk"), ++arc_index, arc.construction), "sketch")
+        indexed_geometry_label(tr("Oblouk"), ++arc_index, arc.construction,arc.centerline), "sketch")
             ->setSelected(arc.id == selected_sketch_arc_id_);
     int ellipse_index = 0;
     for (const auto& ellipse : sketch.ellipses) geometry_item(ellipse.id,
         indexed_geometry_label(tr("Elipsa"), ++ellipse_index,
-            ellipse.construction), "sketch")
+            ellipse.construction,ellipse.centerline), "sketch")
             ->setSelected(ellipse.id == selected_sketch_ellipse_id_);
     int elliptical_arc_index = 0;
     for (const auto& arc : sketch.elliptical_arcs) geometry_item(arc.id,
         indexed_geometry_label(tr("Eliptický oblouk"),
-            ++elliptical_arc_index, arc.construction), "sketch")
+            ++elliptical_arc_index, arc.construction,arc.centerline), "sketch")
             ->setSelected(arc.id == selected_sketch_elliptical_arc_id_);
     int spline_index = 0;
     for (const auto& spline : sketch.bsplines) geometry_item(spline.id,
         indexed_geometry_label(sketch.find_offset(spline.id) ? (sketch.find_offset(spline.id)->broken?tr("Offset — neplatný"):tr("Offset")) : spline.interpolating
                 ? tr("Interpolační spline") : tr("B-spline"), ++spline_index,
-            spline.construction), "sketch")
+            spline.construction,spline.centerline), "sketch")
             ->setSelected(spline.id == selected_sketch_bspline_id_);
     int text_index = 0;
     for (const auto& text : sketch.texts) geometry_item(text.id,
@@ -502,7 +503,11 @@ void AssemblyWorkspaceWindow::add_pending_tree_item(QTreeWidgetItem* parent,
         : construction ? (assembly ? "assembly-construction" : "part-construction")
         : (assembly ? "assembly-sketch" : "part-sketch"));
     row->setData(0, Qt::UserRole + 12, true);
-    row->setBackground(0, QBrush(QColor("#4DD811"))); row->setForeground(0, QBrush(QColor("#102027")));
+    const bool assembly_input_edit=assembly && assembly_cut_rollback_ &&
+        assembly_cut_rollback_->assembly_document_id==document_id && assembly_cut_rollback_->cut_id==id &&
+        instance_path.encoded()==workspace_.active_occurrence_path();
+    row->setBackground(0, QBrush(QColor(assembly_input_edit?"#00C8F0":"#4DD811")));
+    row->setForeground(0, QBrush(QColor("#102027")));
     auto font = row->font(0);
     font.setBold(true);
     font.setItalic(false);
@@ -600,6 +605,7 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
             if (const auto failure = errors.find(container.id); failure != errors.end()) {
                 item->setText(0, item->text(0) + tr(" [nevypočítáno]"));
                 item->setToolTip(0, tr(failure->second.c_str()));
+                item->setData(0,reference_issue_role,item->toolTip(0));
                 item->setForeground(0, QBrush(QColor(210, 75, 65)));
             }
         }
@@ -825,6 +831,16 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
                 resource_icon(definition&&definition->scale?"scale":"result-body"));
             row->setData(0, Qt::UserRole, QString::fromStdString(id));
             row->setData(0, Qt::UserRole + 3, definition ? "part-body" : "part-body-boolean");
+            row->setData(0, Qt::UserRole + 1,QString::fromStdString(construction_path.encoded()));
+            tree_reference_state_.apply(row,document.document_id,id,
+                definition ? placement_reference_issue(definition->scope.placement,references) : std::string{});
+            if(const auto* state=workspace_.open_part(document.document_id);state&&!state->session.calculated_boundaries().empty()) {
+                const auto& errors=state->session.calculated_boundaries().back().calculation_errors;
+                if(const auto error=errors.find(id);error!=errors.end()) {
+                    row->setData(0,reference_issue_role,tr(error->second.c_str()));
+                    row->setToolTip(0,row->data(0,reference_issue_role).toString());
+                }
+            }
             if(suppressed) {
                 row->setForeground(0,QBrush(QColor(125,125,125)));
                 auto font=row->font(0);font.setItalic(true);font.setStrikeOut(true);row->setFont(0,font);
@@ -1077,7 +1093,11 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
     mechanisms->setToolTip(0,tr("No mechanisms yet. Motion tools are being prepared."));
     parent=group("assembly-model-group",tr("Sestava"),"assembly");
     parent->setExpanded(true);
-    const auto references=assembly_reference_index(assembly->session.document());
+    std::optional<AssemblyTreeReferenceIndex> reference_index;
+    const auto references=[&]() -> const AssemblyTreeReferenceIndex& {
+        if(!reference_index)reference_index.emplace(assembly->session.document());
+        return *reference_index;
+    };
     if (assembly_document_id == workspace_.active_document_id()) {
         add_origin_tree_item(parent, assembly_document_id, true, parent_path);
         for (const auto& container : assembly->session.document().sketch_containers) {
@@ -1091,7 +1111,7 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
             add_history_container_tree_children(item, container, parent_path,
                 sketch == sketches.end() ? nullptr : &*sketch, true);
             tree_reference_state_.apply(item, assembly_document_id, container.id,
-                feature_reference_issue(container, assembly->session.document(), references));
+                feature_reference_issue(container, assembly->session.document(), references()));
         }
         for (std::size_t cut_index = 0;
              cut_index < assembly->session.document().cuts.size(); ++cut_index) {
@@ -1116,29 +1136,24 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
                 owned_sketch == assembly->session.document().sketches.end()
                     ? nullptr : &*owned_sketch, true);
             tree_reference_state_.apply(item,assembly_document_id,cut.definition.id,
-                feature_reference_issue(cut.definition,assembly->session.document(),references));
+                feature_reference_issue(cut.definition,assembly->session.document(),references()));
             if(const auto failure=cut.reference_result->calculation_errors.find(cut.definition.id);
                     failure!=cut.reference_result->calculation_errors.end()) {
                 item->setText(0,item->text(0)+tr(" [nevypočítáno]"));
                 item->setToolTip(0,tr(failure->second.c_str()));item->setForeground(0,QBrush(QColor(210,75,65)));
+                item->setData(0,reference_issue_role,item->toolTip(0));
             }
             for(const auto& component:assembly->session.document().components) {
                 const auto& errors=component.calculated_source.get().calculation_errors;
                 if(const auto failure=errors.find(cut.definition.id);failure!=errors.end()) {
                     item->setText(0,item->text(0)+tr(" [nevypočítáno]"));
                     item->setToolTip(0,tr(failure->second.c_str()));
+                    item->setData(0,reference_issue_role,item->toolTip(0));
                     item->setForeground(0,QBrush(QColor(210,75,65)));break;
                 }
             }
-            if (cut.definition.suppressed || (assembly_cut_rollback_ &&
-                    cut_index > assembly_cut_rollback_->cut_index)) {
+            if (cut.definition.suppressed) {
                 item->setForeground(0, QBrush(QColor(125, 125, 125)));
-            } else if (assembly_cut_rollback_ &&
-                       cut_index == assembly_cut_rollback_->cut_index) {
-                item->setBackground(0, QBrush(QColor("#4DD811"))); item->setForeground(0, QBrush(QColor("#102027")));
-                QFont font = item->font(0);
-                font.setBold(true);
-                item->setFont(0, font);
             }
         }
         for (const auto& object : assembly->session.document().constructions) {
@@ -1155,7 +1170,7 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
                     : object.kind == zima::document::ConstructionKind::Axis
                         ? "axis" : "plane"));
             add_construction_tree_children(item, object, parent_path);
-            tree_reference_state_.apply(item,assembly_document_id,object.id,construction_reference_issue(object,references));
+            tree_reference_state_.apply(item,assembly_document_id,object.id,construction_reference_issue(object,references()));
         }
     }
     add_snapshot_tree_children(
@@ -1163,6 +1178,10 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
         assembly_document_id, parent_path, ancestor_suppressed);
     const auto history=assembly->session.document().complete_history_order();
     const auto cursor=assembly->session.document().effective_history_cursor();
+    const auto edited=assembly_cut_rollback_ && assembly_cut_rollback_->assembly_document_id==assembly_document_id &&
+            assembly_document_id==workspace_.active_document_id() && parent_path.encoded()==workspace_.active_occurrence_path()
+        ? std::ranges::find(history,assembly_cut_rollback_->cut_id,&zima::assembly::AssemblyDocument::HistoryEntry::id) : history.end();
+    const auto rollback_cursor=static_cast<std::size_t>(edited-history.begin());
     std::map<std::string,QTreeWidgetItem*> rows;
     for(int i=0;i<parent->childCount();++i) {
         auto* row=parent->child(i);rows.emplace(row->data(0,Qt::UserRole).toString().toStdString(),row);
@@ -1172,7 +1191,11 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
     for(std::size_t i=0;i<history.size();++i)if(const auto row=rows.find(history[i].id);row!=rows.end()) {
         parent->takeChild(parent->indexOfChild(row->second));ordered.push_back(row->second);
         if(i<cursor)++marker_position;
-        else {
+        if(edited!=history.end() && i==rollback_cursor) {
+            row->second->setBackground(0,QBrush(QColor("#00C8F0")));
+            row->second->setForeground(0,QBrush(QColor("#102027")));
+            auto font=row->second->font(0);font.setBold(true);row->second->setFont(0,font);
+        } else if(i>=cursor || (edited!=history.end() && i>rollback_cursor)) {
             row->second->setForeground(0,QBrush(QColor(125,125,125)));
             auto font=row->second->font(0);font.setItalic(true);row->second->setFont(0,font);
         }
@@ -1202,7 +1225,7 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
     const zima::assembly::InstancePath& parent_path,
     bool ancestor_suppressed) {
     const auto* owner=workspace_.open_assembly(owner_assembly_document_id);
-    const auto references=owner ? assembly_reference_index(owner->session.document()) : zima::workspace::ReferenceIndex{};
+    std::optional<AssemblyTreeReferenceIndex> references;
     for (const auto& component : snapshots) {
         const bool suppressed = ancestor_suppressed ||
             component.manually_suppressed || component.dependency_suppressed;
@@ -1221,7 +1244,6 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
         }
         if (component.grounded && component.derived_source_id.empty()) label += tr(" [uzemněno]");
         auto* item = new QTreeWidgetItem(parent, {label});
-        if(component.source_missing)item->setToolTip(0,tr("Zdrojový soubor nebyl nalezen. Použijte příkaz Zdrojový soubor… v kontextovém menu komponenty."));
         item->setIcon(0, resource_icon(component.source_kind == zima::assembly::ComponentSourceKind::Assembly
             ? "assembly" : zima::assembly::is_skeleton(component) ? "skeleton" : "part"));
         if (zima::assembly::is_skeleton(component)) {
@@ -1245,9 +1267,20 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
                 ? "assembly-occurrence" : "part-occurrence");
         item->setData(0, Qt::UserRole + 4,
                       QString::fromStdString(owner_assembly_document_id));
-        if (owner) if (const auto* occurrence=owner->session.document().find_occurrence(component.occurrence_id))
+        if (owner) if (const auto* occurrence=owner->session.document().find_occurrence(component.occurrence_id)) {
+            // An unreferenced occurrence has no reference lookup to perform.
+            // Keep the empty status update so previous Tree diagnostics clear.
+            if(!occurrence->placement_references.empty()&&!references)
+                references.emplace(owner->session.document());
             tree_reference_state_.apply(item,owner_assembly_document_id,component.occurrence_id,
-                occurrence_reference_issue(*occurrence,references));
+                references?occurrence_reference_issue(*occurrence,*references):std::string{});
+        }
+        if(component.source_missing) {
+            item->setData(0,reference_document_role,QString::fromStdString(owner_assembly_document_id));
+            item->setData(0,reference_object_role,QString::fromStdString(component.occurrence_id));
+            const auto issue=tr("Zdrojový soubor nebyl nalezen. Použijte příkaz Zdrojový soubor… v kontextovém menu komponenty.");
+            item->setData(0,reference_issue_role,issue);item->setToolTip(0,issue);
+        }
         const bool active_occurrence =
             path.encoded() == workspace_.active_occurrence_path() &&
             component.source_document_id == workspace_.active_document_id();

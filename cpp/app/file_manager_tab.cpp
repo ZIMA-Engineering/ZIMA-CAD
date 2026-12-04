@@ -9,6 +9,7 @@
 #include "native_file_icon.hpp"
 #include "branding_image.hpp"
 #include "path_name_dialog.hpp"
+#include "directory_prototypes.hpp"
 #include "file_manager_filters.hpp"
 #include "tool_button_style.hpp"
 
@@ -172,6 +173,18 @@ protected:
 private:
     QStringList headers_;QVector<QLineEdit*> fields_;QVector<QString> filters_;
     void layout_fields(){const int top=QHeaderView::sizeHint().height();for(int column=0;column<fields_.size();++column)if(auto* edit=fields_[column]){edit->setGeometry(sectionViewportPosition(column)+2,top, std::max(12,sectionSize(column)-4),std::max(22,height()-top-2));edit->setVisible(!isSectionHidden(column));}}
+};
+
+class FileManagerOverviewPage final : public QWebEnginePage {
+public:
+    using QWebEnginePage::QWebEnginePage;
+    std::function<bool(const QUrl&)> follow_local_link;
+protected:
+    bool acceptNavigationRequest(const QUrl& url, NavigationType type, bool main_frame) override {
+        if(main_frame&&type==NavigationTypeLinkClicked&&url.isLocalFile()&&
+           follow_local_link&&follow_local_link(url))return false;
+        return QWebEnginePage::acceptNavigationRequest(url,type,main_frame);
+    }
 };
 
 class DirectoryTreeFilter final : public QSortFilterProxyModel {
@@ -591,6 +604,7 @@ public:
         emit paths_->textChanged();
     }
     QStringList paths()const{QStringList result;for(const auto& line:paths_->toPlainText().split('\n')){const auto path=line.trimmed();if(!path.isEmpty())result.push_back(QDir(directory_).relativeFilePath(include_directory_path(directory_,path)));}result.removeDuplicates();return result;}
+    void set_paths(const QStringList& paths){paths_->setPlainText(paths.join('\n'));}
 private:
     QString directory_;QPlainTextEdit* paths_{};QLabel* resolved_{};
 };
@@ -603,6 +617,16 @@ public:
         QSettings metadata(metadata_path(directory_),QSettings::IniFormat);
         auto* location=new QLineEdit(QDir::toNativeSeparators(directory_),this);location->setObjectName("fileManagerDirectoryPath");location->setReadOnly(true);location->setCursorPosition(0);location->setToolTip(location->text());
         auto* location_form=new QFormLayout;location_form->addRow(QObject::tr("Adresář"),location);content_layout()->addLayout(location_form);
+        auto* template_row=new QHBoxLayout;auto* templates=new QComboBox(this);templates->setObjectName("fileManagerMetadataTemplate");
+        const auto template_path=settings_.resolved_paths.value("MetadataPrototypes");
+        if(!template_path.isEmpty())for(const auto& file:QDir(template_path).entryInfoList({"*.ini"},QDir::Files|QDir::NoSymLinks,QDir::Name)) {
+            QSettings data(file.absoluteFilePath(),QSettings::IniFormat);
+            const auto label=data.contains("Template/Label/"+settings_.language)?metadata_string(data,"Template/Label/"+settings_.language):metadata_string(data,"Directory/Label/"+settings_.language);
+            templates->addItem(label.isEmpty()?file.completeBaseName():label,file.absoluteFilePath());
+        }
+        auto* load=new QPushButton(QObject::tr("Load metadata template"),this);load->setObjectName("fileManagerLoadMetadataTemplate");load->setEnabled(templates->count()>0);
+        template_row->addWidget(templates,1);template_row->addWidget(load);content_layout()->addLayout(template_row);
+        connect(load,&QPushButton::clicked,this,[this,templates]{load_template(templates->currentData().toString());});
         auto* tabs=new QTabWidget(this);tabs->setObjectName("fileManagerDirectoryPropertiesTabs");
         auto* general=new QWidget(tabs);auto* general_form=new QFormLayout(general);general_form->setFormAlignment(Qt::AlignTop);
         for(const auto& language:{QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru")}){
@@ -639,6 +663,44 @@ protected:
         if(result.branding!=DirectoryBrandingMode::None&&(!QFileInfo(result.logo).isFile()||!QStringList{QStringLiteral("svg"),QStringLiteral("png")}.contains(QFileInfo(result.logo).suffix().toLower()))){QMessageBox::warning(this,QObject::tr("Vlastnosti adresáře"),QObject::tr("Vyberte existující logo ve formátu SVG nebo PNG."));return false;}values_=std::move(result);return true;
     }
 private:
+    void load_template(const QString& path) {
+        QSettings data(path,QSettings::IniFormat);
+        const auto ids=metadata_parameter_ids(data);QSet<QString> seen;
+        const QRegularExpression valid(QStringLiteral("^[A-Za-z0-9_.-]+$"));
+        for(const auto& id:ids)if(!valid.match(id).hasMatch()||seen.contains(id.toCaseFolded())) {
+            show_submission_error(QObject::tr("The metadata template is invalid."));return;
+        }else seen.insert(id.toCaseFolded());
+        if(data.status()!=QSettings::NoError||!QFileInfo(path).isFile()) {
+            show_submission_error(QObject::tr("The metadata template is invalid."));return;
+        }
+        for(auto it=labels_.cbegin();it!=labels_.cend();++it)if(data.contains("Directory/Label/"+it.key()))
+            it.value()->setText(metadata_string(data,"Directory/Label/"+it.key()));
+        for(const auto& [key,box]:{std::pair{"Directory/SubdirectoriesAsParts",subdirectories_},
+            std::pair{"Directory/AutoIndex",auto_index_},std::pair{"Directory/PreventRemoval",prevent_removal_},
+            std::pair{"Directory/PreventParameterEdit",prevent_parameter_edit_}})if(data.contains(key))box->setChecked(data.value(key).toBool());
+        // Merge definitions by stable ID. Existing file parameter values and
+        // the destination directory identity are never imported or replaced.
+        for(const auto& id:ids) {
+            int row=0;for(;row<parameters_->rowCount();++row)if(parameters_->item(row,0)&&parameters_->item(row,0)->text().compare(id,Qt::CaseInsensitive)==0)break;
+            if(row==parameters_->rowCount()){parameters_->insertRow(row);parameters_->setItem(row,0,new QTableWidgetItem(id));}
+            int column=1;for(const auto& lang:{"cs","en","de","fr","ru"}) {
+                const auto key=QStringLiteral("Parameters/%1/Label/%2").arg(id,lang);
+                if(data.contains(key)||!parameters_->item(row,column))parameters_->setItem(row,column,new QTableWidgetItem(metadata_string(data,key)));
+                ++column;
+            }
+        }
+        for(const auto& [key,editor]:{std::pair{"Directory/IncludeParameters",include_parameters_},std::pair{"Directory/IncludeThumbnails",include_thumbnails_}})
+            if(data.contains(key)) {
+                QStringList links;for(const auto& link:data.value(key).toStringList())
+                    links.push_back(QDir(directory_).relativeFilePath(QDir(QFileInfo(path).absolutePath()).absoluteFilePath(link)));
+                editor->set_paths(links);
+            }
+        if(data.contains("Directory/LogoMode")) {
+            const auto mode=data.value("Directory/LogoMode").toString();
+            branding_->setCurrentIndex(mode=="logo"?1:mode=="logo-text"?2:0);
+            logo_->setText(QDir(QFileInfo(path).absolutePath()).absoluteFilePath(data.value("Directory/Logo").toString()));
+        }
+    }
     QString directory_;ApplicationSettings settings_;QMap<QString,QLineEdit*> labels_;QCheckBox *subdirectories_{},*auto_index_{},*prevent_removal_{},*prevent_parameter_edit_{};QComboBox* branding_{};QLineEdit* logo_{};QTableWidget* parameters_{};DirectoryValues values_;DirectoryIncludeEditor *include_parameters_{},*include_thumbnails_{};
 };
 
@@ -1053,7 +1115,30 @@ void FileManagerTab::changeEvent(QEvent* event){
 void FileManagerTab::refresh_overview(){
     const QString index_file=localized_index_file(current_directory_,settings_.language);
     if(!index_file.isEmpty()){
-        if(!overview_web_){overview_web_=new QWebEngineView(overview_stack_);overview_web_->setObjectName("fileManagerOverviewWeb");overview_web_->settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls,true);overview_stack_->addWidget(overview_web_);sync_overview_theme();}
+        if(!overview_web_){
+            overview_web_=new QWebEngineView(overview_stack_);overview_web_->setObjectName("fileManagerOverviewWeb");
+            auto* page=new FileManagerOverviewPage(overview_web_);overview_web_->setPage(page);
+            page->follow_local_link=[this](const QUrl& url){
+                const QFileInfo file(url.toLocalFile());
+                if(!file.isFile()||source_index_for(file.absolutePath())<0)return false;
+                QDir directory=file.dir();
+                static const QRegularExpression index_name(QStringLiteral("^index(?:_(?:cs|en|de|fr|ru))?\\.html$"));
+                if(directory.dirName()=="0000-index"&&index_name.match(file.fileName()).hasMatch()&&directory.cdUp()) {
+                    const QString target=clean_path(directory.absolutePath());
+                    if(target==current_directory_)return false;
+                    // Finish the original navigation callback before loading the
+                    // directory's localized page and refreshing its native files.
+                    QTimer::singleShot(0,this,[this,target]{navigate(target);});return true;
+                }
+                if(open_file_requested&&QStringList{"prtz","asmz","drwz","frmz","tblz","symz","matz","toolz"}.contains(file.suffix().toLower())) {
+                    const QString path=file.absoluteFilePath();
+                    QTimer::singleShot(0,this,[this,path]{open_entry(path);});return true;
+                }
+                return false;
+            };
+            overview_web_->settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls,true);
+            overview_stack_->addWidget(overview_web_);sync_overview_theme();
+        }
         overview_stack_->setCurrentWidget(overview_web_);overview_web_->load(QUrl::fromLocalFile(index_file));return;
     }
     if(overview_web_&&overview_stack_->currentWidget()==overview_web_)overview_web_->setUrl(QUrl(QStringLiteral("about:blank")));
@@ -1290,18 +1375,25 @@ void FileManagerTab::create_directory() {
                               current_directory_))
     return;
   const QString directory = current_directory_;
+  const auto prototype=std::make_shared<QString>();
   auto *dialog = new PathNameDialog(
       tr("New folder…"), {},
-      [this, directory](const QString &name) {
+      [this, directory,prototype](const QString &name) {
         if (!file_manager_can_write(settings_, working_directory_, directory) ||
-            QFileInfo::exists(QDir(directory).filePath(name)) ||
-            !QDir(directory).mkdir(name))
+            QFileInfo::exists(QDir(directory).filePath(name)))
           throw std::runtime_error(
               tr("The folder cannot be created.").toStdString());
+        create_directory_from_prototype(directory,name,*prototype);
         if (current_directory_ == directory)
           refresh_directory();
       },
       window());
+  auto* choices=new QComboBox(dialog);choices->setObjectName("fileManagerDirectoryPrototype");choices->addItem(tr("Empty folder"),QString{});
+  const QDir prototypes(settings_.resolved_paths.value("DirectoryPrototypes"));
+  if(!settings_.resolved_paths.value("DirectoryPrototypes").isEmpty())for(const auto& item:prototypes.entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::NoSymLinks,QDir::Name))
+      choices->addItem(item.fileName(),item.absoluteFilePath());
+  auto* form=new QFormLayout;form->addRow(tr("Directory prototype"),choices);dialog->content_layout()->addLayout(form);
+  connect(choices,&QComboBox::currentIndexChanged,dialog,[choices,prototype]{*prototype=choices->currentData().toString();});
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   dialog->show();
 }

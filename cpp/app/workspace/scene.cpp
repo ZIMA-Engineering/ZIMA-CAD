@@ -1,4 +1,6 @@
 #include "sketch_fillet_helpers.hpp"
+#include "../assembly_scene_reference.hpp"
+#include "../retire_reference_geometry.hpp"
 #include "../mech_keyway_view_cues.hpp"
 #include "../mech_groove_view_cues.hpp"
 #include "../mech_spline_view_cues.hpp"
@@ -262,14 +264,78 @@ void append_surface_shell_source_pick_aliases(
 
 
 void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMesh()> assembly_preview,
-                                            bool rebuild_tree) {
+                                            bool rebuild_tree,
+                                            std::function<bool()> retain_assembly_scene,
+                                            std::function<std::optional<zima::kernel::ViewerMesh>()> prepared_assembly_input) {
+    // Reopening the exact command consumes this entry before refreshing.
+    // Any other scene transition retires it, including a different tab/View.
+    if(prepared_properties_input_) {
+        auto cached=std::move(*prepared_properties_input_);
+        prepared_properties_input_.reset();
+        if(cached.view)cached.view->discard_retained_scene(cached.scene_key);
+        retire_reference_geometry(std::move(cached.references));
+    }
     if(viewer_)viewer_->set_analysis_mesh_edges(active_fem_body()&&!properties_dialog_&&active_sketch_id_.empty()&&
         show_generated_fem_mesh_&&active_generated_fem_mesh()&&!(show_fem_deformation_&&active_fem_deformation()));
     if(!sketch_intersection_choices_.empty() && (!sketch_external_intersection_active_ ||
             !sketch_intersection_inputs_ || *sketch_intersection_inputs_!=sketch_intersection_inputs())) {
         sketch_intersection_choices_.clear();sketch_intersection_inputs_.reset();
     }
+    const auto mark_assembly_reference_scene=[&] {
+        if(const auto* root=workspace_.open_assembly(workspace_.displayed_document_id());root &&
+                workspace_.active_document_id()==root->session.document().document_id &&
+                workspace_.active_occurrence_path().empty() && !properties_dialog_ && active_sketch_id_.empty() &&
+                !assembly_preview && !assembly_cut_rollback_ && !part_rollback_ && !derived_copy_assembly_preview_ &&
+                !construction_parameter_preview_ && !primitive_origin_preview_mesh_) {
+            const auto& input=root->session.document();
+            // Both a newly prepared scene and a validated retained scene own
+            // these exact references. Commands can borrow either publication.
+            const bool point_history=std::ranges::all_of(input.constructions,[](const auto& object) {
+                return object.kind==document::ConstructionKind::Point&&object.parent_construction_id.empty();
+            })&&std::ranges::all_of(input.cuts,[](const auto& cut) {
+                return cut.definition.feature_kind==document::FeatureKind::Feature&&
+                    cut.definition.feature.type==document::FeatureType::Point;
+            });
+            // Standalone Points add their exact authored markers in build_scene.
+            // Standalone Sketch display adds only its authored wire. Its Origin
+            // references already belong to build_scene's construction packet.
+            // Additional local-Origin context and history inspections remain
+            // excluded below.
+            // Point Features retain an owned Sketch as part of their native
+            // definition. It is not shown as a Sketch in the ordinary View,
+            // so its presence adds no app-only reference overlay.
+            const bool authored_sketches=std::ranges::all_of(input.sketch_containers,[](const auto& owner) {
+                return owner.feature_kind==document::FeatureKind::Sketch;
+            })&&std::ranges::all_of(input.sketches,[&](const auto& sketch) {
+                if(const auto* owner=input.find_sketch_container(sketch.owner_container_id))
+                    return owner->feature_kind==document::FeatureKind::Sketch;
+                const auto* owner=input.find_cut(sketch.owner_container_id);
+                return owner&&owner->definition.feature_kind==document::FeatureKind::Feature&&
+                    owner->definition.feature.type==document::FeatureType::Point&&
+                    !owner->definition.feature.shows_sketch();
+            });
+            if(point_history && authored_sketches &&
+                    visible_local_origin_ids_.empty() && construction_dimension_object_id_.empty() &&
+                    input.effective_history_cursor()==input.complete_history_order().size()) {
+                viewer_->setProperty("assemblyReferenceSceneDocument",QString::fromStdString(input.document_id));
+                viewer_->setProperty("assemblyReferenceSceneGeneration",QVariant::fromValue<qulonglong>(root->session.data_generation()));
+                viewer_->setProperty("assemblyReferenceScenePublication",QVariant::fromValue<qulonglong>(viewer_->base_mesh_revision()));
+            }
+        }
+    };
     const auto publish_mesh=[&](zima::kernel::ViewerMesh mesh,bool fit=true) {
+        viewer_->setProperty("assemblyReferenceSceneDocument",QVariant{});
+        if(sketch_inspection_in_overlay_) {
+            viewer_->set_transient_dimensions({});sketch_inspection_in_overlay_=false;
+        }
+        if (construction_preview_in_overlay_) {
+            // Any real publication supersedes the retained-base Point preview,
+            // including source changes that occur while its dialog is open.
+            viewer_->set_transient_context_mesh({});
+            viewer_->set_transient_dimensions({});
+            construction_preview_in_overlay_=false;
+        }
+        QElapsedTimer publication_timer;publication_timer.start();
         if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,"Workspace scene publication\n");
         // Direct Part display does not pass through component_source(). Apply
         // the same read-only presentation association here so cached native
@@ -299,7 +365,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             }
             for(auto& edge:mesh.edges)if(edge.construction&&editing_profiles.contains(edge.reference.owner_id)&&
                 edge.reference.instance_path==workspace_.active_occurrence_path()&&
-                !edge.reference.semantic_key.starts_with("external_"))edge.color=zima::interaction::sketch_construction.name().toStdString();
+                !edge.reference.semantic_key.starts_with("external_"))edge.color=(edge.dash_dot?zima::interaction::sketch_construction:zima::interaction::auxiliary).name().toStdString();
         }
         if(sketch_external_reference_active_&&!sketch_external_intersection_active_)if(const auto* sketch=active_sketch()) {
             // Display triangles persist identity; analytic support data belongs
@@ -336,6 +402,9 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         }
         localize_parameter_value_labels(mesh.dimensions,[this](const char* label){return tr(label);});
         viewer_->set_mesh(std::move(mesh),fit);
+        mark_assembly_reference_scene();
+        if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+            "Workspace scene publish mesh: %.3f ms\n",publication_timer.nsecsElapsed()/1e6);
     };
     QElapsedTimer timer;timer.start();
     const auto phase=[&](const char* name) {
@@ -353,7 +422,6 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     if (!sweep_profile_sketch_draft_ || active_sketch_id_!=sweep_profile_sketch_draft_->id) {
         section_sketch_undo_.clear();section_sketch_redo_.clear();
     }
-    appearance_preview_paths_.reset();
     std::map<std::pair<std::string,std::string>,std::string> relation_marks;
     const auto add_marks=[&](const auto& doc){
         const auto targets=document::RelationProgram(doc.relations).target_expressions();
@@ -367,9 +435,26 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         else if(const auto* assembly=std::get_if<workspace::AssemblyState>(&state))add_marks(assembly->session.document());
     }
     viewer_->set_dimension_relations(std::move(relation_marks));
+    phase("relation display metadata");
     viewer_->set_original_face_selection(false);
     viewer_->set_document_origin(workspace_.displayed_document_id()+":origin");
-    workspace_.refresh_source_geometry();
+    phase("reference selection setup");
+    // A standalone Part, including Properties and Sketcher, uses its own
+    // calculated input/history boundaries. Inactive
+    // Assembly tabs have no scene consumer here; update their source sharing
+    // when an Assembly is displayed or a command requests dependency context.
+    // In-place Part editing still displays an Assembly and takes the full path.
+    // This traversal updates Assembly occurrence snapshots only. It does not
+    // resolve Part/Skeleton references, which remain owned by the Part's
+    // existing calculation and command-reference paths.
+    const bool standalone_part = workspace_.active_document_id()==workspace_.displayed_document_id() &&
+        workspace_.open_part(workspace_.displayed_document_id()) &&
+        !assembly_preview && !assembly_cut_rollback_ && !derived_copy_assembly_preview_;
+    if(!standalone_part) {
+        viewer_->setProperty("sourceRefreshCount",viewer_->property("sourceRefreshCount").toULongLong()+1);
+        workspace_.refresh_source_geometry();
+    }
+    phase("source geometry refresh");
     if(measure_action_)measure_action_->setEnabled(workspace_.open_part(workspace_.displayed_document_id())||workspace_.open_assembly(workspace_.displayed_document_id()));
     viewer_->set_dimension_layout_editable((!properties_dialog_||!properties_dialog_->isVisible())&&!sketch_universal_dimension_active_,
         [](const auto& reference){return !zima::document::is_sheet_form_internal_dimension(reference.semantic_key);});
@@ -391,6 +476,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         !construction_parameter_preview_;
     update_viewer_body_colors(nullptr, {}, reuse_appearance_scene ? &appearance_scene : nullptr);
     update_body_color_actions();
+    phase("appearance preparation");
     viewer_->set_active_sketch_owner(active_sketch_id_);
     viewer_->set_geometry_editing_presentation(properties_dialog_!=nullptr||!active_sketch_id_.empty(),
         construction_parameter_preview_ && construction_parameter_preview_->kind == document::ConstructionKind::Curve3D
@@ -410,6 +496,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         tree_->clear();
         tree_->headerItem()->setIcon(0,{});
     }
+    phase("previous Tree retirement");
     update_document_kind_button();
     viewer_->set_transient_point_transform({});
     if (const auto* sketch = active_sketch()) {
@@ -2524,13 +2611,21 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         return;
     }
     const auto& document = assembly->session.document();
-    const auto active_assembly_display = [this, &append_curve_radii, &appearance_scene, &document, appearance_generation, assembly](
+    const auto active_assembly_display = [this, &append_curve_radii, &appearance_scene, &document, appearance_generation, assembly, &prepared_assembly_input](
             const zima::assembly::AssemblyDocument& original) {
         const auto& full_source=derived_copy_assembly_preview_&&derived_copy_assembly_preview_->document_id==original.document_id
             ? *derived_copy_assembly_preview_ : original;
         const bool active = workspace_.active_document_id() == full_source.document_id;
         std::optional<zima::assembly::AssemblyDocument> history_display;
-        if(active&&!assembly_cut_rollback_&&full_source.effective_history_cursor()<full_source.complete_history_order().size())
+        if(active && assembly_cut_rollback_ && assembly_cut_rollback_->assembly_document_id==full_source.document_id &&
+                full_source.find_cut(assembly_cut_rollback_->cut_id)) {
+            // A nested active Assembly still uses its own history boundary;
+            // the displayed outer Assembly remains passive context.
+            history_display=assembly_input_before_feature(full_source,assembly_cut_rollback_->cut_id);
+            for(auto& component:history_display->components)
+                if(const auto found=assembly_cut_rollback_->input_component_bodies.find(component.occurrence_id);
+                        found!=assembly_cut_rollback_->input_component_bodies.end())component.calculated_source=found->second;
+        } else if(active&&!assembly_cut_rollback_&&full_source.effective_history_cursor()<full_source.complete_history_order().size())
             history_display=full_source.history_view_document();
         const auto& source=history_display?*history_display:full_source;
         zima::kernel::ViewerMesh mesh;
@@ -2559,7 +2654,16 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             mesh = std::move(*appearance_scene);
             appearance_scene.reset();
         } else {
-            mesh = source.build_scene();
+            // A command may already own the native input it used to prepare
+            // references. Validate it after source refresh, consume it once,
+            // then apply the ordinary app-owned layers below unchanged.
+            auto prepared=active && source.document_id==document.document_id && prepared_assembly_input
+                ? prepared_assembly_input() : std::nullopt;
+            if(prepared) {
+                mesh=std::move(*prepared);
+                viewer_->setProperty("preparedAssemblyInputReuseCount",
+                    viewer_->property("preparedAssemblyInputReuseCount").toULongLong()+1);
+            } else mesh = source.build_scene();
         }
         if (active) {
             if(const auto* component=source.find_occurrence(construction_dimension_object_id_);component&&component->derived_copy) {
@@ -2613,8 +2717,12 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 sketch.id == sketch_properties_preview_id_ ||
                 (property_owned_sketch_draft_ && property_owned_sketch_draft_->id == sketch.id)) continue;
             auto wire = sketch.viewer_mesh();
+            auto dimensions=std::move(wire.dimensions);
             sketch.filter_hidden_3d_geometry(wire);
             keep_only_inactive_sketch_profile(wire, owner->id);
+            if(active_sketch_id_.empty()&&(construction_dimension_object_id_==owner->id||
+                    construction_dimension_object_id_==sketch.id))
+                wire.dimensions=std::move(dimensions);
             append_mesh(mesh, std::move(wire));
         }
         if (active && !visible_local_origin_ids_.empty()) {
@@ -2818,10 +2926,13 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         const auto path = workspace_.active_occurrence_path();
         viewer_->set_candidate_filter([this, path](const auto& candidate) {
             if (candidate.kind != viewer::CandidateKind::Container) return true;
+            const auto* active = workspace_.open_assembly(workspace_.active_document_id());
+            if (active && candidate.instance_path==path)
+                if (const auto* sketch=active->session.document().find_sketch_container(candidate.owner_id))
+                    return !sketch->suppressed;
             if ((candidate.semantic_key != "point" && candidate.semantic_key != "axis" &&
                  candidate.semantic_key != "plane") ||
                 candidate.instance_path != path) return false;
-            const auto* active = workspace_.open_assembly(workspace_.active_document_id());
             const auto* cut = active ? active->session.document().find_cut(candidate.owner_id) : nullptr;
             return cut && cut->definition.feature_kind == document::FeatureKind::Feature &&
                 (cut->definition.feature.type == document::FeatureType::Point ||
@@ -2829,16 +2940,38 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                  cut->definition.feature.type == document::FeatureType::Plane);
         }, false);
     }
+    phase("Assembly Tree and selection");
     const bool fit_assembly_view = !preserve_view_on_refresh_ && active_sketch_id_.empty();
     preserve_view_on_refresh_ = false;
-    if (assembly_preview) {
+    const bool retain_sketch_base=retain_sketch_scene_ && active_assembly_sketch &&
+        !assembly_preview && !assembly_cut_rollback_ && !part_rollback_ && !derived_copy_assembly_preview_ &&
+        !sketch_external_reference_active_ && !sketch_external_intersection_active_ &&
+        workspace_.active_document_id()==document.document_id && workspace_.active_occurrence_path().empty() &&
+        retain_sketch_scene_();
+    if (retain_sketch_base && active_sketch() &&
+            viewer_->set_editing_sketch_mesh(active_sketch_id_,sketch_viewer_mesh(*active_sketch()))) {
+        // The private editor changes only its own wire suffix. Tree, commands,
+        // filters and source-generation checks still use the ordinary path.
+    } else if (retain_assembly_scene && !assembly_preview && (!assembly_cut_rollback_ || primitive_origin_preview_in_overlay_) &&
+            !part_rollback_ && (!derived_copy_assembly_preview_ || primitive_origin_preview_in_overlay_) &&
+            active_sketch_id_.empty() &&
+            workspace_.active_document_id()==document.document_id &&
+            workspace_.active_occurrence_path().empty() && retain_assembly_scene()) {
+        // A command may own only a transient overlay over this exact base.
+        // Recheck its source generation and publication stamp after source
+        // refresh; Tree, selection and the remaining UI still update normally.
+        // An existing Pattern or Point Feature can retain its published rollback input
+        // when its Origin is also transient. Its command owns that validation;
+        // retaining an ordinary final scene does not satisfy its input stamp.
+        mark_assembly_reference_scene();
+    } else if (assembly_preview) {
         // Nested copy/scale commands already own the exact input scene. Build
         // and publish it once instead of discarding a general scene first.
         // These commands previously used set_mesh's default fitting policy.
         publish_mesh(assembly_preview());
     } else if (assembly_cut_rollback_ &&
         assembly_cut_rollback_->assembly_document_id == document.document_id) {
-        auto rollback_document = document;
+        auto rollback_document = assembly_input_before_feature(document,assembly_cut_rollback_->cut_id);
         for (auto& component : rollback_document.components) {
             const auto found = assembly_cut_rollback_->input_component_bodies.find(
                 component.occurrence_id);
@@ -2846,7 +2979,6 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 component.calculated_source = found->second;
             }
         }
-        rollback_document.cuts.resize(assembly_cut_rollback_->cut_index);
         auto display=active_assembly_display(rollback_document);
         if(active_assembly_sketch) {
             if(const auto* sketch=active_sketch()) append_mesh(display,sketch_viewer_mesh(*sketch));
@@ -2968,6 +3100,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             publish_mesh(std::move(display), fit_assembly_view);
         }
     }
+    phase("Assembly display preparation and publication");
     state_->setText(document.components.empty()
         ? has_insertable_component()
             ? tr("Nová sestava: zvolte Vložit otevřený dokument.")

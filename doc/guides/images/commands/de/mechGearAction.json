@@ -1,0 +1,10 @@
+{
+    "action": "mechGearAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechGearAction.png",
+    "language": "de",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Stirnrad",
+    "width": 185
+}

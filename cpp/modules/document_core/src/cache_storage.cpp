@@ -2,6 +2,8 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -15,6 +17,7 @@
 #include <cstring>
 #include <vector>
 // Storage compression is compiled here so Part and Assembly use one codec.
+#include "cache_json_parser.hpp"
 #include "cache_compression.inc"
 
 namespace zima::document {
@@ -379,13 +382,16 @@ private:
     std::unordered_map<std::uint64_t, std::vector<std::size_t>> string_indices;
 };
 
+#include "cache_body_array_slots.inc"
+
 class Reader {
 public:
-    explicit Reader(Json& values, CacheStorageSharedStrings* shared_strings = nullptr)
+    explicit Reader(Json& values, CacheStorageSharedStrings* shared_strings = nullptr,
+            CacheStorageSharedArrays* shared_arrays = nullptr)
         : values_(values), uses_(values.size()),
-        heights_(values.size(), unknown_height), expanded_(values.size()),
+        heights_(values.size(), unknown_height),
         profile_(std::getenv("ZIMA_CPP_PROFILE_NATIVE_IO")!=nullptr),
-        shared_strings_(shared_strings) {
+        shared_strings_(shared_strings), shared_arrays_(shared_arrays) {
         if(!shared_strings_)return;
         shared_strings_->resize(values_.size());
         for(std::size_t index=0;index<values_.size();++index) {
@@ -401,8 +407,21 @@ public:
         // so reuse cannot bypass the original expanded-tree nesting limit.
         const auto started=profile_?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
         inspect(root, values_.size(), 0);
+        if (shared_arrays_) {
+            shared_arrays_->clear(); shared_arrays_->resize(values_.size());
+            const auto slots = body_array_slots(root, values_);
+            shared_array_indices_.resize(values_.size());
+            for (std::size_t index = 0; index < values_.size(); ++index)
+                shared_array_indices_[index] = values_.at(index).is_array();
+            for (const auto& [slot, index] : reference_slots_)
+                if (!slots.contains(slot)) shared_array_indices_[index] = false;
+        }
         const auto inspected=profile_?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
-        consume(root);
+        // Inspection records only reference slots, in descendant-first order.
+        // Expand each slot once instead of traversing every literal node again.
+        // A pool block's slots precede its first consumer, so all pointers into
+        // it have been consumed before its final-use move can transfer storage.
+        for(const auto& [slot,index]:reference_slots_)consume(*slot,index);
         auto result=std::move(root);
         if(profile_) {
             const auto finished=std::chrono::steady_clock::now();
@@ -418,14 +437,16 @@ private:
     static constexpr std::size_t unknown_height=maximum_depth+1;
     Json& values_;
     std::vector<std::size_t> uses_, heights_;
-    std::vector<bool> expanded_;
+    std::vector<std::pair<Json*,std::size_t>> reference_slots_;
     bool profile_{};
     CacheStorageSharedStrings* shared_strings_{};
+    CacheStorageSharedArrays* shared_arrays_{};
+    std::vector<bool> shared_array_indices_;
     std::size_t copied_references_{}, copied_strings_{}, copied_string_bytes_{},
         copied_compounds_{}, moved_references_{}, shared_string_references_{},
         shared_string_bytes_{};
 
-    std::size_t inspect(const Json& source, std::size_t limit, std::size_t depth) {
+    std::size_t inspect(Json& source, std::size_t limit, std::size_t depth) {
         if(depth>maximum_depth)throw std::runtime_error("Cache nesting is too deep");
         std::size_t height=0;
         if(source.is_object()&&source.contains(reference_key)) {
@@ -437,51 +458,45 @@ private:
             if(heights_[index]==unknown_height)
                 heights_[index]=inspect(values_.at(index),index,depth+1);
             height=1+heights_[index];
+            reference_slots_.emplace_back(&source,index);
         } else if(source.is_structured()) {
-            for(const auto& child:source)
+            for(auto& child:source)
                 height=std::max(height,1+inspect(child,limit,depth+1));
         }
         if(height>maximum_depth-depth)throw std::runtime_error("Cache nesting is too deep");
         return height;
     }
 
-    void consume(Json& source) {
-        if(source.is_object()&&source.contains(reference_key)) {
-            const auto index=source.at(reference_key).get<std::size_t>();
-            if(shared_strings_&&index<shared_strings_->size()&&
-                    (*shared_strings_)[index]) {
-                if(profile_) {
-                    ++shared_string_references_;
-                    shared_string_bytes_+=(*shared_strings_)[index]->size();
-                }
-                return;
-            }
-            auto& value=values_.at(index);
-            if(!expanded_[index]) {
-                consume(value);
-                expanded_[index]=true;
-            }
-            // Decode a pooled block once. Retain it while another block needs
-            // it, then transfer its allocations to its final consumer.
-            if(--uses_[index]==0) {
-                if(profile_)++moved_references_;
-                source=std::move(value);
-            } else {
-                if(profile_) {
-                    ++copied_references_;
-                    if(value.is_string()) {
-                        ++copied_strings_;
-                        copied_string_bytes_+=value.get_ref<const Json::string_t&>().size();
-                    } else if(value.is_structured())++copied_compounds_;
-                }
-                source=value;
+    void consume(Json& source,std::size_t index) {
+        if (shared_arrays_ && shared_array_indices_[index]) {
+            auto& retained = shared_arrays_->at(index);
+            if (!retained) retained = std::make_shared<const Json>(std::move(values_.at(index)));
+            return;
+        }
+        if(shared_strings_&&index<shared_strings_->size()&&
+                (*shared_strings_)[index]) {
+            if(profile_) {
+                ++shared_string_references_;
+                shared_string_bytes_+=(*shared_strings_)[index]->size();
             }
             return;
         }
-        // Non-reference nodes already own their final allocation. Expand their
-        // children in place instead of self-moving every one of the millions
-        // of scalar/array nodes in a large native cache.
-        if(source.is_structured())for(auto& child:source)consume(child);
+        auto& value=values_.at(index);
+        // The block's descendants are complete. Retain it while another slot
+        // needs it, then transfer its allocations to its final consumer.
+        if(--uses_[index]==0) {
+            if(profile_)++moved_references_;
+            source=std::move(value);
+        } else {
+            if(profile_) {
+                ++copied_references_;
+                if(value.is_string()) {
+                    ++copied_strings_;
+                    copied_string_bytes_+=value.get_ref<const Json::string_t&>().size();
+                } else if(value.is_structured())++copied_compounds_;
+            }
+            source=value;
+        }
     }
 };
 }
@@ -532,7 +547,8 @@ nlohmann::json unpack_cache_storage(nlohmann::json&& storage) {
 }
 
 nlohmann::json unpack_cache_storage(
-        nlohmann::json&& storage, CacheStorageSharedStrings* shared_strings) {
+        nlohmann::json&& storage, CacheStorageSharedStrings* shared_strings,
+        CacheStorageSharedArrays* shared_arrays) {
     const bool profile=std::getenv("ZIMA_CPP_PROFILE_NATIVE_IO")!=nullptr;
     const auto started=profile?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
     storage=decompress_cache_storage(std::move(storage));
@@ -540,12 +556,29 @@ nlohmann::json unpack_cache_storage(
     if (!storage.is_object() || storage.value("format", "") != "zima-shared-cache-v1" ||
         !storage.contains("values") || !storage.at("values").is_array())
         throw std::runtime_error("Unsupported shared cache format");
-    Reader reader(storage.at("values"),shared_strings);
+    Reader reader(storage.at("values"),shared_strings,shared_arrays);
     auto result=reader.read(storage.at("root"));
     if(profile)
         std::fprintf(stderr,"Native IO cache reader decompression: %.3f ms; expansion: %.3f ms\n",
             std::chrono::duration<double,std::milli>(decompressed-started).count(),
             std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-decompressed).count());
     return result;
+}
+
+const nlohmann::json& resolve_cache_array(const nlohmann::json& value,
+        const CacheStorageSharedArrays* shared_arrays) {
+    if (!value.is_object() || !value.contains(reference_key)) return value;
+    if (!shared_arrays || value.size() != 1 ||
+            !value.at(reference_key).is_number_unsigned())
+        throw std::runtime_error("Invalid cache reference");
+    const auto index = value.at(reference_key).get<std::size_t>();
+    if (index >= shared_arrays->size() || !shared_arrays->at(index) ||
+            !shared_arrays->at(index)->is_array())
+        throw std::runtime_error("Invalid cache reference");
+    return *shared_arrays->at(index);
+}
+
+bool same_cache_value(const nlohmann::json& left, const nlohmann::json& right) {
+    return exact_json_text_equal(left, right);
 }
 }

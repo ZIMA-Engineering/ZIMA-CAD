@@ -2,6 +2,7 @@
 #include <zima/kernel/geometry_kernel.hpp>
 #include <zima/kernel/axis_display.hpp>
 #include <zima/kernel/placement_route.hpp>
+#include <zima/kernel/edge_midpoint_reference.hpp>
 #include <QString>
 #include <QObject>
 #include <optional>
@@ -16,6 +17,12 @@ std::optional<QString> reference_display_label(const Reference& wanted,
         if constexpr (requires { wanted.instance_path.encoded(); }) return wanted.instance_path.encoded();
         else return wanted.instance_path;
     }();
+    if(wanted.semantic_key.starts_with(kernel::edge_midpoint_prefix)) {
+        const kernel::VertexReference reference{wanted.owner_id,wanted.semantic_key,wanted_path};
+        if(kernel::find_edge_midpoint(geometry,reference)||std::ranges::any_of(geometry.points,
+                [&](const auto& point){return point.reference==reference;}))return QObject::tr("Střed hrany");
+        return std::nullopt;
+    }
     if (wanted.semantic_key.starts_with(kernel::placement_route_prefix)) {
         if (kernel::placement_route_pieces(geometry.edges,wanted.owner_id,wanted.semantic_key,wanted_path).empty())
             return std::nullopt;

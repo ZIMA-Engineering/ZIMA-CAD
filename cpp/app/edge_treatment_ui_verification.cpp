@@ -204,6 +204,61 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
         const auto finish=[&](bool commit) {
             dialog()->findChild<QDialogButtonBox*>()->button(commit?QDialogButtonBox::Ok:QDialogButtonBox::Cancel)->click();flush();
         };
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_TREATMENT_CLI_ROUTES_ONLY")) {
+            for(int mode=0;mode<5;++mode)for(int binding=0;binding<3;++binding) {
+                const bool fillet=mode<2;
+                const std::string prefix=fillet?"fillet":"chamfer";
+                const auto name=std::string("cli-treatment-")+std::to_string(mode)+"-"+std::to_string(binding);
+                run("new",{{"type","part"},{"name",name}});
+                const auto box=zima::test::gui_rectangular_profile(window,20,20,20,true).data.at("container").get<std::string>();
+                run("save");const auto file=directory/(name+".prtz");
+                const auto native=document::PartDocument::load(file);
+                const auto key=test::profile_key(native,box,"edge:x_max:y_min:z_max--x_max:y_min:z_min");
+                Json route={{"edges",Json::array({Json{{"owner",box},{"key",key}}})}};
+                const auto resolved=run("edge_treatment.route",{{"seed",{{"owner",box},{"key",key}}}});
+                check(resolved.at("endpoints").size()==2,"CLI treatment fixture has no exact endpoint pair");
+                if(binding) {
+                    auto first=resolved.at("endpoints")[binding==1?0:1];first.erase("position_mm");route["first_vertex"]=first;
+                    if(binding==2) {auto last=resolved.at("endpoints")[0];last.erase("position_mm");route["last_vertex"]=last;}
+                }
+                if(mode==1) {
+                    auto start=resolved.at("endpoints")[1];start.erase("position_mm");route["start"]=start;
+                }
+                Json args={{"routes",Json::array({route})},{fillet?"radius_mm":"distance_a_mm",2}};
+                if(mode==1) {args["mode"]="linear";args["radius_end_mm"]=3;args["calculation_method"]="occt";}
+                if(mode==3) {args["mode"]="two_distances";args["distance_b_mm"]=3;}
+                if(mode==4) {args["mode"]="distance_angle";args["angle_degrees"]=35;}
+                const auto owner=run((prefix+".create").c_str(),args).at("container").get<std::string>();
+                const auto get=[&] {return run((prefix+".get").c_str(),{{"container",owner}});};
+                const auto original=get();
+                for(int repeat=0;repeat<2;++repeat)for(bool commit:{false,true}) {
+                    const auto documents=run("documents");const auto calculations=kernel::body_calculation_count.load();
+                    edit(owner);finish(commit);const auto actual=get();
+                    if(actual!=original)std::cerr<<"CLI treatment mode "<<mode<<" binding "<<binding<<" differences: "<<Json::diff(original,actual).dump()<<std::endl;
+                    check(actual==original&&run("documents")==documents,"Unchanged CLI treatment Properties changed native intent or revision");
+                    check(kernel::body_calculation_count.load()==calculations,"Unchanged CLI treatment Properties calculated a body");
+                }
+                auto* pending=edit(owner);pending->findChild<QDoubleSpinBox*>("edgeTreatmentPrimary")->setValue(2.5);flush();finish(true);
+                check(get().at("routes")==original.at("routes"),"Radius/distance edit changed CLI route or terminal modes");
+                run("undo");check(get().at("routes")==original.at("routes"),"Treatment Undo lost CLI routes");
+                run("redo");run("save");run("close",{{"discard",true}});run("open",{{"path",document::path_to_utf8(file)}});
+                check(get().at("routes")==original.at("routes"),"Native treatment reopen changed CLI routes");
+                if(mode==0) {
+                    pending=edit(owner);
+                    const auto displayed=pending->pending_value().edge_treatment.route_end_faces.at(0);
+                    check(displayed.first_vertex.valid()&&displayed.last_vertex.valid(),"Unbound CLI route has no editable displayed endpoints");
+                    pending->set_edge_route_end_mode(0,true,document::EdgeTreatmentParameters::RouteEndMode::Cut);flush();finish(true);
+                    const auto chosen=get().at("routes").at(0);
+                    check(chosen.at("first_mode")=="cut"&&chosen.at("last_mode")=="no_cut"&&
+                        chosen.at("first_vertex").at("key")==displayed.first_vertex.semantic_key,
+                        "Explicit endpoint choice lost its real physical binding");
+                    run("undo");check(get().at("routes")==original.at("routes"),"Endpoint choice Undo failed to restore unbound NoCut");
+                }
+                run("close",{{"discard",true}});
+            }
+            std::cout<<"CLI treatment routes: five modes x three endpoint bindings, repeated unchanged OK/Cancel, size edit, Undo/Redo and native reopen passed\n";
+            return 0;
+        }
         if(const auto model=qEnvironmentVariable("ZIMA_VERIFY_PROFILE_RADII_MODEL");!model.isEmpty()) {
             const auto file=directory/"profile-radii.prtz";
             std::filesystem::copy_file(std::filesystem::u8path(model.toStdString()),file);

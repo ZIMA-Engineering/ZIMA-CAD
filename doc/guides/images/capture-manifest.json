@@ -1524,17 +1524,6 @@
       }
     },
     {
-      "path": "dialogs/cs/linear-pattern.png",
-      "language": "cs",
-      "kind": "native dialog",
-      "sha256": "242dcf0f19b81b71206cc93f914b7acc9d10e19cc797095af2c74835616d3402",
-      "case": "linear-pattern",
-      "parent_size": {
-        "height": 1080,
-        "width": 1920
-      }
-    },
-    {
       "path": "dialogs/cs/mirror.png",
       "language": "cs",
       "kind": "native dialog",
@@ -3285,17 +3274,6 @@
       "kind": "native dialog",
       "sha256": "e883b0e83649a656e477330dbdf322659848879d4b50294ccd12e27bb7e12abd",
       "case": "line-bend",
-      "parent_size": {
-        "height": 1080,
-        "width": 1920
-      }
-    },
-    {
-      "path": "dialogs/en/linear-pattern.png",
-      "language": "en",
-      "kind": "native dialog",
-      "sha256": "979dc1e27563a762a5fc9fae54167cc9045320bf187cdf6e8fb28399224dc364",
-      "case": "linear-pattern",
       "parent_size": {
         "height": 1080,
         "width": 1920
@@ -5058,17 +5036,6 @@
       }
     },
     {
-      "path": "dialogs/de/linear-pattern.png",
-      "language": "de",
-      "kind": "native dialog",
-      "sha256": "21d9aa31333b72bd7c9fa4d24d79777da598236349a19834306ac18468b90368",
-      "case": "linear-pattern",
-      "parent_size": {
-        "height": 1080,
-        "width": 1920
-      }
-    },
-    {
       "path": "dialogs/de/mirror.png",
       "language": "de",
       "kind": "native dialog",
@@ -6819,17 +6786,6 @@
       "kind": "native dialog",
       "sha256": "c7036dc960140b04661295ffad483cd4cc511f01dd5042017e2be7d3b71e735c",
       "case": "line-bend",
-      "parent_size": {
-        "height": 1080,
-        "width": 1920
-      }
-    },
-    {
-      "path": "dialogs/fr/linear-pattern.png",
-      "language": "fr",
-      "kind": "native dialog",
-      "sha256": "76e84fe38ba8accabbf441e64b60ad1d3b430091d4c7afb98a320daa6d389558",
-      "case": "linear-pattern",
       "parent_size": {
         "height": 1080,
         "width": 1920
@@ -8592,17 +8548,6 @@
       }
     },
     {
-      "path": "dialogs/ru/linear-pattern.png",
-      "language": "ru",
-      "kind": "native dialog",
-      "sha256": "758652a1ef453297b5d6668eed6f5259e502790e99f9be185aa0128c0299a370",
-      "case": "linear-pattern",
-      "parent_size": {
-        "height": 1080,
-        "width": 1920
-      }
-    },
-    {
       "path": "dialogs/ru/mirror.png",
       "language": "ru",
       "kind": "native dialog",
@@ -9083,6 +9028,411 @@
       "language": "ru",
       "kind": "native dialog",
       "sha256": "3d34fc0fb8793ce0c70fad1e9c8a2f413644de57919ec920a216e590cd8f16cf"
+    },
+    {
+      "path": "commands/cs/mechGearAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "a481beeb8a62dd5d951bba970a63b9bb6f8220710c4d63de979d920bce6fbd90",
+      "action": "mechGearAction",
+      "text": "Čelní ozubené kolo",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/cs/gearing-cylindrical-gear.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "15f0956273dccecf428b05633bd69a29b4b4dfc766620880980bae1d51687a4a"
+    },
+    {
+      "path": "commands/cs/mechInternalGearAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "179771b996840fc6cf8e3fa9a6a00d209c483f9daaabac637b5fa0035f0c261a",
+      "action": "mechInternalGearAction",
+      "text": "Vnitřní čelní ozubení",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/cs/gearing-internal-gear.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "11fd57d3ac0ad6d4c5dcb6d934c860bc71b279aa7056113e5006e840e79c4bb2"
+    },
+    {
+      "path": "commands/cs/mechBevelGearAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "a8d8c8a25e36657dd677582ff1b35883fb22f676859b208097192168e94b7865",
+      "action": "mechBevelGearAction",
+      "text": "Přímé kuželové ozubení",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/cs/gearing-bevel-gear.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "38700377029e2661a61e04d1cb3d7c45ea620c7a7cbf2292c1bb90902d563647"
+    },
+    {
+      "path": "commands/cs/mechWormAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "cb3997249afa729b0b8d2ce34a61f0c72cfcf5a73041775898b39e26fb4bd728",
+      "action": "mechWormAction",
+      "text": "Válcový šnek",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/cs/gearing-cylindrical-worm.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "87a6a3f860d68c63599e7c9eb000f146deb6a55dc15dc75eff5fc78ba8a3f460"
+    },
+    {
+      "path": "commands/cs/mechWormWheelAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "42f0bfdc3aa0029ef037353deb69ba02d8d5f364cf9e2092efb9fe6a340f005e",
+      "action": "mechWormWheelAction",
+      "text": "Šnekové kolo",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/cs/gearing-worm-wheel.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "bbfecc8206ce9e7c606801417af1d7bb095cf19fdddf66f79a9b1ef67fe37eb2"
+    },
+    {
+      "path": "commands/en/mechGearAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "d88f36e0b513351b4c20b053f992143fad928c52d88737e6d623c92afd366eba",
+      "action": "mechGearAction",
+      "text": "Cylindrical gear",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/en/gearing-cylindrical-gear.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "f059930c352c31f873f19085b19ef69b1758071fa650f65f82b9decd3761e2c8"
+    },
+    {
+      "path": "commands/en/mechInternalGearAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "7f2ffba6781c6a16431b0156ad8816706721ca986ae77b5515000e600c78c1b7",
+      "action": "mechInternalGearAction",
+      "text": "Internal cylindrical gear",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/en/gearing-internal-gear.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "cf4d597797f9991df9353789a1179956766dca18387265cfe7652336fb6fb7b7"
+    },
+    {
+      "path": "commands/en/mechBevelGearAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "75bddd4331770a8d64d42924638d60f93ce758d3861d4e8254965936d3d29f39",
+      "action": "mechBevelGearAction",
+      "text": "Straight bevel gear",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/en/gearing-bevel-gear.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "1983df3ae58e9001f5df994b7edb5c41a6bb2aa3974f8e676bfbd98f44b71cbc"
+    },
+    {
+      "path": "commands/en/mechWormAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "abf8056d6b49dc9d7a44b8687ec4f775aeba0720804c4df55a5cb9f1f1477977",
+      "action": "mechWormAction",
+      "text": "Cylindrical worm",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/en/gearing-cylindrical-worm.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "0911b3cbcdffce4af4dcca4ccf24f194492595a5daf8657f5656dce004686ff3"
+    },
+    {
+      "path": "commands/en/mechWormWheelAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "07cb11b036c286c7acc5de62944ef66e5ac1a3e7f2dc8f4218a4efd9f4ef61b3",
+      "action": "mechWormWheelAction",
+      "text": "Worm wheel",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/en/gearing-worm-wheel.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "97b9f1554450968e016b81c252655a70efb9006ad47db385551d31846138763a"
+    },
+    {
+      "path": "commands/de/mechGearAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "ad01a46916c64aa45882b0e0b1d7988d7e87b198d7bb6db688eec5a17763f67b",
+      "action": "mechGearAction",
+      "text": "Stirnrad",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/de/gearing-cylindrical-gear.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "55a0ea9d56feafc696faf4391ffff470ba930eefa552081ae5ee0b1f2fb0db0e"
+    },
+    {
+      "path": "commands/de/mechInternalGearAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "223f9e0e6df1d9acf2b13ab74ce01190abe99bbb4c6c0b008eec22e302f6561b",
+      "action": "mechInternalGearAction",
+      "text": "Innenverzahnung",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/de/gearing-internal-gear.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "22bc16db8ce1105a7d2837f4b3abae4329d65f2bdc975f8d69709cdbcfbdd4d8"
+    },
+    {
+      "path": "commands/de/mechBevelGearAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "da721cc9ca8f1fa0338e06232e6db0539b81939958c471e6788ece92668634a7",
+      "action": "mechBevelGearAction",
+      "text": "Geradverzahntes Kegelrad",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/de/gearing-bevel-gear.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "1553947d86ce00748a3b7a1521b22c40473d4184158a6ac607065d2e2f466955"
+    },
+    {
+      "path": "commands/de/mechWormAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "8cd0013393cd5b60afa3e34c7fcf44f5e7c27912c54510619f63e41af7bf0ec7",
+      "action": "mechWormAction",
+      "text": "Zylinderschnecke",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/de/gearing-cylindrical-worm.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "e0f13d8b2d4086a458a2a5b9e501578114bb3da63a1d07aae45c9401fe74711b"
+    },
+    {
+      "path": "commands/de/mechWormWheelAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "899197b812515b3c8b922c17074f112659959eb1321f530911634cf2ae5bd37f",
+      "action": "mechWormWheelAction",
+      "text": "Schneckenrad",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/de/gearing-worm-wheel.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "9809722a98e05f5acebdfce1e58fcfe510ea54b43a7a687fa0f95c3ca749c29d"
+    },
+    {
+      "path": "commands/fr/mechGearAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "c39c652f5971ff6cfa94cf132d7fc1266effd904a74fa939b5ce618731643565",
+      "action": "mechGearAction",
+      "text": "Roue dentée cylindrique",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/fr/gearing-cylindrical-gear.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "182c559098700100be5da2712654b35cf7829911966697b78368b690d079c7b6"
+    },
+    {
+      "path": "commands/fr/mechInternalGearAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "889fa13af553f5f417ba2e403d37edc676c4adbd89a7cae889a13eaebcfb3092",
+      "action": "mechInternalGearAction",
+      "text": "Engrenage cylindrique intérieur",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/fr/gearing-internal-gear.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "ff1641a6d9cf0cafacd755803d4e5cbc1fc21f13ec356f45ef273e885c241127"
+    },
+    {
+      "path": "commands/fr/mechBevelGearAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "153d6eb6197e29b53cf03731b1b9235c14498336f1f82332014a27793502fcfd",
+      "action": "mechBevelGearAction",
+      "text": "Engrenage conique droit",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/fr/gearing-bevel-gear.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "bcaeefe9a104658d035a02c7c037b37654aea1beadd31f769e44245993273e09"
+    },
+    {
+      "path": "commands/fr/mechWormAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "6b88fe90993a867b8973ab164838b82addeb5ffdece9e72848181e5c29a7f7c5",
+      "action": "mechWormAction",
+      "text": "Vis sans fin cylindrique",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/fr/gearing-cylindrical-worm.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "dc05b90dca14a4e7e488d1d7733a8b5f05ab473d3bcb37849a88032c2fd674eb"
+    },
+    {
+      "path": "commands/fr/mechWormWheelAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "905027f2cfc2b3a1f6c7d1c54be4ed459ddb005f6651f51d644c2f7d5e4c9bc8",
+      "action": "mechWormWheelAction",
+      "text": "Roue tangente",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/fr/gearing-worm-wheel.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "2564d7ef359c12464be90c7a37da7069fd8f4f906c1d74882ef0a55c2335e70b"
+    },
+    {
+      "path": "commands/ru/mechGearAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "ddf2b8ad260aecc926f62064593bead278f56332e22b8803d0483142cc6f27d1",
+      "action": "mechGearAction",
+      "text": "Цилиндрическое зубчатое колесо",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/ru/gearing-cylindrical-gear.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "c82ef42bae9fde041456ce9b87d9ed489e07b03dcd412aeedefcc14dcbe076b8"
+    },
+    {
+      "path": "commands/ru/mechInternalGearAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "632be11405065f3adb650eba8e44c32640fa2cfc38ca0079365e101c4106ceca",
+      "action": "mechInternalGearAction",
+      "text": "Внутреннее цилиндрическое зацепление",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/ru/gearing-internal-gear.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "2c9825bcee9b9099d11c88cbcdae777c0f9a3063dfd3641d797f08d623339f93"
+    },
+    {
+      "path": "commands/ru/mechBevelGearAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "12d793ff8550b55e5c22274370b5efc77ca1edffc60075834f88776ac7d3ac59",
+      "action": "mechBevelGearAction",
+      "text": "Прямозубое коническое колесо",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/ru/gearing-bevel-gear.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "81de05df995ae3998d2bdba8ba14e92e2ac0add9c6bf1de496b91d16996bac90"
+    },
+    {
+      "path": "commands/ru/mechWormAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "89ca98cca3bf22701f0767bedfd753a070080d32658eab735836bf9ae4a3e949",
+      "action": "mechWormAction",
+      "text": "Цилиндрический червяк",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/ru/gearing-cylindrical-worm.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "e7d18ba33170614c76edeb2550ff337b8ff832cbafcc6b8157fd6c34b34053fc"
+    },
+    {
+      "path": "commands/ru/mechWormWheelAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "0425061752817f9bdf01107ae9251825695abdc83237be0a52c4b49c92a66f79",
+      "action": "mechWormWheelAction",
+      "text": "Червячное колесо",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/ru/gearing-worm-wheel.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "3bf24fdcca16a12d953887b455652f7688b3bcaed6d74f423d14dc6ce08df49f"
+    },
+    {
+      "path": "dialogs/cs/planar-pattern.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "57b2859ff62860bf447356033e07cfc7bcf2c7ae4c478da1e85150dd74b49d7e"
+    },
+    {
+      "path": "dialogs/en/planar-pattern.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "b8ef86e50321410cfdc436ed73dd036fcee4fc88225f4a04fb233496ac1a6f82"
+    },
+    {
+      "path": "dialogs/de/planar-pattern.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "d375641f6e8b0cda5e8031292a84141eb14561ba087b68eae62b88fa1edd640e"
+    },
+    {
+      "path": "dialogs/fr/planar-pattern.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "c359ada700bf4acf538faaee028ec4e39ef239f74fb325bf2e5e015bf9e827d0"
+    },
+    {
+      "path": "dialogs/ru/planar-pattern.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "4acd04f5a32909fe99ab94478907788c56f43fbb59b6b6b11e1cc181f51ee8b1"
     }
   ]
 }

@@ -140,6 +140,16 @@ int main(int argc, char** argv) {
         require(drawing_settings.sheet_flat_variant_suffix=="_developed","Flat variant suffix did not survive save/reload");
         {
             require(zima::browser::official_url()=="https://zima-cad.org","Factory browser home is not zima-cad.org");
+            require(settings.browser.home==zima::browser::default_home(),"Missing home did not use Sponsorship");
+            for(const auto* language:{"cs","en","de","fr","ru"}) {
+                auto preferences=settings.browser;preferences.language=language;
+                require(zima::browser::home_url(preferences).toString()==QString("https://zima-cad.org/0500-support/0000-index/index_%1.html").arg(language),
+                    "Factory home did not follow the application language");
+                preferences.home="https://example.invalid/custom";
+                require(zima::browser::home_url(preferences).toString()==preferences.home,"Custom home was replaced");
+                preferences.home.clear();
+                require(zima::browser::home_url(preferences).toString()=="about:blank","Blank home was replaced");
+            }
             const auto project_b=root+"/ProjectB",without_config=root+"/WithoutConfig";
             require(QDir().mkpath(project_b)&&QDir().mkpath(without_config),"Cannot create project configuration fixtures");
             QSettings local(project_b+"/config.ini",QSettings::IniFormat);

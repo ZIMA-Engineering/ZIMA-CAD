@@ -285,6 +285,7 @@ inline History regions_before(const std::vector<HistoryOperation>& operations,st
                     return source.owner_id==id||source.feature_owner_id==id;
                 })) {
                 for(unsigned index=1;index<(patterned?pattern.count:2);++index) {
+                    if(patterned&&!pattern_copy_enabled(pattern,index))continue;
                     auto material=source;
                     material.owner_id=form_copy_region_id(operation,source.owner_id,index);
                     material.feature_owner_id=operation.owner_id;

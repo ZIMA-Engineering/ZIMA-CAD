@@ -103,9 +103,50 @@ Linux was not executed. Native model editing and persistence were checked, but
 interactive Sketch point dragging and the full Sketcher dimension matrix were
 not exercised: the Sketcher implementation is unchanged. The final Fillet was
 authored through the native command host, not confirmed by mouse in its dialog.
-No animation, modeling Trail, video export, aircraft wing, directory prototype
-selector or metadata-preset selector was implemented. Trail is explicitly queued
-in `ROADMAP.md`; prototype work is queued in `doc/FILE_MANAGER.md`.
+No animation, modeling Trail, video export or aircraft wing was implemented.
+Trail is explicitly queued in `ROADMAP.md`. Directory prototypes and metadata
+presets were completed later in this task; their separate evidence is in
+`20261201-placement-prototypes-and-workshop.md`.
+
+## Additional command examples
+
+`02-COMMANDS` now contains nine editable native Parts: three extrusion variants,
+constant and variable Fillet, Chamfer, a curved Sweep, a three-section Blend,
+and a General Surface bowl with two crossing interior guides. The bowl has a
+100 x 80 mm elliptical perimeter and 15 mm depth. It is an intentional surface,
+without material thickness; its measured area is 6,959.02 mm2.
+
+`cpp/tools/create_command_examples.cpp` authors and verifies these native
+definitions. All nine passed valid BRep, positive volume or surface area,
+native save/reopen, cold regeneration, an actual parameter edit and Undo/Redo
+(`build/verification/command-examples-nine-final.log`). The File Manager GUI
+opened all eleven Parts (nine command examples and two fan Parts) from the
+Guides source and checked the corresponding pages in all five languages
+(`build/verification/work-examples-nine-ui.log`). Native preview capture is
+separate from authoring and never replaces an editable model.
+
+## Original Fillet/Chamfer fixture
+
+The user supplied `CUBES-FILLETS.prtz` from the ZE-CAD working directory and
+explicitly requested its inclusion. The native file was copied byte-for-byte
+to `www/0300-documentation/command-fillet/CUBES-FILLETS.prtz`; the source was not modified. Both copies
+initially had SHA-256 `660b9db794a1a04c3d65f8193619231400b7ecbc4ab5df3946bf7f20d3625d34`.
+The complete authored history is retained. The isolated copy passed reopening,
+cold regeneration, a change to the final operation, Undo/Redo and reopening
+the edited definition (`build/verification/cubes-example/verify.out.log`).
+The user subsequently saved two further Fillets and a subtractive Extrusion.
+That newer source was copied and passed the same native checks in isolation
+(`build/verification/cubes-latest/capture.out.log`). The delivered snapshot has
+SHA-256 `f3091498cd52e09664dd608ec7b797c857e8896b957897ebe61b6c0b26a9b4bb`.
+The canonical model lives directly in the Fillet guide, as subsequently requested
+by the user. Five localized Fillet pages and the examples gallery link to that
+same file; the File Manager Parts tab does not require a second native copy.
+The preview was captured from the verified native model. The combined File
+Manager GUI check opened all twelve Parts (nine command examples, two fan Parts
+and this Fillet fixture) and verified the guide pages in all five languages.
+It passed in 10.68 seconds (`build/verification/work-examples-twelve-ui.log`).
+Website validation passed for 2,024 public files, 826 HTML pages and 17,651 local
+references (`build/verification/work-examples-twelve-website.log`).
 
 ## Cleanup evidence
 

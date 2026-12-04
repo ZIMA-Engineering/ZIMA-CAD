@@ -13,6 +13,7 @@
 #include "sketch_text_properties_dialog.hpp"
 #include <QToolButton>
 #include <QPlainTextEdit>
+#include <QPainterPathStroker>
 #include <QKeyEvent>
 #include <QWheelEvent>
 #include <QOpenGLWidget>
@@ -33,6 +34,7 @@
 #include "drawing_shading.hpp"
 #include "drawing_depth_view.hpp"
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include "drawing_projection_fixture.hpp"
 #include "drawing_window.hpp"
 #include "drawing_detail_dialog.hpp"
@@ -43,6 +45,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QCursor>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
@@ -317,7 +320,7 @@ int verify_drawing_source_picker() {
             choices->setCurrentIndex(named_index);
             named_properties->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
             const auto& named_view=window.document_for_test().sheets.front().views.back();
-            require(std::abs(named_view.camera.horizontal.z-1)<1e-6&&std::abs(named_view.camera.vertical.x-1)<1e-6&&std::abs(named_view.camera.depth.y+1)<1e-6,
+            require(std::abs(named_view.camera.horizontal.z-1)<1e-6&&std::abs(named_view.camera.vertical.x-1)<1e-6&&std::abs(named_view.camera.depth.y-1)<1e-6,
                 "Saved camera changed handedness or orientation in Drawing");
             window.document_for_test().save(directory/"named-view.drwz");
             const auto reopened=zima::drawing::DrawingDocument::load(directory/"named-view.drwz");
@@ -468,8 +471,10 @@ int verify_drawing_source_picker() {
         std::cout<<"Drawing Insert View: source safety, Part/Assembly placement, OK/Cancel and isometric plus Front passed\n";return 0;
     } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
 }
+#include "drawing_box_selection_ui_contract.inc"
 int verify_drawing_ui() {
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAWING_BOX_SELECTION_ONLY"))return verify_drawing_box_selection();
         const auto guide_directory=qEnvironmentVariable("ZIMA_CAPTURE_GUIDE_DIALOGS");
         require(guide_directory.isEmpty()||QDir::isAbsolutePath(guide_directory),
             "ZIMA_CAPTURE_GUIDE_DIALOGS requires an absolute output directory");
@@ -898,7 +903,7 @@ int verify_drawing_ui() {
         properties->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click(); flush();
         require(std::abs(state.sheets.front().views.back().x-child.x-10)<1e-6,"Parent position edit left the projected view behind");
         require(std::abs(state.sheets.front().views.front().camera.depth.x+1)<1e-9&&std::abs(state.sheets.front().views.front().camera.depth.y)<1e-9,"Relative right rotation is not 90 degrees");
-        require(std::abs(state.sheets.front().views.back().camera.depth.y+1)<1e-9&&std::abs(state.sheets.front().views.back().camera.depth.x)<1e-9,"Projected child did not follow the rotated parent camera");
+        require(std::abs(state.sheets.front().views.back().camera.depth.y-1)<1e-9&&std::abs(state.sheets.front().views.back().camera.depth.x)<1e-9,"Projected child did not follow the rotated parent camera");
         require(state.sheets.front().views.front().dimension_guide_count==7&&state.sheets.front().views.front().dimension_guide_spacing==1.234,"Guide settings did not commit");
         // Four quarter turns from an oblique view restore all axes. Cancel keeps the saved view.
         window.select_view_for_test(original.id);action("editDrawingViewAction")->trigger();flush();properties=dialog();
@@ -1589,18 +1594,19 @@ int verify_drawing_ui() {
             require(zima::workspace::step_document_history(workspace,fixture.document_id,zima::workspace::HistoryDirection::Undo),"Multi-delete has no Undo");window.edit_workspace_document(fixture.document_id);flush();
             require(window.document_for_test().sheets.front().texts.size()==2,"One Undo did not restore complete selection");
             click(canvas,a);ctrl_click(*window.view_rectangle_center_for_test(view.id));
-            require(canvas->property("drawingSelectionCount").toInt()==2,"Mixed text/view selection failed");
+            require(canvas->property("drawingSelectionCount").toInt()==1,"View joined an annotation selection");
             QKeyEvent key(QEvent::KeyPress,Qt::Key_Delete,Qt::NoModifier);QApplication::sendEvent(canvas,&key);flush();
-            require(window.document_for_test().sheets.front().views.size()==1&&window.document_for_test().sheets.front().texts.size()==1,"Mixed Delete must preserve views and remove selected text");
-            require(zima::workspace::step_document_history(workspace,fixture.document_id,zima::workspace::HistoryDirection::Undo),"Mixed delete has no Undo");window.edit_workspace_document(fixture.document_id);flush();
+            require(window.document_for_test().sheets.front().views.size()==1&&window.document_for_test().sheets.front().texts.size()==2,"Individual View Delete changed annotations");
             click(canvas,*window.view_rectangle_center_for_test(view.id));
             QApplication::sendEvent(canvas,&key);flush();
             require(window.document_for_test().sheets.front().views.size()==1&&window.document_for_test().sheets.front().texts.size()==2,"Delete must preserve an individually selected view");
             require(canvas->property("drawingSelectionCount").toInt()==1,"Ignored view Delete must preserve selection");
             ctrl_click(a);
+            require(canvas->property("drawingSelectionCount").toInt()==1,"Text selection retained a View");
             QContextMenuEvent mixed_menu_event(QContextMenuEvent::Mouse,a.toPoint(),canvas->mapToGlobal(a.toPoint()));QApplication::sendEvent(canvas,&mixed_menu_event);
-            menu=canvas->findChild<QMenu*>("drawingSelectionContextMenu");require(menu,"Mixed text/view context menu missing");
-            remove=menu->findChild<QAction*>("drawingDeleteSelectionAction");require(remove,"Mixed Delete action missing");remove->trigger();menu->close();flush();
+            menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());require(menu,"Single text context menu missing");
+            remove=nullptr;for(auto* entry:menu->actions())if(entry->text()==QObject::tr("Odstranit"))remove=entry;
+            require(remove,"Text Delete action missing");remove->trigger();menu->close();flush();
             require(window.document_for_test().sheets.front().views.size()==1&&window.document_for_test().sheets.front().texts.size()==1,"Context Delete must preserve views and remove selected text");
             require(zima::workspace::step_document_history(workspace,fixture.document_id,zima::workspace::HistoryDirection::Undo),"Mixed context delete has no Undo");window.edit_workspace_document(fixture.document_id);flush();
             click(canvas,a);click(canvas,QPointF(2,2));QApplication::sendEvent(canvas,&key);flush();require(window.document_for_test().sheets.front().texts.size()==2,"Empty click retained stale drawing selection");
@@ -1951,6 +1957,7 @@ int verify_drawing_details_ui() {
         QTemporaryDir temporary;
         workspace::Workspace live;auto part=document::PartDocument::create_default();
         kernel::BodyResult cache;cache.mesh.edges={{{{-30,0,-20},{30,0,-20}},{"box","bottom",{}}},{{{30,0,-20},{30,0,20}},{"box","right",{}}},{{{30,0,20},{-30,0,20}},{"box","top",{}}},{{{-30,0,20},{-30,0,-20}},{"box","left",{}}}};
+        cache.mesh.edges.push_back({{{-30,0,-20},{30,0,20}},{"box","detail-diagonal",{}}});
         cache.mesh.vertices={{-30,0,-20},{30,0,-20},{30,0,20},{-30,0,20}};cache.mesh.triangles={0,1,2,0,2,3};
         auto section=document::create_section();static_cast<void>(section.sketch.add_segment(-50,0,50,0));part.sections.push_back(section);
         live.add_part(part,{cache});
@@ -1967,6 +1974,15 @@ int verify_drawing_details_ui() {
         document.sheets.front().views.push_back(source);live.add_drawing(document);
         app::DrawingWindow window(&live,false);window.edit_workspace_document(document.document_id);window.resize(1200,850);window.show();flush();
         auto* canvas=window.findChild<QWidget*>("drawingCanvas");
+        struct PlacementMouseTrace final:QObject {
+            std::vector<std::pair<QPointF,bool>> moves;
+            bool eventFilter(QObject*,QEvent* event) override {
+                if(event->type()==QEvent::MouseMove)
+                    moves.emplace_back(static_cast<QMouseEvent*>(event)->position(),event->spontaneous());
+                return false;
+            }
+        } placement_mouse;
+        canvas->installEventFilter(&placement_mouse);
         const auto action=[&](const char* name){auto* a=window.findChild<QAction*>(name);require(a,"Detail action missing");return a;};
         const auto dialog=[&]{return window.findChild<QDialog*>("drawingDetailProperties");};
         QString detail_instruction;window.set_status_handler([&](const QString& message){detail_instruction=message;});
@@ -1976,6 +1992,7 @@ int verify_drawing_details_ui() {
             action("insertDrawingDetailAction")->trigger();flush();auto* d=dialog();require(d,"Insert Detail did not open properties");
             require((d->windowFlags()&Qt::WindowType_Mask)==Qt::SubWindow,"Detail uses a native floating dialog");
             d->findChild<QComboBox*>("detailShape")->setCurrentIndex(shape);
+            d->findChild<QDoubleSpinBox*>("detailScale")->setValue(shape==0?1.5:shape==1?3:2);
             d->findChild<QPushButton*>("detailSource")->click();flush();
             require(detail_instruction==QObject::tr("Vybrat bod v pohledu"),"Detail source prompt did not reach the helper");
             click(canvas,source_center);
@@ -1986,6 +2003,70 @@ int verify_drawing_details_ui() {
                 QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(canvas,&enter);flush();
             } else click(canvas,source_center+QPointF(35,25));
             require(detail_instruction==QObject::tr("Vložit pohled: klikněte na místo na listu. Esc zruší vložení."),"Detail placement prompt did not reach the helper");
+            const auto pending=static_cast<app::DrawingDetailDialog*>(d)->values();
+            // Opening the internal properties window can finish a pending
+            // layout resize. Read the actual current canvas scale afterward.
+            const double detail_canvas_zoom=(window.view_rectangle_for_test(source.id)->width()-16)/60;
+            const auto crop_scale=detail_canvas_zoom*pending.scale;
+            mouse(canvas,QEvent::MouseMove,{-10000,-10000},Qt::NoButton,Qt::NoButton);
+            const auto background=canvas->grab().toImage();
+            const auto calculations=kernel::body_calculation_count.load();
+            for(const auto destination:{source_center+QPointF(180,140),source_center+QPointF(210,160)}) {
+                placement_mouse.moves.clear();
+                mouse(canvas,QEvent::MouseMove,destination,Qt::NoButton,Qt::NoButton);
+                const auto preview=canvas->grab().toImage();
+                const auto crop=drawing_render::crop_screen_path(pending,
+                    destination-QPointF(pending.crop->anchor.x*crop_scale,-pending.crop->anchor.y*crop_scale),crop_scale);
+                const auto expected=crop.boundingRect().adjusted(-8,-8,8,8);
+                const auto frame=window.view_rectangle_for_test(pending.id);
+                if(frame)std::cout<<"Detail placement shape "<<shape<<" zoom "<<detail_canvas_zoom<<" scale "<<pending.scale
+                    <<" actual "<<frame->left()<<","<<frame->top()<<","<<frame->width()<<","<<frame->height()
+                    <<" expected "<<expected.left()<<","<<expected.top()<<","<<expected.width()<<","<<expected.height()<<'\n';
+                const bool matching_frame=frame&&std::abs(frame->left()-expected.left())<1e-6&&
+                    std::abs(frame->top()-expected.top())<1e-6&&
+                    std::abs(frame->width()-expected.width())<1e-6&&
+                    std::abs(frame->height()-expected.height())<1e-6;
+                if(!matching_frame) {
+                    preview.save("build/drawing-detail-placement-failure.png");
+                    const auto cursor=canvas->mapFromGlobal(QCursor::pos());
+                    std::cerr<<"Detail placement cursor "<<cursor.x()<<','<<cursor.y()<<'\n';
+                    for(const auto& [position,spontaneous]:placement_mouse.moves)
+                        std::cerr<<"Detail placement mouse "<<position.x()<<','<<position.y()
+                            <<" spontaneous="<<spontaneous<<'\n';
+                }
+                require(matching_frame,"Moving detail frame differs from the requested crop position or size");
+                QPainterPathStroker margin;margin.setWidth(3);
+                const auto allowed=crop.united(margin.createStroke(crop));
+                const auto ratio=preview.devicePixelRatio();int inside=0,outside=0;
+                const auto area=QRectF(destination-QPointF(140,110),QSizeF(280,220));
+                for(int y=0;y<preview.height();++y)for(int x=0;x<preview.width();++x) {
+                    const QPointF point((x+.5)/ratio,(y+.5)/ratio);
+                    if(!area.contains(point))continue;
+                    const auto pixel=preview.pixelColor(x,y),previous=background.pixelColor(x,y);
+                    // The azure frame is intentional. Test the actual white
+                    // geometry against the independently positioned crop.
+                    if(pixel.red()<160||std::abs(pixel.red()-pixel.green())>12||
+                            std::abs(pixel.red()-pixel.blue())>12||std::abs(pixel.red()-previous.red())<40)continue;
+                    if(allowed.contains(point))++inside;else ++outside;
+                }
+                preview.save(QString("build/drawing-detail-placement-%1.png").arg(shape));
+                require(inside>10,"Moving detail preview lost geometry inside its crop");
+                require(outside==0,"Moving detail preview still draws source geometry outside its crop");
+                const auto source_area=window.view_rectangle_for_test(source.id)->adjusted(7,7,-7,-7);
+                int source_ink=0;
+                for(int y=0;y<preview.height();++y)for(int x=0;x<preview.width();++x) {
+                    if(!source_area.contains(QPointF((x+.5)/ratio,(y+.5)/ratio)))continue;
+                    const auto c=preview.pixelColor(x,y);
+                    source_ink+=c.red()>150&&std::abs(c.red()-c.green())<12&&std::abs(c.red()-c.blue())<12;
+                }
+                if(source_ink<20) {
+                    if(auto* surface=canvas->findChild<QOpenGLWidget*>("drawingGpuSurface"))surface->grabFramebuffer().save("build/drawing-detail-source-framebuffer.png");
+                    window.render_sheet_for_test(false).save("build/drawing-detail-source-render.png");
+                    throw std::runtime_error("Moving detail hid the unchanged parent view");
+                }
+                require(count()==1,"Moving detail committed before placement confirmation");
+                require(kernel::body_calculation_count.load()==calculations,"Moving detail recalculated source material");
+            }
             click(canvas,source_center+QPointF(180,140));flush();
             require(detail_instruction.isEmpty(),"Completed detail input retained its helper prompt");
             require(d->isVisible()&&d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled(),"Detail cannot commit after region and placement");

@@ -138,7 +138,7 @@
         auto expected=dialog->pending;
         zima::document::PartDocument::reframe_sweep2d_sketches(expected);
         dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush_station_ui();
-        if(!verify(!dialog->isVisible(),"Sweep could not commit both joint profiles"))return 1;
+        if(!verify(!dialog||!dialog->isVisible(),"Sweep could not commit both joint profiles"))return 1;
         save->trigger();flush_station_ui();
         auto stored=zima::document::PartDocument::load(station_path);
         if(!verify(stored.history.size()==1,"Endpoint-station Sweep was not saved"))return 1;

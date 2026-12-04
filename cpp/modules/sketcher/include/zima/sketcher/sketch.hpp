@@ -77,6 +77,7 @@ constexpr bool is_external_edge_point_kind(ExternalReferenceKind kind) {
     return is_external_endpoint_kind(kind)||kind==ExternalReferenceKind::EdgeMidpoint;
 }
 enum class SolveStatus { Solved, UnderConstrained, Conflicting, Invalid };
+enum class GeometryRole { Profile, Construction, Centerline };
 
 struct SketchPoint {
     std::string id;
@@ -537,6 +538,8 @@ public:
         const std::string& dimension_id, double x, double y);
     void set_point_fixed(const std::string& point_id, bool fixed);
     bool geometry_is_centerline(const std::string&) const;
+    std::optional<GeometryRole> geometry_role(const std::string&) const;
+    void set_geometry_role(const std::vector<std::string>&, GeometryRole);
     bool geometry_visible_in_3d(const std::string&) const;
     void set_geometry_centerline(const std::string&, bool);
     void set_geometry_visible_in_3d(const std::string&, bool);
@@ -645,6 +648,10 @@ public:
     void remove_constraint(const std::string& constraint_id);
     void remove_dimension(const std::string& dimension_id);
     void remove_geometry(const std::string& geometry_id);
+    // Retire precisely these temporary helpers without changing native geometry
+    // or other references. Retain projected native curves and their IDs;
+    // retire only the selected external contacts and dimensions.
+    void retire_external_references(const std::vector<std::string>& reference_ids);
     void remove_point(const std::string& point_id);
     [[nodiscard]] std::vector<std::string> add_rectangle(
         double first_x, double first_y, double second_x, double second_y,
@@ -860,6 +867,7 @@ public:
     [[nodiscard]] static Sketch load(const std::filesystem::path& path);
 
 private:
+    void remove_geometry_impl(const std::string& geometry_id,bool remove_external_endpoints);
     [[nodiscard]] SolveResult solve_impl(
         std::size_t maximum_iterations, bool calculate_degrees_of_freedom,
         const std::vector<std::string>& preferred_point_ids = {},

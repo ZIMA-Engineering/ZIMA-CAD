@@ -313,6 +313,7 @@ int verify_arc_only_bend_ui(QApplication& application,const std::filesystem::pat
         check(flat&&std::abs(flat->pending_value().first.dimensions.front().value-12)<1e-8,
             "Editing an existing Flat replaced its authored height");
         flat->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+        app::verify_bend_side_ui(application,window,directory);
         std::cout<<"Arc-only Bend and attached Flat UI passed\n";return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

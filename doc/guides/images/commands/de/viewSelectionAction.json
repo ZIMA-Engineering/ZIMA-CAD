@@ -1,0 +1,10 @@
+{
+    "action": "viewSelectionAction",
+    "enabled": true,
+    "height": 21,
+    "image": "viewSelectionAction.png",
+    "language": "de",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Auswahl",
+    "width": 162
+}

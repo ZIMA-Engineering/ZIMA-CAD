@@ -72,6 +72,17 @@ struct HistoryDependencyCollector {
         if(feature.sheet_profile_binding.width)width_targets(*feature.sheet_profile_binding.width);
         using document::FeatureKind;
         switch(feature.feature_kind) {
+        case FeatureKind::DerivedCopy:
+            for(const auto& source:feature.derived_copy.source_ids)use(root,source);
+            reference(root,feature.derived_copy.reference);
+            if(feature.derived_copy.pattern&&feature.derived_copy.pattern->path) {
+                if(feature.derived_copy.path_plane)reference(root,*feature.derived_copy.path_plane);
+                if(!feature.derived_copy.path_sketch.empty()) {
+                    auto owned=sketcher::Sketch::from_serialized(feature.derived_copy.path_sketch);
+                    owned.plane_reference_owner_id.clear();sketch(owned,root);
+                }
+            }
+            break;
         case FeatureKind::MechSpline:
         case FeatureKind::MechGear:
             for(std::size_t side=0;side<2;++side) {
@@ -364,6 +375,17 @@ inline HistoryDependencies assembly_component_dependencies(const assembly::Assem
     for (const auto& component : document.components)
         for (const auto& row : component.placement_references)
             reference(component.occurrence_id,row.target_reference.owner_id,row.target_reference.instance_path);
+    for(const auto& component:document.components)if(component.derived_copy) {
+        const auto& copy=*component.derived_copy;
+        for(const auto& source:copy.source_ids)graph.use(component.occurrence_id,source);
+        const auto collect=[&](const auto& ref){reference(component.occurrence_id,ref.owner_id,assembly::InstancePath::decode(ref.instance_path));};
+        collect(copy.reference);
+        if(copy.pattern&&copy.pattern->path) {
+            if(copy.path_plane)collect(*copy.path_plane);
+            if(!copy.path_sketch.empty())for(const auto& ref:sketcher::Sketch::from_serialized(copy.path_sketch).external_references)
+                reference(component.occurrence_id,ref.source_owner_id,assembly::InstancePath::decode(ref.source_instance_path));
+        }
+    }
     // Include chains through Assembly datum containers, not just direct mates.
     auto edges=graph.edges;
     for (;;) {

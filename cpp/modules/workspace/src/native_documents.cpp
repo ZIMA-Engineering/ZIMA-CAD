@@ -218,6 +218,7 @@ assembly::AssemblyDocument::SourceResolver native_source_resolver(const Workspac
             sources->assemblies.emplace(value.session.document().document_id,std::pair{value.session.document(),value.path});
         }
     },state);
+    if(sources->parts.empty()&&sources->assemblies.empty()&&sources->part_families.empty())return {};
     return [sources](auto& component){return sources->resolve(component);};
 }
 
@@ -230,7 +231,11 @@ PreparedNativeDocument read_native_document(const std::filesystem::path& path, c
                 path,&part.boundaries,&part.native_cache);
             prepared.document_=std::move(part);break;
         }
-        case NativeDocumentType::Assembly: prepared.document_=assembly::AssemblyDocument::load(path,resolver,resolve_sources);break;
+        case NativeDocumentType::Assembly:
+            prepared.document_=assembly::AssemblyDocument::load(path,resolver,resolve_sources,
+                [&](auto source){prepared.part_sources_.push_back(std::move(source));},
+                [&](auto source){prepared.assembly_sources_.push_back(std::move(source));});
+            break;
         case NativeDocumentType::Drawing: prepared.document_=drawing::DrawingDocument::load(path);break;
     }
     return prepared;
@@ -304,6 +309,38 @@ std::string insert_native_document(Workspace& workspace, PreparedNativeDocument 
             workspace.add_drawing(std::move(value),prepared.path_);
         }
     },prepared.document_);
+    // Hydration already read and validated these closed Parts. Transfer their
+    // authored sessions and exact immutable source packets, so the first
+    // display refresh does not parse/copy the same native geometry again.
+    // Open documents remain authoritative, including open Family owners.
+    for(auto& source:prepared.part_sources_) {
+        const auto& source_id=source.document.document_id;
+        const auto parent=source_id.substr(0,source_id.find(":family:"));
+        if(workspace.find(source_id)||workspace.find(parent)||workspace.document_id_for_path(source.path))continue;
+        std::error_code error;
+        const auto modified=std::filesystem::last_write_time(source.path,error);
+        if(error||modified!=source.modified)continue;
+        PartState part{document::DocumentSession(std::move(source.document),std::move(source.boundaries),
+            std::move(source.native_cache)),source.path};
+        part.source_geometry=std::move(source.geometry);
+        part.source_generation=part.session.data_generation();
+        const auto key=Workspace::NativeSourceKey{source.path,part.session.document().document_id};
+        workspace.native_part_cache_.insert_or_assign(key,
+            Workspace::NativePartCache{source.modified,std::nullopt,std::move(part)});
+    }
+    // The same lifetime guard applies to hydrated nested Assemblies. Their
+    // children are still checked by ordinary source refresh before reuse.
+    for(auto& source:prepared.assembly_sources_) {
+        const auto& source_id=source.document.document_id;
+        const auto parent=source_id.substr(0,source_id.find(":family:"));
+        if(workspace.find(source_id)||workspace.find(parent)||workspace.document_id_for_path(source.path))continue;
+        std::error_code error;
+        const auto modified=std::filesystem::last_write_time(source.path,error);
+        if(error||modified!=source.modified)continue;
+        const auto key=Workspace::NativeSourceKey{source.path,source_id};
+        workspace.native_assembly_cache_.insert_or_assign(key,
+            Workspace::NativeAssemblyCache{source.modified,std::nullopt,std::move(source.document)});
+    }
     return id;
 }
 } // namespace zima::workspace

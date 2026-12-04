@@ -7,7 +7,10 @@
 #include <zima/workspace/part_transactions.hpp>
 #include <zima/workspace/sheet_profile_operations.hpp>
 #include <zima/document/placement_orientation.hpp>
+#include <zima/kernel/worm_gear_geometry.hpp>
 #include <zima/document/boundary_surface.hpp>
+#include <zima/document/bevel_gear_geometry.hpp>
+#include <zima/document/loft.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <zima/kernel/pattern_geometry.hpp>
 #include <algorithm>
@@ -82,7 +85,12 @@ MechGearDraft resolve_mech_gear_draft(document::HistoryContainer parent,const ke
         check(document::resolve_placement(p,{}),"Gear placement references are unavailable");
     };
     identify(blank,"blank");identify(cut,"cut");identify(pattern,"pattern");
-    auto sections=document::gear_sections(blank.id,cut.id,parent.mech_gear);
+    const bool bevel=parent.mech_gear.kind==document::gear_geometry::Kind::Bevel;
+    const auto width=[&](unsigned side){return parent.feature.sides[side].operation==document::FeatureSideOperation::None?0.:parent.feature.sides[side].length;};
+    const double apex=bevel?document::gear_geometry::bevel_apex_distance(parent.mech_gear):1;
+    check(!bevel||width(1)<apex-1e-6,"Bevel gear width reaches the pitch apex");
+    const bool wheel=parent.mech_gear.kind==document::gear_geometry::Kind::WormWheel;
+    auto sections=document::gear_sections(blank.id,cut.id,parent.mech_gear,bevel?1+width(0)/apex:1,-width(1),width(0));
     for(auto* section:{&sections.blank,&sections.tool}){
         section->resolved_origin=origin;section->resolved_x_axis=frame.axes[0];
         section->resolved_y_axis=frame.axes[1];section->resolved_normal=frame.axes[2];
@@ -92,7 +100,51 @@ MechGearDraft resolve_mech_gear_draft(document::HistoryContainer parent,const ke
     blank.feature=cut.feature=parent.feature;
     blank.feature.sketch_id=sections.blank.id;cut.feature.sketch_id=sections.tool.id;
     blank.combine_mode=document::CombineMode::Add;cut.combine_mode=document::CombineMode::Subtract;
+    if(wheel) {
+        sections.blank.resolved_y_axis=kernel::dimension_scale(frame.axes[2],-1);
+        sections.blank.resolved_normal=frame.axes[1];
+        blank.feature.sides[0].operation=document::FeatureSideOperation::Revolution;
+        blank.feature.sides[0].rotation_extent=document::FeatureRotationExtent::Full;
+        blank.feature.sides[1].operation=document::FeatureSideOperation::None;
+        blank.feature.axis_segment_id=sections.blank.id+":axis";
+    }
+    if(parent.mech_gear.kind==document::gear_geometry::Kind::Worm)
+        return {std::move(parent),std::move(blank),{},{},std::move(sections)};
+    if(bevel) {
+        parent.feature.sketch_id.clear();
+        // Two homothetic profiles use the ordinary owned-Sketch Loft lifecycle.
+        // Their common apex is at local (0,0,-apex); widths are axial distances.
+        for(auto* child:{&blank,&cut}) {
+            child->feature_kind=document::FeatureKind::Loft;child->feature={};child->loft={};
+            const auto& base=child==&blank?sections.blank:sections.tool;
+            for(unsigned end=0;end<2;++end) {
+                const double station=end?width(0):-width(1),scale=1+station/apex;
+                auto profile=base;const std::string suffix=end?":positive":":negative";
+                const auto old_id=profile.id;profile.id+=suffix;profile.owner_container_id=child->id+suffix;
+                // Stable semantic identities are independent of adaptive pole count.
+                const auto rename=[&](std::string& id){if(id.starts_with(old_id))id.replace(0,old_id.size(),profile.id);};
+                for(auto& point:profile.points){rename(point.id);point.x*=scale;point.y*=scale;}
+                for(auto& circle:profile.circles){rename(circle.id);rename(circle.center_point_id);circle.radius*=scale;}
+                for(auto& arc:profile.arcs){rename(arc.id);rename(arc.center_point_id);rename(arc.start_point_id);rename(arc.end_point_id);arc.radius*=scale;}
+                for(auto& line:profile.segments){rename(line.id);rename(line.first_point_id);rename(line.second_point_id);}
+                for(auto& spline:profile.bsplines){rename(spline.id);for(auto& id:spline.control_point_ids)rename(id);}
+                auto owned=document::PartDocument::create_feature_container(profile.id);
+                owned.id=profile.owner_container_id;owned.feature_id=owned.id+":feature";owned.feature_parent_id=owned.id;
+                owned.container_origin=document::create_container_origin(owned.id);owned.feature.type=document::FeatureType::Sketch;
+                owned.placement.z=station;
+                profile.plane_reference_owner_id=owned.container_origin.id;
+                profile.resolved_origin={0,0,station};profile.resolved_x_axis={1,0,0};profile.resolved_y_axis={0,1,0};profile.resolved_normal={0,0,1};
+                child->loft.profiles.push_back(owned.id);
+                if(child==&cut)child->loft.correspondence_starts[owned.id]=profile.id+":right-foot";
+                child->loft.sketches.push_back({profile.serialized(),std::nullopt,std::move(owned),child->id});
+            }
+            document::resolve_loft_sketches(*child,{});document::validate_loft(*child);
+        }
+    }
     pattern.feature_kind=document::FeatureKind::DerivedCopy;pattern.combine_mode=document::CombineMode::Subtract;
+    // Pattern has no owned material profile. Do not retain the temporary
+    // Feature definition used to create its common container/origin identity.
+    pattern.feature={};
     pattern.derived_copy={};pattern.derived_copy.source_ids={cut.id};
     pattern.derived_copy.reference.owner_id=pattern.id+":origin";pattern.derived_copy.reference.semantic_key="origin:axis:z";
     kernel::PatternRequest request;request.circular=true;request.count=parent.mech_gear.teeth;
@@ -104,16 +156,74 @@ MechGearDraft resolve_mech_gear_draft(document::HistoryContainer parent,const ke
     document::PartDocument::resolve_copy_reference(pattern.derived_copy,pattern.id,pattern.placement,{});
     return {std::move(parent),std::move(blank),std::move(cut),std::move(pattern),std::move(sections)};
 }
+static std::vector<kernel::ViewerEdge> worm_wheel_preview_edges(const MechGearDraft& draft) {
+    const auto& g=draft.parent.mech_gear;const auto& placement=draft.parent.placement;
+    const kernel::gearing::WormWheelEnvelope e({g.module,g.worm_diameter_quotient,g.pressure_degrees,
+        g.worm_starts,g.teeth,g.worm_hand,g.cutter_depth,g.cutter_radius,g.thickness_reduction});
+    const auto frame=kernel::annotation_frame({placement.x,placement.y,placement.z},
+        {placement.rotation_x,placement.rotation_y,placement.rotation_z});
+    const double low=draft.parent.feature.sides[1].operation==document::FeatureSideOperation::None?0:-draft.parent.feature.sides[1].length;
+    const double high=draft.parent.feature.sides[0].operation==document::FeatureSideOperation::None?0:draft.parent.feature.sides[0].length;
+    const auto tip=[&](double w,int side) {
+        const double radius=e.E-std::sqrt((e.r1-e.m)*(e.r1-e.m)-w*w);
+        double a=e.join,b=-1.1*e.m;
+        for(unsigned i=0;i<60;++i){const double mid=(a+b)/2;const auto p=e.point(2,mid,w,side);
+            if(std::hypot(p[0],p[1])<radius)a=mid;else b=mid;}
+        return (a+b)/2;
+    };
+    std::vector<kernel::ViewerEdge> sector;
+    const auto stroke=[&](const std::string& role,auto&& position) {
+        kernel::ViewerEdge edge;edge.reference={draft.parent.id,role,{}};
+        constexpr unsigned samples=64;edge.points.reserve(samples+1);
+        for(unsigned i=0;i<=samples;++i){const auto p=position(double(i)/samples);edge.points.push_back({p[0],p[1],p[2]});}
+        sector.push_back(std::move(edge));
+    };
+    constexpr std::array names{"floor","root","flank"};
+    for(int side:{-1,1}) {
+        const std::string prefix=side<0?"left-":"right-";
+        for(double w:{low,high})for(unsigned branch=0;branch<3;++branch) {
+            const double a=branch==0?0:branch==1?std::numbers::pi/2:e.join;
+            const double b=branch==0?e.zc:branch==1?e.alpha:tip(w,side);
+            stroke(prefix+names[branch]+(w==low?":start":":end"),[&](double t){return e.point(branch,a+(b-a)*t,w,side);});
+        }
+        for(unsigned junction=0;junction<4;++junction)stroke(prefix+"junction:"+std::to_string(junction),[&](double t) {
+            const double w=low+(high-low)*t;
+            if(junction<2)return e.point(0,junction?e.zc:0,w,side);
+            return e.point(2,junction==2?e.join:tip(w,side),w,side);
+        });
+    }
+    for(double w:{low,high}) {
+        const auto a=e.point(2,tip(w,-1),w,-1),b=e.point(2,tip(w,1),w,1);
+        double angle_a=std::atan2(a[1],a[0]),angle_b=std::atan2(b[1],b[0]);
+        const double pitch=2*std::numbers::pi/g.teeth;
+        const double first=std::max(angle_a,angle_b),last=std::min(angle_a,angle_b)+pitch;
+        const double radius=std::hypot(a[0],a[1]);
+        stroke(w==low?"tip:start":"tip:end",[&](double t){const double angle=first+(last-first)*t;return std::array{radius*std::cos(angle),radius*std::sin(angle),w};});
+    }
+    std::vector<kernel::ViewerEdge> result;result.reserve(sector.size()*g.teeth);
+    for(unsigned tooth=0;tooth<g.teeth;++tooth)for(auto edge:sector) {
+        const double angle=2*std::numbers::pi*tooth/g.teeth,c=std::cos(angle),s=std::sin(angle);
+        edge.reference.semantic_key="tooth:"+std::to_string(tooth)+":"+edge.reference.semantic_key;
+        for(auto& p:edge.points){const double x=c*p.x-s*p.y,y=s*p.x+c*p.y;
+            p=kernel::dimension_add(frame.origin,kernel::dimension_add(kernel::dimension_scale(frame.axes[0],x),
+                kernel::dimension_add(kernel::dimension_scale(frame.axes[1],y),kernel::dimension_scale(frame.axes[2],p.z))));}
+        result.push_back(std::move(edge));
+    }
+    return result;
+}
 std::vector<kernel::ViewerEdge> mech_gear_preview_edges(const MechGearDraft& draft){
+    if(draft.parent.mech_gear.kind==document::gear_geometry::Kind::WormWheel)return worm_wheel_preview_edges(draft);
     // Display the authored tooth boundary, without the blank circle or the
     // cutter's radial overshoot. Keep the native root/flank B-splines unchanged.
-    auto section=draft.sections.tool;
+    const bool worm=draft.parent.mech_gear.kind==document::gear_geometry::Kind::Worm;
+    auto section=worm?draft.sections.blank:draft.sections.tool;
     // The Sketch renderer emits points in its resolved frame. Render this
     // transient sector in local XY before applying the gear frame exactly once.
     section.resolved_origin={};section.resolved_x_axis={1,0,0};
     section.resolved_y_axis={0,1,0};section.resolved_normal={0,0,1};
     section.segments.clear();
     std::erase_if(section.arcs,[&](const auto& arc){return arc.id==section.id+":mouth";});
+    if(!worm) {
     const auto* right=section.find_point(section.id+":right-tip");
     const auto* left=section.find_point(section.id+":left-tip");
     if(!right||!left)return {};
@@ -125,6 +235,7 @@ std::vector<kernel::ViewerEdge> mech_gear_preview_edges(const MechGearDraft& dra
     const auto next=section.id+":next-tip";
     section.points.push_back({next,radius*std::cos(end),radius*std::sin(end),true,false});
     section.arcs.push_back({section.id+":tooth-tip",section.id+":center",section.id+":left-tip",next,radius,start,end});
+    }
     // Reuse the native Sketch curve renderer used by ordinary feature previews.
     // This open boundary sector is display geometry, not an extrusion operand.
     // Extrude its rim wires directly to the two authored ends; no private closing
@@ -136,14 +247,15 @@ std::vector<kernel::ViewerEdge> mech_gear_preview_edges(const MechGearDraft& dra
     const double positive=draft.parent.feature.sides[0].operation==document::FeatureSideOperation::None?0:draft.parent.feature.sides[0].length;
     const double negative=draft.parent.feature.sides[1].operation==document::FeatureSideOperation::None?0:draft.parent.feature.sides[1].length;
     const double beta=draft.parent.mech_gear.helix_degrees*std::numbers::pi/180.;
-    const double rate=std::tan(beta)/(.5*draft.parent.mech_gear.module*draft.parent.mech_gear.teeth/std::cos(beta));
+    const auto& g=draft.parent.mech_gear;
+    const double rate=worm?g.worm_hand/(g.module*g.worm_starts/2):std::tan(beta)/(.5*g.module*g.teeth/std::cos(beta));
     const double sample_count=std::max(1.,std::ceil(std::abs(rate)*(positive+negative)/.025));
     // Guard before narrowing or allocating. Keep the requested preview spacing;
     // an excessive draft must report its capacity limit instead of hanging or
     // silently replacing a many-turn helix with an inaccurate straight stroke.
     double ring_points=0;
     for(const auto& edge:curves)ring_points+=2*edge.points.size();
-    const double preview_points=draft.parent.mech_gear.teeth*
+    const double preview_points=(worm?1:draft.parent.mech_gear.teeth)*
         (ring_points+2*curves.size()*(sample_count+1));
     if(!std::isfinite(preview_points)||preview_points>2000000)
         throw std::invalid_argument("Gear preview exceeds the display point budget; reduce the width or helix angle.");
@@ -151,6 +263,10 @@ std::vector<kernel::ViewerEdge> mech_gear_preview_edges(const MechGearDraft& dra
     const auto placed=[&](kernel::Vec3 p,double width){
         const double angle=width*rate,c=std::cos(angle),s=std::sin(angle);
         p={c*p.x-s*p.y,s*p.x+c*p.y,p.z};
+        if(draft.parent.mech_gear.kind==document::gear_geometry::Kind::Bevel) {
+            const double scale=1+width/document::gear_geometry::bevel_apex_distance(draft.parent.mech_gear);
+            p.x*=scale;p.y*=scale;
+        }
         return kernel::dimension_add(frame.origin,kernel::dimension_add(
             kernel::dimension_scale(frame.axes[0],p.x),kernel::dimension_add(
             kernel::dimension_scale(frame.axes[1],p.y),kernel::dimension_scale(frame.axes[2],width))));
@@ -173,14 +289,28 @@ std::vector<kernel::ViewerEdge> mech_gear_preview_edges(const MechGearDraft& dra
         }
     }
     std::vector<kernel::ViewerEdge> result;
-    const auto pattern=kernel::validated_pattern(*draft.pattern.derived_copy.pattern);
-    for(unsigned tooth=0;tooth<pattern.count;++tooth)for(auto edge:wire){
+    const auto pattern=worm?kernel::PatternRequest{}:kernel::validated_pattern(*draft.pattern.derived_copy.pattern);
+    for(unsigned tooth=0;tooth<(worm?1:pattern.count);++tooth)for(auto edge:wire){
         if(tooth){
             for(auto& point:edge.points)point=kernel::pattern_point(point,pattern,tooth);
             if(edge.exact_spline)for(auto& pole:edge.exact_spline->poles)pole=kernel::pattern_point(pole,pattern,tooth);
         }
         edge.reference.semantic_key="tooth:"+std::to_string(tooth)+":"+edge.reference.semantic_key;
         result.push_back(std::move(edge));
+    }
+    if(draft.parent.mech_gear.kind==document::gear_geometry::Kind::Internal) {
+        auto rim=draft.sections.blank;
+        rim.resolved_origin={};rim.resolved_x_axis={1,0,0};rim.resolved_y_axis={0,1,0};rim.resolved_normal={0,0,1};
+        std::erase_if(rim.circles,[&](const auto& circle){return circle.id!=rim.id+":tip";});
+        for(const auto& source:rim.viewer_mesh(false).edges) {
+            if(source.construction||!source.reference.semantic_key.starts_with("circle:"))continue;
+            for(const auto& [width,role]:std::array<std::pair<double,const char*>,2>{{{positive,"positive:"},{-negative,"negative:"}}}) {
+                auto edge=source;edge.reference.semantic_key="rim:"+std::string(role)+source.reference.semantic_key;
+                for(auto& point:edge.points)point=placed(point,width);
+                if(edge.exact_spline)for(auto& pole:edge.exact_spline->poles)pole=placed(pole,width);
+                result.push_back(std::move(edge));
+            }
+        }
     }
     for(auto& edge:result){edge.reference.owner_id=draft.parent.id;edge.display_owner_id=draft.parent.id;}
     return result;
@@ -204,7 +334,10 @@ document::PartDocument prepare_mech_gear(const document::PartDocument& before,
         check(row!=body.entries.end(),"Invalid MECH child binding");insertion=static_cast<std::size_t>(row-body.entries.begin());}
     std::size_t removed=0;for(std::size_t i=0;i<body.cursor;++i)if(ids.contains(body.entries[i].id))++removed;
     std::erase_if(body.entries,[&](const auto& entry){return ids.contains(entry.id);});body.cursor-=removed;
-    const std::array children{draft.parent,draft.blank,draft.cut,draft.pattern};
+    std::vector<document::HistoryContainer> children{draft.parent,draft.blank};
+    if(draft.parent.mech_gear.kind!=document::gear_geometry::Kind::Worm) {
+        children.push_back(draft.cut);children.push_back(draft.pattern);
+    }
     std::vector<document::PartHistoryEntry> entries;
     for(const auto& child:children)entries.push_back({document::PartHistoryKind::Feature,child.id});
     body.entries.insert(body.entries.begin()+static_cast<std::ptrdiff_t>(insertion),entries.begin(),entries.end());
@@ -213,12 +346,19 @@ document::PartDocument prepare_mech_gear(const document::PartDocument& before,
         if(auto* old=next.find_container(child.id))*old=child;else next.history.push_back(child);
         next.reference_errors.erase(child.id);
     }
-    for(auto* section:{&draft.sections.blank,&draft.sections.tool}){
+    std::erase_if(next.history,[&](const auto& child){return ids.contains(child.id)&&
+        std::ranges::none_of(children,[&](const auto& retained){return retained.id==child.id;});});
+    std::erase_if(next.sketches,[&](const auto& sketch){return ids.contains(sketch.owner_container_id)&&
+        sketch.id!=draft.sections.blank.id&&sketch.id!=draft.sections.tool.id;});
+    if(draft.parent.mech_gear.kind!=document::gear_geometry::Kind::Bevel)for(auto* section:{&draft.sections.blank,&draft.sections.tool}){
+        if(section->owner_container_id.empty())continue;
         auto old=std::ranges::find(next.sketches,section->id,&sketcher::Sketch::id);
         if(old==next.sketches.end())next.sketches.push_back(std::move(*section));else *old=std::move(*section);
     }
     next.set_body_history(std::move(graph));
-    resolve_sheet_feature_drafts(next,{draft.blank.id,draft.cut.id},refs);
+    std::vector<std::string> feature_ids{draft.blank.id};
+    if(!draft.cut.id.empty())feature_ids.push_back(draft.cut.id);
+    resolve_sheet_feature_drafts(next,feature_ids,refs);
     next.validate_mech_gears();return next;
 }
 bool refresh_mech_gears(document::PartDocument& doc,const kernel::ViewerReferenceGeometry& refs,

@@ -7,8 +7,8 @@ namespace zima::document {
     const std::vector<ConstructionReference>& references);
 // Explicitly change the owned profile from endpoint offsets/contacts to its
 // own signed distances from the edge midpoint. Never run during regeneration.
-void center_sheet_attachment_profile(sketcher::Sketch&,bool flat);
-void restore_sheet_endpoint_profile(sketcher::Sketch&,bool flat);
+void center_sheet_attachment_profile(sketcher::Sketch&,bool flat,bool already_reframed=false);
+void restore_sheet_endpoint_profile(sketcher::Sketch&,bool flat,bool preserve_geometry=false);
 // Sheet edge attachment consumes the actual calculated input boundary, including
 // cut fragments, their joining faces and endpoints. No topology is reconstructed.
 [[nodiscard]] kernel::ViewerReferenceGeometry sheet_attachment_reference_geometry(
@@ -29,7 +29,14 @@ void restore_sheet_endpoint_profile(sketcher::Sketch&,bool flat);
 void update_bend_sheet_profile(HistoryContainer&,sketcher::Sketch&,
     const kernel::ViewerReferenceGeometry&,const std::string& document_id);
 void update_sheet_edge_profile(const Placement&,double& thickness,sketcher::Sketch&,
-    const kernel::ViewerReferenceGeometry&,const std::string& document_id);
+    const kernel::ViewerReferenceGeometry&,const std::string& document_id,
+    bool retain_midpoint_endpoints=false);
+// Rebase an existing Revolution profile only when its unchanged source edge
+// switches between its two endpoints and midpoint. Source edits still move the
+// attached feature normally. old_frame is Origin, X, Y, normal.
+bool preserve_sheet_revolution_anchor_geometry(sketcher::Sketch&,
+    const std::array<kernel::Vec3,4>& old_frame,const Placement&,
+    const kernel::ViewerReferenceGeometry&);
 void initialize_sheet_revolution(HistoryContainer&,sketcher::Sketch&,const SheetMetalDefaults&);
 void validate_sheet_revolution(const HistoryContainer&,const sketcher::Sketch&);
 // Edge-first attachment uses the narrow planar joining face as the start

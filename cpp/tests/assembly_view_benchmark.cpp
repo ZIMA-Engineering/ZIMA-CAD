@@ -2,6 +2,8 @@
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/dimension_layout.hpp>
+#include <zima/document/viewer_packet_json.hpp>
+#include <nlohmann/json.hpp>
 #include <zima/viewer/mesh_view.hpp>
 
 #include <QApplication>
@@ -52,6 +54,13 @@ int main(int argc, char** argv) {
                 assembly.components.push_back(std::move(item));
             }
             auto scene = assembly.build_scene();
+            zima::kernel::BodyResult scene_snapshot;
+            scene_snapshot.mesh=scene;
+            const auto packet=zima::document::serialize_body_result(scene_snapshot).dump();
+            std::cout << "scene occurrences=" << count << " sha256="
+                << QCryptographicHash::hash(QByteArrayView(packet.data(),packet.size()),
+                    QCryptographicHash::Sha256).toHex().constData() << '\n';
+            scene_snapshot={};
             const auto scene_ms = milliseconds([&] { scene = assembly.build_scene(); }, 10);
             std::map<zima::kernel::ObjectEnvelopeKey,zima::kernel::ModelEnvelope> bounds;
             const auto bounds_ms = milliseconds([&] { bounds = zima::kernel::object_envelopes(scene); }, 5);

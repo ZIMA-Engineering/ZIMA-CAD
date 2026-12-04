@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/workspace/model_calculation.hpp>
 #include <stdexcept>
+#include <functional>
 namespace zima::workspace {
 class DerivedCopyError : public std::runtime_error {
 public:
@@ -52,8 +53,18 @@ struct DerivedCopyEdit {
 // it does not calculate sources, mates or existing derived operations.
 // Query commands above must not call this function. Existing-object type comes
 // from its data; the pattern argument selects only the type of a new copy.
+// For new Assembly copies the GUI can supply a still-current ordinary scene.
+// The provider runs after source refresh, must recheck its publication/generation
+// guard, and returns null when reuse is no longer valid. The pointer is borrowed
+// only during this call; filtering and the edit's private snapshot remain owned.
 [[nodiscard]] DerivedCopyEdit prepare_derived_copy_edit(Workspace&,const std::string& document,
-    const std::string& object={},bool pattern=false);
+    const std::string& object={},bool pattern=false,
+    const std::function<const kernel::ViewerReferenceGeometry*()>& prepared_assembly_references={});
 [[nodiscard]] bool commit_derived_copy(Workspace&,const kernel::OcctKernel&,const DerivedCopyEdit&,
     DerivedCopyDefinition);
+// The GUI may move the edit's private reference packet into its selection
+// context. Borrow that same packet for confirmation instead of keeping a second
+// complete copy. It must remain valid for the duration of this call.
+[[nodiscard]] bool commit_derived_copy(Workspace&,const kernel::OcctKernel&,const DerivedCopyEdit&,
+    DerivedCopyDefinition,const kernel::ViewerReferenceGeometry&);
 } // namespace zima::workspace

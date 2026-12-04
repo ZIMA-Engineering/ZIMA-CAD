@@ -1,0 +1,10 @@
+{
+    "action": "featureShortcut2Action",
+    "enabled": true,
+    "height": 23,
+    "image": "featureShortcut2Action.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Rovina",
+    "width": 146
+}

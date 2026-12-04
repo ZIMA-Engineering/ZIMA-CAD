@@ -54,6 +54,18 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
         // not another copy of every archive/branch during measured interaction.
         calculated.clear();
         check(window.open_document_path(QString::fromStdWString(path.wstring())),"Cannot open imported preview fixture");flush();
+        auto* import_tree=window.findChild<QTreeWidget*>("documentTree");check(import_tree,"Import Tree missing");
+        QTreeWidgetItem* import_row=nullptr;
+        for(QTreeWidgetItemIterator it(import_tree);*it;++it)
+            if((*it)->data(0,Qt::UserRole).toString().toStdString()==import_id&&
+                    (*it)->data(0,Qt::UserRole+3)=="part-container") {import_row=*it;break;}
+        check(import_row&&!import_row->icon(0).isNull(),"Imported container format icon is missing");
+        QTreeWidgetItem* geometry_row=nullptr;
+        for(int i=0;i<import_row->childCount();++i)
+            if(import_row->child(i)->data(0,Qt::UserRole+3)=="part-container-entity")geometry_row=import_row->child(i);
+        check(geometry_row&&!geometry_row->icon(0).isNull()&&
+            geometry_row->icon(0).pixmap(24,24).toImage()!=import_row->icon(0).pixmap(24,24).toImage(),
+            "Imported content does not have a distinct geometry icon");
         const auto run=[&](const char* command){QElapsedTimer timer;timer.start();const auto result=window.execute_console_command(QString::fromStdString(nlohmann::json{{"command",command},{"arguments",nlohmann::json::object()}}.dump()));if(!result.ok)std::cerr<<"Imported GUI command failed: "<<command<<": "<<result.code<<": "<<result.message<<std::endl;check(result.ok,"Import GUI console action failed");flush();std::cout<<"Imported GUI command="<<command<<" ms="<<timer.nsecsElapsed()/1e6<<std::endl;};
         const auto dialog=[&]()->app::BodyPropertiesDialog* {
             for(auto* value:window.findChildren<QDialog*>())if(value->isVisible())if(auto* typed=dynamic_cast<app::BodyPropertiesDialog*>(value))return typed;return nullptr;
@@ -512,6 +524,7 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
             std::cout<<"Imported Extrusion context, exact Cancel packet, camera and transaction checks passed\n";
             return 0;
         }
+        bool prior_scene_reuse_checked=false;
         const auto check_preview=[&] {
             check(dialog(),"Imported Body editor missing");
             auto pending=original;auto graph=pending.body_history;graph.update_body(dialog()->pending_value());pending.set_body_history(graph);
@@ -533,6 +546,20 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
                 check(view->property("gpuAdjacencyReuseCount").toULongLong()>before_reuse,"Verified adjacency did not reuse its identical actual inputs");
                 check(view->property("gpuMeshUploadDigest").toByteArray()==digest&&view->camera_state()==camera,
                     "Body adjacency reuse changed exact GPU data or camera");
+                if(!prior_scene_reuse_checked) {
+                    auto original_mesh=view->mesh();
+                    kernel::ViewerMesh other;
+                    other.vertices={{0,0,0},{1,0,0},{0,1,0}};other.triangles={0,1,2};
+                    other.triangle_references.push_back({"other-scene","face",""});
+                    view->set_mesh(std::move(other),false);view->repaint();flush();
+                    const auto restores=view->property("gpuAdjacencyCachedRestoreCount").toULongLong();
+                    view->set_mesh(std::move(original_mesh),false);view->repaint();flush();
+                    check(view->property("gpuAdjacencyCachedRestoreCount").toULongLong()==restores+1,
+                        "Returning to a prior scene rebuilt identical adjacency");
+                    check(view->property("gpuMeshUploadDigest").toByteArray()==digest&&view->camera_state()==camera,
+                        "Prior-scene adjacency reuse changed exact GPU bytes or camera");
+                    prior_scene_reuse_checked=true;
+                }
                 const auto a=retained.convertToFormat(QImage::Format_RGBA8888),b=fresh.convertToFormat(QImage::Format_RGBA8888);
                 check(a.size()==b.size(),"Body adjacency comparison dimensions differ");
                 int maximum=0;

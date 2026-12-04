@@ -12,6 +12,7 @@ static int verify_skeleton_limit_ui(QApplication& application,const std::filesys
             static_cast<void>(graph.create_body("Skeleton limit test"));graph.insert({document::PartHistoryKind::Feature,feature.id});
             part.set_body_history(graph);part.resolve_constructions();return part;
         };
+        for(bool point_target:{false,true}) {
         auto source=make_part(10,10,20),part=make_part(2,3,1),ordinary=make_part(3,3,25);
         const auto source_cache=workspace::calculate_part_with_resolved_references(kernel,source);
         const auto part_cache=workspace::calculate_part_with_resolved_references(kernel,part);
@@ -23,13 +24,19 @@ static int verify_skeleton_limit_ui(QApplication& application,const std::filesys
             bool top=true;for(unsigned j=0;j<3;++j)top=top&&std::abs(geometry.vertices.at(geometry.triangles.at(3*index+j)).z-20)<1e-7;
             if(top){cap=geometry.triangle_references[index];break;}
         }
+        if(point_target) {
+            cap={};
+            for(const auto& point:geometry.points)if(point.reference.owner_id==source.history.front().id&&std::abs(point.position.z-20)<1e-8) {
+                cap={point.reference.owner_id,point.reference.semantic_key,point.reference.instance_path};break;
+            }
+        }
         check(cap.valid(),"GUI Skeleton cap identity missing");
         auto owner=assembly::AssemblyDocument::create_default();
         auto fixed=assembly::AssemblyDocument::create_part_occurrence("Skeleton",source.document_id,source_file,source_cache.back());
         auto moving=assembly::AssemblyDocument::create_part_occurrence("Part",part.document_id,part_file,part_cache.back());
         auto other=assembly::AssemblyDocument::create_part_occurrence("Ordinary",ordinary.document_id,ordinary_file,ordinary_cache.back());other.placement.x=30;
         owner.components={fixed,moving,other};const auto file=directory/"gui-skeleton-limit.asmz";owner.save(file);
-        app::AssemblyWorkspaceWindow window(QString::fromStdWString(directory.wstring()));window.resize(1400,1000);window.show();flush();
+        app::AssemblyWorkspaceWindow window(QString::fromStdWString(directory.wstring()));window.setAttribute(Qt::WA_DontShowOnScreen);window.resize(1400,1000);window.show();flush();
         check(window.open_document_path(QString::fromStdWString(file.wstring())),"GUI limit Assembly cannot open");flush();
         const auto run=[&](const char* command,commands::Json args=commands::Json::object()) {
             const auto result=window.execute_console_command(QString::fromStdString(commands::Json{{"command",command},{"arguments",args}}.dump()));
@@ -53,9 +60,12 @@ static int verify_skeleton_limit_ui(QApplication& application,const std::filesys
             if(menu)menu->close();
         });
         const auto center=QPointF(view->rect().center());
-        QMouseEvent context_release(QEvent::MouseButtonRelease,center,
-            QPointF(view->mapToGlobal(center.toPoint())),Qt::RightButton,Qt::NoButton,Qt::NoModifier);
-        QApplication::sendEvent(view,&context_release);flush();
+        for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+            QMouseEvent event(type,center,QPointF(view->mapToGlobal(center.toPoint())),
+                Qt::RightButton,type==QEvent::MouseButtonPress?Qt::RightButton:Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(view,&event);
+        }
+        flush();
         check(view_context_menu,"Active Skeleton feature has no View context menu");
         run("component.activate",{{"instance_path",dependent_path}});run("body.activate",{{"body",part.body_history.active_body_id()}});
         const auto dialog=[&]()->app::PrimitivePropertiesDialog* {
@@ -74,9 +84,10 @@ static int verify_skeleton_limit_ui(QApplication& application,const std::filesys
             auto* table=limits?limits->findChild<QTableWidget*>():nullptr;
             check(table,"GUI limit table missing");table->cellClicked(0,3);flush();view->fit_all();flush();
             std::optional<QPointF> pixel;viewer::ViewerCandidate offered;
-            for(int y=15;y<view->height()&&!pixel;y+=12)for(int x=15;x<view->width()&&!pixel;x+=12) {
+            const int step=point_target?3:12;
+            for(int y=15;y<view->height()&&!pixel;y+=step)for(int x=15;x<view->width()&&!pixel;x+=step) {
                 const auto candidates=view->selection_candidates_at(QPointF(x,y));
-                const auto match=std::ranges::find_if(candidates,[&](const auto& c){return c.kind==viewer::CandidateKind::Face&&
+                const auto match=std::ranges::find_if(candidates,[&](const auto& c){return c.kind==(point_target?viewer::CandidateKind::Vertex:viewer::CandidateKind::Face)&&
                     c.instance_path==source_path&&c.owner_id==cap.owner_id&&c.semantic_key==cap.semantic_key;});
                 check(std::ranges::none_of(candidates,[&](const auto& c){return c.instance_path==assembly::InstancePath{}.child(other.occurrence_id).encoded();}),
                     "An ordinary foreign Part is offered as an external limit");
@@ -86,7 +97,7 @@ static int verify_skeleton_limit_ui(QApplication& application,const std::filesys
             const auto mouse=[&](QEvent::Type type,Qt::MouseButton button,Qt::MouseButtons held) {
                 QMouseEvent event(type,*pixel,QPointF(view->mapToGlobal(pixel->toPoint())),button,held,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();
             };
-            const auto boundary=view->candidate_face_triangles(offered);check(!boundary.empty(),"Skeleton feedback has no current face boundary");
+            if(!point_target){const auto boundary=view->candidate_face_triangles(offered);check(!boundary.empty(),"Skeleton feedback has no current face boundary");}
             mouse(QEvent::MouseMove,Qt::NoButton,Qt::NoButton);
             const auto candidates=view->selection_candidates_at(*pixel);
             for(std::size_t cycle=0;cycle<candidates.size()&&view->hovered_candidate()!=std::optional{offered};++cycle) {
@@ -98,6 +109,9 @@ static int verify_skeleton_limit_ui(QApplication& application,const std::filesys
             check(targets.size()==1&&targets.front().external_source&&targets.front().external_source->document_id==source.document_id&&
                 targets.front().reference.instance_path==source_path&&targets.front().external_source->source_face->kernel_shape.empty(),
                 "View confirmation lost the external identity or calculated native geometry during picking");
+            check((targets.front().kind==document::EndTargetKind::Point)==point_target&&
+                (point_target?!dialog()->allows_face_end_target():!dialog()->allows_point_end_target()),
+                "Skeleton limit lost its point/face mode exclusion");
             check(run("documents")==before,"Draft Skeleton limit changed a document revision");
             dialog()->buttons()->button(cancel?QDialogButtonBox::Cancel:QDialogButtonBox::Ok)->click();flush();check(!dialog(),"GUI limit Properties did not close");
             if(cancel)check(run("documents")==before,"Canceled Skeleton limit changed document state");
@@ -114,7 +128,8 @@ static int verify_skeleton_limit_ui(QApplication& application,const std::filesys
         saved=document::PartDocument::load(part_file,&result);kernel.ensure_body_properties(result.back());
         check(std::abs(result.back().volume-528)<1e-6,"CLI external limit correction did not use the same native source");
         check(document::PartDocument::load(source_file).serialized()==source.serialized(),"GUI/CLI limit changed the read-only Skeleton file");
-        std::cout<<"Skeleton limit GUI/CLI: activated Skeleton View context menu, real face hover/cycling/LMB, foreign Part filtering, read-only draft, Cancel/OK, exact volume, correction, Undo/Redo and native persistence passed\n";
+        }
+        std::cout<<"Skeleton limit GUI/CLI: exact face and Body vertex hover/cycling/LMB, point/face exclusion, foreign Part filtering, read-only draft, Cancel/OK, exact volume, correction, Undo/Redo and native persistence passed\n";
         return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

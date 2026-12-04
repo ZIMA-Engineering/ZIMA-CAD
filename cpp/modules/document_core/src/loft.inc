@@ -29,7 +29,7 @@ void validate_loft(const HistoryContainer& feature,bool require_complete) {
         throw std::invalid_argument("A surface Loft cannot subtract material.");
     auto carrier=loft_sketch_editor_carrier(feature);validate_general_surface(carrier,require_complete);
     if(p.sketches.size()!=p.profiles.size()+p.guides.size())throw std::invalid_argument("Loft source Sketch is unavailable.");
-    for(const auto& value:p.sketches)if(value.curve)throw std::invalid_argument("Loft source Sketch is unavailable.");
+    for(const auto& value:p.sketches)if(value.curve||value.guide)throw std::invalid_argument("Loft source Sketch is unavailable.");
     std::set<std::string> unique;
     for(const auto* family:{&p.profiles,&p.guides})for(const auto& id:*family)
         if(id.empty()||!unique.insert(id).second||std::ranges::none_of(p.sketches,[&](const auto& value){return value.sketch_feature&&value.sketch_feature->id==id;}))

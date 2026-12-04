@@ -1,6 +1,8 @@
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/metadata_operations.hpp>
 #include "workspace_internal.hpp"
+#include <zima/ui/operation_elapsed.hpp>
+#include "ordinary_selection.hpp"
 #include "../thumbnail_image.hpp"
 #include "../branding_image.hpp"
 #include <zima/ui/operation_activity.hpp>
@@ -140,7 +142,9 @@ void AssemblyWorkspaceWindow::begin_status_operation(
             ?ui::OperationActivity::Presentation::Immediate:ui::OperationActivity::Presentation::Deferred);
     ++operation_progress_generation_;
     operation_progress_->setRange(0, 0);
-    operation_progress_->setFormat(message);
+    operation_progress_->setProperty("operationMessage",message);
+    operation_progress_->setFormat(ui::operation_elapsed_text(message,ui::operation_elapsed_milliseconds(*operation_activity_)));
+    operation_progress_->findChild<QTimer*>("operationElapsedTimer")->start();
     operation_progress_->show();
     state_->setText(message);
     QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 1);
@@ -163,20 +167,24 @@ void AssemblyWorkspaceWindow::update_status_operation(
                        operation_progress_->maximum()));
     }
     const bool percentage = operation_progress_->maximum() > 0;
+    operation_progress_->setProperty("operationMessage",message);
+    const auto timed_message=ui::operation_elapsed_text(message,ui::operation_elapsed_milliseconds(*operation_activity_));
     operation_progress_->setFormat(
-        percentage ? message + QStringLiteral(" — %p%") : message);
+        percentage ? timed_message + QStringLiteral(" — %p%") : timed_message);
     state_->setText(message);
     QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 1);
 }
 
 void AssemblyWorkspaceWindow::finish_status_operation(
     const QString& message, bool success) {
+    const auto elapsed=ui::operation_elapsed_milliseconds(*operation_activity_);
     operation_activity_->end(status_activity_token_);
     status_activity_token_ = 0;
+    operation_progress_->findChild<QTimer*>("operationElapsedTimer")->stop();
     synchronize_instance_files();
     operation_progress_->setRange(0, 100);
     operation_progress_->setValue(success ? 100 : 0);
-    operation_progress_->setFormat(message);
+    operation_progress_->setFormat(elapsed<0?message:ui::operation_elapsed_text(message,elapsed));
     operation_progress_->show();
     state_->setText(message);
     const int generation = ++operation_progress_generation_;

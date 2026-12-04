@@ -14,6 +14,7 @@
 #include <zima/ui/numeric_value_lock.hpp>
 #include "feature_operation_buttons.hpp"
 #include "primitive_properties_dialog.hpp"
+#include <zima/kernel/sheet_attachment_reference.hpp>
 #include "feature_limit_diagnostic.hpp"
 #include <zima/document/profile_status.hpp>
 #include <zima/document/sketch_placement.hpp>
@@ -51,6 +52,7 @@
 #include <QPalette>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QScopedValueRollback>
 #include <QSizePolicy>
 #include <QShortcut>
 #include <QStringList>
@@ -958,6 +960,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
                initial.feature_kind == zima::document::FeatureKind::Revolution) {
         const bool revolve = initial.feature_kind ==
             zima::document::FeatureKind::Revolution;
+        if(!revolve||!initial.revolution.sheet_metal) {
         origin_centerline_=new QCheckBox(tr("Osa počátku profilu"),this);
         origin_centerline_->setObjectName("profileOriginCenterline");
         origin_centerline_->setChecked(revolve?initial.revolution.origin_centerline:initial.extrusion.origin_centerline);
@@ -978,6 +981,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         connect(origin_centerline_,&QCheckBox::toggled,this,[this]{notify_preview();});
         connect(centroid_centerline_,&QCheckBox::toggled,this,[this]{notify_preview();});
         connect(individual_centroid_centerlines_,&QCheckBox::toggled,this,[this]{notify_preview();});
+        }
         const auto profile_source = revolve ? initial.revolution.profile_source
                                              : initial.extrusion.profile_source;
         const auto& sketch_id = revolve ? initial.revolution.sketch_id
@@ -1348,7 +1352,30 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         const bool initial_thin = result_type_->currentData() == "thin";
         thin_thickness_->setVisible(initial_thin);
         thin_mode_->setVisible(initial_thin);
-        if(revolve&&initial.revolution.sheet_metal)lock_sheet_attachment_fields();
+        if(revolve&&initial.revolution.sheet_metal) {
+            auto* anchor_row=new QWidget(this);auto* anchors=new QHBoxLayout(anchor_row);
+            anchors->setContentsMargins(0,0,0,0);
+            auto* other=new QPushButton(tr("Druhý konec hrany"),anchor_row);
+            other->setObjectName("sheetRevolutionOtherEndpoint");
+            auto* middle=new QPushButton(tr("Střed hrany"),anchor_row);
+            middle->setObjectName("sheetRevolutionMidpoint");middle->setCheckable(true);
+            middle->setToolTip(tr("Umístit počátek do středu vybraného úseku hrany a kótovat od středu."));
+            anchors->addWidget(other);anchors->addWidget(middle);form->addRow(anchor_row);
+            const auto select=[this](bool center) {
+                const auto refs=placement_->combined_references(3);
+                const auto* edge=zima::document::current_sheet_attachment_edge(refs,sheet_reference_geometry());
+                if(!edge||refs.size()<3||edge->edge_treatment_endpoint_references.size()!=2)return;
+                auto point=edge->edge_treatment_endpoint_references.front();
+                if(center)point=zima::kernel::sheet_edge_midpoint_reference(edge->reference);
+                else if(point.owner_id==refs[2].owner_id&&point.semantic_key==refs[2].semantic_key&&point.instance_path==refs[2].instance_path)
+                    point=edge->edge_treatment_endpoint_references.back();
+                set_reference(2,{point.instance_path,point.owner_id,point.semantic_key},center?tr("Střed hrany"):QString::fromStdString(point.semantic_key));
+                lock_sheet_attachment_fields();
+            };
+            connect(other,&QPushButton::clicked,this,[select]{select(false);});
+            connect(middle,&QPushButton::clicked,this,[select](bool checked){select(checked);});
+            lock_sheet_attachment_fields();
+        }
         refresh_extent();
         if(!revolve&&initial.extrusion.sheet_cut) {
             form->setRowVisible(source_row,false);
@@ -1926,9 +1953,11 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
             result.extrusion.sheet_cut_clearance = sheet_cut_method_->currentData()=="clearance";
         }
     } else if (result.feature_kind == zima::document::FeatureKind::Revolution) {
-        result.revolution.origin_centerline=origin_centerline_->isChecked();
-        result.revolution.centroid_centerline=centroid_centerline_->isChecked();
-        result.revolution.individual_centroid_centerlines=individual_centroid_centerlines_->isChecked();
+        if(origin_centerline_) {
+            result.revolution.origin_centerline=origin_centerline_->isChecked();
+            result.revolution.centroid_centerline=centroid_centerline_->isChecked();
+            result.revolution.individual_centroid_centerlines=individual_centroid_centerlines_->isChecked();
+        }
         result.revolution.profile_plane_offset = primitive_value(profile_plane_offset_);
         result.revolution.profile_source =
             zima::document::ProfileSource::Internal;
@@ -2005,17 +2034,17 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
         result.sheet_form.support={};
         if(!result.placement.references.empty()) {
             const auto& reference=result.placement.references.front();
-            const auto face=std::ranges::find_if(sheet_reference_geometry_.triangle_references,[&](const auto& candidate){return
+            const auto face=std::ranges::find_if(sheet_reference_geometry().triangle_references,[&](const auto& candidate){return
                 candidate.owner_id==reference.owner_id&&candidate.semantic_key==reference.semantic_key&&
                 candidate.instance_path==reference.instance_path;});
-            if(face!=sheet_reference_geometry_.triangle_references.end()&&face->sheet_thickness>0&&
+            if(face!=sheet_reference_geometry().triangle_references.end()&&face->sheet_thickness>0&&
                (face->sheet_role==zima::kernel::SheetFaceRole::SideA||face->sheet_role==zima::kernel::SheetFaceRole::SideB)) {
                 result.sheet_form.support=*face;result.sheet_form.thickness=face->sheet_thickness;
             }
         }
         // Loading precedes publication of the native reference universe.
         // Keep the exact persisted value until that universe is installed.
-        if(sheet_reference_geometry_.triangle_references.empty()&&!result.placement.references.empty())
+        if(sheet_reference_geometry().triangle_references.empty()&&!result.placement.references.empty())
             result.sheet_form.support=initial_.sheet_form.support;
     }
     if(result.feature_kind==zima::document::FeatureKind::Revolution&&result.revolution.sheet_metal) {
@@ -2247,6 +2276,19 @@ void PrimitivePropertiesDialog::set_edge_route_start_vertices(
     initial_.edge_treatment.route_start_vertices = std::move(vertices);
 }
 
+bool PrimitivePropertiesDialog::retains_unbound_treatment_ends(std::size_t route) const {
+    if(!edit_mode_||!accepted_baseline_||route>=initial_.edge_treatment.routes.size())return false;
+    const auto& authored=accepted_baseline_->edge_treatment;
+    const auto found=std::ranges::find(authored.routes,initial_.edge_treatment.routes[route]);
+    if(found==authored.routes.end())return false;
+    const auto index=static_cast<std::size_t>(found-authored.routes.begin());
+    if(index>=authored.route_end_faces.size())return true;
+    const auto& ends=authored.route_end_faces[index];
+    using Mode=zima::document::EdgeTreatmentParameters::RouteEndMode;
+    return (!ends.first_vertex.valid()&&ends.first_mode==Mode::NoCut&&!ends.first.valid())||
+        (!ends.last_vertex.valid()&&ends.last_mode==Mode::NoCut&&!ends.last.valid());
+}
+
 void PrimitivePropertiesDialog::set_edge_route_end_vertices(
         std::size_t route,zima::kernel::VertexReference first,
         zima::kernel::VertexReference last) {
@@ -2266,7 +2308,11 @@ void PrimitivePropertiesDialog::set_edge_route_end_vertices(
         } else {
             // A changed physical endpoint resumes the established automatic
             // local-boundary trim. NoCut is only an explicit user decision.
-            mode=zima::document::EdgeTreatmentParameters::RouteEndMode::Cut;
+            // CLI-authored NoCut without endpoint bindings is a valid native
+            // choice. Learning its display endpoints is not a request for Cut.
+            mode=retains_unbound_treatment_ends(route)
+                ?zima::document::EdgeTreatmentParameters::RouteEndMode::NoCut
+                :zima::document::EdgeTreatmentParameters::RouteEndMode::Cut;
             face={};
         }
     };
@@ -2285,7 +2331,11 @@ void PrimitivePropertiesDialog::set_edge_route_end_mode(std::size_t route,
 
 void PrimitivePropertiesDialog::set_edge_route_end_modes(
         const std::vector<std::pair<std::size_t,bool>>& route_ends,
-        zima::document::EdgeTreatmentParameters::RouteEndMode mode) {
+        zima::document::EdgeTreatmentParameters::RouteEndMode mode,
+        bool initialize_only) {
+    if(initialize_only&&std::ranges::any_of(route_ends,[&](const auto& end) {
+        return retains_unbound_treatment_ends(end.first);
+    }))return;
     set_edge_route_end_choice(route_ends,mode,
         std::vector<zima::kernel::FaceReference>(route_ends.size()));
 }
@@ -2359,6 +2409,9 @@ void PrimitivePropertiesDialog::store_extrusion_target(
             ? profile_end_targets(true)
             : profile_end_targets(false);
     const auto side=active_end_target_side_=="reverse"?1:0;
+    if(initial_.feature_kind==zima::document::FeatureKind::Extrusion&&!targets.empty()&&
+            ((targets.front().kind==zima::document::EndTargetKind::Point)!=(target.kind==zima::document::EndTargetKind::Point)))
+        throw std::invalid_argument("Clear the Up To targets before switching between a point and faces.");
     if(feature_panel_&&feature_panel_->modeling_limits())
         feature_panel_->limit_table(side)->assign(std::move(target),false);
     else if(feature_panel_)feature_panel_->set_single_target(side,std::move(target));
@@ -2532,12 +2585,30 @@ void PrimitivePropertiesDialog::set_extrusion_target_request(
 
 bool PrimitivePropertiesDialog::allows_point_end_target() const {
     const auto pending=values();
-    if(pending.feature_kind==zima::document::FeatureKind::Extrusion)return true;
+    if(pending.feature_kind==zima::document::FeatureKind::Extrusion) {
+        const auto& targets=active_end_target_side_=="reverse"?pending.extrusion.end_targets_reverse:pending.extrusion.end_targets_forward;
+        return targets.empty()||(targets.size()==1&&targets.front().kind==zima::document::EndTargetKind::Point);
+    }
     if(!feature_panel_||pending.feature.type!=zima::document::FeatureType::Modeling)return false;
     const auto side=active_end_target_side_=="reverse"?1:0;
     const auto& ending=pending.feature.sides[side];
-    return ending.operation==zima::document::FeatureSideOperation::Extrusion&&ending.targets.size()<=1&&
+    return ending.operation==zima::document::FeatureSideOperation::Extrusion&&
+        (ending.targets.empty()||(ending.targets.size()==1&&ending.targets.front().kind==zima::document::EndTargetKind::Point))&&
         feature_panel_->limit_table(side)->active_row().value_or(0)==0;
+}
+
+bool PrimitivePropertiesDialog::allows_face_end_target() const {
+    const auto pending=values();
+    const auto side=active_end_target_side_=="reverse"?1:0;
+    if(feature_panel_&&pending.feature.type==zima::document::FeatureType::Modeling) {
+        const auto& targets=pending.feature.sides[side].targets;
+        return std::ranges::none_of(targets,[](const auto& target){return target.kind==zima::document::EndTargetKind::Point;});
+    }
+    if(pending.feature_kind==zima::document::FeatureKind::Extrusion) {
+        const auto& targets=side?pending.extrusion.end_targets_reverse:pending.extrusion.end_targets_forward;
+        return std::ranges::none_of(targets,[](const auto& target){return target.kind==zima::document::EndTargetKind::Point;});
+    }
+    return true;
 }
 
 void PrimitivePropertiesDialog::set_profile_pick_request(
@@ -2754,8 +2825,8 @@ void PrimitivePropertiesDialog::notify_preview() {
                         entity.reference.instance_path == direction->instance_path;
                 };
                 direct_axis = direction->use_axis ||
-                    (!direction->supports_offset && (std::ranges::any_of(sheet_reference_geometry_.axes, matches) ||
-                    std::ranges::any_of(sheet_reference_geometry_.edges, [&](const auto& edge) {
+                    (!direction->supports_offset && (std::ranges::any_of(sheet_reference_geometry().axes, matches) ||
+                    std::ranges::any_of(sheet_reference_geometry().edges, [&](const auto& edge) {
                         return matches(edge) && (edge.exact_spline
                             ? edge.exact_spline->degree == 1 && edge.exact_spline->poles.size() == 2
                             : edge.points.size() == 2);
@@ -2937,6 +3008,31 @@ bool PrimitivePropertiesDialog::submit() {
     try {if(feature_panel_)feature_panel_->finish_side_expressions();}
     catch(const std::exception&) {error_->setText(tr("Invalid numeric expression."));return false;}
     auto result = values();
+    // Endpoint identities learned solely for node labels/menus remain display
+    // data until the user actually chooses an endpoint mode. Preserve authored
+    // NoCut slots and terminal ordering when the physical choices are unchanged.
+    using Treatment=zima::document::EdgeTreatmentParameters;
+    if(edit_mode_&&accepted_baseline_)for(std::size_t route=0;
+            route<result.edge_treatment.route_end_faces.size();++route) {
+        const auto& authored=accepted_baseline_->edge_treatment;
+        if(route>=result.edge_treatment.routes.size())continue;
+        const auto found=std::ranges::find(authored.routes,result.edge_treatment.routes[route]);
+        if(found==authored.routes.end())continue;
+        const auto index=static_cast<std::size_t>(found-authored.routes.begin());
+        const auto original=index<authored.route_end_faces.size()
+            ?authored.route_end_faces[index]:Treatment::RouteEndFaces{};
+        auto& ends=result.edge_treatment.route_end_faces[route];
+        const auto same=[](const auto& saved_vertex,auto saved_mode,const auto& saved_face,
+                const auto& shown_vertex,auto shown_mode,const auto& shown_face) {
+            return saved_mode==shown_mode&&saved_face==shown_face&&
+                (saved_vertex.valid()?saved_vertex==shown_vertex:
+                    saved_mode==Treatment::RouteEndMode::NoCut&&!saved_face.valid());
+        };
+        if((same(original.first_vertex,original.first_mode,original.first,ends.first_vertex,ends.first_mode,ends.first)&&
+            same(original.last_vertex,original.last_mode,original.last,ends.last_vertex,ends.last_mode,ends.last))||
+           (same(original.first_vertex,original.first_mode,original.first,ends.last_vertex,ends.last_mode,ends.last)&&
+            same(original.last_vertex,original.last_mode,original.last,ends.first_vertex,ends.first_mode,ends.first)))ends=original;
+    }
     if (result.feature_kind == zima::document::FeatureKind::Hole) {
         result.combine_mode = zima::document::CombineMode::Subtract;
         if (result.hole.bore_end_condition ==
@@ -3129,6 +3225,13 @@ void PrimitivePropertiesDialog::lock_sheet_attachment_fields() {
     }
     if(!sheet_thickness_override_)return;
     const bool attached=initial_.revolution.sheet_attachment;
+    if(auto* other=findChild<QPushButton*>("sheetRevolutionOtherEndpoint"))other->setEnabled(attached);
+    if(auto* center=findChild<QPushButton*>("sheetRevolutionMidpoint")) {
+        const QSignalBlocker blocker(center);center->setEnabled(attached);
+        center->setChecked(attached&&zima::document::sheet_attachment_at_midpoint(placement_->combined_references(3)));
+    }
+    if(extent_mode_)extent_mode_->setEnabled(!attached);
+    if(extent_switch_button_)extent_switch_button_->setEnabled(!attached);
     sheet_thickness_override_->setEnabled(!attached);
     thin_thickness_->setEnabled(!attached&&sheet_thickness_override_->isChecked());
     if(thin_mode_)thin_mode_->setEnabled(!attached);
@@ -3149,7 +3252,7 @@ void PrimitivePropertiesDialog::lock_sheet_attachment_fields() {
 }
 bool PrimitivePropertiesDialog::sheet_reference_allowed(std::size_t index,const zima::document::ConstructionReference& reference) const {
     if(is_sheet_form()&&index==0) {
-        return std::ranges::any_of(sheet_reference_geometry_.triangle_references,[&](const auto& face){return
+        return std::ranges::any_of(sheet_reference_geometry().triangle_references,[&](const auto& face){return
             face.owner_id==reference.owner_id&&face.semantic_key==reference.semantic_key&&
             face.instance_path==reference.instance_path&&reference.instance_path.empty()&&face.surface&&
             face.surface->kind==zima::kernel::SurfaceGeometry::Kind::Plane&&face.sheet_thickness>0&&
@@ -3164,26 +3267,26 @@ bool PrimitivePropertiesDialog::sheet_reference_allowed(std::size_t index,const 
         const auto normal=zima::kernel::sheet_material::mul(support.surface->axis,support.surface->reversed?-1.:1.);
         if(index==1&&zima::document::stored_sheet_form_definition(initial_.sheet_form).corner()) {
             const auto source=zima::document::stored_sheet_form_definition(initial_.sheet_form);
-            return std::ranges::any_of(sheet_reference_geometry_.triangle_references,[&](const auto& face){return
+            return std::ranges::any_of(sheet_reference_geometry().triangle_references,[&](const auto& face){return
                 face.owner_id==reference.owner_id&&face.semantic_key==reference.semantic_key&&face.instance_path==reference.instance_path&&
                 face.surface&&face.surface->kind==zima::kernel::SurfaceGeometry::Kind::Plane&&
                 std::abs(face.sheet_thickness-support.sheet_thickness)<1e-10&&
                 (face.sheet_role==zima::kernel::SheetFaceRole::SideA||face.sheet_role==zima::kernel::SheetFaceRole::SideB)&&
                 std::abs(zima::kernel::sheet_material::dot(normal,face.surface->axis))<1e-10&&
-                ((!source.part.form_outward&&source.solid_opening_faces.empty())||zima::document::sheet_form_corner_faces_available(support,face,sheet_reference_geometry_));});
+                ((!source.part.form_outward&&source.solid_opening_faces.empty())||zima::document::sheet_form_corner_faces_available(support,face,sheet_reference_geometry()));});
         }
-        if(!zima::document::sheet_form_position_reference_available(reference,sheet_reference_geometry_,normal))return false;
+        if(!zima::document::sheet_form_position_reference_available(reference,sheet_reference_geometry(),normal))return false;
         const auto other=index==1?2:1;
-        if(!zima::document::sheet_form_position_reference_available(value.references[other],sheet_reference_geometry_,normal))return true;
+        if(!zima::document::sheet_form_position_reference_available(value.references[other],sheet_reference_geometry(),normal))return true;
         auto proposed=reference;proposed.orientation_only=false;proposed.orientation_drives_rotation=false;
         proposed.orientation_role="none";proposed.supports_offset=true;
         proposed.offset=value.references[index].offset;value.references[index]=std::move(proposed);
-        return zima::document::resolve_sheet_form_feature_placement(initial_.sheet_form,value,sheet_reference_geometry_);
+        return zima::document::resolve_sheet_form_feature_placement(initial_.sheet_form,value,sheet_reference_geometry());
     }
     const bool sheet_feature=initial_.revolution.sheet_metal||
         initial_.feature_kind==zima::document::FeatureKind::TwistedSheet;
     if(!sheet_feature)return true;
-    const auto& geometry=sheet_reference_geometry_;
+    const auto& geometry=sheet_reference_geometry();
     const auto edge=std::ranges::find_if(geometry.edges,[&](const auto& e) {
         return e.reference.owner_id==reference.owner_id&&e.reference.semantic_key==reference.semantic_key&&e.reference.instance_path==reference.instance_path;
     });
@@ -3199,14 +3302,17 @@ bool PrimitivePropertiesDialog::sheet_reference_allowed(std::size_t index,const 
     if(!attached)return true;
     if(index!=2)return false;
     const auto refs=placement_->combined_references(3);if(refs.empty())return false;
-    for(const auto& e:geometry.edges)if(e.reference.owner_id==refs[0].owner_id&&e.reference.semantic_key==refs[0].semantic_key&&e.reference.instance_path==refs[0].instance_path)
+    for(const auto& e:geometry.edges)if(e.reference.owner_id==refs[0].owner_id&&e.reference.semantic_key==refs[0].semantic_key&&e.reference.instance_path==refs[0].instance_path) {
+        const auto midpoint=zima::kernel::sheet_edge_midpoint_reference(e.reference);
+        if(initial_.revolution.sheet_metal&&midpoint.owner_id==reference.owner_id&&midpoint.semantic_key==reference.semantic_key&&midpoint.instance_path==reference.instance_path)return true;
         return std::ranges::any_of(e.edge_treatment_endpoint_references,[&](const auto& p){return p.owner_id==reference.owner_id&&p.semantic_key==reference.semantic_key&&p.instance_path==reference.instance_path;});
+    }
     return false;
 }
 zima::document::ConstructionReference PrimitivePropertiesDialog::prepare_reference_candidate(
         std::size_t index,zima::document::ConstructionReference reference) const {
     if(mech_spline_panel_&&index<3&&!entering_whole_origin()) {
-        const auto& geometry=sheet_reference_geometry_;
+        const auto& geometry=sheet_reference_geometry();
         if(index==0) {
             const auto face=std::ranges::find_if(geometry.triangle_references,[&](const auto& f){return
                 f.owner_id==reference.owner_id&&f.semantic_key==reference.semantic_key&&f.instance_path==reference.instance_path;});
@@ -3232,7 +3338,7 @@ zima::document::ConstructionReference PrimitivePropertiesDialog::prepare_referen
         return reference;
     }
     if(mech_groove_panel_&&!entering_whole_origin()) {
-        const auto& faces=sheet_reference_geometry_.triangle_references;
+        const auto& faces=sheet_reference_geometry().triangle_references;
         const auto face=std::ranges::find_if(faces,[&](const auto& f){return f.owner_id==reference.owner_id&&
             f.semantic_key==reference.semantic_key&&f.instance_path==reference.instance_path;});
         reference.use_axis=face!=faces.end()&&face->surface&&
@@ -3243,7 +3349,7 @@ zima::document::ConstructionReference PrimitivePropertiesDialog::prepare_referen
         return reference;
     }
     if(mech_keyway_panel_&&index>0&&index<3&&!entering_whole_origin()) {
-        const auto& geometry=sheet_reference_geometry_;
+        const auto& geometry=sheet_reference_geometry();
         const auto& support=mech_keyway_panel_->parameters().support;
         const auto face=std::ranges::find(geometry.triangle_references,support);
         const auto references=placement_->combined_references(3);
@@ -3279,15 +3385,15 @@ bool PrimitivePropertiesDialog::set_reference(std::size_t index,
     if (!placement_) return false;
     if(!sheet_reference_allowed(index,reference))return false;
     if(is_sheet_form()&&index==0) {
-        const auto face=std::ranges::find_if(sheet_reference_geometry_.triangle_references,[&](const auto& candidate){return
+        const auto face=std::ranges::find_if(sheet_reference_geometry().triangle_references,[&](const auto& candidate){return
             candidate.owner_id==reference.owner_id&&candidate.semantic_key==reference.semantic_key&&
             candidate.instance_path==reference.instance_path;});
-        if(face==sheet_reference_geometry_.triangle_references.end())return false;
+        if(face==sheet_reference_geometry().triangle_references.end())return false;
         auto seed=placement_->numeric_placement();
         auto point=zima::kernel::Vec3{seed.x,seed.y,seed.z};
         if(reference.picked_position)point={(*reference.picked_position)[0],(*reference.picked_position)[1],(*reference.picked_position)[2]};
         try {
-            auto attached=zima::document::sheet_form_attachment(*face,sheet_form_body_origin_,sheet_reference_geometry_,seed,point);
+            auto attached=zima::document::sheet_form_attachment(*face,sheet_form_body_origin_,sheet_reference_geometry(),seed,point);
             // Face selection sets only the support and its normal. Coordinate
             // references belong to the user; retain entered rows on replacement.
             attached.references[1]=sheet_form_placement_->position_reference(1);
@@ -3310,7 +3416,7 @@ bool PrimitivePropertiesDialog::set_reference(std::size_t index,
             // Measure in the same native Body frame used by preview and OK.
             // Viewer face packets can choose a different in-plane Euler branch.
             auto probe=values();probe.placement=zima::document::sheet_form_attachment(
-                probe.sheet_form.support,sheet_form_body_origin_,sheet_reference_geometry_,current,position);
+                probe.sheet_form.support,sheet_form_body_origin_,sheet_reference_geometry(),current,position);
             probe.placement.references.front()=current.references.front();
             probe.placement.references.back()=current.references.back();
             probe.placement.absolute_rotation_y=0.;
@@ -3320,22 +3426,22 @@ bool PrimitivePropertiesDialog::set_reference(std::size_t index,
             const auto normal=zima::document::construction_direction_from_local_axis("y",angles);
             const auto same=[&](const auto& r){return r.owner_id==reference.owner_id&&r.semantic_key==reference.semantic_key&&r.instance_path==reference.instance_path;};
             reference.supports_offset=true;
-            const auto point=std::ranges::find_if(sheet_reference_geometry_.points,[&](const auto& p){return same(p.reference);});
+            const auto point=std::ranges::find_if(sheet_reference_geometry().points,[&](const auto& p){return same(p.reference);});
             const bool plane=reference.semantic_key=="plane"||reference.semantic_key.starts_with("plane:")||reference.semantic_key.starts_with("origin:plane:")||
-                std::ranges::any_of(sheet_reference_geometry_.triangle_references,same);
+                std::ranges::any_of(sheet_reference_geometry().triangle_references,same);
             if(plane) {
-                const auto distance=zima::document::measure_placement_reference_offset(reference,sheet_reference_geometry_,position);
+                const auto distance=zima::document::measure_placement_reference_offset(reference,sheet_reference_geometry(),position);
                 if(!distance)return false;reference.offset=*distance;
-            }else if(point!=sheet_reference_geometry_.points.end()) {
+            }else if(point!=sheet_reference_geometry().points.end()) {
                 const auto axis=zima::document::construction_direction_from_local_axis(index==1?"x":"z",angles);
                 reference.offset=dot(sub(position,point->position),axis);
             }else {
                 zima::kernel::Vec3 anchor,direction;
-                const auto axis=std::ranges::find_if(sheet_reference_geometry_.axes,[&](const auto& a){return same(a.reference);});
-                if(axis!=sheet_reference_geometry_.axes.end()){anchor=axis->point;direction=axis->direction;}
+                const auto axis=std::ranges::find_if(sheet_reference_geometry().axes,[&](const auto& a){return same(a.reference);});
+                if(axis!=sheet_reference_geometry().axes.end()){anchor=axis->point;direction=axis->direction;}
                 else {
-                    const auto edge=std::ranges::find_if(sheet_reference_geometry_.edges,[&](const auto& e){return same(e.reference);});
-                    if(edge==sheet_reference_geometry_.edges.end()||edge->points.size()<2)return false;
+                    const auto edge=std::ranges::find_if(sheet_reference_geometry().edges,[&](const auto& e){return same(e.reference);});
+                    if(edge==sheet_reference_geometry().edges.end()||edge->points.size()<2)return false;
                     anchor=edge->points.front();direction=sub(edge->points.back(),anchor);
                 }
                 reference.offset=dot(sub(position,anchor),unit(cross(normal,direction)));
@@ -3350,21 +3456,21 @@ bool PrimitivePropertiesDialog::set_reference(std::size_t index,
             top.orientation_role="top";top.flip=!top.flip;
             frame.references={rows[0],rows[1],rows.back(),top};
             frame.absolute_rotation_y=0.;frame.rotation_offset_x=frame.rotation_offset_y=frame.rotation_offset_z=0.;
-            if(zima::document::resolve_placement(frame,sheet_reference_geometry_))placement_->initialize_numeric_values(frame);
+            if(zima::document::resolve_placement(frame,sheet_reference_geometry()))placement_->initialize_numeric_values(frame);
         }
         error_->clear();notify_preview();return true;
     }
     if((initial_.revolution.sheet_metal||
         initial_.feature_kind==zima::document::FeatureKind::TwistedSheet)&&index==0) {
-        const auto edge=std::ranges::find_if(sheet_reference_geometry_.edges,[&](const auto& e) {
+        const auto edge=std::ranges::find_if(sheet_reference_geometry().edges,[&](const auto& e) {
             return e.reference.owner_id==reference.owner_id&&e.reference.semantic_key==reference.semantic_key&&e.reference.instance_path==reference.instance_path;
         });
-        if(edge!=sheet_reference_geometry_.edges.end()&&zima::kernel::sheet_edge_role(*edge)==zima::kernel::SheetEdgeRole::Boundary) {
+        if(edge!=sheet_reference_geometry().edges.end()&&zima::kernel::sheet_edge_role(*edge)==zima::kernel::SheetEdgeRole::Boundary) {
             auto refs=zima::document::bend_sheet_references(*edge);
             if(initial_.feature_kind==zima::document::FeatureKind::TwistedSheet) {
                 initial_.twisted_sheet.sheet_attachment=true;
                 initial_.twisted_sheet.attachment_material_side=static_cast<int>(
-                    *zima::document::bend_attachment_profile_direction(refs,sheet_reference_geometry_));
+                    *zima::document::bend_attachment_profile_direction(refs,sheet_reference_geometry()));
                 initial_.twisted_sheet.thickness_override=false;
                 initial_.twisted_sheet.thickness=edge->edge_treatment_side_references.front().sheet_thickness;
                 initial_.twisted_sheet.width=edge->measured_length.value_or(
@@ -3377,6 +3483,8 @@ bool PrimitivePropertiesDialog::set_reference(std::size_t index,
                     height_->setValue(initial_.twisted_sheet.thickness);}
             } else {
                 initial_.revolution.sheet_attachment=true;initial_.revolution.thickness_override=false;
+                {const QSignalBlocker extent_blocker(extent_mode_);
+                    extent_mode_->setCurrentIndex(extent_mode_->findData("one_side"));}
                 initial_.revolution.thin_thickness=edge->edge_treatment_side_references.front().sheet_thickness;
                 {const QSignalBlocker a(sheet_thickness_override_),b(thin_thickness_),c(thin_mode_);
                     sheet_thickness_override_->setChecked(false);thin_thickness_->setValue(initial_.revolution.thin_thickness);
@@ -3389,11 +3497,11 @@ bool PrimitivePropertiesDialog::set_reference(std::size_t index,
     if(initial_.feature_kind==zima::document::FeatureKind::TwistedSheet&&index==2) {
         const auto refs=placement_->combined_references(3);
         if(!refs.empty()) {
-            const auto edge=std::ranges::find_if(sheet_reference_geometry_.edges,[&](const auto& e) {
+            const auto edge=std::ranges::find_if(sheet_reference_geometry().edges,[&](const auto& e) {
                 return e.reference.owner_id==refs[0].owner_id&&e.reference.semantic_key==refs[0].semantic_key&&
                     e.reference.instance_path==refs[0].instance_path;
             });
-            if(edge!=sheet_reference_geometry_.edges.end()&&edge->edge_treatment_endpoint_references.size()==2) {
+            if(edge!=sheet_reference_geometry().edges.end()&&edge->edge_treatment_endpoint_references.size()==2) {
                 const auto& last=edge->edge_treatment_endpoint_references.back();
                 reference.flip=reference.owner_id==last.owner_id&&reference.semantic_key==last.semantic_key&&
                     reference.instance_path==last.instance_path;
@@ -3401,7 +3509,7 @@ bool PrimitivePropertiesDialog::set_reference(std::size_t index,
         }
     }
     reference=prepare_reference_candidate(index,std::move(reference));
-    const bool first_plane = index == 0 && reference.supports_offset;
+    const bool first_plane = index == 0 && reference.supports_offset && !reference.perpendicular_distance;
     const bool point_position_reference = index < 3 &&
         initial_.feature_kind == zima::document::FeatureKind::Feature &&
         feature_panel_ != nullptr &&
@@ -3409,13 +3517,23 @@ bool PrimitivePropertiesDialog::set_reference(std::size_t index,
     QString error;
     // The position row carries the selected orientation role directly.
     // Point does not need a mirrored FRONT/TOP row for that same source.
+    // Datum entry updates the placement and then its automatic work plane
+    // synchronously. Publish only that completed draft. Keep the shared
+    // placement notifications and all work-plane state updates in order.
+    std::optional<QScopedValueRollback<decltype(preview_)>> datum_preview;
+    if(profile_plane_ && initial_.feature_kind==zima::document::FeatureKind::Feature &&
+            feature_panel_ &&
+            (feature_panel_->parameters().type==zima::document::FeatureType::Point ||
+             feature_panel_->parameters().type==zima::document::FeatureType::Axis ||
+             feature_panel_->parameters().type==zima::document::FeatureType::Plane))
+        datum_preview.emplace(preview_,decltype(preview_){});
     if (!placement_->set_reference(index, std::move(reference), label, &error,
             !point_position_reference)) {
         if (!error.isEmpty()) error_->setText(error);
         return false;
     }
     if(!edit_mode_&&!entering_whole_origin()&&!opening_direction_initialized_&&thread_direction_) {
-        if(const auto direction=zima::workspace::opening_entry_direction(values(),sheet_reference_geometry_)) {
+        if(const auto direction=zima::workspace::opening_entry_direction(values(),sheet_reference_geometry())) {
             opening_direction_initialized_=true;
             thread_direction_->setCurrentIndex(*direction==zima::document::ExtrusionDirection::Reverse?1:0);
         }
@@ -3423,14 +3541,16 @@ bool PrimitivePropertiesDialog::set_reference(std::size_t index,
     if (profile_plane_ && zima::document::placement_references_use_whole_origin(placement_->combined_references(3))) {
         for(auto* control:{profile_plane_,feature_axis_direction_})if(control)
             update_automatic_work_plane(control,static_cast<int>(zima::sketcher::SketchPlane::XY));
+        datum_preview.reset();
         notify_preview();
     } else if (profile_plane_) {
         const auto automatic=static_cast<int>(zima::document::automatic_sketch_work_plane(
-            placement_->combined_references(3), sheet_reference_geometry_).value_or(
+            placement_->combined_references(3), sheet_reference_geometry()).value_or(
                 zima::sketcher::SketchPlane::XY));
         for(auto* control:{profile_plane_,feature_axis_direction_})if(control)
             update_automatic_work_plane(control,automatic,
                 first_plane ? label : QString{});
+        datum_preview.reset();
         notify_preview();
     }
     error_->clear();

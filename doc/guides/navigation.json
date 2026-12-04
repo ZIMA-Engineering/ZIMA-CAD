@@ -1,0 +1,286 @@
+{
+  "sections": [
+    {
+      "id": "program",
+      "directory": "0100-program",
+      "locales": {
+        "cs": {
+          "title": "Program",
+          "intro": "První kroky, ovládání programu, nastavení a společné příkazy. Postupně zde najdete také vysvětlení lišt, záložek, stromu modelu, pohledu a stavových informací."
+        },
+        "en": {
+          "title": "Program",
+          "intro": "Getting started, program controls, settings and shared commands. This section will also introduce toolbars, tabs, the model Tree, View and status information."
+        },
+        "de": {
+          "title": "Programm",
+          "intro": "Erste Schritte, Bedienung, Einstellungen und gemeinsame Befehle. Dieser Bereich wird um Erklärungen zu Symbolleisten, Registerkarten, Modellbaum, Ansicht und Statusinformationen ergänzt."
+        },
+        "fr": {
+          "title": "Programme",
+          "intro": "Premiers pas, commandes du programme, réglages et fonctions communes. Cette section présentera aussi les barres d’outils, les onglets, l’arbre du modèle, la vue et les informations d’état."
+        },
+        "ru": {
+          "title": "Программа",
+          "intro": "Начало работы, управление программой, настройки и общие команды. Этот раздел будет дополнен описанием панелей, вкладок, дерева модели, вида и информации о состоянии."
+        }
+      },
+      "guides": [
+        "getting-started"
+      ],
+      "groups": [
+        "shared"
+      ],
+      "children": []
+    },
+    {
+      "id": "file-manager",
+      "directory": "0200-file-manager",
+      "locales": {
+        "cs": {
+          "title": "FileManager",
+          "intro": "Práce se soubory a adresáři, náhledy modelů a metadata. Sem patří také vytváření adresářů podle prototypů, načítání vzorových metadat a přístup ke knihovnám, návodům a příkladům. Cesty k prototypům adresářů a metadat se nastavují samostatně v konfiguraci FileManageru."
+        },
+        "en": {
+          "title": "File Manager",
+          "intro": "Files and folders, model previews and metadata. This section covers folder prototypes, metadata templates and access to libraries, guides and examples. Folder and metadata prototype paths are configured separately in File Manager settings."
+        },
+        "de": {
+          "title": "Dateimanager",
+          "intro": "Dateien und Ordner, Modellvorschauen und Metadaten. Hierzu gehören Ordnervorlagen, Metadatenvorlagen sowie der Zugriff auf Bibliotheken, Anleitungen und Beispiele. Die Pfade für Ordner- und Metadatenvorlagen werden getrennt in den Dateimanager-Einstellungen festgelegt."
+        },
+        "fr": {
+          "title": "Gestionnaire de fichiers",
+          "intro": "Fichiers et dossiers, aperçus des modèles et métadonnées. Cette section regroupe les prototypes de dossiers, les modèles de métadonnées et l’accès aux bibliothèques, guides et exemples. Les chemins des prototypes de dossiers et de métadonnées se règlent séparément dans le gestionnaire de fichiers."
+        },
+        "ru": {
+          "title": "Файловый менеджер",
+          "intro": "Файлы и папки, эскизы моделей и метаданные. Сюда относятся прототипы папок, шаблоны метаданных и доступ к библиотекам, руководствам и примерам. Пути к прототипам папок и метаданных задаются отдельно в настройках файлового менеджера."
+        }
+      },
+      "guides": [],
+      "groups": [],
+      "children": []
+    },
+    {
+      "id": "part",
+      "directory": "0300-part",
+      "locales": {
+        "cs": {
+          "title": "Díl",
+          "intro": "Skicář, objemové modelování, plochy, plechy a ozubení. Příkazy jsou rozdělené podle oblasti práce; najdete zde také analýzu, rendering a CAM."
+        },
+        "en": {
+          "title": "Part",
+          "intro": "Sketcher, solid modeling, surfaces, sheet metal and gearing. Commands are organized by task area, with analysis, rendering and CAM alongside them."
+        },
+        "de": {
+          "title": "Teil",
+          "intro": "Skizzierer, Volumenmodellierung, Flächen, Blech und Verzahnungen. Die Befehle sind nach Arbeitsbereich gegliedert, einschließlich Analyse, Rendering und CAM."
+        },
+        "fr": {
+          "title": "Pièce",
+          "intro": "Esquisse, modélisation volumique, surfaces, tôlerie et engrenages. Les commandes sont classées par domaine, avec l’analyse, le rendu et la FAO."
+        },
+        "ru": {
+          "title": "Деталь",
+          "intro": "Эскизы, твердотельное моделирование, поверхности, листовой металл и зубчатые передачи. Команды распределены по областям работы, включая анализ, рендеринг и CAM."
+        }
+      },
+      "guides": [],
+      "groups": [],
+      "children": [
+        {
+          "id": "sketch",
+          "directory": "01-sketch",
+          "groups": [
+            "sketch"
+          ],
+          "guides": [
+            "sketch"
+          ],
+          "children": []
+        },
+        {
+          "id": "modeling",
+          "directory": "02-modeling",
+          "groups": [
+            "modeling"
+          ],
+          "guides": [
+            "feature",
+            "fillet-chamfer",
+            "sweep"
+          ],
+          "children": []
+        },
+        {
+          "id": "surface",
+          "directory": "03-surfaces",
+          "groups": [
+            "surface"
+          ],
+          "guides": [],
+          "children": []
+        },
+        {
+          "id": "sheet-metal",
+          "directory": "04-sheet-metal",
+          "groups": [
+            "sheet-metal"
+          ],
+          "guides": [
+            "sheet-metal"
+          ],
+          "children": []
+        },
+        {
+          "id": "mech",
+          "directory": "05-gearing",
+          "groups": [
+            "mech"
+          ],
+          "guides": [],
+          "children": []
+        },
+        {
+          "id": "part-root",
+          "directory": "06-bodies",
+          "groups": [
+            "part-root"
+          ],
+          "guides": [],
+          "children": []
+        },
+        {
+          "id": "fem",
+          "directory": "07-fem",
+          "groups": [
+            "fem"
+          ],
+          "guides": [
+            "fem"
+          ],
+          "children": []
+        },
+        {
+          "id": "render",
+          "directory": "08-render",
+          "groups": [
+            "render"
+          ],
+          "guides": [
+            "render"
+          ],
+          "children": []
+        },
+        {
+          "id": "cam",
+          "directory": "09-cam",
+          "groups": [
+            "cam"
+          ],
+          "guides": [
+            "cam"
+          ],
+          "children": []
+        }
+      ]
+    },
+    {
+      "id": "assembly",
+      "directory": "0400-assembly",
+      "locales": {
+        "cs": {
+          "title": "Sestava",
+          "intro": "Komponenty, jejich vložení a umístění, vazby a aktivace dílu nebo podsestavy. Společné příkazy jako Zrcadlo a Pole najdete také v části Program."
+        },
+        "en": {
+          "title": "Assembly",
+          "intro": "Components, insertion, placement, mates and activation of Parts or subassemblies. Shared commands such as Mirror and Pattern are also listed under Program."
+        },
+        "de": {
+          "title": "Baugruppe",
+          "intro": "Komponenten, Einfügen, Platzierung, Verknüpfungen und Aktivierung von Teilen oder Unterbaugruppen. Gemeinsame Befehle wie Spiegeln und Muster finden Sie auch unter Programm."
+        },
+        "fr": {
+          "title": "Assemblage",
+          "intro": "Composants, insertion, placement, contraintes et activation de pièces ou de sous-assemblages. Les commandes communes comme Symétrie et Répétition figurent aussi dans Programme."
+        },
+        "ru": {
+          "title": "Сборка",
+          "intro": "Компоненты, вставка, размещение, сопряжения и активация деталей или подсборок. Общие команды, например Зеркало и Массив, также находятся в разделе «Программа»."
+        }
+      },
+      "guides": [
+        "assembly"
+      ],
+      "groups": [
+        "assembly"
+      ],
+      "children": []
+    },
+    {
+      "id": "drawings",
+      "directory": "0500-drawings",
+      "locales": {
+        "cs": {
+          "title": "Výkresy",
+          "intro": "Listy, pohledy, řezy, kóty, kusovníky a výstup výkresů. Začněte přehledem výkresů nebo přejděte na konkrétní příkaz."
+        },
+        "en": {
+          "title": "Drawings",
+          "intro": "Sheets, views, sections, dimensions, bills of materials and drawing output. Start with the drawing overview or choose an individual command."
+        },
+        "de": {
+          "title": "Zeichnungen",
+          "intro": "Blätter, Ansichten, Schnitte, Bemaßungen, Stücklisten und Zeichnungsausgabe. Beginnen Sie mit dem Überblick oder wählen Sie einen einzelnen Befehl."
+        },
+        "fr": {
+          "title": "Mises en plan",
+          "intro": "Feuilles, vues, coupes, cotes, nomenclatures et sortie des dessins. Commencez par la vue d’ensemble ou choisissez une commande."
+        },
+        "ru": {
+          "title": "Чертежи",
+          "intro": "Листы, виды, разрезы, размеры, спецификации и вывод чертежей. Начните с обзора или выберите отдельную команду."
+        }
+      },
+      "guides": [
+        "drawings"
+      ],
+      "groups": [
+        "drawing"
+      ],
+      "children": []
+    },
+    {
+      "id": "work-examples",
+      "directory": "work-examples",
+      "locales": {
+        "cs": {
+          "title": "Příklady prací",
+          "intro": "Otevřitelné modely s historií: letecký ventilátor a příklady modelovacích příkazů."
+        },
+        "en": {
+          "title": "Work Examples",
+          "intro": "Openable models with history: an aircraft fan and modeling command examples."
+        },
+        "de": {
+          "title": "Arbeitsbeispiele",
+          "intro": "Modelle mit bearbeitbarer Historie: Flugzeug-Fan und Beispiele für Modellierbefehle."
+        },
+        "fr": {
+          "title": "Exemples de travaux",
+          "intro": "Modèles ouvrables avec historique : soufflante de moteur d’avion et exemples de commandes."
+        },
+        "ru": {
+          "title": "Примеры работ",
+          "intro": "Модели с историей построения: вентилятор авиадвигателя и примеры команд моделирования."
+        }
+      },
+      "guides": [],
+      "groups": [],
+      "children": []
+    }
+  ]
+}

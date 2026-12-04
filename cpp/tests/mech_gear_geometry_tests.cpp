@@ -1,7 +1,11 @@
 #include <zima/document/mech_gear.hpp>
 #include <zima/document/gear_geometry.hpp>
 #include <zima/document/gear_pair.hpp>
+#include <zima/document/internal_gear_geometry.hpp>
+#include <zima/document/bevel_gear_geometry.hpp>
 #include <zima/document/part_document.hpp>
+#include <zima/document/placement_json.hpp>
+#include <zima/document/placement_exact_surface.hpp>
 #include <zima/document/component_source.hpp>
 #include <zima/sketcher/curve_geometry.hpp>
 #include <zima/workspace/model_calculation.hpp>
@@ -15,6 +19,7 @@
 #include <zima/document/placement_orientation.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/kernel/curve_evaluation.hpp>
 #include <zima/drawing/measurement_dimension.hpp>
 #include <nlohmann/json.hpp>
 #include <BRepCheck_Analyzer.hxx>
@@ -22,7 +27,14 @@
 #include <Bnd_Box.hxx>
 #include <TopExp_Explorer.hxx>
 #include <BRep_Tool.hxx>
+#include <BRepAdaptor_Surface.hxx>
 #include <TopoDS.hxx>
+#include <BRepAlgoAPI_Common.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
+#include <BRepGProp.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <GProp_GProps.hxx>
+#include <gp_Ax1.hxx>
 #include <chrono>
 #include <iostream>
 #include <iomanip>
@@ -32,6 +44,66 @@ using namespace document::gear_geometry;
 namespace {
 void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 void near(double a,double b,double tolerance=1e-8){if(std::abs(a-b)>=tolerance)throw std::runtime_error("Gear equation mismatch: "+std::to_string(a)+" versus "+std::to_string(b)+", tolerance "+std::to_string(tolerance));}
+void rotation_axis_matrix(){
+    const auto calls=kernel::body_calculation_count.load();unsigned cases=0;
+    for(auto kind:{Kind::External,Kind::Internal,Kind::Bevel,Kind::Worm,Kind::WormWheel})
+    for(double beta:{0.,-25.,25.})for(bool rotated:{false,true})
+    for(auto widths:{std::array<double,2>{10,0},{0,10},{7,3}}) {
+        auto gear=workspace::create_mech_gear();gear.mech_gear.kind=kind;gear.mech_gear.helix_degrees=beta;
+        for(unsigned i=0;i<2;++i){gear.feature.sides[i].length=widths[i];
+            gear.feature.sides[i].operation=widths[i]>0?document::FeatureSideOperation::Extrusion:document::FeatureSideOperation::None;}
+        gear.placement.x=14;gear.placement.y=-7;gear.placement.z=3;
+        if(rotated){gear.placement.rotation_x=31;gear.placement.rotation_y=-23;gear.placement.rotation_z=17;}
+        const auto mesh=document::gear_pitch_centerline(gear);
+        check(mesh.axes.size()==1&&mesh.original_references.axes.size()==1,"Gear rotation axis missing or duplicated");
+        const auto& axis=mesh.axes.front();
+        check(axis.reference.owner_id==gear.id&&axis.reference.semantic_key==document::gear_rotation_axis_key&&
+            axis.reference==mesh.original_references.axes.front().reference,"Gear axis lost parent identity");
+        near(kernel::dimension_dot(axis.direction,axis.direction),1);near(axis.display_length,widths[0]+widths[1]+2);
+        const kernel::Vec3 origin{14,-7,3};const auto offset=kernel::dimension_sub(axis.point,origin);
+        near(kernel::dimension_dot(offset,axis.direction),(widths[0]-widths[1])/2);
+        auto radial=kernel::dimension_cross(offset,axis.direction);near(kernel::dimension_dot(radial,radial),0);
+        // The exact pitch circle is perpendicular to the rotation line and its
+        // centre lies on it, including translated and rotated bevel gears.
+        for(double u:{0.,.137,.25,.5,.75,.913})
+            near(kernel::dimension_dot(kernel::dimension_sub(kernel::bspline_value(*mesh.edges.front().exact_spline,u),origin),axis.direction),0);
+        auto attachment=workspace::create_mech_gear().placement;
+        document::ConstructionReference ref;ref.owner_id=gear.id;ref.semantic_key=std::string(document::gear_rotation_axis_key);
+        ref.supports_offset=false;ref.orientation_drives_rotation=true;ref.orientation_role="top";
+        attachment.references={ref};check(document::resolve_placement(attachment,mesh.original_references),"Gear rotation axis cannot drive placement");
+        const auto frame=kernel::annotation_frame({attachment.x,attachment.y,attachment.z},
+            {attachment.rotation_x,attachment.rotation_y,attachment.rotation_z});
+        near(kernel::dimension_dot(frame.axes[2],axis.direction),1);
+        radial=kernel::dimension_cross(kernel::dimension_sub(frame.origin,axis.point),axis.direction);near(kernel::dimension_dot(radial,radial),0);
+        drawing::ModelAnnotationSource source;source.document_id="axis-part";source.instance_path="axis-occurrence";
+        source.axes={axis};source.axes.front().reference.instance_path=source.instance_path;
+        for(auto orientation:{drawing::ViewOrientation::Front,drawing::ViewOrientation::Back,
+                drawing::ViewOrientation::Left,drawing::ViewOrientation::Right,
+                drawing::ViewOrientation::Top,drawing::ViewOrientation::Bottom}) {
+            drawing::DrawingView view;view.camera=drawing::standard_camera(orientation);
+            drawing::refresh_model_annotations(view,std::vector{source});
+            const auto offered=drawing::show_erase_candidates(view.model_annotations,drawing::ShowEraseMode::Show,{drawing::ModelAnnotationKind::Axis});
+            check(offered.size()==1&&offered.front().semantic_id==document::gear_rotation_axis_key&&
+                offered.front().instance_path==source.instance_path,"Drawing lost rotation-axis occurrence identity");
+            drawing::ShowEraseSession show(view);
+            view.model_annotations=show.preview(drawing::ShowEraseMode::Show,drawing::ShowEraseSelection::KeepSelected,
+                {drawing::ModelAnnotationKind::Axis},{offered.front()});
+            check(view.model_annotations.front().visible&&view.model_annotations.front().model_axis.has_value(),"Drawing cannot show the analytic rotation axis");
+            const auto restored=drawing::deserialize_model_annotations(drawing::serialize_model_annotations(view.model_annotations));
+            check(restored==view.model_annotations,"Drawing rotation axis did not persist");
+            drawing::refresh_model_annotations(view,std::vector{source});
+            check(view.model_annotations.front().visible&&!view.model_annotations.front().unresolved,"Drawing refresh lost rotation axis visibility");
+            drawing::ShowEraseSession erase(view);
+            const auto erased=erase.preview(drawing::ShowEraseMode::Erase,drawing::ShowEraseSelection::RemoveSelected,
+                {drawing::ModelAnnotationKind::Axis},{offered.front()});
+            check(!erased.front().visible,"Drawing cannot hide the rotation axis");
+        }
+        gear.suppressed=true;const auto hidden=document::gear_pitch_centerline(gear);
+        check(hidden.axes.empty()&&hidden.original_references.axes.empty(),"Suppressed gear exposes its rotation axis");++cases;
+    }
+    check(kernel::body_calculation_count.load()==calls,"Gear axis presentation or attachment calculated material");
+    std::cout<<"PASS gear rotation axes: "<<cases<<" family/helix/frame/width cases and exact downstream placement, zero body calculations.\n";
+}
 void pitch_circle_matrix(){
     const auto calls=kernel::body_calculation_count.load();
     for(double beta:{0.,-25.,25.})for(double module:{.1,2.,10.}){
@@ -285,6 +357,383 @@ void section_matrix(){
     catch(const std::invalid_argument& error){capacity_rejected=std::string(error.what()).starts_with("Gear preview exceeds");}
     check(capacity_rejected,"Excessive helical preview was not rejected before integer narrowing/allocation");
     check(kernel::body_calculation_count.load()==calls,"Native gear sections called OCCT");
+}
+void internal_case(){
+    auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Internal gear specimen");
+    auto gear=workspace::create_mech_gear();gear.mech_gear.kind=Kind::Internal;gear.mech_gear.teeth=60;
+    workspace::Workspace live;const auto id=part.document_id;live.add_part(part,{});kernel::OcctKernel engine;
+    const auto directory=std::filesystem::path("build/verification/gears/internal-native");std::filesystem::create_directories(directory);
+    for(unsigned iteration=0;iteration<3;++iteration) {
+        if(iteration)gear=*live.open_part(id)->session.document().find_container(gear.id);
+        gear.mech_gear.shift=iteration==1?.4:0.;gear.mech_gear.pinion_cutter_shift=iteration==1?.1:0.;
+        gear.mech_gear.rim_thickness=iteration==1?8:6;
+        if(iteration==1) {
+            const auto before=live.open_part(id)->session.document().serialized();bool rejected=false;
+            try{static_cast<void>(workspace::commit_mech_gear(live,engine,id,gear));}
+            catch(const std::invalid_argument&){rejected=true;}
+            check(rejected&&live.open_part(id)->session.document().serialized()==before,"Invalid internal cutter changed the document");
+            gear.mech_gear.cutter_radius=.2;
+        }
+        gear.feature.sides[0].operation=iteration==2?document::FeatureSideOperation::None:document::FeatureSideOperation::Extrusion;
+        gear.feature.sides[0].length=7;
+        gear.feature.sides[1].operation=document::FeatureSideOperation::Extrusion;gear.feature.sides[1].length=iteration==2?10:3;
+        const auto calls=kernel::body_calculation_count.load();
+        const auto draft=workspace::resolve_mech_gear_draft(gear,{});
+        const auto preview=workspace::mech_gear_preview_edges(draft);
+        check(std::ranges::count_if(preview,[](const auto& edge){return edge.reference.semantic_key.starts_with("rim:");})==2,
+            "Internal gear preview lost its two outer rim circles");
+        check(kernel::body_calculation_count.load()==calls,"Internal preview calculated a solid");
+        const auto before=live.open_part(id)->session.document().serialized();
+        const auto start=std::chrono::steady_clock::now();
+        check(workspace::commit_mech_gear(live,engine,id,gear),"Internal gear did not commit");
+        auto& state=*live.open_part(id);const auto& doc=state.session.document();doc.validate_mech_gears();
+        check(doc.reference_errors.empty()&&state.session.calculated_boundaries().back().calculation_errors.empty(),"Internal gear has unresolved material");
+        auto result=state.session.calculated_boundaries().back().body_boundaries.at(body).back();
+        const auto shape=kernel::read_calculated_body_shape(result);
+        unsigned solids=0;for(TopExp_Explorer ex(shape,TopAbs_SOLID);ex.More();ex.Next())++solids;
+        check(solids==1&&BRepCheck_Analyzer(shape).IsValid(),"Internal gear is not one valid solid");
+        engine.ensure_body_properties(result);
+        const auto& p=gear.mech_gear;const InternalProfile profile({p,p.pinion_cutter_teeth,p.pinion_cutter_shift,p.rim_thickness});
+        // Independent Green integral of the exact analytic cavity boundary.
+        double half_area=profile.rf*profile.rf*std::atan2(profile.point(true,0).x,profile.point(true,0).y);
+        double curve_length=0;
+        constexpr unsigned count=4000;
+        for(bool root:{true,false})for(unsigned i=0;i<=count;++i) {
+            const double t=double(i)/count;const auto point=profile.point(root,t),tangent=profile.tangent(root,t);
+            const double weight=(i==0||i==count)?1:(i%2?4:2);
+            half_area+=weight*(point.y*tangent.x-point.x*tangent.y)/(3*count);
+            curve_length+=weight*norm(tangent)/(3*count);
+        }
+        const auto tip=profile.point(false,1);
+        half_area+=profile.ra*profile.ra*(pi/p.teeth-std::atan2(tip.x,tip.y));
+        const double width=10;
+        const double exact_volume=(pi*profile.outer_radius*profile.outer_radius-p.teeth*half_area)*width;
+        const double error_bound=2*p.teeth*curve_length*profile.max_bound*width+.0001;
+        near(result.volume,exact_volume,error_bound);
+        Bnd_Box box;BRepBndLib::AddOptimal(shape,box,false,false);double x0,y0,z0,x1,y1,z1;box.Get(x0,y0,z0,x1,y1,z1);
+        near(x1,profile.outer_radius,1e-6);near(x0,-profile.outer_radius,1e-6);
+        near(z0,iteration==2?-10:-3,1e-6);near(z1,iteration==2?0:7,1e-6);
+        const auto after=doc.serialized();
+        if(iteration) {
+            check(state.session.undo()&&state.session.document().serialized()==before,"Internal gear Undo changed its definition");
+            check(state.session.redo()&&state.session.document().serialized()==after,"Internal gear Redo changed its definition");
+        }
+        const auto path=directory/("ring-"+std::to_string(iteration)+".prtz");doc.save(path,state.session.calculated_boundaries());
+        auto reopened=document::PartDocument::load(path);
+        const auto cold=workspace::calculate_part_with_resolved_references(engine,reopened);
+        check(!cold.empty()&&cold.back().calculation_errors.empty(),"Internal gear cold regeneration failed");
+        check(reopened.serialized().at("history")==after.at("history"),"Internal gear cold regeneration changed authored history");
+        auto restored=cold.back().body_boundaries.at(body).back();engine.ensure_body_properties(restored);near(restored.volume,result.volume,1e-6);
+        const auto unchanged_calls=kernel::body_calculation_count.load();
+        check(!workspace::commit_mech_gear(live,engine,id,*state.session.document().find_container(gear.id))&&
+            kernel::body_calculation_count.load()==unchanged_calls,"Unchanged internal gear recalculated");
+        std::cout<<"internal,"<<iteration<<",volume="<<result.volume<<",analytic_error="<<result.volume-exact_volume
+            <<",bound="<<error_bound<<",commit_save_cold_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n'<<std::flush;
+    }
+}
+void bevel_case(){
+    auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Bevel gear specimen");
+    auto gear=workspace::create_mech_gear();gear.mech_gear.kind=Kind::Bevel;
+    workspace::Workspace live;const auto id=part.document_id;live.add_part(part,{});kernel::OcctKernel engine;
+    const auto directory=std::filesystem::path("build/verification/gears/bevel-native");std::filesystem::create_directories(directory);
+    for(unsigned iteration=0;iteration<3;++iteration) {
+        if(iteration)gear=*live.open_part(id)->session.document().find_container(gear.id);
+        gear.mech_gear.teeth=iteration==1?12:20;gear.mech_gear.mating_teeth=iteration==1?48:40;
+        if(iteration==2) {
+            gear.placement.x=4;gear.placement.y=-8;gear.placement.z=11;
+            gear.placement.rotation_x=gear.placement.absolute_rotation_x=gear.placement.rotation_offset_x=20;
+            gear.placement.rotation_y=gear.placement.absolute_rotation_y=gear.placement.rotation_offset_y=-30;
+            gear.placement.rotation_z=gear.placement.absolute_rotation_z=gear.placement.rotation_offset_z=40;
+        }
+        gear.feature.sides[0].operation=iteration==2?document::FeatureSideOperation::None:document::FeatureSideOperation::Extrusion;
+        gear.feature.sides[0].length=7;
+        gear.feature.sides[1].operation=document::FeatureSideOperation::Extrusion;gear.feature.sides[1].length=iteration==2?10:3;
+        const auto calls=kernel::body_calculation_count.load();
+        const auto draft=workspace::resolve_mech_gear_draft(gear,{});
+        const auto preview=workspace::mech_gear_preview_edges(draft);
+        check(!preview.empty()&&kernel::body_calculation_count.load()==calls,"Bevel preview calculated a solid");
+        check(draft.blank.feature_kind==document::FeatureKind::Loft&&draft.cut.feature_kind==document::FeatureKind::Loft,
+            "Bevel members are not ordinary Lofts");
+        const auto before=live.open_part(id)->session.document().serialized();const auto start=std::chrono::steady_clock::now();
+        check(workspace::commit_mech_gear(live,engine,id,gear),"Bevel gear did not commit");
+        auto& state=*live.open_part(id);const auto& doc=state.session.document();doc.validate_mech_gears();
+        check(doc.reference_errors.empty()&&state.session.calculated_boundaries().back().calculation_errors.empty(),"Bevel gear has unresolved material");
+        auto result=state.session.calculated_boundaries().back().body_boundaries.at(body).back();
+        const auto shape=kernel::read_calculated_body_shape(result);
+        unsigned solids=0;for(TopExp_Explorer ex(shape,TopAbs_SOLID);ex.More();ex.Next())++solids;
+        check(solids==1&&BRepCheck_Analyzer(shape).IsValid(),"Bevel gear is not one valid solid");engine.ensure_body_properties(result);
+        const auto& p=gear.mech_gear;const BevelProfile profile(p,bevel_pitch_angle(p));
+        double half_area=0,curve_length=0;
+        // Independent integral of the exact crown-envelope boundary, followed
+        // by the analytic homothetic frustum volume. No tessellated reference.
+        constexpr unsigned count=4000;
+        for(unsigned branch=0;branch<3;++branch) {
+            const auto& curves=profile.curves[branch];const double a=curves.front().first,b=curves.back().last;
+            for(unsigned i=0;i<=count;++i) {
+                const double u=a+(b-a)*i/count;const auto point=profile.point(branch,u),tangent=profile.tangent(branch,u);
+                const double weight=(i==0||i==count)?1:(i%2?4:2);
+                half_area+=weight*(point.y*tangent.x-point.x*tangent.y)*(b-a)/(3*count);
+                curve_length+=weight*norm(tangent)*std::abs(b-a)/(3*count);
+            }
+        }
+        const auto tip=profile.point(2,profile.tip);const double ra=norm(tip);
+        half_area+=ra*ra*(pi/p.teeth-std::atan2(tip.x,tip.y));
+        const double low=1-(iteration==2?10:3)/profile.z,high=1+(iteration==2?0:7)/profile.z;
+        const double exact_volume=p.teeth*half_area*profile.z*(high*high*high-low*low*low)/3;
+        const double error_bound=2*p.teeth*curve_length*profile.max_bound*profile.z*(high*high*high-low*low*low)/3+.001;
+        near(result.volume,exact_volume,error_bound);
+        const auto frame=kernel::annotation_frame({gear.placement.x,gear.placement.y,gear.placement.z},
+            {gear.placement.rotation_x,gear.placement.rotation_y,gear.placement.rotation_z});
+        gp_Trsf unplace;unplace.SetValues(frame.axes[0].x,frame.axes[1].x,frame.axes[2].x,frame.origin.x,
+            frame.axes[0].y,frame.axes[1].y,frame.axes[2].y,frame.origin.y,frame.axes[0].z,frame.axes[1].z,frame.axes[2].z,frame.origin.z);unplace.Invert();
+        const auto local_shape=BRepBuilderAPI_Transform(shape,unplace,true).Shape();
+        double ruling_error=0;unsigned ruling_samples=0;
+        for(TopExp_Explorer face(local_shape,TopAbs_FACE);face.More();face.Next()) {
+            BRepAdaptor_Surface surface(TopoDS::Face(face.Current()));
+            if(surface.GetType()==GeomAbs_Plane&&std::abs(surface.Plane().Axis().Direction().Z())>1-1e-10)continue;
+            for(double u:{.17,.43,.79})for(double v:{.19,.47,.81}) {
+                gp_Pnt point;gp_Vec du,dv;
+                surface.D1(surface.FirstUParameter()+(surface.LastUParameter()-surface.FirstUParameter())*u,
+                    surface.FirstVParameter()+(surface.LastVParameter()-surface.FirstVParameter())*v,point,du,dv);
+                const gp_Vec normal=du.Crossed(dv),ruling(gp_Pnt(0,0,-profile.z),point);
+                check(normal.Magnitude()>1e-12,"Bevel Loft contains a singular interior normal");
+                ruling_error=std::max(ruling_error,std::abs(normal.Dot(ruling))/(normal.Magnitude()*ruling.Magnitude()));++ruling_samples;
+            }
+        }
+        check(ruling_samples>0&&ruling_error<1e-8,"Native bevel Loft deviates from its common-apex rulings");
+        Bnd_Box box;BRepBndLib::AddOptimal(local_shape,box,false,false);double x0,y0,z0,x1,y1,z1;box.Get(x0,y0,z0,x1,y1,z1);
+        near(z0,iteration==2?-10:-3,1e-6);near(z1,iteration==2?0:7,1e-6);
+        const auto after=doc.serialized();
+        if(iteration){check(state.session.undo()&&state.session.document().serialized()==before,"Bevel Undo changed its definition");
+            check(state.session.redo()&&state.session.document().serialized()==after,"Bevel Redo changed its definition");}
+        const auto path=directory/("bevel-"+std::to_string(iteration)+".prtz");doc.save(path,state.session.calculated_boundaries());
+        auto reopened=document::PartDocument::load(path);const auto cold=workspace::calculate_part_with_resolved_references(engine,reopened);
+        check(!cold.empty()&&cold.back().calculation_errors.empty(),"Bevel cold regeneration failed");
+        check(reopened.serialized().at("history")==after.at("history"),"Bevel cold regeneration changed authored history");
+        auto restored=cold.back().body_boundaries.at(body).back();engine.ensure_body_properties(restored);near(restored.volume,result.volume,1e-6);
+        const auto unchanged_calls=kernel::body_calculation_count.load();
+        check(!workspace::commit_mech_gear(live,engine,id,*state.session.document().find_container(gear.id))&&
+            kernel::body_calculation_count.load()==unchanged_calls,"Unchanged bevel gear recalculated");
+        std::cout<<"bevel,"<<iteration<<",volume="<<result.volume<<",analytic_error="<<result.volume-exact_volume
+            <<",bound="<<error_bound<<",ruling_cosine_error="<<ruling_error<<",commit_save_cold_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n'<<std::flush;
+    }
+}
+void bevel_pitch_reference_matrix(){
+    const auto distance=[](kernel::Vec3 a,kernel::Vec3 b){const auto d=kernel::dimension_sub(a,b);return std::sqrt(kernel::dimension_dot(d,d));};
+    const auto calls=kernel::body_calculation_count.load();
+    for(auto counts:{std::pair{12u,48u},std::pair{20u,40u},std::pair{30u,30u}})
+    for(double shaft:{60.,90.,120.}) {
+        auto first=workspace::create_mech_gear(),second=workspace::create_mech_gear();
+        first.mech_gear.kind=second.mech_gear.kind=Kind::Bevel;
+        first.mech_gear.teeth=counts.first;first.mech_gear.mating_teeth=counts.second;
+        second.mech_gear.teeth=counts.second;second.mech_gear.mating_teeth=counts.first;
+        first.mech_gear.shaft_angle_degrees=second.mech_gear.shaft_angle_degrees=shaft;
+        double d1{},d2{};
+        try{d1=bevel_pitch_angle(first.mech_gear);d2=bevel_pitch_angle(second.mech_gear);}
+        catch(const std::invalid_argument&){continue;} // Obtuse individual cones are outside this command.
+        near(d1+d2,shaft*pi/180,1e-12);
+        const double R=first.mech_gear.module*counts.first/(2*std::sin(d1));
+        near(R,second.mech_gear.module*counts.second/(2*std::sin(d2)),1e-10);
+        const kernel::Vec3 apex{17,-11,6},contact{apex.x+R,apex.y,apex.z};
+        kernel::ViewerReferenceGeometry refs;std::vector<document::ConstructionReference> bindings;
+        for(unsigned member=0;member<2;++member) {
+            auto& gear=member?second:first;const double d=member?d2:d1,sign=member?-1:1;
+            auto& placement=gear.placement;
+            const double axial=bevel_apex_distance(gear.mech_gear);
+            placement.x=apex.x+axial*std::cos(d);placement.y=apex.y;placement.z=apex.z+sign*axial*std::sin(d);
+            placement.rotation_x=member?90+d*180/pi:d*180/pi-90;placement.rotation_z=member?90:-90;
+            const auto frame=kernel::annotation_frame({placement.x,placement.y,placement.z},{placement.rotation_x,0,placement.rotation_z});
+            const auto recovered_apex=kernel::dimension_sub(frame.origin,kernel::dimension_scale(frame.axes[2],axial));
+            near(distance(recovered_apex,apex),0,1e-10);
+            auto mesh=document::gear_pitch_centerline(gear);check(mesh.edges.size()==1&&mesh.edges.front().exact_spline,"Bevel pitch circle lost its exact geometry");
+            const auto p=kernel::bspline_value(*mesh.edges.front().exact_spline,.25);
+            near(distance(p,contact),0,1e-10);
+            near(*mesh.edges.front().measured_length,pi*gear.mech_gear.module*gear.mech_gear.teeth,1e-10);
+            auto edge=mesh.original_references.edges.front();edge.reference.instance_path=member?"mate-occurrence":"first-occurrence";
+            // Deliberately corrupt the display samples: a placement must use the
+            // exact circle and retain its document/occurrence identity.
+            for(auto& sample:edge.points)sample={999,999,999};
+            refs.edges.push_back(edge);bindings.push_back({edge.reference.instance_path,gear.id,edge.reference.semantic_key});
+            document::Placement dependent;dependent.x=contact.x;dependent.y=contact.y;dependent.z=contact.z;dependent.references={bindings.back()};
+            check(document::resolve_placement(dependent,refs),"Container cannot attach to the bevel pitch circle");
+            near(distance({dependent.x,dependent.y,dependent.z},contact),0,1e-8);
+            const auto persisted=nlohmann::json(dependent).get<document::Placement>();
+            check(persisted.references==dependent.references,"Bevel pitch reference changed after persistence");
+            gear.mech_gear.module*=1.1;
+            auto changed=document::gear_pitch_centerline(gear).original_references.edges.front();
+            changed.reference.instance_path=edge.reference.instance_path;refs.edges.back()=changed;
+            auto edited=persisted;check(document::resolve_placement(edited,refs),"Pitch attachment did not follow the changed module");
+            near(distance({edited.x,edited.y,edited.z},frame.origin),gear.mech_gear.module*gear.mech_gear.teeth/2,1e-8);
+            near(kernel::dimension_dot(kernel::dimension_sub({edited.x,edited.y,edited.z},frame.origin),frame.axes[2]),0,1e-8);
+            check(edited.references==persisted.references,"Changing the module rebound the pitch attachment");
+            refs.edges.back()=edge;gear.mech_gear.module/=1.1;
+        }
+        document::Placement intersection;intersection.x=contact.x;intersection.y=contact.y;intersection.z=contact.z;intersection.references=bindings;
+        check(document::resolve_placement(intersection,refs),"Mating bevel reference circles do not resolve their common pitch point");
+        near(distance({intersection.x,intersection.y,intersection.z},contact),0,1e-7);
+    }
+    check(kernel::body_calculation_count.load()==calls,"Bevel pitch-reference attachment calculated material");
+    std::cout<<"PASS bevel common apex, shaft angles, exact reference-section circles, shared contact, occurrence-bound placement and persistence.\n";
+}
+void tooth_point_matrix(){
+    kernel::OcctKernel engine;
+    for(unsigned family=0;family<6;++family){
+        if(const auto* selected=std::getenv("ZIMA_TOOTH_POINT_FAMILY");selected&&family!=std::strtoul(selected,nullptr,10))continue;
+        std::cout<<"Tooth Point family="<<family<<", source calculation\n"<<std::flush;
+        auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Tooth attachment");
+        auto gear=workspace::create_mech_gear();gear.feature.sides[0].length=6;
+        if(family==1)gear.mech_gear.helix_degrees=25;
+        if(family==2){gear.mech_gear.kind=Kind::Internal;gear.mech_gear.teeth=60;}
+        if(family==3)gear.mech_gear.kind=Kind::Bevel;
+        if(family>=4){
+            gear.mech_gear.kind=family==4?Kind::Worm:Kind::WormWheel;
+            gear.mech_gear.cutter_radius=.25;
+            if(family==5)gear.mech_gear.teeth=40;
+            gear.feature.sides[0].length=family==4?6:4;
+            gear.feature.sides[1].operation=document::FeatureSideOperation::Extrusion;
+            gear.feature.sides[1].length=gear.feature.sides[0].length;
+        }
+        part=workspace::prepare_mech_gear(part,gear,{});
+        auto calculated=workspace::calculate_part_with_resolved_references(engine,part);
+        const auto& g=calculated.back().body_boundaries.at(body).back().mesh.original_references;
+        const auto flank_face=[](const auto& reference){return reference.semantic_key.find("right-flank")!=std::string::npos&&
+            (reference.semantic_key.find("generated:")!=std::string::npos||reference.semantic_key.find("loft:skin:")!=std::string::npos);};
+        struct Attachment {std::string id;document::ConstructionReference ref;bool face{};};
+        std::vector<Attachment> attachments;
+        for(bool copied:{false,true})for(bool face:{false,true}){
+            if(family==4&&copied)continue; // A worm has one authored screw solid.
+            const auto owner=gear.id+(family==4?":blank":copied?":pattern":":cut");
+            document::ConstructionReference reference;kernel::Vec3 seed{};bool found=false;
+            // Use an actual boundary of the flank offered by the shared picker.
+            // Periodic surface seams are persisted but never displayed/picked;
+            // a key mentioning a flank only at its endpoint is not a flank edge.
+            if(!face)for(const auto& edge:g.edges)if(edge.reference.owner_id==owner&&edge.exact_spline&&!edge.parameter_seam&&
+                    std::ranges::any_of(edge.edge_treatment_side_references,flank_face)){
+                reference={edge.reference.instance_path,edge.reference.owner_id,edge.reference.semantic_key};
+                seed=kernel::bspline_value(*edge.exact_spline,.43);found=true;break;
+            }
+            if(face)for(const auto& surface:g.triangle_references)if(surface.owner_id==owner&&surface.exact_surface&&flank_face(surface)){
+                const auto& s=*surface.exact_surface;
+                for(double u:{.23,.47,.71})for(double v:{.31,.53,.73})if(!found){
+                    const double a=s.u_min+(s.u_max-s.u_min)*u,b=s.v_min+(s.v_max-s.v_min)*v;
+                    if(kernel::exact_surface_domain_contains(s,a,b))if(auto point=kernel::exact_surface_point(s,a,b)){
+                        reference={surface.instance_path,surface.owner_id,surface.semantic_key};seed=*point;found=true;
+                    }
+                }
+                if(found)break;
+            }
+            check(found,("Native tooth has no exact flank attachment: family="+std::to_string(family)+", copied="+std::to_string(copied)+", face="+std::to_string(face)).c_str());
+            auto sketch=sketcher::Sketch::create_default();auto point=document::PartDocument::create_feature_container(sketch.id);
+            point.feature.type=document::FeatureType::Point;sketch.owner_container_id=point.id;
+            point.placement.x=seed.x;point.placement.y=seed.y;point.placement.z=seed.z;point.placement.references={reference};
+            attachments.push_back({point.id,reference,face});part.sketches.push_back(sketch);part.history.push_back(point);
+            part.insert_history_entry(document::PartHistoryKind::Feature,point.id);
+        }
+        std::cout<<"Tooth Point family="<<family<<", attachment calculation\n"<<std::flush;
+        calculated=workspace::calculate_part_with_resolved_references(engine,part,&calculated);
+        check(calculated.back().calculation_errors.empty(),"Tooth point creation failed");document::DocumentSession session(part,calculated);
+        const auto verify=[&](const auto& doc,const auto& cache){
+            const auto& geometry=cache.back().body_boundaries.at(body).back().mesh.original_references;
+            for(const auto& attachment:attachments){const auto& p=doc.find_container(attachment.id)->placement;
+                if(!p.reference_valid||p.references!=std::vector{attachment.ref}){
+                    std::cerr<<"Tooth attachment family="<<family<<", module="<<doc.find_container(gear.id)->mech_gear.module<<", face="<<attachment.face
+                        <<", valid="<<p.reference_valid<<", owner="<<attachment.ref.owner_id<<", key="<<attachment.ref.semantic_key
+                        <<", point="<<p.x<<','<<p.y<<','<<p.z<<'\n';
+                    if(doc.reference_errors.contains(attachment.id))std::cerr<<doc.reference_errors.at(attachment.id)<<'\n';
+                    throw std::runtime_error("Tooth attachment changed identity or lost its source");
+                }
+                const kernel::Vec3 position{p.x,p.y,p.z};
+                if(attachment.face){const auto projected=document::placement_exact::project(attachment.ref,geometry,position);
+                    check(projected.has_value(),"Tooth surface contact is missing");near(document::placement_exact::square(document::placement_exact::sub(projected->point,position)),0,1e-12);
+                }else{const auto edge=std::ranges::find_if(geometry.edges,[&](const auto& e){return e.reference.owner_id==attachment.ref.owner_id&&e.reference.semantic_key==attachment.ref.semantic_key&&e.reference.instance_path==attachment.ref.instance_path;});
+                    check(edge!=geometry.edges.end()&&edge->exact_spline,"Tooth edge identity is missing");near(kernel::project_bspline(*edge->exact_spline,position).squared_distance,0,1e-12);}
+            }
+        };
+        verify(session.document(),session.calculated_boundaries());
+        for(double module:{2.2,1.9,2.1}){
+            std::cout<<"Tooth Point family="<<family<<", module="<<module<<'\n'<<std::flush;
+            auto next=session.document();next.find_container(gear.id)->mech_gear.module=module;
+            const auto previous=session.calculated_boundaries();auto current=workspace::calculate_part_with_resolved_references(engine,next,&previous);
+            check(current.back().calculation_errors.empty(),"Tooth attachment regeneration failed");verify(next,current);
+            session.commit(next,current);check(session.undo()&&session.redo(),"Tooth attachment edit has no Undo/Redo");verify(session.document(),session.calculated_boundaries());
+            std::vector<kernel::BodyResult> reopened;auto loaded=document::PartDocument::from_serialized(next.serialized(current),&reopened);
+            verify(loaded,reopened);session=document::DocumentSession(std::move(loaded),std::move(reopened));
+        }
+        auto cold=session.document();auto fresh=workspace::calculate_part_with_resolved_references(engine,cold);verify(cold,fresh);
+        std::cout<<"PASS tooth Point family="<<family<<", original and patterned flank edges/faces, repeated modules, exact contact, Undo/Redo, native reopen and cold regeneration.\n"<<std::flush;
+    }
+}
+void bevel_solid_pair(){
+    kernel::OcctKernel engine;
+    const auto make=[&](unsigned teeth,unsigned mate) {
+        auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Bevel pair member");
+        auto gear=workspace::create_mech_gear();gear.mech_gear.kind=Kind::Bevel;gear.mech_gear.teeth=teeth;gear.mech_gear.mating_teeth=mate;
+        gear.feature.sides[0].operation=document::FeatureSideOperation::None;
+        gear.feature.sides[1].operation=document::FeatureSideOperation::Extrusion;
+        gear.feature.sides[1].length=10*std::cos(bevel_pitch_angle(gear.mech_gear));
+        workspace::Workspace live;const auto id=part.document_id;live.add_part(part,{});
+        check(workspace::commit_mech_gear(live,engine,id,gear),"Bevel pair member did not commit");
+        const auto shape=kernel::read_calculated_body_shape(live.open_part(id)->session.calculated_boundaries().back().body_boundaries.at(body).back());
+        check(BRepCheck_Analyzer(shape).IsValid(),"Bevel pair member is invalid");
+        return std::pair{gear.mech_gear,shape};
+    };
+    const auto start=std::chrono::steady_clock::now();const auto first=make(20,40),second=make(40,20);
+    const auto placed=[&](const auto& member,double angle,bool reverse) {
+        const double delta=bevel_pitch_angle(member.first),sign=reverse?-1:1;
+        const auto sections=document::gear_sections("pair-blank","pair-cut",member.first);
+        gp_Trsf shift;shift.SetTranslation(gp_Vec(0,0,bevel_apex_distance(member.first)));
+        gp_Trsf spin;spin.SetRotation(gp_Ax1({},gp_Dir(0,0,1)),angle-sections.phase_degrees*pi/180);
+        gp_Trsf orient;orient.SetValues(0,std::sin(delta),std::cos(delta),0,-sign,0,0,0,0,-sign*std::cos(delta),sign*std::sin(delta),0);
+        return BRepBuilderAPI_Transform(member.second,orient*spin*shift,true).Shape();
+    };
+    double overlap=0,separation=0;
+    for(unsigned phase=0;phase<=8;++phase) {
+        const double angle=2*pi/20*phase/8;
+        const auto a=placed(first,angle,false),b=placed(second,pi/40-angle*.5,true);
+        BRepAlgoAPI_Common common(a,b);check(common.IsDone(),"Native bevel pair intersection failed");
+        GProp_GProps volume;BRepGProp::VolumeProperties(common.Shape(),volume);
+        BRepExtrema_DistShapeShape contact(a,b);check(contact.IsDone(),"Native bevel pair contact failed");
+        overlap=std::max(overlap,std::abs(volume.Mass()));separation=std::max(separation,contact.Value());
+        check(std::abs(volume.Mass())<.001&&contact.Value()<.001,"Native bevel pair lost contact or interferes");
+        std::cout<<"bevel-pair,phase="<<phase<<",overlap="<<volume.Mass()<<",separation="<<contact.Value()<<'\n'<<std::flush;
+    }
+    BRepAlgoAPI_Common wrong(placed(first,0,false),placed(second,1.3*pi/40,true));check(wrong.IsDone(),"Bevel negative control failed");
+    GProp_GProps collision;BRepGProp::VolumeProperties(wrong.Shape(),collision);check(collision.Mass()>.01,"Bevel incorrect phase was not detected");
+    std::cout<<"PASS native bevel pair 20/40: max_overlap="<<overlap<<",max_separation="<<separation<<",wrong_phase_overlap="<<collision.Mass()
+        <<",total_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
+}
+void internal_solid_pair(){
+    kernel::OcctKernel engine;
+    const auto make=[&](Parameters p) {
+        auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Pair member");
+        auto gear=workspace::create_mech_gear();gear.mech_gear=p;gear.feature.sides[0].length=2;
+        const auto phase=workspace::resolve_mech_gear_draft(gear,{}).sections.phase_degrees*pi/180;
+        part=workspace::prepare_mech_gear(part,gear,{});
+        const auto calculated=workspace::calculate_part_with_resolved_references(engine,part);
+        check(!calculated.empty()&&calculated.back().calculation_errors.empty(),"Internal pair member failed calculation");
+        const auto shape=kernel::read_calculated_body_shape(calculated.back().body_boundaries.at(body).back());
+        check(BRepCheck_Analyzer(shape).IsValid(),"Internal pair member is invalid");
+        return std::pair{shape,phase};
+    };
+    Parameters ring;ring.kind=Kind::Internal;ring.teeth=60;ring.tip_shortening=.1;
+    Parameters pinion;pinion.teeth=30;pinion.cutter_radius=.25;pinion.thickness_reduction=.04;
+    const auto start=std::chrono::steady_clock::now();
+    const auto [ring_shape,ring_phase]=make(ring);const auto [pinion_shape,pinion_phase]=make(pinion);
+    gp_Trsf ring_transform;ring_transform.SetRotation(gp_Ax1(gp_Pnt(0,0,0),gp_Dir(0,0,1)),-pi/2-ring_phase);
+    const auto fixed=BRepBuilderAPI_Transform(ring_shape,ring_transform,true).Shape();
+    double overlap_max=0;
+    for(unsigned step=0;step<=16;++step) {
+        const double angle=2*pi*step/(16*ring.teeth),distance=ring.module*(ring.teeth-pinion.teeth)/2;
+        gp_Trsf motion;motion.SetRotation(gp_Ax1(gp_Pnt(0,0,0),gp_Dir(0,0,1)),
+            -pi/2-pinion_phase-pi/pinion.teeth+angle*(double(ring.teeth)/pinion.teeth-1));
+        motion.SetTranslationPart(gp_Vec(distance*std::cos(angle),-distance*std::sin(angle),0));
+        const auto moving=BRepBuilderAPI_Transform(pinion_shape,motion,true).Shape();
+        BRepAlgoAPI_Common common(fixed,moving);common.Build();check(common.IsDone(),"Internal pair intersection failed");
+        GProp_GProps mass;BRepGProp::VolumeProperties(common.Shape(),mass);overlap_max=std::max(overlap_max,std::abs(mass.Mass()));
+        check(std::abs(mass.Mass())<1e-6,"Complete internal gear pair has material interference");
+    }
+    std::cout<<"internal-pair,30/60,phases=17,backlash=0.04,maximum_overlap="<<overlap_max
+        <<",construction_and_intersections_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n'<<std::flush;
 }
 void solid_case(unsigned teeth,double shift,double positive,double negative,double expected_volume){
     document::MechGearParameters p;p.teeth=teeth;p.shift=shift;p.cutter_radius=.38;
@@ -679,6 +1128,13 @@ void compound_case(){
 }
 }
 int main(int argc,char** argv){try{
+    if(argc>1&&std::string(argv[1])=="--rotation-axis"){rotation_axis_matrix();return 0;}
+    if(argc>1&&std::string(argv[1])=="--tooth-point"){tooth_point_matrix();return 0;}
+    if(argc>1&&std::string(argv[1])=="--bevel-pitch"){bevel_pitch_reference_matrix();return 0;}
+    if(argc>1&&std::string(argv[1])=="--bevel-pair"){bevel_solid_pair();return 0;}
+    if(argc>1&&std::string(argv[1])=="--bevel"){bevel_case();return 0;}
+    if(argc>1&&std::string(argv[1])=="--internal"){internal_case();return 0;}
+    if(argc>1&&std::string(argv[1])=="--internal-pair"){internal_solid_pair();return 0;}
     if(argc>1&&std::string(argv[1])=="--helical"){
         for(double beta:{25.,-25.})for(auto widths:{std::array<double,2>{7,3},{0,10}})helical_case(beta,widths[0],widths[1]);
         for(double beta:{25.,-25.})helical_case(beta,7,3,true);

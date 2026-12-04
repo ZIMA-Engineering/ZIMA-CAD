@@ -47,7 +47,7 @@ detail::OrderedLimitResult prepare_ordered_up_to(const OrderedUpToLimit& definit
 
 FaceReference ordered_up_to_cap(const FaceReference& cap,const FaceReference& source) {
     auto result=cap;result.semantic_key+=":limit";
-    for(const auto& text:{source.owner_id,source.semantic_key,source.instance_path})
+    for(const auto& text:{source.owner_id,source.semantic_key,source.instance_path.get()})
         result.semantic_key+=":"+std::to_string(text.size())+":"+text;
     return result;
 }

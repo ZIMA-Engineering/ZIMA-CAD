@@ -438,6 +438,14 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     });
     file_manager_layout->addLayout(source_actions);
     auto* file_manager_form=new QFormLayout;
+    for(const auto& [key,label]:{std::pair{"DirectoryPrototypes",tr("Directory prototypes")},
+            std::pair{"MetadataPrototypes",tr("Metadata templates")}}) {
+        auto* row=new QWidget(file_manager_page_);auto* layout=new QHBoxLayout(row);layout->setContentsMargins(0,0,0,0);
+        auto* edit=new QLineEdit(settings_.configured_paths.value(key),row);edit->setObjectName(QStringLiteral("fileManager")+key);
+        auto* browse=new QPushButton(tr("Procházet…"),row);layout->addWidget(edit,1);layout->addWidget(browse);
+        path_fields_.insert(key,edit);file_manager_form->addRow(label,row);
+        connect(browse,&QPushButton::clicked,this,[this,key]{browse_path(key);});
+    }
     file_manager_company_name_=new QLineEdit(settings_.file_manager.company_name,file_manager_page_);
     file_manager_company_logo_=new QLineEdit(settings_.file_manager.company_logo,file_manager_page_);
     file_manager_company_website_=new QLineEdit(settings_.file_manager.company_website,file_manager_page_);
@@ -688,6 +696,7 @@ bool GlobalSettingsDialog::submit() {
     settings_.drawing_pdf_directory=drawing_pdf_directory_->text().trimmed();
     settings_.drawing_dxf_directory=drawing_dxf_directory_->text().trimmed();
     settings_.language = language_->currentText();
+    settings_.browser.language = settings_.language;
     settings_.theme=theme_->currentData().toString();
     settings_.use_iso_application_font =
         application_font_->isChecked();

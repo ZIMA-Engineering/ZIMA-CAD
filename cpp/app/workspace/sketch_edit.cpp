@@ -1,5 +1,6 @@
 #include <QMenu>
 #include "workspace_internal.hpp"
+#include "../sketch_geometry_roles.hpp"
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -146,26 +147,63 @@ bool AssemblyWorkspaceWindow::delete_selected_sketch_geometry() {
 
 void AssemblyWorkspaceWindow::append_sketch_geometry_role_actions(
     QMenu& menu,const zima::sketcher::Sketch& sketch,const std::string& id) {
-    bool auxiliary=false;
-    const auto inspect=[&](const auto& values){for(const auto& v:values)if(v.id==id)auxiliary=v.construction;};
-    inspect(sketch.points);inspect(sketch.segments);inspect(sketch.circles);inspect(sketch.arcs);
-    inspect(sketch.ellipses);inspect(sketch.elliptical_arcs);inspect(sketch.bsplines);
-    const bool construction=sketch.geometry_is_centerline(id);
-    const auto add=[&](const QString& label,const char* name,auto operation){
-        auto* action=menu.addAction(label);action->setObjectName(name);
-        connect(action,&QAction::triggered,this,[this,id,operation]{
+    std::set<std::string> selected=selected_sketch_geometry_ids_;
+    for(auto* row:tree_->selectedItems())if(row->data(0,Qt::UserRole+3)=="sketch-geometry" &&
+            row->data(0,Qt::UserRole+4).toString().toStdString()==sketch.id)
+        selected.insert(row->data(0,Qt::UserRole).toString().toStdString());
+    if(!selected.contains(id))selected={id};
+    std::map<std::string,SketchGeometryRole> roles;
+    for(const auto& selected_id:selected)if(const auto role=sketch_geometry_role(sketch,selected_id))
+        roles.emplace(selected_id,*role);
+    if(roles.empty())return;
+    std::vector<viewer::ViewerCandidate> role_selection;
+    const auto collect=[&](const auto& values,const char* prefix,viewer::CandidateKind kind) {
+        for(const auto& value:values)if(roles.contains(value.id))
+            role_selection.push_back({kind,0,0,sketch.id,std::string(prefix)+value.id,workspace_.active_occurrence_path()});
+    };
+    collect(sketch.points,"point:",viewer::CandidateKind::SketchPoint);
+    collect(sketch.segments,"segment:",viewer::CandidateKind::SketchSegment);
+    collect(sketch.circles,"circle:",viewer::CandidateKind::SketchCurve);
+    collect(sketch.arcs,"arc:",viewer::CandidateKind::SketchCurve);
+    collect(sketch.ellipses,"ellipse:",viewer::CandidateKind::SketchCurve);
+    collect(sketch.elliptical_arcs,"elliptical_arc:",viewer::CandidateKind::SketchCurve);
+    collect(sketch.bsplines,"bspline:",viewer::CandidateKind::SketchCurve);
+    menu.setProperty("sketchRoleSelectionCount",int(roles.size()));
+    const auto add=[&](const QIcon& icon,const QString& label,const char* name,auto operation){
+        auto* action=menu.addAction(icon,label);action->setObjectName(name);
+        connect(action,&QAction::triggered,this,[this,selected,operation,role_selection]{
             try {
-                if(!mutate_active_sketch([&](auto& next){operation(next,id);}))return;
+                auto viewer_selection=viewer_->sketch_selection();
+                // Tree multi-selection can have only its last clicked curve
+                // confirmed in the View. Restore the complete native group.
+                viewer_selection.insert(viewer_selection.end(),role_selection.begin(),role_selection.end());
+                // One pending Sketch edit/Undo entry for the complete selection.
+                if(!mutate_active_sketch(operation))return;
+                const QSignalBlocker blocked(tree_);
+                selected_sketch_geometry_ids_=selected;
                 preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+                viewer_->restore_sketch_selection(viewer_selection);
+                for(QTreeWidgetItemIterator it(tree_);*it;++it)
+                    if((*it)->data(0,Qt::UserRole+3)=="sketch-geometry")
+                        (*it)->setSelected(selected.contains((*it)->data(0,Qt::UserRole).toString().toStdString()));
             }catch(const std::exception& e){state_->setText(QObject::tr(e.what()));}
         });return action;
     };
-    if(auxiliary)add(tr("Převést na obrys profilu"),"sketchProfileRoleAction",[](auto& s,const auto& id){s.set_geometry_construction(id,false);});
-    if(!auxiliary||construction)add(tr("Převést na pomocnou geometrii"),"sketchAuxiliaryRoleAction",[](auto& s,const auto& id){s.set_geometry_construction(id,true);});
-    if(!construction)add(tr("Převést na konstrukční geometrii"),"sketchConstructionRoleAction",[](auto& s,const auto& id){s.set_geometry_centerline(id,true);});
-    if(construction) {
-        const bool visible=sketch.geometry_visible_in_3d(id);
-        auto* action=add(tr("Zobrazovat ve 3D"),"sketchGeometryVisible3DAction",[visible](auto& s,const auto& id){s.set_geometry_visible_in_3d(id,!visible);});
+    for(const auto role:{SketchGeometryRole::Profile,SketchGeometryRole::Construction,SketchGeometryRole::Centerline}) {
+        if(std::ranges::all_of(roles,[&](const auto& entry){return entry.second==role;}))continue;
+        const auto* name=role==SketchGeometryRole::Profile?"sketchProfileRoleAction":
+            role==SketchGeometryRole::Construction?"sketchAuxiliaryRoleAction":"sketchConstructionRoleAction";
+        add(sketch_geometry_role_icon(role),sketch_geometry_role_label(role),name,[roles,role](auto& next){
+            std::vector<std::string> targets;
+            for(const auto& [target,current]:roles)if(current!=role)targets.push_back(target);
+            next.set_geometry_role(targets,role);
+        });
+    }
+    if(std::ranges::all_of(roles,[](const auto& entry){return entry.second==SketchGeometryRole::Centerline;})) {
+        const bool visible=std::ranges::all_of(roles,[&](const auto& entry){return sketch.geometry_visible_in_3d(entry.first);});
+        auto* action=add(resource_icon("show"),tr("Zobrazovat ve 3D"),"sketchGeometryVisible3DAction",[roles,visible](auto& s){
+            for(const auto& [target,role]:roles)s.set_geometry_visible_in_3d(target,!visible);
+        });
         action->setCheckable(true);action->setChecked(visible);
     }
 }

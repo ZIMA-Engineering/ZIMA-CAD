@@ -54,12 +54,14 @@ const QStringList path_keys{
     QStringLiteral("Bending"),
     QStringLiteral("Materials"), QStringLiteral("Templates"),
     QStringLiteral("Formats"), QStringLiteral("Symbols"), QStringLiteral("Forms"), QStringLiteral("Localization"),
-    QStringLiteral("WorkingDirectory"), QStringLiteral("CamMachines"), QStringLiteral("CamTools"), QStringLiteral("CamFixtures")};
+    QStringLiteral("WorkingDirectory"), QStringLiteral("CamMachines"), QStringLiteral("CamTools"), QStringLiteral("CamFixtures"),
+    QStringLiteral("DirectoryPrototypes"),QStringLiteral("MetadataPrototypes")};
 
 QString path_setting_key(const QString& key) {
     if(key=="CamMachines")return "CAM/MachinesDirectory";
     if(key=="CamTools")return "CAM/ToolsDirectory";
     if(key=="CamFixtures")return "CAM/FixturesDirectory";
+    if(key=="DirectoryPrototypes"||key=="MetadataPrototypes")return "FileManager/"+key;
     return "Paths/"+key;
 }
 
@@ -74,7 +76,9 @@ const QMap<QString, QString> path_defaults{
     {QStringLiteral("WorkingDirectory"), QStringLiteral("../Projects")},
     {QStringLiteral("CamMachines"), QStringLiteral("lib/CAM/Machines")},
     {QStringLiteral("CamTools"), QStringLiteral("lib/CAM/Tools")},
-    {QStringLiteral("CamFixtures"), QStringLiteral("lib/CAM/Fixtures")}};
+    {QStringLiteral("CamFixtures"), QStringLiteral("lib/CAM/Fixtures")},
+    {QStringLiteral("DirectoryPrototypes"),QStringLiteral("file-manager/directory-prototypes")},
+    {QStringLiteral("MetadataPrototypes"),QStringLiteral("file-manager/metadata-prototypes")}};
 
 const QMap<QString, QString> unit_defaults{
     {QStringLiteral("Length"), QStringLiteral("mm")},
@@ -149,7 +153,8 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     };
     result.language = value("Application/Language", "en");
     result.controllers=controller::decode(value("Controllers/Preferences",QString{}));
-    result.browser.home=value("Browser/HomePage",browser::official_url()).trimmed();
+    result.browser.home=value("Browser/HomePage",browser::default_home()).trimmed();
+    result.browser.language=result.language;
     result.browser.open_on_start=value("Browser/OpenOnStartup","false").toLower()=="true";
     result.browser.ask_download_path=value("Browser/AskDownloadPath","false").toLower()=="true";
     result.browser.block_third_party_cookies=value("Browser/BlockThirdPartyCookies","true").toLower()=="true";

@@ -25,6 +25,7 @@ load_viewer_reference_geometry(const nlohmann::json& source);
 [[nodiscard]] zima::kernel::BodyResult load_body_result(
     const nlohmann::json& source,
     std::map<std::string,zima::kernel::BodySnapshot> compound_operands = {},
-    const CacheStorageSharedStrings* shared_strings = nullptr);
+    const CacheStorageSharedStrings* shared_strings = nullptr,
+    const CacheStorageSharedArrays* shared_arrays = nullptr);
 
 }  // namespace zima::document

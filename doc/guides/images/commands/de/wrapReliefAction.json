@@ -1,0 +1,10 @@
+{
+    "action": "wrapReliefAction",
+    "enabled": true,
+    "height": 23,
+    "image": "wrapReliefAction.png",
+    "language": "de",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Relief umwickeln",
+    "width": 162
+}

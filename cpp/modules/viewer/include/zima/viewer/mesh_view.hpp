@@ -110,6 +110,17 @@ public:
     explicit MeshView(QWidget* parent = nullptr);
     ~MeshView() override;
     void set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view = true);
+    // Replace a private Sketch wire suffix over an unchanged published base.
+    // Unsupported packets return false without altering either presentation.
+    bool set_editing_sketch_mesh(const std::string& owner, zima::kernel::ViewerMesh mesh);
+    void clear_editing_sketch_mesh();
+    // Keep one outgoing ordinary scene, including its picking indices and GPU
+    // buffers. The caller owns validation of the document/source generations.
+    // Arming retention does not change the live scene; replacement parks it.
+    bool retain_scene_on_replacement(const std::string& key);
+    bool restore_retained_scene(const std::string& key, const std::string& retain_replaced_key = {});
+    [[nodiscard]] bool has_retained_scene(const std::string& key) const;
+    void discard_retained_scene(const std::string& key);
     void set_dimension_layout_resolver(std::function<std::optional<kernel::DimensionLayout>(const kernel::EdgeReference&)>);
     void set_dimension_layout_commit(std::function<void(const kernel::EdgeReference&,kernel::DimensionLayout)>);
     std::optional<kernel::ViewerDimension> dimension_source(const ViewerCandidate&)const;
@@ -193,6 +204,7 @@ public:
     void set_component_origin_handle(std::optional<EdgeKey> reference);
     void set_selection_contract(std::vector<CandidateKind> allowed_kinds);
     void set_placement_route_offers(bool enabled);
+    void set_placement_midpoint_offers(bool enabled);
     void set_selection_filter(SelectionFilter filter);
     [[nodiscard]] SelectionFilter selection_filter() const;
     [[nodiscard]] std::vector<CandidateKind> selection_contract() const;
@@ -266,6 +278,8 @@ public:
         bool enabled,
         std::function<void(std::vector<ViewerCandidate>, bool)> callback = {});
     [[nodiscard]] std::vector<ViewerCandidate> sketch_selection() const;
+    // Re-resolve existing Sketch identities after a presentation-only rebuild.
+    void restore_sketch_selection(const std::vector<ViewerCandidate>&);
     // Executes the same command confirmation path as a short middle click at
     // the last View pointer position. Used by view-focused Enter.
     bool confirm_current_pointer();
@@ -308,6 +322,7 @@ public:
     void set_transient_dimensions(
         std::vector<zima::kernel::ViewerDimension> dimensions);
     [[nodiscard]] std::size_t base_mesh_revision() const;
+    [[nodiscard]] std::size_t reference_mesh_build_count() const;
     // Active Sketch input points are deliberately separate from model points:
     // they are transient, non-pickable and always rendered in inference orange.
     void set_transient_points(std::vector<zima::kernel::Vec3> points);
@@ -316,7 +331,8 @@ public:
     void set_transient_model_points(std::vector<kernel::ViewerPoint> points);
     [[nodiscard]] const std::vector<kernel::ViewerPoint>& transient_model_points() const;
     // Command-owned points participate in the same hover/click candidate list.
-    void set_command_snap_points(std::vector<zima::kernel::ViewerPoint> points, bool visible = false);
+    void set_command_snap_points(std::vector<zima::kernel::ViewerPoint> points, bool visible = false,
+        std::map<EdgeKey, QColor> colors = {});
     // Evaluate cursor-dependent draft points before the common picker runs.
     // The resulting packet also supplies candidate_point() on confirmation.
     void set_command_snap_point_provider(std::function<std::vector<kernel::ViewerPoint>(
@@ -459,6 +475,13 @@ private:
     void update_annotation_presentation() const;
     struct Impl;
     std::unique_ptr<Impl> impl_;
+    std::unique_ptr<Impl> retained_scene_;
+    std::unique_ptr<Impl> pending_scene_;
+    std::string retained_scene_key_, pending_scene_key_;
+    std::size_t pending_scene_revision_{};
+    bool retained_upload_borrowed_{};
+    void park_retained_scene();
+    void retire_scene(std::unique_ptr<Impl> scene);
     std::function<std::optional<bool>(const zima::kernel::EdgeReference&)> dimension_lock_query_;
     void upload_mesh();
     void update_candidates(const QPointF& position);

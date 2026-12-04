@@ -19,11 +19,18 @@
 
 namespace zima::workspace {
 
+class PreparedNativeDocument;
+
 struct PartState {
     zima::document::DocumentSession session;
     std::filesystem::path path;
     mutable std::optional<zima::kernel::BodySnapshot> source_geometry;
     mutable std::uint64_t source_generation{};
+    struct NativeSourceCheckpoint {
+        std::filesystem::path path;
+        std::filesystem::file_time_type modified;
+        std::uint64_t generation{},dimension_allocations{};
+    };
     // Runtime identity distinguishes closing/reopening the same native document.
     std::shared_ptr<const int> runtime_identity=std::make_shared<const int>(0);
     bool background_import_source{};
@@ -31,6 +38,9 @@ struct PartState {
     // Identifies a Symbol carrier. Editable metadata lives in its Undo session
     // and is persisted exclusively through the native SYMZ writer.
     std::optional<std::string> symbol_definition;
+    // Promoting a hydrated source to a tab transfers ownership, not its inputs.
+    // An untouched tab may transfer the same packet back on close.
+    std::optional<NativeSourceCheckpoint> native_source_checkpoint;
 
 };
 
@@ -39,6 +49,12 @@ struct AssemblyState {
     std::filesystem::path path;
     std::shared_ptr<const int> runtime_identity=std::make_shared<const int>(0);
     bool background_import_source{};
+    struct NativeSourceCheckpoint {
+        std::filesystem::path path;
+        std::filesystem::file_time_type modified;
+        std::uint64_t generation{},dimension_allocations{};
+    };
+    std::optional<NativeSourceCheckpoint> native_source_checkpoint;
 };
 
 class DrawingState {
@@ -85,6 +101,7 @@ struct OccurrenceAddress {
     std::string source_document_id;
     zima::assembly::ComponentSourceKind source_kind;
     zima::assembly::InstancePath instance_path;
+    bool skeleton{}; // Runtime classification of this exact occurrence.
 };
 
 // Resolve persisted occurrence identity against an optional, privately prepared
@@ -114,6 +131,19 @@ public:
         std::vector<zima::kernel::BodyResult> calculated_boundaries = {},
         std::filesystem::path path = {},
         zima::document::NativeCalculatedCachePtr native_cache = {});
+    // Promote an already hydrated, unchanged ordinary native Part into an
+    // editable tab. False leaves the workspace unchanged and requires a read.
+    [[nodiscard]] bool open_cached_part_source(
+        const std::filesystem::path&, const std::string& document_id);
+    [[nodiscard]] bool open_cached_assembly_source(
+        const std::filesystem::path&, const std::string& document_id);
+    // Borrow an unchanged hydrated native definition for dependency inspection.
+    // Does not open a tab. Invalidated by any workspace/source-cache mutation.
+    // Family variants and changed/missing files use the ordinary read path.
+    [[nodiscard]] const document::PartDocument* cached_part_source_document(
+        const std::filesystem::path&, const std::string& document_id) const;
+    [[nodiscard]] const assembly::AssemblyDocument* cached_assembly_source_document(
+        const std::filesystem::path&, const std::string& document_id) const;
     void add_assembly(
         zima::assembly::AssemblyDocument document,
         std::filesystem::path path = {});
@@ -234,6 +264,7 @@ public:
         const std::string& assembly_document_id);
 
 private:
+    friend std::string insert_native_document(Workspace&, PreparedNativeDocument);
     std::vector<DocumentState> documents_;
     struct NativeAssemblyCache {
         std::filesystem::file_time_type modified;
@@ -255,9 +286,11 @@ private:
     [[nodiscard]] bool assembly_reaches(
         const std::string& start_document_id,
         const std::string& target_document_id) const;
+    struct AssemblyCalculationSources;
     [[nodiscard]] zima::assembly::AssemblyDocument refreshed_assembly(
         const std::string& assembly_document_id,
         std::vector<std::string>& recursion_stack,
+        AssemblyCalculationSources& sources,
         const std::filesystem::path& source_path = {}) const;
 };
 

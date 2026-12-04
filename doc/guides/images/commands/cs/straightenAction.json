@@ -1,0 +1,10 @@
+{
+    "action": "straightenAction",
+    "enabled": false,
+    "height": 23,
+    "image": "straightenAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Narovnat",
+    "width": 146
+}

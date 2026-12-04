@@ -10,6 +10,7 @@
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include "workspace_internal.hpp"
+#include <zima/ui/operation_elapsed.hpp>
 #include "../work_plane_selection.hpp"
 #include <zima/workspace/sheet_exchange_operations.hpp>
 #include <zima/workspace/sheet_profile_operations.hpp>
@@ -1097,6 +1098,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 QMenu menu(this);
                 auto* properties=candidate.semantic_key.starts_with("bspline:")?menu.addAction(resource_icon("properties"),tr("Vlastnosti…")):nullptr;
                 append_sketch_geometry_role_actions(menu,*sketch,geometry_id);
+                if(properties)properties->setEnabled(menu.property("sketchRoleSelectionCount").toInt()<=1);
                 auto* remove = menu.addAction(resource_icon("delete"),tr("Odstranit"));
                 const auto* chosen = menu.exec(global_position);
                 if(properties && chosen==properties) {
@@ -1946,6 +1948,16 @@ void AssemblyWorkspaceWindow::create_layout() {
     operation_progress_->setTextVisible(true);
     operation_progress_->hide();
     statusBar()->addPermanentWidget(operation_progress_);
+    auto* elapsed_timer=new QTimer(operation_progress_);
+    elapsed_timer->setObjectName("operationElapsedTimer");
+    elapsed_timer->setInterval(250);
+    connect(elapsed_timer,&QTimer::timeout,this,[this] {
+        if(!status_activity_token_||!operation_activity_->active())return;
+        auto text=ui::operation_elapsed_text(operation_progress_->property("operationMessage").toString(),
+            ui::operation_elapsed_milliseconds(*operation_activity_));
+        if(operation_progress_->maximum()>0)text+=QStringLiteral(" — %p%");
+        if(operation_progress_->format()!=text)operation_progress_->setFormat(text);
+    });
     connect(tabs_, &QTabBar::tabCloseRequested, this,
         [this](int index) { if(!close_browser(index)&&!close_file_manager(index)&&!close_model_preview(index))close_document(index); });
     connect(tabs_, &QTabBar::currentChanged, this, [this](int index) {
@@ -1980,8 +1992,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         selected_sketch_text_id_.clear();
         selected_sketch_point_id_.clear();
         cancel_sketch_segment();
-        refresh_scene();
-        restore_document_camera(id);
+        refresh_document_display();
     });
     const auto section_expansion=[this](QTreeWidgetItem* item,bool expanded) {
         if(item->data(0,Qt::UserRole+3)=="document-sections")
@@ -3391,7 +3402,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if (sketch_id != active_sketch_id_) return;
                 const auto* sketch = active_sketch();
                 if (sketch == nullptr) return;
-                clear_selected_sketch_geometry();
+                if(!item->isSelected()||tree_->selectedItems().size()<=1)clear_selected_sketch_geometry();
                 std::optional<bool> construction;
                 bool text_geometry = false;
                 bool bspline_geometry = false;
@@ -3440,6 +3451,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     properties->setObjectName("sketchGeometryPropertiesAction");
                 }
                 if (construction) append_sketch_geometry_role_actions(menu,*sketch,geometry_id);
+                if(properties)properties->setEnabled(menu.property("sketchRoleSelectionCount").toInt()<=1);
                 auto* remove = menu.addAction(resource_icon("delete"),tr("Odstranit"));
                 const auto* selected = exec_tree_menu(menu,item,position);
                 if (selected == properties && text_geometry) {

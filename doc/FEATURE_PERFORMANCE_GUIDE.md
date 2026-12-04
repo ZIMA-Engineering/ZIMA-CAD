@@ -33,6 +33,32 @@ and editing.
 
 ## Keep interaction inexpensive
 
+The user set a target on 2026-12-02: opening a command or its Properties and
+closing it without changes should each take no more than one second, including
+large Assemblies. Measure from the real action to a presented, usable dialog
+with the required preview and selection ready, and from Cancel or unchanged OK
+to the restored interactive scene. Merely showing a window before doing the
+same blocking work does not meet this target. Include Point, Feature, Pattern,
+and opening a component source in another tab in representative lifecycle
+measurements. This is a target, not a claim that current commands meet it.
+On 2026-12-03 the user explicitly identified the current large ZE0064 Assembly
+as a typical working assembly, not an exceptional stress case. Keep it as a
+representative acceptance fixture for complete interactive operations; success
+on smaller synthetic models alone does not establish acceptable responsiveness.
+Later on 2026-12-03 the user accepted an approximately 1.1-second command opening
+as usable and prioritized remaining multi-second delays and initial Assembly
+loading. Keep the one-second optimization goal, but do not delay larger useful
+improvements solely to remove the last tenth of a second.
+
+Tab switching has two separately measured milestones, clarified by the user on
+2026-12-02: immediately present the destination tab and its last completed View,
+then complete any required display refresh with visible activity. Retain the
+destination presentation during preparation and replace it only with a completed
+current frame. A stale presentation is not an editable geometry source. Record
+both first-presentation and fully-ready latency; do not report the first number
+as the completed refresh time. This does not authorize implicit mate solving,
+body calculation or Drawing regeneration when changing tabs.
+
 Read persisted native/viewer data for labels, inspection, picking and previews.
 Do not invoke OCCT from opening, hover, selection, tab switching or repaint.
 Calculate bodies only for explicitly requested model calculations. Compare the

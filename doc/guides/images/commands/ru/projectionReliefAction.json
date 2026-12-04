@@ -1,0 +1,10 @@
+{
+    "action": "projectionReliefAction",
+    "enabled": true,
+    "height": 23,
+    "image": "projectionReliefAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Спроецировать рельеф",
+    "width": 187
+}

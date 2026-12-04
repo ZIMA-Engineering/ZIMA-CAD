@@ -48,7 +48,8 @@ inline std::vector<kernel::ViewerEdge> authored_feature_wire(
             };
             if(parameters.pattern) {
                 const auto pattern=kernel::validated_pattern(*parameters.pattern);
-                for(unsigned i=1;i<pattern.count;++i)append(kernel::pattern_copy_mesh(input,pattern,i,owner));
+                for(unsigned i=1;i<pattern.count;++i)if(kernel::pattern_copy_enabled(pattern,i))
+                    append(kernel::pattern_copy_mesh(input,pattern,i,owner));
             } else append(kernel::mirrored_viewer_mesh(std::move(input),parameters.resolved_plane,owner));
         }
         return result;
@@ -287,6 +288,7 @@ inline std::vector<kernel::ViewerEdge> authored_feature_wire(
         if(parameters.pattern) {
             const auto pattern=kernel::validated_pattern(*parameters.pattern);
             for(unsigned i=1;i<pattern.count;++i) {
+                if(!kernel::pattern_copy_enabled(pattern,i))continue;
                 auto copy=kernel::pattern_copy_mesh(source,pattern,i);
                 wire.edges.insert(wire.edges.end(),copy.edges.begin(),copy.edges.end());
             }

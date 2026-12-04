@@ -1,0 +1,10 @@
+{
+    "action": "holesAction",
+    "enabled": false,
+    "height": 23,
+    "image": "holesAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Otvory",
+    "width": 146
+}

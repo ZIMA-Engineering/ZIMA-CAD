@@ -2,12 +2,13 @@
 import hashlib
 import json
 import posixpath
+import re
 import tempfile
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from build import ROOT, WEB, build, ini, load_command_catalogs
+from build import ROOT, WEB, build, ini, load_command_catalogs, load_navigation, support_payment
 
 
 class Page(HTMLParser):
@@ -48,6 +49,11 @@ def main():
     languages = {"cs", "en", "de", "fr", "ru"}
     docs = ini(WEB / "0300-documentation/0000-index/metadata.ini")
     commands = load_command_catalogs(docs, languages)
+    sections, nodes, guide_owners, group_owners = load_navigation(docs, languages)
+    sponsorship = json.loads((WEB / "_source/sponsorship.json").read_text(encoding="utf-8"))
+    payload, payment_png, _ = support_payment(sponsorship)
+    assert "AM" not in {item.split(":", 1)[0] for item in payload.split("*")[2:]}, "Individual support must not set an amount"
+    assert outputs["0500-support/0000-index/support-payment.png"] == payment_png
     captures = json.loads((ROOT / 'doc/guides/images/capture-manifest.json').read_text(encoding='utf-8'))
     evidence = {entry['path']: entry for entry in captures['images']}
     public_images = {path.removeprefix('0300-documentation/images/'): data for path, data in outputs.items()
@@ -63,7 +69,7 @@ def main():
         if path.endswith(".html"):
             page = Page(); page.feed(data.decode("utf-8")); parsed[path] = page
             assert not page.duplicates, (path, page.duplicates)
-            if path != "index.html":
+            if path not in ("index.html", "0500-support/index.html"):
                 assert page.language in languages
                 assert page.alternates == languages
             assert all(language == page.language for language in page.guide_copies), (path, "Mixed-language guide copy")
@@ -72,8 +78,25 @@ def main():
                 target = posixpath.normpath(posixpath.join(posixpath.dirname(path), unquote(reference)))
                 assert f"/commands/{language}/" in target or f"/dialogs/{language}/" in target, (path, target)
     for language in languages:
+        contact = outputs[f"0600-contact/0000-index/index_{language}.html"].decode("utf-8")
+        developer = ini(WEB / "0000-index/metadata.ini")["Developer"]
+        assert all(developer[key] in contact for key in ["Name", "BusinessId", "TaxId", "Address"])
+        support = outputs[f"0500-support/0000-index/index_{language}.html"].decode("utf-8")
+        assert sponsorship["individualPayment"]["account"] in support
+        assert sponsorship["individualPayment"]["bic"] in support
+        assert len(re.findall(r'<tr><th scope="row">', support)) == len(sponsorship["tiers"])
+        assert 'id="individual-support"' in support and 'id="corporate-sponsorship"' in support
         index = parsed[f"0300-documentation/0000-index/index_{language}.html"]
         assert index.guide_groups == {"overview"} | {entry["group"] for entry in commands.values()}
+        for section in sections:
+            path = f'0300-documentation/{section["path"]}/0000-index/index_{language}.html'
+            assert path in parsed
+        for path, node in nodes.items():
+            if node["id"] == "work-examples":
+                continue
+            page = parsed[f"0300-documentation/{path}/0000-index/index_{language}.html"]
+            if not node["children"]:
+                assert page.guide_groups == set(node["groups"]) | ({"overview"} if node["guides"] else set())
         for slug in docs["Guides"]:
             path = f"0300-documentation/{slug}/0000-index/index_{language}.html"
             assert parsed[path].guide_copies == [language], path

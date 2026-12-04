@@ -17,10 +17,12 @@
 #include <charconv>
 #include <limits>
 #include <cmath>
+#include <tuple>
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include <fstream>
 #include <iterator>
+#include "drawing_camera_dimension_repair.hpp"
 
 namespace {
 auto comparable_history(std::vector<zima::document::HistoryContainer> history) {
@@ -1618,8 +1620,19 @@ void attach_verified_legacy_part_cache(
 #include "angular_format_upgrade.inc"
 #include "exact_surface_verification_upgrade.inc"
 #include "native_geometry_comparison.inc"
+#include "pattern_asset_conversion.inc"
 
 int main(int argc,char** argv){try{
+    if(argc==2&&std::string_view(argv[1])=="--verify-pattern-prefix-comparison") {
+        verify_pattern_prefix_comparison();
+        std::cout<<"Pattern prefix audit preserves saved curves, points, identities, final geometry and mass\n";
+        return 0;
+    }
+    if(argc==5&&std::string_view(argv[1])=="--prepare-pattern-asset-oracle") {
+        prepare_pattern_asset_oracle(std::filesystem::u8path(argv[2]),
+            std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));
+        return 0;
+    }
     if(argc==2&&std::string_view(argv[1])=="--create-start-drawings") {
         using namespace zima;
         const auto config=std::filesystem::current_path()/"config";
@@ -2170,6 +2183,188 @@ int main(int argc,char** argv){try{
             {"calculation_errors",0}}.dump(2)<<'\n';
         return evidence?0:1;
     }
+    if(argc==5&&std::string_view(argv[1])=="--repair-drawing-cameras") {
+        const auto source=std::filesystem::u8path(argv[2]),output=std::filesystem::u8path(argv[3]);
+        const auto report=std::filesystem::u8path(argv[4]);
+        if(std::filesystem::absolute(source).lexically_normal()==std::filesystem::absolute(output).lexically_normal())
+            throw std::runtime_error("Camera repair requires a separate staging tree");
+        const auto authored=drawing::DrawingDocument::load(source);auto updated=authored;
+        nlohmann::json contour_rebindings=nlohmann::json::array();
+        nlohmann::json layout_transports=nlohmann::json::array();
+        const auto dot=[](kernel::Vec3 a,kernel::Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;};
+        const auto cross=[](kernel::Vec3 a,kernel::Vec3 b){return kernel::Vec3{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};};
+        std::size_t changed=0;
+        for(auto& sheet:updated.sheets) {
+            std::set<std::string> ready,visiting;
+            const auto fix=[&](const auto& self,drawing::DrawingView& view)->void {
+                if(ready.contains(view.id))return;
+                if(!visiting.insert(view.id).second)throw std::runtime_error("Cyclic factory camera hierarchy");
+                if(view.parent_view_id.empty()) {
+                    // Factory custom views explicitly author paper-right/up.
+                    // Keep those choices and derive the eye-facing depth.
+                    const auto depth=cross(view.camera.horizontal,view.camera.vertical);
+                    if(dot(depth,view.camera.depth)<0){view.camera.depth=depth;++changed;}
+                }else {
+                    const auto parent=std::ranges::find(sheet.views,view.parent_view_id,&drawing::DrawingView::id);
+                    if(parent==sheet.views.end())throw std::runtime_error("Missing factory parent view");
+                    self(self,*parent);
+                    if(view.detail_view)throw std::runtime_error("Review detailed factory cameras separately");
+                    view.camera=drawing::projected_camera(parent->camera,view.projection_direction,sheet.projection_method);++changed;
+                }
+                workspace::validate_drawing_view(view);ready.insert(view.id);visiting.erase(view.id);
+            };
+            for(auto& view:sheet.views)fix(fix,view);
+        }
+        const auto measurements=[&](const drawing::DrawingDocument& doc) {
+            using Measurement=std::tuple<drawing::MeasurementState,std::string,std::vector<double>>;
+            std::map<std::string,Measurement> values;
+            for(const auto& sheet:doc.sheets)for(const auto& dimension:sheet.dimensions) {
+                const auto* view=doc.find_view(dimension.view_id);
+                if(!view)throw std::runtime_error("Factory dimension lost its view");
+                const auto evaluated=drawing::evaluate_drawing_dimension(*view,dimension);
+                auto& item=values[dimension.id];std::get<0>(item)=evaluated.state;std::get<1>(item)=evaluated.message;
+                for(const auto& value:evaluated.presentations)std::get<2>(item).push_back(value.value);
+            }
+            return values;
+        };
+        const auto before=measurements(authored);
+        const auto verify=[&](const drawing::DrawingDocument& doc) {
+            const auto after=measurements(doc);
+            if(before.size()!=after.size())throw std::runtime_error("Camera repair removed factory dimensions");
+            for(const auto& [id,measurement]:before) {
+                const auto found=after.find(id);
+                if(found==after.end())throw std::runtime_error("Camera repair changed dimension identity");
+                // Some authored factory drawings already contain unresolved
+                // contour references. Retain their exact failure state and
+                // message; never count them as measured, silently drop them,
+                // or let a formerly resolved dimension become unresolved.
+                if(std::get<0>(measurement)!=std::get<0>(found->second)||std::get<1>(measurement)!=std::get<1>(found->second))
+                    throw std::runtime_error("Camera repair changed dimension resolution: "+id+
+                        " before="+std::to_string(int(std::get<0>(measurement)))+":"+std::get<1>(measurement)+
+                        " after="+std::to_string(int(std::get<0>(found->second)))+":"+std::get<1>(found->second));
+                const auto& values=std::get<2>(measurement);const auto& current=std::get<2>(found->second);
+                if(values.size()!=current.size())throw std::runtime_error("Camera repair changed dimension presentations: "+id);
+                for(std::size_t i=0;i<values.size();++i)if(!std::isfinite(values[i])||!std::isfinite(current[i])||std::abs(values[i]-current[i])>1e-6)
+                    throw std::runtime_error("Camera repair changed measured value: "+id);
+            }
+            for(const auto& sheet:doc.sheets)for(const auto& view:sheet.views) {
+                workspace::validate_drawing_view(view);
+                if(dot(cross(view.camera.horizontal,view.camera.vertical),view.camera.depth)<1.-1e-8)
+                    throw std::runtime_error("Camera repair retained a mirrored factory frame");
+            }
+            for(const auto& entry:layout_transports)for(const auto& sheet:doc.sheets)for(const auto& dimension:sheet.dimensions)
+                if(dimension.id==entry.at("id").get<std::string>()) {
+                    const auto result=drawing::evaluate_drawing_dimension(*doc.find_view(dimension.view_id),dimension);
+                    const auto& expected=entry.at("expected_presentations");
+                    if(!expected.empty()&&expected.size()!=result.presentations.size())
+                        throw std::runtime_error("Camera repair changed transported presentation count");
+                    for(std::size_t i=0;i<expected.size();++i)
+                        factory_camera_repair::verify_presentation(document::dimension_geometry_from_json(expected[i]),result.presentations[i],dimension.id);
+                }
+        };
+        // Frames are already explicit before native regeneration, so ordinary
+        // reorientation deletion does not discard the reviewed factory measures.
+        static_cast<void>(workspace::regenerate_drawing_views(updated,nullptr,output));
+        // Regeneration temporarily sees old contour-side keys in the repaired
+        // camera. Do not retain any radial layout normalization from that
+        // intermediate state; transport the original authored definition below.
+        for(auto& sheet:updated.sheets) {
+            const auto old=std::ranges::find(authored.sheets,sheet.id,&drawing::DrawingSheet::id);
+            if(old==authored.sheets.end())throw std::runtime_error("Camera repair changed sheet identity");
+            sheet.dimensions=old->dimensions;
+            // Camera authoring must not republish staging-directory names in
+            // the sheet's independently authored/cached bill of materials.
+            sheet.bom_rows=old->bom_rows;
+        }
+        // Contour side numbers use cross(surface axis, camera depth). Repairing
+        // a left-handed camera reverses that basis. Rebind only an exact
+        // analytic contour of the SAME face/occurrence, with identical ordered
+        // world points and line/circle geometry. This is explicit factory
+        // authoring, never a load fallback.
+        const auto rebind=[&](kernel::EdgeReference& reference,const std::string& view_id) {
+            const std::string_view key=reference.semantic_key;
+            const auto prefix=key.starts_with("drawing-contour:")?std::string_view("drawing-contour:"):
+                key.starts_with("drawing-cylinder-diameter:")?std::string_view("drawing-cylinder-diameter:"):std::string_view{};
+            if(prefix.empty())return;
+            const auto colon=key.find(':',prefix.size());if(colon==key.npos)throw std::runtime_error("Invalid factory contour reference");
+            std::size_t length{};const auto parsed=std::from_chars(key.data()+prefix.size(),key.data()+colon,length);
+            if(parsed.ec!=std::errc{}||parsed.ptr!=key.data()+colon||!length||length>key.size()-colon-1)
+                throw std::runtime_error("Invalid factory contour face identity");
+            const auto side=key.substr(colon+1+length);
+            if(side!=":side:1"&&side!=":side:-1")throw std::runtime_error("Invalid factory contour side");
+            const auto* old_view=authored.find_view(view_id);const auto* new_view=updated.find_view(view_id);
+            if(!old_view||!new_view)throw std::runtime_error("Factory contour lost its view");
+            const auto find=[](const auto* view,const auto& reference)->const drawing::MeasurementCurve* {
+                const auto it=std::ranges::find(view->measurement_geometry->curves,reference,&drawing::MeasurementCurve::source);
+                return it==view->measurement_geometry->curves.end()?nullptr:&*it;
+            };
+            const auto* previous=find(old_view,reference);
+            // Existing unresolved references remain unresolved. Never invent
+            // a replacement using a neighbouring face or a nearest edge.
+            if(!previous)return;
+            const auto same=[&](const auto* curve) {
+                if(!curve||previous->line!=curve->line||previous->points.size()<2||
+                        previous->points.size()!=curve->points.size())return false;
+                const auto distance=[](auto a,auto b){return std::hypot(a.x-b.x,a.y-b.y,a.z-b.z);};
+                if(previous->line) {if(previous->points.size()!=2)return false;}
+                else {
+                    if(!previous->circle||!curve->circle)return false;
+                    const auto& a=*previous->circle;const auto& b=*curve->circle;
+                    if(distance(a.center,b.center)>1e-7||std::abs(a.radius-b.radius)>1e-7||
+                        distance(a.normal,b.normal)>1e-10||distance(a.radial,b.radial)>1e-10)return false;
+                }
+                for(std::size_t i=0;i<previous->points.size();++i) {
+                    const auto a=previous->points[i],b=curve->points[i];
+                    if(std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)>1e-7)return false;
+                }
+                return true;
+            };
+            if(same(find(new_view,reference)))return;
+            auto replacement=reference;
+            replacement.semantic_key.resize(key.size()-side.size());
+            replacement.semantic_key+=side==":side:1"?":side:-1":":side:1";
+            const auto* current=find(new_view,replacement);
+            if(!same(current))throw std::runtime_error("Factory contour has no identical generator after camera repair: "+reference.semantic_key);
+            const auto json=[](const auto& ref){return nlohmann::json{{"owner",ref.owner_id},{"key",ref.semantic_key},{"instance_path",ref.instance_path}};};
+            nlohmann::json old_points=nlohmann::json::array(),new_points=nlohmann::json::array();
+            for(const auto p:previous->points)old_points.push_back({p.x,p.y,p.z});
+            for(const auto p:current->points)new_points.push_back({p.x,p.y,p.z});
+            contour_rebindings.push_back({{"view_id",view_id},{"before",json(reference)},{"after",json(replacement)},
+                {"old_points",old_points},{"new_points",new_points},{"world_tolerance",1e-7}});
+            reference=std::move(replacement);
+        };
+        for(auto& sheet:updated.sheets) {
+            for(auto& dimension:sheet.dimensions) {
+                for(auto& attachment:dimension.attachments) {
+                    rebind(attachment.reference,dimension.view_id);rebind(attachment.other_reference,dimension.view_id);
+                }
+                rebind(dimension.parallel_reference,dimension.view_id);
+                if(dimension.symmetry_axis)rebind(*dimension.symmetry_axis,dimension.view_id);
+                const auto old_sheet=std::ranges::find(authored.sheets,sheet.id,&drawing::DrawingSheet::id);
+                const auto old=std::ranges::find(old_sheet->dimensions,dimension.id,&drawing::DrawingDimension::id);
+                if(old==old_sheet->dimensions.end())throw std::runtime_error("Camera repair changed dimension identity");
+                layout_transports.push_back(factory_camera_repair::transport_dimension(
+                    *authored.find_view(dimension.view_id),*updated.find_view(dimension.view_id),*old,dimension));
+            }
+            for(auto& balloon:sheet.balloons) {
+                rebind(balloon.attachment.reference,balloon.view_id);rebind(balloon.attachment.other_reference,balloon.view_id);
+            }
+        }
+        verify(updated);
+        std::filesystem::create_directories(output.parent_path());updated.save(output);
+        auto reopened=drawing::DrawingDocument::load(output);verify(reopened);
+        static_cast<void>(workspace::regenerate_drawing_views(reopened,nullptr,output));verify(reopened);
+        nlohmann::json retained_unresolved=nlohmann::json::array();
+        for(const auto& [id,measurement]:before)if(std::get<0>(measurement)!=drawing::MeasurementState::Resolved)
+            retained_unresolved.push_back({{"id",id},{"state",int(std::get<0>(measurement))},{"message",std::get<1>(measurement)}});
+        std::filesystem::create_directories(report.parent_path());std::ofstream evidence(report);
+        evidence<<nlohmann::json{{"changed_views",changed},{"dimensions",before.size()},
+            {"exact_contour_rebindings",contour_rebindings},
+            {"dimension_layout_transports",layout_transports},
+            {"retained_preexisting_unresolved_dimensions",retained_unresolved},
+            {"native_readback",true},{"repeated_regeneration",true},{"dimension_values_and_ids_preserved",true}}.dump(2)<<'\n';
+        return evidence?0:1;
+    }
     if(argc==5&&std::string_view(argv[1])=="--regenerate-exact-surface-drawing") {
         const auto source=std::filesystem::u8path(argv[2]),output=std::filesystem::u8path(argv[3]);
         const auto report=std::filesystem::u8path(argv[4]);
@@ -2342,6 +2537,7 @@ int main(int argc,char** argv){try{
         return 0;
     }
     if(argc==5&&(std::string_view(argv[1])=="--regenerate-asset"||
+            std::string_view(argv[1])=="--regenerate-pattern-asset"||
             std::string_view(argv[1])=="--regenerate-exact-surface-asset"||
             std::string_view(argv[1])=="--regenerate-format-asset"||
             std::string_view(argv[1])==
@@ -2350,13 +2546,14 @@ int main(int argc,char** argv){try{
             std::string_view(argv[1])=="--reexpress-coordinate-asset")) {
         const auto source=std::filesystem::u8path(argv[2]),output=std::filesystem::u8path(argv[3]);
         const auto report=std::filesystem::u8path(argv[4]);
+        const bool pattern_extension=std::string_view(argv[1])=="--regenerate-pattern-asset";
         const bool exact_surface_upgrade=std::string_view(argv[1])=="--regenerate-exact-surface-asset";
         const bool authored_history_format_baseline=
             std::string_view(argv[1])==
                 "--regenerate-format-asset-from-authored-history";
         const bool topology_migration=
             std::string_view(argv[1])=="--regenerate-topology-asset";
-        const bool format_migration=
+        const bool format_migration=pattern_extension||
             std::string_view(argv[1])=="--regenerate-format-asset"||
             authored_history_format_baseline;
         if(std::filesystem::absolute(source).lexically_normal()==std::filesystem::absolute(output).lexically_normal())
@@ -2373,7 +2570,8 @@ int main(int argc,char** argv){try{
         // Some authored tools defer mass/area while retaining the original
         // exact BRep. Measure that saved shape for the comparison; do not
         // substitute regenerated geometry for the input oracle.
-        if(exact_surface_upgrade)cached=analyze_retained_native_baseline(cached,engine);
+        if(exact_surface_upgrade||pattern_extension)
+            cached=analyze_retained_native_baseline(cached,engine);
         std::vector<kernel::BodyResult> authored_history_baseline;
         if(authored_history_format_baseline) {
             workspace::PartCalculationPolicy baseline_policy;
@@ -2486,7 +2684,10 @@ int main(int argc,char** argv){try{
         }
         const auto& format_baseline=authored_history_format_baseline
             ?authored_history_baseline:cached;
-        const auto calculated_contract_error=(format_migration||exact_surface_upgrade)
+        auto pattern_added_references=nlohmann::json::array();
+        const auto calculated_contract_error=pattern_extension
+            ?pattern_asset_contract_error(format_baseline,verification_calculated,pattern_added_references)
+            :(format_migration||exact_surface_upgrade)
             ?format_migration_calculated_contract_error(
                 format_baseline,verification_calculated,exact_surface_upgrade)
             :std::string{};
@@ -2685,6 +2886,7 @@ int main(int argc,char** argv){try{
             {"calculated_contracts_preserved",
                 (format_migration||exact_surface_upgrade)&&calculated_contracts_preserved},
             {"native_readback_exact",true}};
+        if(pattern_extension)evidence["additional_intermediate_reference_counts"]=pattern_added_references;
         if(topology_migration) {
             evidence["authored_definition_change_count"]=topology_changes.size();
             evidence["authored_definition_change_paths"]=nlohmann::json::array();

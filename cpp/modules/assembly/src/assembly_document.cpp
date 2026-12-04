@@ -1,3 +1,4 @@
+#include "scene_validation.hpp"
 #include <zima/document/named_views.hpp>
 #include <zima/kernel/exact_surface.hpp>
 #include <zima/document/pattern_dimensions.hpp>
@@ -16,6 +17,7 @@
 #include <zima/document/placement_json.hpp>
 #include <zima/document/document_copy_json.hpp>
 #include <zima/assembly/assembly_document.hpp>
+#include <zima/assembly/scene_reference_geometry.hpp>
 #include <zima/assembly/physical_properties.hpp>
 #include <zima/document/versioned_file.hpp>
 #include <zima/document/viewer_packet_json.hpp>
@@ -25,6 +27,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <iomanip>
 #include <iterator>
@@ -148,51 +152,48 @@ void write_ini(const std::filesystem::path& path, const IniSections& ini) {
 
 void append_viewer_mesh(zima::kernel::ViewerMesh& target,
                         zima::kernel::ViewerMesh source) {
-    target.images.insert(target.images.end(),std::make_move_iterator(source.images.begin()),std::make_move_iterator(source.images.end()));
     // This function owns source; transferring its payload keeps reference and
-    // geometry order intact without reallocating every edge's point array.
+    // geometry order intact. An empty destination can take the entire storage,
+    // including the large triangle/tag arrays following a wire-only Origin.
+    const auto append=[](auto& destination,auto& incoming) {
+        if(destination.empty())destination=std::move(incoming);
+        else destination.insert(destination.end(),std::make_move_iterator(incoming.begin()),
+            std::make_move_iterator(incoming.end()));
+    };
+    const auto append_indices=[&](auto& destination,auto& incoming,std::uint32_t offset) {
+        if(offset==0)append(destination,incoming);
+        else {
+            destination.reserve(destination.size()+incoming.size());
+            for(const auto index:incoming)destination.push_back(offset+index);
+        }
+    };
+    append(target.images,source.images);
     const auto offset = static_cast<std::uint32_t>(target.vertices.size());
-    target.vertices.insert(target.vertices.end(),
-        source.vertices.begin(), source.vertices.end());
-    for (const auto index : source.triangles) target.triangles.push_back(offset + index);
-    target.triangle_references.insert(target.triangle_references.end(),
-        std::make_move_iterator(source.triangle_references.begin()),
-        std::make_move_iterator(source.triangle_references.end()));
-    target.edges.insert(target.edges.end(),
-        std::make_move_iterator(source.edges.begin()), std::make_move_iterator(source.edges.end()));
-    target.annotation_frames.insert(source.annotation_frames.begin(),source.annotation_frames.end());
-    target.points.insert(target.points.end(),
-        std::make_move_iterator(source.points.begin()), std::make_move_iterator(source.points.end()));
-    target.axes.insert(target.axes.end(),
-        std::make_move_iterator(source.axes.begin()), std::make_move_iterator(source.axes.end()));
-    target.dimensions.insert(target.dimensions.end(),
-        std::make_move_iterator(source.dimensions.begin()), std::make_move_iterator(source.dimensions.end()));
-    target.constraint_markers.insert(target.constraint_markers.end(),
-        std::make_move_iterator(source.constraint_markers.begin()),
-        std::make_move_iterator(source.constraint_markers.end()));
+    append(target.vertices,source.vertices);
+    append_indices(target.triangles,source.triangles,offset);
+    append(target.triangle_references,source.triangle_references);
+    append(target.edges,source.edges);
+    target.annotation_frames.merge(source.annotation_frames);
+    append(target.points,source.points);
+    append(target.axes,source.axes);
+    append(target.dimensions,source.dimensions);
+    append(target.constraint_markers,source.constraint_markers);
     auto& references = target.original_references;
     auto& incoming = source.original_references;
     const auto reference_offset = static_cast<std::uint32_t>(references.vertices.size());
-    references.vertices.insert(references.vertices.end(),
-        incoming.vertices.begin(), incoming.vertices.end());
-    for (const auto index : incoming.triangles) {
-        references.triangles.push_back(reference_offset + index);
-    }
-    references.triangle_references.insert(references.triangle_references.end(),
-        std::make_move_iterator(incoming.triangle_references.begin()),
-        std::make_move_iterator(incoming.triangle_references.end()));
-    references.edges.insert(references.edges.end(),
-        std::make_move_iterator(incoming.edges.begin()), std::make_move_iterator(incoming.edges.end()));
-    references.points.insert(references.points.end(),
-        std::make_move_iterator(incoming.points.begin()), std::make_move_iterator(incoming.points.end()));
-    references.axes.insert(references.axes.end(),
-        std::make_move_iterator(incoming.axes.begin()), std::make_move_iterator(incoming.axes.end()));
+    append(references.vertices,incoming.vertices);
+    append_indices(references.triangles,incoming.triangles,reference_offset);
+    append(references.triangle_references,incoming.triangle_references);
+    append(references.edges,incoming.edges);
+    append(references.points,incoming.points);
+    append(references.axes,incoming.axes);
 }
 
 void prefix_viewer_mesh_instance(zima::kernel::ViewerMesh& mesh,
                                  const std::string& instance_path) {
+    zima::kernel::ReferencePathPrefix paths(instance_path);
     const auto prefix = [&](auto& reference) {
-        reference.instance_path = instance_path + reference.instance_path;
+        reference.instance_path = paths(reference.instance_path);
     };
     for (auto& reference : mesh.triangle_references) prefix(reference);
     for (auto& edge : mesh.edges) {
@@ -223,34 +224,44 @@ std::string make_id() {
     return zima::kernel::make_stable_id();
 }
 
+class ComponentTransform {
+    static constexpr double radians = 3.14159265358979323846 / 180.0;
+    double cx,sx,cy,sy,cz,sz;
+    zima::kernel::Vec3 translation;
+    zima::kernel::Vec3 apply(const zima::kernel::Vec3& source,
+            const zima::kernel::Vec3& offset) const {
+        const zima::kernel::Vec3 rotated_x{
+            source.x, cx * source.y - sx * source.z,
+            sx * source.y + cx * source.z};
+        const zima::kernel::Vec3 rotated_y{
+            cy * rotated_x.x + sy * rotated_x.z, rotated_x.y,
+            -sy * rotated_x.x + cy * rotated_x.z};
+        return {
+            cz * rotated_y.x - sz * rotated_y.y + offset.x,
+            sz * rotated_y.x + cz * rotated_y.y + offset.y,
+            rotated_y.z + offset.z,
+        };
+    }
+public:
+    explicit ComponentTransform(const ComponentPlacement& placement)
+        :cx(std::cos(placement.rotation_x*radians)),sx(std::sin(placement.rotation_x*radians)),
+         cy(std::cos(placement.rotation_y*radians)),sy(std::sin(placement.rotation_y*radians)),
+         cz(std::cos(placement.rotation_z*radians)),sz(std::sin(placement.rotation_z*radians)),
+         translation{placement.x,placement.y,placement.z} {}
+    // Keep the original three rotations and arithmetic order. Only the six
+    // trigonometric values are reused within one occurrence publication.
+    zima::kernel::Vec3 point(const zima::kernel::Vec3& source) const {return apply(source,translation);}
+    zima::kernel::Vec3 direction(const zima::kernel::Vec3& source) const {return apply(source,{});}
+};
+
 zima::kernel::Vec3 transform_point(
     const zima::kernel::Vec3& source, const ComponentPlacement& placement) {
-    constexpr double radians = 3.14159265358979323846 / 180.0;
-    const double cx = std::cos(placement.rotation_x * radians);
-    const double sx = std::sin(placement.rotation_x * radians);
-    const double cy = std::cos(placement.rotation_y * radians);
-    const double sy = std::sin(placement.rotation_y * radians);
-    const double cz = std::cos(placement.rotation_z * radians);
-    const double sz = std::sin(placement.rotation_z * radians);
-    const zima::kernel::Vec3 rotated_x{
-        source.x, cx * source.y - sx * source.z,
-        sx * source.y + cx * source.z};
-    const zima::kernel::Vec3 rotated_y{
-        cy * rotated_x.x + sy * rotated_x.z, rotated_x.y,
-        -sy * rotated_x.x + cy * rotated_x.z};
-    return {
-        cz * rotated_y.x - sz * rotated_y.y + placement.x,
-        sz * rotated_y.x + cz * rotated_y.y + placement.y,
-        rotated_y.z + placement.z,
-    };
+    return ComponentTransform(placement).point(source);
 }
 
 zima::kernel::Vec3 transform_direction(
     const zima::kernel::Vec3& source, ComponentPlacement placement) {
-    placement.x = 0.0;
-    placement.y = 0.0;
-    placement.z = 0.0;
-    return transform_point(source, placement);
+    return ComponentTransform(placement).direction(source);
 }
 
 struct RotationMatrix {
@@ -327,12 +338,12 @@ void set_placement_rotation(ComponentPlacement& placement, const RotationMatrix&
 }
 
 template <typename Reference>
-void assign_instance(Reference& reference, const std::string& instance_path) {
+void assign_instance(Reference& reference, zima::kernel::ReferencePathPrefix& paths) {
     // Display-body triangles and edges deliberately have no persistent
     // owner/semantic identity, but still belong to one exact occurrence.
     // Carry that viewer-only occurrence path as well so whole-body colour and
     // wire selection never have to rebuild geometry to discover ownership.
-    reference.instance_path = instance_path + reference.instance_path;
+    reference.instance_path = paths(reference.instance_path);
 }
 
 const char* source_kind_name(ComponentSourceKind kind) {
@@ -1017,12 +1028,33 @@ void copy_surface_frames(kernel::ViewerMesh& mesh,const std::vector<OccurrenceSn
         }
         reference.surface=entry->second;
     };
-    for(auto& reference:mesh.triangle_references)face(reference);
-    if(adjacent_faces)for(auto& edge:mesh.edges)for(auto& reference:edge.edge_treatment_side_references)face(reference);
+    // Consecutive triangle tags usually share one exact authored face. Reuse
+    // only its three transformed supports, leaving all per-tag metadata intact.
+    // Source pointers participate in the key: equal topology labels alone do
+    // not prove that the supporting geometry is unchanged.
+    std::optional<kernel::FaceReference> previous_source,previous_result;
+    const auto repeated_face=[&](kernel::FaceReference& reference) {
+        if(previous_source && reference.owner_id==previous_source->owner_id &&
+                reference.semantic_key==previous_source->semantic_key &&
+                reference.instance_path==previous_source->instance_path &&
+                reference.surface==previous_source->surface &&
+                reference.contour_surface==previous_source->contour_surface &&
+                reference.exact_surface==previous_source->exact_surface) {
+            reference.surface=previous_result->surface;
+            reference.contour_surface=previous_result->contour_surface;
+            reference.exact_surface=previous_result->exact_surface;
+            return;
+        }
+        previous_source=reference;
+        face(reference);
+        previous_result=reference;
+    };
+    for(auto& reference:mesh.triangle_references)repeated_face(reference);
+    if(adjacent_faces)for(auto& edge:mesh.edges)for(auto& reference:edge.edge_treatment_side_references)repeated_face(reference);
     // Display and original packets may have distinct material-side metadata.
-    transformed.clear();contours.clear();
-    for(auto& reference:mesh.original_references.triangle_references)face(reference);
-    if(adjacent_faces)for(auto& edge:mesh.original_references.edges)for(auto& reference:edge.edge_treatment_side_references)face(reference);
+    transformed.clear();contours.clear();previous_source.reset();previous_result.reset();
+    for(auto& reference:mesh.original_references.triangle_references)repeated_face(reference);
+    if(adjacent_faces)for(auto& edge:mesh.original_references.edges)for(auto& reference:edge.edge_treatment_side_references)repeated_face(reference);
 }
 }
 
@@ -1030,6 +1062,13 @@ kernel::ViewerMesh AssemblyDocument::build_drawing_scene() const {
     auto mesh=build_scene();
     copy_surface_frames(mesh,occurrence_snapshot(),true,true);
     return mesh;
+}
+
+kernel::ViewerReferenceGeometry scene_reference_geometry(
+        const AssemblyDocument& document,kernel::ViewerReferenceGeometry geometry) {
+    kernel::ViewerMesh mesh;mesh.original_references=std::move(geometry);
+    copy_surface_frames(mesh,document.occurrence_snapshot(),true,true);
+    return std::move(mesh.original_references);
 }
 
 kernel::BodyResult calculate_component_body(
@@ -1118,11 +1157,12 @@ PartOccurrence AssemblyDocument::create_assembly_occurrence(
     std::string name,
     std::string source_document_id,
     std::filesystem::path source_path,
-    const AssemblyDocument& calculated_document) {
+    const AssemblyDocument& calculated_document, std::string source_fingerprint) {
     auto occurrence = create_part_occurrence(
         std::move(name), std::move(source_document_id), std::move(source_path), {});
     occurrence.source_kind = ComponentSourceKind::Assembly;
     zima::kernel::BodyResult snapshot;
+    snapshot.source_fingerprint=std::move(source_fingerprint);
     snapshot.mesh = calculated_document.build_scene();
     const auto suppressed=calculated_document.effectively_suppressed_occurrences();
     for(const auto& child:calculated_document.components) {
@@ -1276,24 +1316,45 @@ zima::kernel::ViewerMesh AssemblyDocument::origin_viewer_mesh(
 }
 
 void AssemblyDocument::resolve_constructions() {
-    auto source_document = *this;
-    source_document.constructions.clear();
-    // Retained failed curves are display/repair state, not valid supports.
-    // The resolver preserves each dependent frame and marks its reference lost.
-    for(auto& cut:source_document.cuts)
-        if(is_reference_curve_feature(cut.definition)&&
-                !cut.reference_result.get().calculation_errors.empty())
-            cut.reference_result=kernel::BodyResult{};
+    if(constructions.empty()&&sketch_containers.empty())return;
     auto carrier = zima::document::PartDocument::create_default();
     carrier.document_id = document_id;
     carrier.constructions = constructions;
     carrier.history = sketch_containers;
     for(const auto& sketch:sketches)
         if(find_sketch_container(sketch.owner_container_id))carrier.sketches.push_back(sketch);
+    // The carrier itself publishes this document's exact Origin. Layouts
+    // referring only to that Origin have no component geometry input at all.
+    // Keep every other case on the complete established source path, including
+    // external Sketch supports and nested Curve/Axis endpoint definitions.
+    const auto own_origin=[&](const auto& reference) {
+        return reference.instance_path.empty()&&reference.owner_id==document_id+":origin";
+    };
+    const bool own_origin_only=std::ranges::all_of(constructions,[&](const auto& object) {
+        return object.curve_points.empty()&&
+            !object.axis_ends[0].up_to&&!object.axis_ends[1].up_to&&
+            std::ranges::all_of(object.references,own_origin);
+    })&&std::ranges::all_of(sketch_containers,[&](const auto& feature) {
+        return feature.feature_kind==document::FeatureKind::Sketch&&
+            std::ranges::all_of(feature.placement.references,own_origin);
+    })&&std::ranges::all_of(carrier.sketches,[](const auto& sketch) {
+        return sketch.external_references.empty()&&sketch.plane_reference_owner_id.empty();
+    });
     // The shared placement solver consumes exact supporting surfaces in the
     // same Assembly frame as the points/edges. Ordinary scene packets retain
     // leaf-local surfaces for mates; use the existing frame conversion here.
-    carrier.resolve_constructions(source_document.build_drawing_scene().original_references);
+    if(own_origin_only)carrier.resolve_constructions();
+    else {
+        auto source_document = *this;
+        source_document.constructions.clear();
+        // Retained failed curves are display/repair state, not valid supports.
+        // The resolver preserves each dependent frame and marks its reference lost.
+        for(auto& cut:source_document.cuts)
+            if(is_reference_curve_feature(cut.definition)&&
+                    !cut.reference_result.get().calculation_errors.empty())
+                cut.reference_result=kernel::BodyResult{};
+        carrier.resolve_constructions(source_document.build_drawing_scene().original_references);
+    }
     constructions = std::move(carrier.constructions);
     sketch_containers = std::move(carrier.history);
     for(auto& sketch:carrier.sketches)
@@ -1449,6 +1510,12 @@ void AssemblyDocument::calculate_derived_copies(const zima::kernel::GeometryKern
             }
         };
         prerequisite(result->derived_copy->reference);
+        if(result->derived_copy->pattern&&result->derived_copy->pattern->path) {
+            if(result->derived_copy->path_plane)prerequisite(*result->derived_copy->path_plane);
+            if(!result->derived_copy->path_sketch.empty())
+                for(const auto& ref:sketcher::Sketch::from_serialized(result->derived_copy->path_sketch).external_references)
+                    prerequisite({ref.source_instance_path,ref.source_owner_id,ref.source_semantic_key});
+        }
         for(const auto& ref:result->copy_placement.references) {
             if(ref.instance_path.empty()&&(ref.owner_id==id||ref.owner_id==id+":origin"))
                 throw std::invalid_argument("Umístění kopie nemůže záviset na vlastním počátku.");
@@ -1467,6 +1534,8 @@ void AssemblyDocument::calculate_derived_copies(const zima::kernel::GeometryKern
             geometry.axes.insert(geometry.axes.end(),refs.axes.begin(),refs.axes.end());
         };
         append(origin_viewer_mesh().original_references);append(reference_document.construction_viewer_mesh().original_references);
+        if(result->derived_copy->pattern&&result->derived_copy->pattern->path)
+            append(reference_document.feature_document().sketch_placement_reference_geometry({}));
         if(!document::resolve_placement(result->copy_placement,geometry))throw std::invalid_argument("Chybí reference umístění kontejneru.");
         document::PartDocument::resolve_copy_reference(*result->derived_copy,id,result->copy_placement,geometry);
         std::vector<const PartOccurrence*> sources;
@@ -1538,6 +1607,7 @@ void AssemblyDocument::calculate_derived_copies(const zima::kernel::GeometryKern
             result->nested_snapshot.clear();
             for(unsigned index=1;index<kernel::pattern_instance_count(
                     *result->derived_copy->pattern);++index) {
+                if(!kernel::pattern_copy_enabled(*result->derived_copy->pattern,index))continue;
                 OccurrenceSnapshot copy;
                 copy.occurrence_id=kernel::pattern_copy_id(
                     *result->derived_copy->pattern,index);
@@ -1558,8 +1628,8 @@ void AssemblyDocument::calculate_derived_copies(const zima::kernel::GeometryKern
             primary->density_kg_mm3;
         result->nested_mass_kg=combined_nested_mass;
         if(result->nested_mass_kg && result->derived_copy->pattern)
-            *result->nested_mass_kg*=kernel::pattern_instance_count(
-                *result->derived_copy->pattern)-1;
+            *result->nested_mass_kg*=kernel::pattern_enabled_copy_count(
+                *result->derived_copy->pattern);
         result->mass_volume_mm3=std::abs(result->calculated_source->volume);
         result->source_document_id=multiple?result->occurrence_id:
             primary->source_document_id;
@@ -1600,6 +1670,12 @@ void AssemblyDocument::calculate_derived_copies(const zima::kernel::GeometryKern
             const auto owners=reference_owners(ref);prerequisite_ids.insert(owners.begin(),owners.end());prerequisite_ids.erase(component.occurrence_id);
         };
         collect(component.derived_copy->reference);for(const auto& ref:component.copy_placement.references)collect(ref);
+        if(component.derived_copy->pattern&&component.derived_copy->pattern->path) {
+            if(component.derived_copy->path_plane)collect(*component.derived_copy->path_plane);
+            if(!component.derived_copy->path_sketch.empty())
+                for(const auto& ref:sketcher::Sketch::from_serialized(component.derived_copy->path_sketch).external_references)
+                    collect({ref.source_instance_path,ref.source_owner_id,ref.source_semantic_key});
+        }
         for(const auto& id:prerequisite_ids)
             add_dependency(create_dependency(component.occurrence_id,id,ComponentDependencyKind::DerivedCopyReference));
     }
@@ -1756,136 +1832,129 @@ AssemblyDocument::effectively_suppressed_occurrences() const {
 }
 
 zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
-    if (std::ranges::count_if(components, [](const auto& value) { return is_skeleton(value); }) > 1)
-        throw std::runtime_error("An Assembly can contain only one Skeleton.");
-    // Build the component/construction geometry first so the Origin
-    // axis/plane display size can scale with the assembly's actual extent,
-    // matching Python's reference_scene_size = _scene_diagonal(layers)
-    // (computed over the component bodies before the origin overlay).
+    const bool profile=std::getenv("ZIMA_CPP_PROFILE_NATIVE_IO")!=nullptr;
+    const auto now=[profile]{return profile?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};};
+    const auto milliseconds=[&](auto begin){return std::chrono::duration<double,std::milli>(now()-begin).count();};
+    const auto started=now();
+    double component_frames_ms=0;
+    detail::validate_scene_definition(*this);
     zima::kernel::ViewerMesh scene;
     std::unordered_set<std::string> occurrence_ids;
-    std::unordered_set<std::string> dependency_ids;
-    std::unordered_set<std::string> cut_ids;
-    for (const auto& cut : cuts) {
-        const auto& feature = cut.definition;
-        const bool extrusion = feature.feature_kind ==
-            zima::document::FeatureKind::Extrusion;
-        const bool revolution = feature.feature_kind ==
-            zima::document::FeatureKind::Revolution;
-        const bool shared_feature=feature.feature_kind==zima::document::FeatureKind::Feature;
-        const std::string& sketch_id = shared_feature?feature.feature.sketch_id:extrusion
-            ? feature.extrusion.sketch_id : feature.revolution.sketch_id;
-        if (feature.id.empty() || !cut_ids.insert(feature.id).second ||
-            (!extrusion && !revolution && !shared_feature) ||
-            (!is_reference_curve_feature(feature) && feature.combine_mode != zima::document::CombineMode::Subtract) ||
-            std::none_of(sketches.begin(), sketches.end(), [&](const auto& sketch) {
-                return sketch.id == sketch_id;
-            })) {
-            throw std::runtime_error("Assembly cut definition is invalid");
-        }
-        std::unordered_set<std::string> target_ids;
-        for (const auto& target_id : cut.target_occurrence_ids) {
-            const auto* target = find_occurrence(target_id);
-            if (!target_ids.insert(target_id).second || target == nullptr || target->derived_copy || is_skeleton(*target)) {
-                throw std::runtime_error(
-                    "Assembly cut target must be a unique immediate component occurrence");
-            }
-        }
-    }
-    DependencyGraph dependency_graph;
-    for (const auto& dependency : dependencies) {
-        if (dependency.dependency_id.empty() ||
-            !dependency_ids.insert(dependency.dependency_id).second ||
-            find_occurrence(dependency.dependent_occurrence_id) == nullptr ||
-            find_occurrence(dependency.prerequisite_occurrence_id) == nullptr) {
-            throw std::runtime_error("Assembly component dependency is invalid");
-        }
-        dependency_graph.add_dependency(
-            dependency.dependent_occurrence_id,
-            dependency.prerequisite_occurrence_id);
-    }
     const auto effectively_suppressed = effectively_suppressed_occurrences();
-    for (const auto& component : components) {
-        if (component.occurrence_id.empty() ||
-            !occurrence_ids.insert(component.occurrence_id).second) {
-            throw std::runtime_error("Assembly occurrence IDs must be non-empty and unique");
+    // Component packets and their built-in Origins are already calculated.
+    // Reserve their complete vector sizes before transforming/appending them;
+    // growing these large arrays repeatedly relocates earlier occurrences.
+    // The owning Assembly's datums remain a separate packet below.
+    const auto visible_component=[&](const auto& component) {
+        return component.visible&&!effectively_suppressed.contains(component.occurrence_id);
+    };
+    const auto part_origin=std::ranges::any_of(components,[&](const auto& component) {
+        return visible_component(component)&&component.source_kind==ComponentSourceKind::Part;
+    })?document::PartDocument{}.origin_viewer_mesh():kernel::ViewerMesh{};
+    const auto reserve_components=[&](auto field) {
+        std::size_t count{};
+        for(const auto& component:components)if(visible_component(component)) {
+            count+=field(component.calculated_source->mesh).size();
+            if(component.source_kind==ComponentSourceKind::Part)count+=field(part_origin).size();
         }
+        field(scene).reserve(count);
+    };
+    reserve_components([](auto& mesh)->auto&{return mesh.vertices;});
+    reserve_components([](auto& mesh)->auto&{return mesh.triangles;});
+    reserve_components([](auto& mesh)->auto&{return mesh.triangle_references;});
+    reserve_components([](auto& mesh)->auto&{return mesh.edges;});
+    reserve_components([](auto& mesh)->auto&{return mesh.points;});
+    reserve_components([](auto& mesh)->auto&{return mesh.axes;});
+    reserve_components([](auto& mesh)->auto&{return mesh.dimensions;});
+    reserve_components([](auto& mesh)->auto&{return mesh.constraint_markers;});
+    reserve_components([](auto& mesh)->auto&{return mesh.images;});
+    reserve_components([](auto& mesh)->auto&{return mesh.original_references.vertices;});
+    reserve_components([](auto& mesh)->auto&{return mesh.original_references.triangles;});
+    reserve_components([](auto& mesh)->auto&{return mesh.original_references.triangle_references;});
+    reserve_components([](auto& mesh)->auto&{return mesh.original_references.edges;});
+    reserve_components([](auto& mesh)->auto&{return mesh.original_references.points;});
+    reserve_components([](auto& mesh)->auto&{return mesh.original_references.axes;});
+    const auto components_started=now();
+    for (const auto& component : components) {
+        detail::validate_scene_occurrence(component, occurrence_ids);
         if (effectively_suppressed.contains(component.occurrence_id) ||
             !component.visible) continue;
         const std::string path = InstancePath{}.child(component.occurrence_id).encoded();
+        zima::kernel::ReferencePathPrefix reference_paths(path);
+        const ComponentTransform transform(component.placement);
         const auto append_component_mesh = [&](const zima::kernel::ViewerMesh& source_mesh) {
             for(auto image:source_mesh.images) {
-                assign_instance(image.reference,path);
-                for(auto& point:image.corners)point=transform_point(point,component.placement);
-                for(auto& point:image.surface_vertices)point=transform_point(point,component.placement);
+                assign_instance(image.reference,reference_paths);
+                for(auto& point:image.corners)point=transform.point(point);
+                for(auto& point:image.surface_vertices)point=transform.point(point);
                 scene.images.push_back(std::move(image));
             }
+            const auto frames_started=now();
             auto source_frames=zima::kernel::object_envelopes(source_mesh);
             for(auto [key,frame]:source_frames){
-                frame.origin=transform_point(frame.origin,component.placement);
-                for(auto& axis:frame.axes)axis=transform_direction(axis,component.placement);
-                zima::kernel::EdgeReference reference{key.first,"frame",key.second};assign_instance(reference,path);
+                frame.origin=transform.point(frame.origin);
+                for(auto& axis:frame.axes)axis=transform.direction(axis);
+                zima::kernel::EdgeReference reference{key.first,"frame",key.second};assign_instance(reference,reference_paths);
                 scene.annotation_frames[{key.first,reference.instance_path}]=frame;
                 if(key.first.empty()&&key.second.empty()){scene.annotation_frames[{component.occurrence_id,path}]=frame;scene.annotation_frames[{component.source_document_id,path}]=frame;}
             }
+            component_frames_ms+=milliseconds(frames_started);
 
             const std::uint32_t vertex_offset =
                 static_cast<std::uint32_t>(scene.vertices.size());
             for (const auto& vertex : source_mesh.vertices) {
-                scene.vertices.push_back(transform_point(vertex, component.placement));
+                scene.vertices.push_back(transform.point(vertex));
             }
             for (const auto index : source_mesh.triangles) {
-                if (index >= source_mesh.vertices.size()) {
-                    throw std::runtime_error("Component viewer triangle index is invalid");
-                }
+                detail::validate_scene_triangle_index(index, source_mesh.vertices.size(), false);
                 scene.triangles.push_back(vertex_offset + index);
             }
             for (auto reference : source_mesh.triangle_references) {
-                assign_instance(reference, path);
+                assign_instance(reference, reference_paths);
                 scene.triangle_references.push_back(std::move(reference));
             }
             for (auto edge : source_mesh.edges) {
-                if(edge.annotation)kernel::transform_annotation(*edge.annotation,[&](auto p){return transform_point(p,component.placement);});
-                assign_instance(edge.reference, path);
-                for(auto& reference:edge.edge_treatment_side_references)assign_instance(reference,path);
-                for(auto& reference:edge.edge_treatment_endpoint_references)assign_instance(reference,path);
+                if(edge.annotation)kernel::transform_annotation(*edge.annotation,[&](auto p){return transform.point(p);});
+                assign_instance(edge.reference, reference_paths);
+                for(auto& reference:edge.edge_treatment_side_references)assign_instance(reference,reference_paths);
+                for(auto& reference:edge.edge_treatment_endpoint_references)assign_instance(reference,reference_paths);
                 if (edge.exact_spline) for (auto& point : edge.exact_spline->poles)
-                    point = transform_point(point, component.placement);
+                    point = transform.point(point);
                 for (auto& point : edge.points) {
-                    point = transform_point(point, component.placement);
+                    point = transform.point(point);
                 }
                 for (auto& side : edge.edge_treatment_side_directions) {
                     for (auto& direction : side) {
-                        direction = transform_direction(direction, component.placement);
+                        direction = transform.direction(direction);
                     }
                 }
                 scene.edges.push_back(std::move(edge));
             }
             for (auto point : source_mesh.points) {
-                assign_instance(point.reference, path);
-                point.position = transform_point(point.position, component.placement);
+                assign_instance(point.reference, reference_paths);
+                point.position = transform.point(point.position);
                 scene.points.push_back(std::move(point));
             }
             for(auto marker:source_mesh.constraint_markers) {
-                assign_instance(marker.reference,path);
-                marker.position=transform_point(marker.position,component.placement);
+                assign_instance(marker.reference,reference_paths);
+                marker.position=transform.point(marker.position);
                 scene.constraint_markers.push_back(std::move(marker));
             }
             for (auto axis : source_mesh.axes) {
-                assign_instance(axis.reference, path);
-                axis.point = transform_point(axis.point, component.placement);
-                axis.direction = transform_direction(axis.direction, component.placement);
+                assign_instance(axis.reference, reference_paths);
+                axis.point = transform.point(axis.point);
+                axis.direction = transform.direction(axis.direction);
                 scene.axes.push_back(std::move(axis));
             }
             for (auto dimension : source_mesh.dimensions) {
-                assign_instance(dimension.reference, path);
-                dimension.witness_first = transform_point(dimension.witness_first, component.placement);
-                dimension.witness_second = transform_point(dimension.witness_second, component.placement);
-                dimension.line_first = transform_point(dimension.line_first, component.placement);
-                dimension.line_second = transform_point(dimension.line_second, component.placement);
-                dimension.plane_normal = transform_direction(dimension.plane_normal, component.placement);
-                if(dimension.measurement_direction)dimension.measurement_direction=transform_direction(*dimension.measurement_direction,component.placement);
-                if(dimension.label_position)dimension.label_position=transform_point(*dimension.label_position,component.placement);
+                assign_instance(dimension.reference, reference_paths);
+                dimension.witness_first = transform.point(dimension.witness_first);
+                dimension.witness_second = transform.point(dimension.witness_second);
+                dimension.line_first = transform.point(dimension.line_first);
+                dimension.line_second = transform.point(dimension.line_second);
+                dimension.plane_normal = transform.direction(dimension.plane_normal);
+                if(dimension.measurement_direction)dimension.measurement_direction=transform.direction(*dimension.measurement_direction);
+                if(dimension.label_position)dimension.label_position=transform.point(*dimension.label_position);
                 scene.dimensions.push_back(std::move(dimension));
             }
             auto& target_references = scene.original_references;
@@ -1894,44 +1963,41 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
                 static_cast<std::uint32_t>(target_references.vertices.size());
             for (const auto& vertex : source_references.vertices) {
                 target_references.vertices.push_back(
-                    transform_point(vertex, component.placement));
+                    transform.point(vertex));
             }
             for (const auto index : source_references.triangles) {
-                if (index >= source_references.vertices.size()) {
-                    throw std::runtime_error(
-                        "Component reference triangle index is invalid");
-                }
+                detail::validate_scene_triangle_index(index, source_references.vertices.size(), true);
                 target_references.triangles.push_back(reference_offset + index);
             }
             for (auto reference : source_references.triangle_references) {
-                assign_instance(reference, path);
+                assign_instance(reference, reference_paths);
                 target_references.triangle_references.push_back(std::move(reference));
             }
             for (auto edge : source_references.edges) {
-                assign_instance(edge.reference, path);
-                for(auto& reference:edge.edge_treatment_side_references)assign_instance(reference,path);
-                for(auto& reference:edge.edge_treatment_endpoint_references)assign_instance(reference,path);
+                assign_instance(edge.reference, reference_paths);
+                for(auto& reference:edge.edge_treatment_side_references)assign_instance(reference,reference_paths);
+                for(auto& reference:edge.edge_treatment_endpoint_references)assign_instance(reference,reference_paths);
                 if (edge.exact_spline) for (auto& point : edge.exact_spline->poles)
-                    point = transform_point(point, component.placement);
+                    point = transform.point(point);
                 for (auto& point : edge.points) {
-                    point = transform_point(point, component.placement);
+                    point = transform.point(point);
                 }
                 for (auto& side : edge.edge_treatment_side_directions) {
                     for (auto& direction : side) {
-                        direction = transform_direction(direction, component.placement);
+                        direction = transform.direction(direction);
                     }
                 }
                 target_references.edges.push_back(std::move(edge));
             }
             for (auto point : source_references.points) {
-                assign_instance(point.reference, path);
-                point.position = transform_point(point.position, component.placement);
+                assign_instance(point.reference, reference_paths);
+                point.position = transform.point(point.position);
                 target_references.points.push_back(std::move(point));
             }
             for (auto axis : source_references.axes) {
-                assign_instance(axis.reference, path);
-                axis.point = transform_point(axis.point, component.placement);
-                axis.direction = transform_direction(axis.direction, component.placement);
+                assign_instance(axis.reference, reference_paths);
+                axis.point = transform.point(axis.point);
+                axis.direction = transform.direction(axis.direction);
                 target_references.axes.push_back(std::move(axis));
             }
         };
@@ -1945,6 +2011,8 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
             append_component_mesh(origin.origin_viewer_mesh());
         }
     }
+    const auto components_ms=milliseconds(components_started);
+    const auto datums_started=now();
     // A mate can reference the owning Assembly's datums, not just components.
     auto datums = origin_viewer_mesh(zima::document::viewer_mesh_bounds_diagonal(scene));
     append_viewer_mesh(datums, construction_viewer_mesh());
@@ -2095,46 +2163,25 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
             scene.dimensions.push_back(std::move(dimension));
         }
     }
-    for (const auto& cut : cuts) {
-        const auto& feature = cut.definition;
-        if (feature.feature_kind != zima::document::FeatureKind::Extrusion ||
-            (feature.extrusion.extent !=
-                 zima::document::ExtrusionExtent::UpToPlane &&
-             feature.extrusion.extent !=
-                 zima::document::ExtrusionExtent::UpToSurface)) continue;
-        const auto& target = feature.extrusion.target_face;
-        const bool datum = target.instance_path.empty() &&
-            std::any_of(constructions.begin(), constructions.end(),
-                [&](const auto& construction) {
-                    return construction.id == target.owner_id &&
-                        construction.kind ==
-                            zima::document::ConstructionKind::Plane;
-                });
-        const bool persisted_face = std::any_of(
-            scene.original_references.triangle_references.begin(),
-            scene.original_references.triangle_references.end(),
-            [&](const auto& reference) {
-                return reference == target;
-            });
-        if (!datum && !persisted_face) {
-            throw std::runtime_error(
-                "Assembly cut target face reference is missing");
-        }
-    }
-    if (scene.triangle_references.size() != scene.triangles.size() / 3) {
-        throw std::runtime_error("Assembly triangle references are not aligned");
-    }
-    if (scene.original_references.triangle_references.size() !=
-        scene.original_references.triangles.size() / 3) {
-        throw std::runtime_error("Assembly reference triangle data are not aligned");
-    }
+    detail::validate_scene_cut_targets(*this, [&](const auto& target) {
+        return std::ranges::any_of(scene.original_references.triangle_references,
+            [&](const auto& reference) { return reference == target; });
+    });
+    detail::validate_scene_alignment(scene.triangles.size(), scene.triangle_references.size(), false);
+    detail::validate_scene_alignment(scene.original_references.triangles.size(),
+        scene.original_references.triangle_references.size(), true);
     zima::kernel::ViewerMesh result = std::move(datums);
     // The intermediate scene is complete and no longer read. Transfer its
     // owned vectors instead of copying every occurrence packet twice.
     append_viewer_mesh(result, std::move(scene));
     zima::document::PartDocument frame_source;frame_source.constructions=constructions;frame_source.sketches=sketches;frame_source.history=sketch_containers;
     for(const auto& cut:cuts)frame_source.history.push_back(cut.definition);
+    const auto datums_ms=milliseconds(datums_started);
+    const auto envelopes_started=now();
     result.annotation_frames=zima::document::part_annotation_envelopes(frame_source,result);
+    if(profile)std::fprintf(stderr,
+        "Native IO Assembly scene total=%.3f ms components=%.3f ms component_frames=%.3f ms datums=%.3f ms final_envelopes=%.3f ms occurrences=%zu triangles=%zu\n",
+        milliseconds(started),components_ms,component_frames_ms,datums_ms,milliseconds(envelopes_started),components.size(),result.triangles.size()/3);
     return result;
 }
 
@@ -2164,16 +2211,50 @@ bool AssemblyDocument::owns_component_result(const std::string& id) const {
         }));
 }
 
-void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const SourceResolver& resolver) {
+void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const SourceResolver& resolver,
+        const LoadedPartSink& retain_part, const LoadedAssemblySink& retain_assembly) {
+    const bool profile=std::getenv("ZIMA_CPP_PROFILE_NATIVE_IO")!=nullptr;
+    const auto now=[profile]{return profile?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};};
+    const auto milliseconds=[&](auto begin){return std::chrono::duration<double,std::milli>(now()-begin).count();};
+    const auto started=now();
+    double part_read_ms=0,part_source_ms=0,nested_read_ms=0,nested_scene_ms=0;
     std::set<std::string> visiting;
     std::map<std::pair<std::filesystem::path,std::string>,PartOccurrence> sources;
+    using SourceKey=std::pair<std::filesystem::path,std::string>;
+    const auto source_file=[](const PartOccurrence& component,const std::filesystem::path& owner_path) {
+        auto file=component.source_path;
+        if(!file.empty()&&file.is_relative())file=owner_path.parent_path()/file;
+        if(!file.empty())file=std::filesystem::absolute(file).lexically_normal();
+        return file;
+    };
+    const auto read_part=[&,retain=bool(retain_part)](const SourceKey& key) {
+        const auto read_started=now();
+        LoadedPartSource result;result.path=key.first;
+        if(retain)result.modified=std::filesystem::last_write_time(key.first);
+        result.document=document::PartDocument::load(key.first,&result.boundaries,retain?&result.native_cache:nullptr);
+        auto& part=result.document;
+        if(part.document_id!=key.second) {
+            bool found=false;
+            for(const auto& [id,packet]:part.family.evaluated)if(packet->at("document_id")==key.second) {
+                part=document::PartDocument::from_serialized(*packet,&result.boundaries);
+                result.native_cache.reset();found=true;break;
+            }
+            if(!found)throw std::runtime_error("Part source document identity mismatch");
+        }
+        if(result.boundaries.empty()&&!part.kernel_operations().empty())
+            throw std::runtime_error("Native Part source has no saved calculated geometry: "+document::path_to_utf8(key.first));
+        part_read_ms+=milliseconds(read_started);
+        const auto source_started=now();
+        auto body=document::component_source(part,result.boundaries);
+        body.body_boundaries.clear();body.body_inputs.clear();result.geometry=std::move(body);
+        part_source_ms+=milliseconds(source_started);
+        return result;
+    };
     const auto hydrate=[&](const auto& self,AssemblyDocument& owner,const std::filesystem::path& owner_path)->void {
         if(visiting.size()>=256 || !visiting.insert(owner.document_id).second)
             throw std::runtime_error("Cyclic Assembly source dependency");
         for(auto& component:owner.components) {
-            auto file=component.source_path;
-            if(!file.empty() && file.is_relative())file=owner_path.parent_path()/file;
-            if(!file.empty())file=std::filesystem::absolute(file).lexically_normal();
+            const auto file=source_file(component,owner_path);
             document::NativeReadCapture::observe(file);
             const bool preserve_result = owner.owns_component_result(component.occurrence_id);
             if(component.derived_copy) {
@@ -2190,28 +2271,19 @@ void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const 
                     if(file.empty() || !std::filesystem::is_regular_file(file)) {
                         source.calculated_source={};source.nested_snapshot.clear();source.source_missing=true;
                     } else if(component.source_kind==ComponentSourceKind::Part) {
-                        std::vector<kernel::BodyResult> calculated;
-                        auto part=document::PartDocument::load(file,&calculated);
-                        if(part.document_id!=component.source_document_id) {
-                            bool found=false;
-                            for(const auto& [id,packet]:part.family.evaluated)
-                                if(packet->at("document_id")==component.source_document_id) {
-                                    part=document::PartDocument::from_serialized(*packet,&calculated);found=true;break;
-                                }
-                            if(!found)throw std::runtime_error("Part source document identity mismatch");
-                        }
-                        if(calculated.empty() && !part.kernel_operations().empty())
-                            throw std::runtime_error("Native Part source has no saved calculated geometry: "+document::path_to_utf8(file));
-                        auto body=document::component_source(part,calculated);
-                        body.body_boundaries.clear();body.body_inputs.clear();
-                        source.calculated_source=std::move(body);
+                        auto loaded=read_part(key);
+                        const auto& part=loaded.document;
+                        source.calculated_source=loaded.geometry;
                         source.source_name=part.name;
                         source.nested_snapshot.clear();
                         source.body_color=part.body_color;source.face_colors=part.face_colors;
                         source.appearance=document::component_appearance(part);
                         source.density_kg_mm3=document::material_density_kg_mm3(part);
                         source.mass_volume_mm3=std::abs(source.calculated_source->volume);
+                        if(retain_part)retain_part(std::move(loaded));
                     } else {
+                        const auto modified=retain_assembly?std::filesystem::last_write_time(file):std::filesystem::file_time_type{};
+                        const auto nested_read_started=now();
                         auto nested=AssemblyDocument::load(file,{},false);
                         if(nested.document_id!=component.source_document_id) {
                             bool found=false;
@@ -2221,12 +2293,18 @@ void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const 
                                 }
                             if(!found)throw std::runtime_error("Assembly source document identity mismatch");
                         }
+                        nested_read_ms+=milliseconds(nested_read_started);
                         self(self,nested,file);
-                        const auto loaded=create_assembly_occurrence(component.name,component.source_document_id,file,nested);
+                        const auto nested_scene_started=now();
+                        const auto stamp=retain_assembly?"assembly-display:"+component.source_document_id+
+                            ":file:"+std::to_string(modified.time_since_epoch().count()):std::string{};
+                        const auto loaded=create_assembly_occurrence(component.name,component.source_document_id,file,nested,stamp);
                         source.source_name=nested.name;
                         source.calculated_source=loaded.calculated_source;
                         source.nested_snapshot=loaded.nested_snapshot;
                         capture_nested_mass(source,nested);
+                        nested_scene_ms+=milliseconds(nested_scene_started);
+                        if(retain_assembly)retain_assembly({file,modified,std::move(nested)});
                     }
                 }
                 sources.emplace(key,std::move(source));
@@ -2244,10 +2322,14 @@ void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const 
         visiting.erase(owner.document_id);
     };
     hydrate(hydrate,*this,path);
+    if(profile)std::fprintf(stderr,
+        "Native IO Assembly hydration total=%.3f ms part_read=%.3f ms part_source=%.3f ms nested_read=%.3f ms nested_scene=%.3f ms sources=%zu\n",
+        milliseconds(started),part_read_ms,part_source_ms,nested_read_ms,nested_scene_ms,sources.size());
     native_source_path=path;
 }
 
-AssemblyDocument AssemblyDocument::load(const std::filesystem::path& path, const SourceResolver& resolver, bool resolve_sources) {
+AssemblyDocument AssemblyDocument::load(const std::filesystem::path& path, const SourceResolver& resolver,
+        bool resolve_sources, const LoadedPartSink& retain_part, const LoadedAssemblySink& retain_assembly) {
     document::NativeReadCapture::observe(path);
     const auto ini = read_ini(path);
     if (ini_value(ini, "Document", "format_version") != "39" ||
@@ -2266,11 +2348,10 @@ AssemblyDocument AssemblyDocument::load(const std::filesystem::path& path, const
     } catch (const nlohmann::json::exception&) {
         throw std::runtime_error("Assembly INI contains invalid Container data");
     }
-    auto resolved_root = root;
-    map_component_paths(resolved_root, path);
-    auto document=from_serialized(resolved_root);
+    map_component_paths(root, path);
+    auto document=from_serialized(root);
     document.native_source_path=path;
-    if(resolve_sources)document.hydrate_sources(path,resolver);
+    if(resolve_sources)document.hydrate_sources(path,resolver,retain_part,retain_assembly);
     return document;
 }
 AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
@@ -2546,7 +2627,7 @@ nlohmann::json AssemblyDocument::serialized(
     };
     auto identifiers = dimension_identifiers;
     identifiers.synchronize(dimension_parameters());
-    static_cast<void>(build_scene());
+    detail::validate_serialization_scene(*this);
     auto constructions_json = nlohmann::json::parse(
         zima::document::serialize_construction_objects(constructions));
     nlohmann::json components_json = nlohmann::json::array();
@@ -2628,7 +2709,7 @@ nlohmann::json AssemblyDocument::serialized(
         nlohmann::json input_bodies = nlohmann::json::object();
         for (const auto& [occurrence_id, body] : cut.input_component_bodies) {
             input_bodies[occurrence_id] =
-                zima::document::serialize_body_result(body);
+                zima::document::serialize_body_result(body.get());
         }
         if (feature.feature_parent_id != feature.id) {
             throw std::runtime_error("Assembly cut feature parent is invalid");

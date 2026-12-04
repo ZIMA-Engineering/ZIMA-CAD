@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QPointer>
+#include <QImage>
 #include <zima/commands/dispatcher.hpp>
 #include <zima/document/engineering_metadata.hpp>
 #include "sketch_inference_policy.hpp"
@@ -98,6 +99,7 @@ public:
     void offer_system_setup();
     [[nodiscard]] controller::InputService* controller_input_for_test()const{return controller_input_;}
     void show_tree_item_properties(QTreeWidgetItem* item);
+    void show_reference_repair(bool report_empty = true);
     void export_sheet_dxf();
     void show_sheet_from_body(const std::string& container_id={});
     [[nodiscard]] QString dimension_identifier(const std::string& owner, const std::string& key) const;
@@ -563,7 +565,7 @@ private:
         std::string assembly_document_id;
         std::string cut_id;
         std::size_t cut_index{};
-        std::map<std::string, zima::kernel::BodyResult> input_component_bodies;
+        std::map<std::string, zima::kernel::BodySnapshot> input_component_bodies;
     };
     std::optional<AssemblyCutRollbackContext> assembly_cut_rollback_;
     // A newly invoked Extrusion/Revolution owns this transient draft while
@@ -619,9 +621,14 @@ private:
     ConstructionPropertiesDialog* curve_axis_dialog_{};
     std::optional<std::size_t> pending_curve_axis_index_;
     std::optional<zima::kernel::ViewerMesh> construction_preview_mesh_;
+    bool construction_preview_in_overlay_{};
+    bool sketch_inspection_in_overlay_{};
     std::optional<zima::kernel::ViewerMesh> primitive_origin_preview_mesh_;
     // Exactly one presentation channel owns the pending Origin/work plane.
     bool primitive_origin_preview_in_overlay_{};
+    std::function<bool()> retain_sketch_scene_;
+    // Advances only after a synchronous preview retains a still-current base.
+    std::size_t primitive_retained_preview_generation_{};
     std::string sketch_properties_preview_id_;
     std::string sketch_properties_body_id_;
     zima::kernel::ViewerReferenceGeometry construction_reference_geometry_;
@@ -646,6 +653,23 @@ private:
     PlacementReferenceDialog* primitive_reference_dialog_{};
     std::string primitive_parameter_owner_id_;
     zima::kernel::ViewerReferenceGeometry primitive_reference_geometry_;
+    // One unchanged command input may survive closing Properties.
+    // Guards own source/history and presentation validity; no persisted data.
+    struct PreparedPropertiesInput {
+        std::string container_id, scene_key;
+        QPointer<zima::viewer::MeshView> view;
+        std::function<bool()> normal_scene_current, presentation_current;
+        zima::kernel::ViewerReferenceGeometry references;
+        enum class Kind { PointFeature, Pattern };
+        Kind kind{Kind::PointFeature};
+    };
+    std::optional<PreparedPropertiesInput> prepared_properties_input_;
+    // Exact selected supports, borrowed only during one synchronous datum
+    // reference confirmation. Never retained across edits or source changes.
+    const zima::kernel::ViewerReferenceGeometry* primitive_confirmation_geometry_{};
+    const zima::kernel::ViewerReferenceGeometry& primitive_placement_geometry() const {
+        return primitive_confirmation_geometry_ ? *primitive_confirmation_geometry_ : primitive_reference_geometry_;
+    }
     std::optional<std::size_t> pending_primitive_reference_index_;
     bool primitive_reference_auto_advance_{};
     int primitive_translation_dof_{3};
@@ -849,8 +873,18 @@ private:
         std::array<float,4> viewport_anchor{};
     };
     std::map<std::string, DocumentCameraState> document_camera_states_;
+    std::map<std::string, QImage> document_presented_frames_;
+    struct RetainedAssemblyScene {
+        std::string document_id;
+        std::shared_ptr<const int> runtime_identity;
+        std::uint64_t generation{};
+        std::size_t publication{};
+    };
+    std::optional<RetainedAssemblyScene> retained_assembly_scene_;
+    bool document_display_transition_{};
     void remember_document_camera();
     void restore_document_camera(const std::string& id);
+    void refresh_document_display();
     std::optional<zima::document::PartDocument> sketch_drag_document_;
     std::optional<zima::assembly::AssemblyDocument> assembly_sketch_drag_document_;
     // Point/dimension dragging owns only a lightweight Sketch overlay.  The
@@ -881,6 +915,17 @@ private:
     // dragging commits one undoable placement on release.
     std::optional<zima::assembly::AssemblyDocument> component_drag_document_;
     std::optional<zima::assembly::AssemblyDocument> component_drag_preview_;
+    // One previously presented scene, owned by MeshView's existing bounded
+    // retention slot. Only the exact direct-drag transaction may reuse it.
+    struct ComponentDragHistoryScene {
+        std::string document_id;
+        std::shared_ptr<const int> runtime_identity;
+        std::uint64_t before_revision{}, after_revision{}, generation{};
+        std::size_t publication{};
+        bool ready{}, at_after{};
+        std::string before_key, after_key;
+    };
+    std::optional<ComponentDragHistoryScene> component_drag_history_scene_;
     std::string selected_component_origin_path_;
     std::string component_drag_document_id_;
     std::string component_drag_instance_path_;
@@ -1045,7 +1090,7 @@ private:
     void show_primitive_properties(
         zima::document::FeatureKind feature_kind,
         const std::string& container_id = {}, bool sheet_metal = false,
-        std::optional<zima::document::FeatureType> feature_preset = {}, bool rotation_preset = false, bool twist_preset = false, bool wrap_relief_preset = false, bool projection_relief_preset = false, bool planar_surface_preset = false);
+        std::optional<zima::document::FeatureType> feature_preset = {}, bool rotation_preset = false, bool twist_preset = false, bool wrap_relief_preset = false, bool projection_relief_preset = false, bool planar_surface_preset = false, bool internal_gear_preset = false, bool bevel_gear_preset = false, bool worm_preset = false, bool worm_wheel_preset = false);
     void install_projection_properties(PrimitivePropertiesDialog*,const std::string& document_id);
     void install_wrapping_properties(PrimitivePropertiesDialog*,const std::string& document_id);
     void install_mech_keyway_properties(PrimitivePropertiesDialog*,const std::string& document_id);
@@ -1379,6 +1424,9 @@ private:
         const zima::kernel::Vec3& ray_origin,
         const zima::kernel::Vec3& ray_direction);
     void end_component_drag();
+    void discard_component_drag_history_scene();
+    [[nodiscard]] bool component_drag_history_scene_matches(bool redo) const;
+    [[nodiscard]] std::function<bool()> restore_component_drag_history_scene(bool redo);
     void clear_selected_sketch_geometry();
     [[nodiscard]] bool delete_selected_sketch_geometry();
     void append_sketch_geometry_role_actions(QMenu&, const zima::sketcher::Sketch&, const std::string&);
@@ -1434,7 +1482,9 @@ private:
     // Optional command-owned Assembly scene, built synchronously after source
     // refresh. Tree, actions and selection preparation still run normally.
     void refresh_scene(std::function<zima::kernel::ViewerMesh()> assembly_preview = {},
-                       bool rebuild_tree = true);
+                       bool rebuild_tree = true,
+                       std::function<bool()> retain_assembly_scene = {},
+                       std::function<std::optional<zima::kernel::ViewerMesh>()> prepared_assembly_input = {});
     [[nodiscard]] bool part_history_insertion_allowed() const;
     void track_tree_edit(QDialog* dialog);
     void add_pending_tree_item(QTreeWidgetItem* parent,
@@ -1445,14 +1495,20 @@ private:
     std::optional<zima::document::HistoryContainer> tree_edit_sketch_container_;
     void show_body_color_dialog();
     void update_body_color_actions();
-    // Only repeated appearance previews reuse paths. Full scene refresh and
-    // committed appearance updates discard this bounded, geometry-free cache.
+    // Occurrence paths are reusable while runtime identity and calculated data
+    // generation match. Surface styles are still read on every refresh.
     struct AppearancePreviewPaths {
         std::shared_ptr<const int> source;
         std::uint64_t generation{};
         std::set<std::string> paths;
     };
     std::optional<AppearancePreviewPaths> appearance_preview_paths_;
+    struct AssemblyAppearanceStamp {
+        std::string displayed;
+        std::vector<std::pair<std::shared_ptr<const int>,std::uint64_t>> sources;
+        bool operator==(const AssemblyAppearanceStamp&) const = default;
+    };
+    std::optional<AssemblyAppearanceStamp> applied_assembly_appearance_;
     void update_viewer_body_colors(const zima::kernel::Appearance* preview = nullptr,
         const std::string& preview_path = {},
         std::optional<zima::kernel::ViewerMesh>* assembled_scene = nullptr);

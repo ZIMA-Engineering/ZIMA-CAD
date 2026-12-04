@@ -10,10 +10,12 @@
 #include <zima/drawing/detail_view.hpp>
 #include <zima/drawing/view_breaks.hpp>
 #include <zima/document/file_path.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <algorithm>
 #include <iostream>
 #include <cmath>
 #include <chrono>
+#include <set>
 using namespace zima;using commands::Json;namespace fs=std::filesystem;
 namespace {
 void require(bool yes,const char* text){if(!yes)throw std::runtime_error(text);}
@@ -22,6 +24,7 @@ commands::Result run(command_host::Host& host,const char* name,Json args=Json::o
 }
 double width(const drawing::DrawingView& view){double low=1e100,high=-1e100;for(const auto& t:view.projected_triangles)for(auto p:t.points){low=std::min(low,p.x);high=std::max(high,p.x);}return high-low;}
 void near(double a,double b){require(std::abs(a-b)<1e-6,"Projected size or dimension differs from the analytical box size");}
+#include "drawing_associative_assembly_tests.inc"
 void verify_detail_dimensions(const fs::path& directory) {
     auto document=drawing::DrawingDocument::create_default();
     drawing::DrawingView parent;parent.id="dimension-parent";parent.source_document_id="part";
@@ -310,13 +313,13 @@ void verify_editing(const kernel::OcctKernel& kernel,fs::path dir) {
     for(const auto& args:std::vector<Json>{
         {{"view",parent},{"scale",0}},{{"view",parent},{"scale",1},{"use_sheet_scale",true}},{{"view",parent},{"name","   "}},
         {{"view",child},{"source",part.document_id}},{{"view",child},{"x_mm",0}},{{"view",parent},{"value_locks",Json::array({"other"})}},
-        {{"view",parent},{"camera",{{"horizontal",{1,0,0}},{"vertical",{0,1,0}},{"depth",{0,0,1}}}}},
+        {{"view",parent},{"camera",{{"horizontal",{1,0,0}},{"vertical",{0,1,0}},{"depth",{0,0,-1}}}}},
         {{"view",parent},{"camera",{{"horizontal",{2,0,0}},{"vertical",{0,1,0}},{"depth",{0,0,-1}}}}},
         {{"view",parent},{"section","missing"}}}) {
         require(!host.execute({{"command","drawing.view.set"},{"arguments",args}}).ok,"Invalid view edit accepted");
         require(live.open_drawing(id)->revision()==revision&&live.open_drawing(id)->data_generation()==generation,"Failed edit changed Drawing history");
     }
-    run(host,"drawing.view.set",{{"view",parent},{"camera",{{"horizontal",{0,1,0}},{"vertical",{0,0,1}},{"depth",{-1,0,0}}}}});near(width(*live.open_drawing(id)->document().find_view(parent)),10);
+    run(host,"drawing.view.set",{{"view",parent},{"camera",{{"horizontal",{0,1,0}},{"vertical",{0,0,1}},{"depth",{1,0,0}}}}});near(width(*live.open_drawing(id)->document().find_view(parent)),10);
     run(host,"undo");
     // A late descendant error must not publish the already-projected parent.
     auto bad=live.open_drawing(id)->document();bad.find_view(grand)->section_id="missing";live.open_drawing(id)->commit(bad);const auto bad_revision=live.open_drawing(id)->revision();
@@ -562,4 +565,4 @@ void verify_projected_lengths() {
         }
 }
 int main(){try{
-    verify_projected_lengths();verify_annotation_guides();verify_inherited_break_axes();kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-drawing-view-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);verify_detail_dimensions(dir);verify_current_state_snapshots(kernel);verify_projection_reuse(kernel,dir);verify_breaks(dir);verify(kernel,dir);verify_editing(kernel,dir);require(dir.parent_path()==root,"Unsafe cleanup");fs::remove_all(dir);std::cout<<"Drawing view snapshots, original references, parent-first regeneration, dimensions, native sources and deletion passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+    verify_projected_lengths();verify_annotation_guides();verify_inherited_break_axes();kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-drawing-view-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);verify_detail_dimensions(dir);verify_current_state_snapshots(kernel);verify_associative_assembly(kernel,dir);verify_projection_reuse(kernel,dir);verify_breaks(dir);verify(kernel,dir);verify_editing(kernel,dir);require(dir.parent_path()==root,"Unsafe cleanup");fs::remove_all(dir);std::cout<<"Drawing view snapshots, original references, parent-first regeneration, dimensions, native sources and deletion passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

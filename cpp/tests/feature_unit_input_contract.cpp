@@ -471,6 +471,40 @@ int verify_feature_unit_input(QApplication& app,QWidget& parent) {
         enter(extent,extent->text());check(axis->pending_value().display_size==construction.display_size,"Unchanged axis length lost precision");
         enter(extent,".125");near(axis->pending_value().display_size,.125*scale);
         axis->reject();app.processEvents();
+        for(const auto kind:{document::ConstructionKind::Point,document::ConstructionKind::Axis,
+                document::ConstructionKind::Plane}) {
+            int preview_count=0,construction_commits=0;
+            std::optional<document::ConstructionObject> shown;
+            auto* dialog=new app::ConstructionPropertiesDialog(
+                document::PartDocument::create_construction(kind),false,
+                [&](auto){++construction_commits;},&parent);
+            dialog->set_preview_callback([&](const auto& value){shown=value;++preview_count;});
+            const std::array names{"constructionX","constructionY","constructionZ",
+                "constructionRotationX","constructionRotationY","constructionRotationZ",
+                "constructionRotationOffsetX","constructionRotationOffsetY","constructionRotationOffsetZ"};
+            for(std::size_t field_index=0;field_index<names.size();++field_index) {
+                if(field_index==6) {
+                    dialog->set_orientation_base_rotation({3.,5.,7.},true);
+                    document::OrientationConstraintState constrained;
+                    constrained.remaining_dof=0;constrained.constrained_axes={true,true,true};
+                    dialog->set_rotation_constraint_state(constrained);
+                }
+                auto* field=dialog->findChild<QDoubleSpinBox*>(names[field_index]);
+                if(!field||!field->isEnabled())throw std::runtime_error(
+                    std::string("Construction numeric input is unavailable: ")+names[field_index]+" kind="+std::to_string(static_cast<int>(kind)));
+                for(double next:{11.,-7.}) {
+                    preview_count=0;shown.reset();field->setValue(next);
+                    check(preview_count==1&&shown.has_value(),"Construction numeric edit did not publish exactly one preview");
+                    const std::array actual{shown->origin.x,shown->origin.y,shown->origin.z,
+                        shown->absolute_rotation.x,shown->absolute_rotation.y,shown->absolute_rotation.z,
+                        shown->rotation_offset_x,shown->rotation_offset_y,shown->rotation_offset_z};
+                    near(actual[field_index],next);
+                    check(*shown==dialog->pending_value(),"Construction preview differs from pending numeric values");
+                }
+            }
+            dialog->reject();app.processEvents();
+            check(construction_commits==0,"Construction numeric preview escaped Cancel");
+        }
         auto initial=document::PartDocument::create_feature_container("unit-profile");
         initial.feature.sides[0].length=25.412345678901;
         initial.feature.sides[0].draft_angle_degrees=2.123456789;

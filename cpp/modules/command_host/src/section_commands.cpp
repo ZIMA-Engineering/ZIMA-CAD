@@ -1,4 +1,5 @@
 #include <zima/workspace/section_reference_operations.hpp>
+#include <zima/workspace/sketch_reference_operations.hpp>
 #include <zima/command_host/host.hpp>
 #include "section_component_input.hpp"
 #include <zima/workspace/drawing_sources.hpp>
@@ -174,11 +175,12 @@ void Host::register_section_commands() {
                 if(!result.ok){result.message=tr(result.message.c_str());result.data={{"operation_index",i}};return result;}
                 results.push_back(std::move(result.data));
             }
+            const auto retired=workspace::retire_temporary_sketch_references(workspace_,id,edit.initial.sketch,value.sketch);
             const bool changed=workspace::commit_section(workspace_,edit,std::move(value));
             const auto current=source(workspace_,{{"document",id}});
             auto result=details(find(current,{{"object",edit.initial.id}}));
             result["document"]=id;result["revision"]=current.revision;result["changed"]=changed;result["body_calculated"]=false;
-            result["results"]=std::move(results);
+            result["results"]=std::move(results);result["temporary_references_removed"]=retired;
             if(changed)change_=Change{ChangeKind::Model,id,true};
             return Result::success(std::move(result));
         }catch(const EditError& error){return Result::failure(error.code,tr(error.what()));}

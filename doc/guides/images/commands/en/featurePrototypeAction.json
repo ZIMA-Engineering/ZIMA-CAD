@@ -1,0 +1,10 @@
+{
+    "action": "featurePrototypeAction",
+    "enabled": true,
+    "height": 23,
+    "image": "featurePrototypeAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Feature",
+    "width": 146
+}

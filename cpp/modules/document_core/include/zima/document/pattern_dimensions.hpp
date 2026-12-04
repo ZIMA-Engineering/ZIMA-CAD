@@ -13,7 +13,11 @@ inline std::vector<PatternDimension> pattern_dimension_values(const DerivedCopyP
     std::vector<PatternDimension> result;
     if(!copy.pattern)return result;
     const auto& p=*copy.pattern;
-    if(p.circular) {
+    if(p.path) {
+        result.push_back({"pattern:count",static_cast<double>(p.count),false,true});
+        result.push_back({"pattern:path:start",p.path->start});
+        if(!p.path->full_path)result.push_back({"pattern:path:spacing",p.path->spacing});
+    }else if(p.circular) {
         result.push_back({"pattern:angle",p.full_circle?360.0/p.count:p.angle_degrees,true,false,!p.full_circle});
         result.push_back({"pattern:count",static_cast<double>(p.count),false,true});
     } else for(std::size_t i=0;i<p.linear.size();++i) {
@@ -42,6 +46,13 @@ inline bool assign_pattern_dimension(DerivedCopyParameters& copy,const std::stri
         auto& p=*copy.pattern;
         if(key=="pattern:angle")p.angle_degrees=value;
         else if(key=="pattern:count")p.count=static_cast<unsigned>(value);
+        else if(key=="pattern:path:start") {
+            if(value<0)throw std::invalid_argument("Invalid Pattern path distribution.");
+            p.path->start=value;
+        }else if(key=="pattern:path:spacing") {
+            if(value<=0)throw std::invalid_argument("The pattern spacing must be positive.");
+            p.path->spacing=value;
+        }
         else {
             auto& direction=p.linear.at(static_cast<std::size_t>(key.back()-'0'));
             if(key.starts_with("pattern:spacing:")) {

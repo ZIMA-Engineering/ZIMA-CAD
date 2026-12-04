@@ -163,6 +163,7 @@ void AssemblyWorkspaceWindow::regenerate_assembly() {
             report_operation_error(tr("Regenerace selhala"),tr("Line %1: %2 %3").arg(relation->line).arg(tr(relation->message.c_str()),QString::fromStdString(relation->detail)));
         else report_operation_error(tr("Regenerace selhala"), tr(error.what()));
     }
+    show_reference_repair(false);
 }
 
 } // namespace zima::app

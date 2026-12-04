@@ -1,0 +1,10 @@
+{
+    "action": "drillPointAction",
+    "enabled": false,
+    "height": 23,
+    "image": "drillPointAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Špička",
+    "width": 146
+}

@@ -3,6 +3,7 @@
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/section_reference_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/document/placement_json.hpp>
 #include <algorithm>
 #include <cmath>
@@ -130,6 +131,22 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     nested["reference"]["instance_path"]=second_path;run("section.reference.set",nested);
     const auto& second_cut=live.open_assembly(top)->session.document().sections.front();near(second_cut.placement.x,28);near(area(document::calculate_section(live.authoritative_viewer_mesh(top),second_cut)),600);
     require(second_cut.placement.references.front().instance_path==second_path&&live.open_assembly(top)->session.document().find_occurrence(first)->calculated_source.shares_with(source_packet),"Section reference lost exact occurrence or replaced source geometry");
+    {
+        auto candidate=live.open_assembly(top)->session.document();
+        require(candidate.cuts.empty(),"Section-only calculation fixture contains a cut/profile consumer");
+        const auto unchanged=candidate.serialized();
+        const auto reference=candidate.sections.front().placement.references;
+        const auto section_id=candidate.sections.front().id;
+        candidate.find_occurrence(second)->placement.x=39;
+        const auto calls=kernel::body_calculation_count.load();
+        workspace::calculate_resolved_assembly_cuts(kernel,candidate,false,&live);
+        near(candidate.sections.front().placement.x,42);
+        require(candidate.sections.front().id==section_id&&candidate.sections.front().placement.references==reference&&
+            candidate.sections.front().placement.reference_valid&&
+            candidate.find_occurrence(first)->calculated_source.shares_with(source_packet)&&
+            kernel::body_calculation_count.load()==calls&&live.open_assembly(top)->session.document().serialized()==unchanged,
+            "Section-only calculation skipped placement, changed identities/material or published its private candidate");
+    }
     run("undo");near(live.open_assembly(top)->session.document().sections.front().placement.x,3);run("redo");run("save");
     const auto removal_source_packet=live.open_assembly(top)->session.document().find_occurrence(first)->calculated_source;
     const auto reopened=assembly::AssemblyDocument::load(dir/"section-reference-top.asmz");near(reopened.sections.front().placement.x,28);require(reopened.sections.front().placement.references.front().instance_path==second_path,"Assembly save merged repeated Section reference occurrences");

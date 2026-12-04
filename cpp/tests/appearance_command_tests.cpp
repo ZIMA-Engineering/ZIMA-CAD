@@ -1,5 +1,7 @@
 #include "profile_command_fixture.hpp"
 #include <zima/workspace/appearance_operations.hpp>
+#include <zima/workspace/placement_edit.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/drawing_sources.hpp>
 #include <zima/workspace/drawing_projection.hpp>
@@ -90,6 +92,83 @@ void closed_nested_appearance(const fs::path& dir) {
     check("#225FC2");
     require(!live.occurrence_appearance(root.document_id,parents.front().child("missing")),"Invalid path resolved an unrelated appearance");
     std::cout<<"Closed/repeated nested Assembly: Body/face styles, overrides and unsaved open Part authority passed\n";
+}
+void open_nested_appearance_reuse(const fs::path& dir,const kernel::OcctKernel& kernel) {
+    const auto nested_file=dir/"paint-assembly.asmz",source_file=dir/"paint-source.prtz";
+    auto nested=assembly::AssemblyDocument::load(nested_file);
+    std::vector<kernel::BodyResult> boundaries;
+    const auto part=document::PartDocument::load(source_file,&boundaries);
+    const auto body=part.body_history.active_body_id();
+    auto root=assembly::AssemblyDocument::create_default();
+    for(int repeat=0;repeat<2;++repeat) {
+        auto occurrence=assembly::AssemblyDocument::create_assembly_occurrence(
+            "Nested",nested.document_id,nested_file,nested);
+        occurrence.placement.x=repeat*100;root.components.push_back(std::move(occurrence));
+    }
+    workspace::Workspace live;
+    live.add_part(part,boundaries,source_file);live.add_assembly(nested,nested_file);
+    live.add_assembly(root,dir/"open-nested.asmz");live.refresh_source_geometry();
+    const auto source_snapshot=*live.open_part(part.document_id)->source_geometry;
+    const auto parent_snapshot=live.open_assembly(root.document_id)->session.document().components.front().calculated_source;
+    const auto generation=live.open_assembly(nested.document_id)->session.source_geometry_generation();
+    const auto revision=live.open_assembly(nested.document_id)->session.revision();
+    const auto calculations=kernel::body_calculation_count.load();
+    for(const auto* color:{"#123456","#654321","#225FC2"}) {
+        const auto edit=workspace::prepare_appearance_edit(live,part.document_id);
+        auto style=edit.initial;style.bodies.at(body).color=color;
+        require(workspace::commit_appearance(live,edit,style),"Appearance fixture made no edit");
+        live.refresh_source_geometry();
+        require(live.open_part(part.document_id)->source_geometry->shares_with(source_snapshot),
+            "Pure appearance replaced the shared Part source geometry");
+        const auto& session=live.open_assembly(nested.document_id)->session;
+        require(session.revision()==revision&&session.source_geometry_generation()==generation,
+            "Source appearance changed Assembly history or its geometry generation");
+        for(const auto& occurrence:live.open_assembly(root.document_id)->session.document().components) {
+            require(occurrence.calculated_source.shares_with(parent_snapshot),
+                "Source appearance rebuilt repeated nested Assembly geometry");
+            for(std::size_t i=0;i<nested.components.size();++i) {
+                const auto appearance=live.occurrence_appearance(root.document_id,
+                    assembly::InstancePath{}.child(occurrence.occurrence_id).child(nested.components[i].occurrence_id));
+                require(appearance&&appearance->bodies.at(body).color==(i==0?"#AA2200":color),
+                    "Shared geometry kept an obsolete style or lost an occurrence override");
+            }
+        }
+    }
+    require(kernel::body_calculation_count.load()==calculations,"Source appearance calculated material");
+    // An Assembly-authored reference is a real geometry input even though no
+    // component shape or placement changes. Its edit must invalidate reuse.
+    auto point=assembly::AssemblyDocument::create_construction(document::ConstructionKind::Point);
+    point.origin={37,41,43};const auto point_id=point.container_origin.id;
+    require(workspace::commit_construction(live,nested.document_id,std::move(point),workspace::ConstructionEditMode::Create),
+        "Assembly datum creation made no edit");live.refresh_source_geometry();
+    const auto with_point=live.open_assembly(root.document_id)->session.document().components.front().calculated_source;
+    require(!with_point.shares_with(parent_snapshot),"New Assembly datum reused obsolete source geometry");
+    require(std::ranges::any_of(with_point->mesh.original_references.points,[&](const auto& p){
+        return p.reference.owner_id==point_id&&p.reference.semantic_key=="point"&&p.position==kernel::Vec3{37,41,43};}),
+        "New Assembly datum was not published to its parent");
+    require(live.open_assembly(nested.document_id)->session.undo(),"Assembly datum Undo failed");
+    live.refresh_source_geometry();
+    require(std::ranges::none_of(live.open_assembly(root.document_id)->session.document().components.front().calculated_source->mesh.original_references.points,
+        [&](const auto& p){return p.reference.owner_id==point_id;}),"Assembly datum survived Undo in its parent");
+    require(live.open_assembly(nested.document_id)->session.redo(),"Assembly datum Redo failed");live.refresh_source_geometry();
+    // Real Part edits still replace the packet throughout the hierarchy.
+    auto changed=live.open_part(part.document_id)->session.document();
+    const auto feature=std::ranges::find(changed.history,document::FeatureKind::Feature,&document::HistoryContainer::feature_kind);
+    require(feature!=changed.history.end(),"Appearance fixture has no material feature");
+    feature->feature.sides[0].length=18;
+    auto resized=kernel.evaluate_history(changed.kernel_operations());
+    live.open_part(part.document_id)->session.commit(std::move(changed),std::move(resized));live.refresh_source_geometry();
+    require(!live.open_part(part.document_id)->source_geometry->shares_with(source_snapshot),"Resized Part reused its old source packet");
+    for(const auto& occurrence:live.open_assembly(root.document_id)->session.document().components) {
+        require(!occurrence.calculated_source.shares_with(with_point),"Resized Part did not invalidate nested geometry");
+        double height=0;for(auto vertex:occurrence.calculated_source->mesh.vertices)height=std::max(height,std::abs(vertex.z));
+        require(std::abs(height-18)<1e-8,"Nested material retained the previous Part height");
+    }
+    require(live.open_part(part.document_id)->session.undo(),"Resized Part Undo failed");live.refresh_source_geometry();
+    double height=0;for(auto vertex:live.open_assembly(root.document_id)->session.document().components.front().calculated_source->mesh.vertices)
+        height=std::max(height,std::abs(vertex.z));
+    require(std::abs(height-15)<1e-8,"Part Undo did not restore nested material height");
+    std::cout<<"Open repeated nested Assembly: appearance reuses exact source packets; datum/geometry edits and Undo/Redo invalidate them\n";
 }
 void inspect_user_assembly() {
     const auto* input=std::getenv("ZIMA_REVIEW_ASSEMBLY");
@@ -195,6 +274,32 @@ void inspect_user_drawing() {
 }
 void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     workspace::Workspace live;command_host::Options options;
+    {
+        assembly::PartOccurrence component;component.source_document_id="closed-colour-fixture";
+        component.body_color="#ABCDEF";
+        component.appearance.groups={{"authored-first","First",{},kernel::SurfaceStyle{"#112233",.7,.1},{"fixture::0","fixture::1000"}},
+            {"authored-second","Second",{},kernel::SurfaceStyle{"#AABBCC",.2,.9},{"fixture::1000"}}};
+        for(int i=0;i<2048;++i)component.face_colors.emplace("fixture::"+std::to_string(i),"#345678");
+        const auto result=workspace::occurrence_appearance(live,component);
+        auto source=document::PartDocument::create_default();
+        source.appearance=component.appearance;source.body_color=component.body_color;
+        source.face_colors=component.face_colors;
+        const auto definition=source.appearance;
+        require(workspace::part_appearance(source)==result&&source.appearance==definition&&
+            source.face_colors==component.face_colors,
+            "Open Part and closed occurrence disagree on imported colours or mutate authored appearance");
+        require(result.body.color==component.body_color&&result.groups.size()==2048,
+            "Imported colours lost missing faces or duplicated authored groups");
+        require(std::equal(component.appearance.groups.begin(),component.appearance.groups.end(),result.groups.begin()),
+            "Imported colours changed authored group order, overlap or style");
+        std::set<std::string> remaining;
+        for(std::size_t i=2;i<result.groups.size();++i) {
+            const auto& group=result.groups[i];
+            require(group.faces.size()==1&&group.id=="face-"+group.faces.front()&&group.style.color=="#345678"&&
+                group.faces.front()!="fixture::0"&&group.faces.front()!="fixture::1000"&&remaining.insert(group.faces.front()).second,
+                "Imported colour grouping changed face identity or precedence");
+        }
+    }
     options.settings=[] {return command_host::Settings{{fs::absolute("config/templates"),"START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Body"},{}};};
     command_host::Host host(live,kernel,dir,options);
     require(host.execute_text("appearance.get").code=="unsupported_document","Appearance query without document failed unsafely");
@@ -214,6 +319,8 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     const auto blue=Json{{"color","#225FC2"},{"roughness",.123456789},{"metallic",.75}};
     const auto stale=workspace::prepare_appearance_edit(live,source);
     run(host,"appearance.set",{{"style",blue}});
+    require(part->session.calculated_boundaries().data()==allocation,
+        "Changing Part appearance copied the immutable calculated geometry");
     require(part->session.document().appearance.bodies.at(body).color=="#225FC2","Part active Body appearance did not change");
     const auto& styled_body=part->session.calculated_boundaries().back();
     require(styled_body.kernel_shape==original_body.kernel_shape&&styled_body.volume==original_body.volume&&
@@ -227,6 +334,8 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     const auto group=Json{{"id","polished"},{"name","Leštěná plocha"},{"style",{{"color","#CCBB99"},{"roughness",.04},{"metallic",1}}},
         {"faces",Json::array({{{"owner",face.at("owner")},{"key",face.at("key")}}})}};
     run(host,"appearance.set",{{"groups",Json::array({group})}});
+    require(part->session.calculated_boundaries().data()==allocation,
+        "Changing face appearance copied the immutable calculated geometry");
     const auto painted=part->session.document().appearance;const auto before_revision=part->session.revision();
     for(const auto& args:std::vector<Json>{{{"style",{{"color","red"}}}},{{"style",{{"roughness",0}}}},{{"style",{{"metallic",2}}}},
         {{"style",{{"surprise",1}}}},{{"groups",Json::array({group,group})}},{{"groups",Json::array({{{"id","bad"},{"name","Bad"},{"faces",Json::array({{{"owner","missing"},{"key","face"}}})}}})}}}) {
@@ -235,6 +344,8 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     }
     run(host,"appearance.reset");require(part->session.document().appearance.groups.empty()&&!part->session.document().appearance.bodies.contains(body),"Part reset did not remove body overrides");
     run(host,"undo");require(part->session.document().appearance==painted,"Appearance Undo lost groups");run(host,"redo");run(host,"undo");
+    require(part->session.calculated_boundaries().data()==allocation,
+        "Appearance reset or Undo/Redo replaced unchanged calculated geometry");
     run(host,"body.create",{{"name","Other"}});
     require(host.execute({{"command","appearance.set"},{"arguments",{{"body",body},{"style",blue}}}}).code=="inactive_body","Inactive Body appearance was editable");
     run(host,"undo");run(host,"body.activate",{{"body",body}});
@@ -358,7 +469,7 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
 }
 int main(){try {if(std::getenv("ZIMA_REVIEW_DRAWING")){inspect_user_drawing();return 0;}if(std::getenv("ZIMA_REVIEW_ASSEMBLY")){inspect_user_assembly();return 0;}kernel::OcctKernel kernel;const auto parent=fs::canonical(fs::temp_directory_path());
     const auto dir=parent/("zima-appearance-command-"+document::PartDocument::create_default().document_id);
-    require(fs::create_directory(dir),"Cannot create test directory");verify(kernel,dir);closed_nested_appearance(dir);
+    require(fs::create_directory(dir),"Cannot create test directory");verify(kernel,dir);closed_nested_appearance(dir);open_nested_appearance_reuse(dir,kernel);
     require(dir.parent_path()==parent,"Unexpected cleanup path");fs::remove_all(dir);
     std::cout<<"Appearance commands, ownership, geometry preservation and native persistence passed\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

@@ -1,0 +1,10 @@
+{
+    "action": "insertSymbolAction",
+    "enabled": true,
+    "height": 23,
+    "image": "insertSymbolAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Symbole",
+    "width": 165
+}

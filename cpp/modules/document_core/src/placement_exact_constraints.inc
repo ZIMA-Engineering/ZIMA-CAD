@@ -6,7 +6,8 @@ struct PlacementExactSolutions {
 };
 std::optional<PlacementExactSolutions> placement_exact_solutions(
         const std::vector<std::reference_wrapper<const ConstructionReference>>& refs,
-        const kernel::ViewerReferenceGeometry& geometry,kernel::Vec3 seed,bool alternatives=false) {
+        const kernel::ViewerReferenceGeometry& geometry,kernel::Vec3 seed,bool alternatives=false,
+        const PlacementEquations& additional={}) {
     const ConstructionReference* surface{};
     for(const auto& wrapped:refs)if(placement_exact::is_surface(wrapped.get(),geometry)) {
         if(surface)return PlacementExactSolutions{};
@@ -15,7 +16,7 @@ std::optional<PlacementExactSolutions> placement_exact_solutions(
     if(!surface)return {};
     PlacementExactSolutions result;
     if(!std::isfinite(surface->offset))return result;
-    std::vector<std::pair<kernel::Vec3,double>> equations;
+    PlacementEquations equations=additional;
     const auto axis_equations=[&](const PlacementReferenceAxis& axis) {
         const auto normal=placement_vec_normalized(placement_vec_cross(axis.direction,
             std::abs(axis.direction.x)<.8?kernel::Vec3{1,0,0}:kernel::Vec3{0,1,0}));
@@ -70,6 +71,13 @@ std::optional<PlacementExactSolutions> placement_exact_solutions(
 std::optional<PlacementReferencePlane> placement_contact_plane(
         const ConstructionReference& ref,const kernel::ViewerReferenceGeometry& geometry,
         kernel::Vec3 at={}) {
+    if(ref.perpendicular_distance) {
+        const auto contact=placement_distance_contact(ref,geometry,at);if(!contact)return {};
+        auto normal=placement_distance_positive(ref,{std::cref(ref)},geometry,*contact);
+        if(std::abs(ref.offset)>1e-8)normal=placement_vec_scale(placement_vec_normalized(
+            placement_vec_sub(at,contact->point)),std::signbit(ref.offset)?-1.:1.);
+        return PlacementReferencePlane{contact->point,normal,contact->tangent,placement_vec_cross(normal,contact->tangent)};
+    }
     if(placement_exact::is_surface(ref,geometry)) {
         const auto contact=placement_exact::project(ref,geometry,at);if(!contact)return {};
         const auto normal=contact->normal;

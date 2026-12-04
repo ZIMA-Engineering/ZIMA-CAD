@@ -22,8 +22,10 @@ void assign_gear_parameter(HistoryContainer&,const std::string& key,double value
 // Consume the shared placement equations without changing other containers.
 void orient_mech_gear_axis_reference(HistoryContainer&);
 
-// Derived local-XY datum, carried by the gear rather than a history object.
+// Derived local-XY pitch circle and local-Z rotation axis, carried by the gear
+// rather than additional history objects. Both retain the parent identity.
 inline constexpr std::string_view gear_pitch_centerline_key="centerline:from:gear:pitch-circle";
+inline constexpr std::string_view gear_rotation_axis_key="centerline:from:gear:rotation-axis";
 [[nodiscard]] kernel::ViewerMesh gear_pitch_centerline(const HistoryContainer&);
 
 // Generated native curves retain semantic identities across adaptive refinement.
@@ -33,5 +35,5 @@ struct GearSections {
     double phase_degrees{},root_end{},flank_start{},curve_error_bound{};
 };
 [[nodiscard]] GearSections gear_sections(const std::string& blank_owner,
-    const std::string& tool_owner,const MechGearParameters&);
+    const std::string& tool_owner,const MechGearParameters&,double maximum_scale=1,double low=-4,double high=4);
 }

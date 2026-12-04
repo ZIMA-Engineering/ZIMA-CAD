@@ -2,6 +2,7 @@
 #include "profile_solid_fixture.hpp"
 #include "drawing_rounded_boundary_fixture.hpp"
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include "../common/interaction_colors.hpp"
 #include "application_settings.hpp"
 #include "drawing_window.hpp"

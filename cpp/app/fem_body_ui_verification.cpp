@@ -974,7 +974,13 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
             check(beam_session->revision()==beam_revision&&kernel::body_calculation_count.load()==player_calculations,
                 "Player navigation changed the document or calculated CAD");
             const auto export_camera=view->camera_state();
-            const auto video_path=QString::fromStdString(document::path_to_utf8(directory/std::filesystem::u8path("deformation-žluťoučký.mp4")));
+            // Repeated verification must not wait for an overwrite prompt left
+            // by an earlier export. Keep the Unicode filename and the explicit
+            // failed-export preservation check in a private temporary directory.
+            QTemporaryDir video_directory(QString::fromStdString(
+                document::path_to_utf8(directory/"fem-video-XXXXXX")));
+            check(video_directory.isValid(),"Cannot prepare video export directory");
+            const auto video_path=video_directory.filePath(QString::fromUtf8("deformation-žluťoučký.mp4"));
             bool video_name_offered=false;
             QTimer::singleShot(100,settings,[&] {
                 if(auto* chooser=window.findChild<QFileDialog*>()) {
@@ -1007,7 +1013,7 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
             check(!decode_failed&&decoded_frames>=85&&std::abs(decoded.duration()-3000)<100&&!first_frame.isNull(),
                 "Exported MP4 cannot be played with its expected frame count and duration");
             check(!peak_frame.isNull()&&peak_frame!=first_frame,"Exported MP4 did not animate the deformation");
-            const auto protected_video=QString::fromStdString(document::path_to_utf8(directory/"existing-video.mp4"));
+            const auto protected_video=video_directory.filePath("existing-video.mp4");
             {QFile existing(protected_video);check(existing.open(QIODevice::WriteOnly),"Cannot prepare protected export fixture");existing.write("keep-existing-video");}
             bool export_failed=false;
             try {write_fem_video(protected_video,.3,[](double)->QImage {throw std::runtime_error("deliberate frame failure");});}

@@ -50,6 +50,14 @@ int verify_sketch_feature_axis_reference_ui(QApplication& application,const std:
             for(int cycle=0;cycle<64&&!wanted();++cycle){mouse(QEvent::MouseButtonPress,Qt::RightButton);mouse(QEvent::MouseButtonRelease,Qt::RightButton);}
             check(wanted(),"Reference picker did not offer the persisted Feature/Sweep axis");
             mouse(QEvent::MouseButtonPress,Qt::LeftButton);mouse(QEvent::MouseButtonRelease,Qt::LeftButton);
+            check(window.active_sketch_for_test()&&!window.active_sketch_for_test()->external_references.empty(),
+                "Axis reference was not added to the private Sketch draft");
+            window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+            app::SketchPropertiesDialog* properties{};
+            for(auto* candidate:window.findChildren<QDialog*>())
+                if(auto* editor=dynamic_cast<app::SketchPropertiesDialog*>(candidate);editor&&editor->isVisible())properties=editor;
+            check(properties,"Axis reference did not return to Sketch Properties");
+            properties->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
             window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
             auto saved=document::PartDocument::load(path);const auto selected=std::ranges::find(saved.sketches,target.id,&sketcher::Sketch::id);
             if(selected==saved.sketches.end()||selected->external_references.empty()) {

@@ -1,0 +1,10 @@
+{
+    "action": "projectionAction",
+    "enabled": true,
+    "height": 23,
+    "image": "projectionAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Project sketch",
+    "width": 146
+}

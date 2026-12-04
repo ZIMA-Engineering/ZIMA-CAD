@@ -31,6 +31,11 @@ std::set<std::string> changed_owners(const document::PartDocument& before,
         if(old==before.sketches.end()||old->serialized()!=sketch.serialized())
             owners.insert(sketch.owner_container_id);
     }
+    for(const auto& body:candidate.body_history.bodies())if(body.derived_copy) {
+        const auto* old=before.body_history.find(body.scope.id);
+        if(!old||old->derived_copy!=body.derived_copy||old->scope.placement!=body.scope.placement)
+            owners.insert(body.scope.id);
+    }
     return owners;
 }
 }
@@ -154,6 +159,11 @@ void ModelingConfirmationAttempt::calculate(assembly::AssemblyDocument& candidat
     confirmation_.clear();
     const auto* state=workspace_.open_assembly(document_id_);
     auto changed=changed_owners(state->session.document().feature_document(),candidate.feature_document());
+    for(const auto& component:candidate.components)if(component.derived_copy) {
+        const auto* old=state->session.document().find_occurrence(component.occurrence_id);
+        if(!old||old->derived_copy!=component.derived_copy||old->copy_placement!=component.copy_placement)
+            changed.insert(component.occurrence_id);
+    }
     for(const auto& cut:candidate.cuts) {
         const auto* old=state->session.document().find_cut(cut.definition.id);
         if(!old||old->target_occurrence_ids!=cut.target_occurrence_ids)changed.insert(cut.definition.id);

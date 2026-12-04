@@ -129,6 +129,33 @@ void verify_shell(bool edit) {
     }
 }
 
+void verify_assembly_structure_validation() {
+    auto owner=assembly::AssemblyDocument::create_default();
+    kernel::BodyResult body;
+    body.mesh.vertices={{0,0,0},{1,0,0},{0,1,0}};body.mesh.triangles={0,1,2};
+    body.mesh.triangle_references.push_back({"source","face"});
+    owner.components.push_back(assembly::AssemblyDocument::create_part_occurrence("Source","source",{},body));
+    owner.synchronize_history();
+    workspace::Workspace live;live.add_assembly(owner);live.activate(owner.document_id);
+    const auto before=live.open_assembly(owner.document_id)->session.document().serialized();
+    for(const bool invalid_triangle:{false,true}) {
+        auto candidate=owner;
+        if(invalid_triangle) {
+            auto invalid=body;invalid.mesh.triangles.back()=3;
+            candidate.components.front().calculated_source=std::move(invalid);
+        } else candidate.components.push_back(candidate.components.front());
+        workspace::ModelingConfirmation confirmation;
+        workspace::ModelingConfirmationAttempt attempt(confirmation,live,owner.document_id);
+        int calls{};bool rejected{};
+        try {attempt.calculate(candidate,[&](auto&,bool){++calls;});}
+        catch(const std::exception&){rejected=true;}
+        check(rejected&&calls==0&&!attempt.failed()&&confirmation.failure().empty(),
+            "Invalid Assembly structure reached calculation or became an acknowledged modeling failure");
+        check(live.open_assembly(owner.document_id)->session.document().serialized()==before,
+            "Rejected Assembly structure changed the live document");
+    }
+}
+
 void verify_assembly_profile(bool edit,bool shared_feature,bool revolve) {
     auto part=document::PartDocument::create_default();
     document::BodyHistoryGraph graph;static_cast<void>(graph.create_body("Source"));part.set_body_history(graph);
@@ -164,6 +191,7 @@ void verify_assembly_profile(bool edit,bool shared_feature,bool revolve) {
     if(edit)workspace::regenerate_assembly(live,kernel,owner.document_id);
     const auto before=state->session.document().serialized();const auto revision=state->session.revision();
     const auto source_before=live.open_part(part.document_id)->session.document().serialized();
+    const auto valid_sketch=sketch;
     sketch.segments.erase(sketch.segments.begin()); // Valid authored open Sketch; invalid solid cutter.
     workspace::ModelingConfirmation confirmation;
     int calculations{};workspace::CalculationExecutionScope counted([&](auto task){++calculations;task();});
@@ -189,6 +217,15 @@ void verify_assembly_profile(bool edit,bool shared_feature,bool revolve) {
     check(state->session.revision()==revision&&state->session.document().serialized()==before,"Failed Assembly OK changed document");
     const auto first_count=calculations;
     sketch.points.front().x+=.2;submit(true);check(calculations>first_count,"Changed Assembly draft reused failure");
+    const auto changed_count=calculations;
+    auto* source=live.open_part(part.document_id);
+    source->session.update_calculated_boundaries(source->session.calculated_boundaries());
+    submit(true);
+    check(calculations>changed_count,"Changed Assembly source generation reused a stale failure");
+    const auto cancelled_count=calculations;
+    confirmation.clear();submit(true);
+    check(calculations>cancelled_count&&state->session.revision()==revision&&
+        state->session.document().serialized()==before,"Cancelled Assembly failure was reused or changed history");
     const auto count=calculations;submit(false);
     check(calculations==count&&state->session.revision()==revision+1,"Second Assembly OK calculated or duplicated transaction");
     const auto verify=[&](const assembly::AssemblyDocument& document) {
@@ -197,6 +234,9 @@ void verify_assembly_profile(bool edit,bool shared_feature,bool revolve) {
             const auto& body=component.calculated_source.get();
             check(body.calculation_errors.contains(feature.id),"Assembly unresolved status missing");
             check(std::abs(body.volume-cache.back().volume)<1e-7,"Unresolved cutter changed its input material");
+            const auto& input=document.find_cut(feature.id)->input_component_bodies.at(component.occurrence_id);
+            check(!input->calculation_errors.contains(feature.id)&&!input.shares_with(component.calculated_source),
+                "Failure recovery wrote its error into the immutable input snapshot");
         }
     };
     verify(state->session.document());
@@ -207,10 +247,25 @@ void verify_assembly_profile(bool edit,bool shared_feature,bool revolve) {
         check(state->session.redo(),"Assembly unresolved Redo failed");verify(state->session.document());
     }
     workspace::regenerate_assembly(live,kernel,owner.document_id);verify(state->session.document());
+    sketch=valid_sketch;
+    const auto repair_revision=state->session.revision();const auto repair_count=calculations;
+    submit(false);
+    check(calculations>repair_count&&state->session.revision()==repair_revision+1&&confirmation.failure().empty(),
+        "Valid Assembly repair reused a failure or retained its acknowledgement");
+    for(const auto& component:state->session.document().components)
+        check(!component.calculated_source->calculation_errors.contains(feature.id),"Valid Assembly repair retained its error");
+    const auto repaired=state->session.document().serialized();const auto repaired_count=calculations;
+    submit(false);
+    check(calculations==repaired_count&&state->session.revision()==repair_revision+1&&
+        state->session.document().serialized()==repaired,"Unchanged repaired Assembly OK recalculated or changed history");
+    check(state->session.undo(),"Assembly repair Undo failed");verify(state->session.document());
+    check(state->session.redo()&&authored(state->session.document().serialized())==authored(repaired),
+        "Assembly repair Redo failed");
     check(live.open_part(part.document_id)->session.document().serialized()==source_before,"Assembly confirmation changed source Part");
 }
 }
 int main(){try {
+    verify_assembly_structure_validation();
     for(bool edit:{false,true})for(bool chamfer:{false,true})for(bool stale_endpoint:{false,true})verify(edit,chamfer,stale_endpoint);
     for(bool edit:{false,true})verify_shell(edit);
     for(bool edit:{false,true})for(bool shared:{false,true})for(bool revolve:{false,true})verify_assembly_profile(edit,shared,revolve);

@@ -100,6 +100,13 @@ QString feature_icon_name(zima::document::FeatureKind kind) {
 }
 
 QString feature_icon_name(const zima::document::HistoryContainer& feature) {
+    if(feature.feature_kind==zima::document::FeatureKind::ImportedStep) {
+        const auto source=QString::fromStdString(feature.imported_step.source_path);
+        if(source.endsWith(".iges",Qt::CaseInsensitive)||source.endsWith(".igs",Qt::CaseInsensitive))return "import-iges";
+        if(source.endsWith(".stl",Qt::CaseInsensitive))return "import-stl";
+        if(source.endsWith(".step",Qt::CaseInsensitive)||source.endsWith(".stp",Qt::CaseInsensitive))return "import-step";
+        return "import";
+    }
     if(feature.feature_kind==zima::document::FeatureKind::HelicalSweep&&feature.helical.curve_only)
         return QStringLiteral("helical-curve");
     if(feature.feature_kind==zima::document::FeatureKind::Shell&&feature.shell.thickness==0.)
@@ -360,6 +367,13 @@ void add_history_container_tree_children(QTreeWidgetItem* parent,
     if (owned_sketch != nullptr &&
         (container.feature_kind != zima::document::FeatureKind::Feature ||
          container.feature.uses_sketch())) {
+        const bool imported_dxf=(container.feature_kind==zima::document::FeatureKind::Sketch||
+            (container.feature_kind==zima::document::FeatureKind::Feature&&
+             container.feature.type==zima::document::FeatureType::Sketch))&&
+            std::ranges::any_of(owned_sketch->import_blocks,[](const auto& block) {
+                return QString::fromStdString(block.source_path).endsWith(".dxf",Qt::CaseInsensitive);
+            });
+        if(imported_dxf)parent->setIcon(0,resource_tree_icon("import-dxf"));
         auto* plane = new QTreeWidgetItem(parent, {QObject::tr("Rovina")});
         plane->setIcon(0, resource_icon("plane"));
         plane->setData(0, Qt::UserRole,
@@ -368,7 +382,7 @@ void add_history_container_tree_children(QTreeWidgetItem* parent,
             assembly_owned ? "assembly-sketch-plane" : "part-sketch-plane");
         auto* sketch = new QTreeWidgetItem(parent,
             {QString::fromStdString(owned_sketch->name)});
-        sketch->setIcon(0, resource_icon("sketch"));
+        sketch->setIcon(0, resource_icon(imported_dxf?"geometry":"sketch"));
         sketch->setData(0, Qt::UserRole,
             QString::fromStdString(owned_sketch->id));
         sketch->setData(0, Qt::UserRole + 3,
@@ -402,7 +416,8 @@ void add_history_container_tree_children(QTreeWidgetItem* parent,
         ? QObject::tr("Plochy závitu")
         : QString::fromStdString(container.name);
     auto* feature = new QTreeWidgetItem(parent, {feature_label});
-    feature->setIcon(0, resource_tree_icon(container.feature_kind==zima::document::FeatureKind::Thread &&
+    feature->setIcon(0, resource_tree_icon(container.feature_kind==zima::document::FeatureKind::ImportedStep
+        ?QStringLiteral("geometry"):container.feature_kind==zima::document::FeatureKind::Thread &&
             !container.thread.enabled ? QStringLiteral("hole") : feature_icon_name(container)));
     feature->setData(0, Qt::UserRole, QString::fromStdString(
         assembly_owned ? container.id : container.feature_id));

@@ -2,12 +2,14 @@
 #include <zima/document/part_document.hpp>
 #include <zima/document/profile_targets.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/ordered_up_to_diagnostic.hpp>
 #include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <numbers>
 #include <set>
 #include <cstdlib>
+#include <filesystem>
 using namespace zima;
 namespace {
 void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
@@ -25,6 +27,7 @@ kernel::ExtrusionRequest& extrusion(std::vector<kernel::HistoryOperation>& opera
     throw std::runtime_error("Missing fixture extrusion");
 }
 std::set<std::string> faces(const kernel::BodyResult& body){std::set<std::string> result;for(const auto& ref:body.mesh.original_references.triangle_references)result.insert(ref.semantic_key);return result;}
+#include "extrusion_native_point_limits.inc"
 void limits(const kernel::OcctKernel& kernel) {
     auto operations=profile();auto& request=extrusion(operations);
     request.start_offset=-2;request.direction={0,0,12};
@@ -129,11 +132,39 @@ void coarse_target_classification() {
     const auto curved=document::resolve_profile_target(requested,packet);
     check(curved && curved->kind==document::EndTargetKind::Face && curved->fallback_triangles.size()==3,
         "A coarse original face was guessed to be planar from its rendering");
-    packet.triangle_references.front().surface=std::make_shared<kernel::SurfaceGeometry>();
+    auto support=std::make_shared<kernel::SurfaceGeometry>();support->origin={0,0,5};
+    packet.triangle_references.front().surface=support;
     const auto plane=document::resolve_profile_target(requested,packet);
     check(plane && plane->kind==document::EndTargetKind::Plane && plane->fallback_triangles.empty(),"Persisted analytic plane was not resolved");
     requested.reference.semantic_key="plane";packet.triangle_references={requested.reference};
     check(document::resolve_profile_target(requested,packet)->kind==document::EndTargetKind::Plane,"Native datum plane requires no OCCT metadata");
+}
+void analytic_target_plane() {
+    for(unsigned orientation=0;orientation<3;++orientation)for(bool reverse:{false,true})for(double side:{-1.,1.}) {
+        kernel::ViewerReferenceGeometry packet;auto support=std::make_shared<kernel::SurfaceGeometry>();
+        const std::array<kernel::Vec3,3> normals{{{1,0,0},{0,1,0},{1./3,2./3,2./3}}};
+        const auto n=normals[orientation];support->axis=n;support->reversed=reverse;
+        support->origin={5*side*n.x,5*side*n.y,5*side*n.z};
+        // Coarse, shifted, nearly degenerate display data deliberately differs
+        // from the exact authored support, which must define the cap.
+        packet.vertices={{101,202,303},{102,202,303},{101,202+1e-14,303+1e-14}};
+        packet.triangles={0,1,2};packet.triangle_references={{"source","analytic-plane",{}}};
+        packet.triangle_references.front().surface=support;
+        document::ExtrusionParameters::EndTarget requested;requested.reference=packet.triangle_references.front();
+        const auto target=document::resolve_profile_target(requested,packet);
+        check(target&&target->kind==document::EndTargetKind::Plane&&target->fallback_triangles.empty(),"Exact plane depended on a display triangle");
+        const auto p=target->fallback_origin,a=target->fallback_normal;const double sign=reverse?-1.:1.;
+        check(std::hypot(p.x-support->origin.x,p.y-support->origin.y,p.z-support->origin.z)<1e-12&&
+            std::hypot(a.x-sign*n.x,a.y-sign*n.y,a.z-sign*n.z)<1e-12,"Exact target plane lost its frame or orientation");
+        const auto distance=document::axis_target_distance({}, {side*n.x,side*n.y,side*n.z},*target);
+        check(distance&&std::abs(*distance-5)<1e-12,"Exact target distance changed with display tessellation");
+        auto conflicting=std::make_shared<kernel::SurfaceGeometry>(*support);conflicting->origin.x+=n.x;
+        conflicting->origin.y+=n.y;conflicting->origin.z+=n.z;
+        packet.triangles.insert(packet.triangles.end(),{0,1,2});packet.triangle_references.push_back(packet.triangle_references.front());
+        packet.triangle_references.back().surface=conflicting;
+        bool rejected=false;try{static_cast<void>(document::resolve_profile_target(requested,packet));}catch(const std::runtime_error&){rejected=true;}
+        check(rejected,"Conflicting exact planes with one reference identity were accepted");
+    }
 }
 void original_body_targets(const kernel::OcctKernel& kernel) {
     zima::test::ProfilePrism stock;stock.length=stock.width=stock.height=20;stock.translation={-10,-10,0};
@@ -432,4 +463,4 @@ void supplied_extrusion(const kernel::OcctKernel& kernel,const char* source) {
 }
 
 }
-int main(int argc,char**){try{kernel::OcctKernel kernel;if(const auto* source=std::getenv("ZIMA_VERIFY_EXTRUSION_FILE")){supplied_extrusion(kernel,source);return 0;}if(argc>1){zero_corner_limits(kernel);return 0;}split_cylinder_limits(kernel);mirrored_rounded_thin(kernel);collapsed_rounded_thin(kernel);limits(kernel);cuts(kernel);native_limits(kernel);coarse_target_classification();original_body_targets(kernel);curved_body_target(kernel);zero_corner_limits(kernel);std::cout<<"Independent extrusion limits, inclined planes, Thin, identity and cache passed\n";return 0;}catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}
+int main(int argc,char**){try{kernel::OcctKernel kernel;if(const auto* source=std::getenv("ZIMA_VERIFY_EXTRUSION_FILE")){supplied_extrusion(kernel,source);return 0;}if(std::getenv("ZIMA_VERIFY_NATIVE_POINT_LIMITS_ONLY")){native_point_limits(kernel);return 0;}if(argc>1){zero_corner_limits(kernel);return 0;}native_point_limits(kernel);split_cylinder_limits(kernel);mirrored_rounded_thin(kernel);collapsed_rounded_thin(kernel);limits(kernel);cuts(kernel);native_limits(kernel);coarse_target_classification();analytic_target_plane();original_body_targets(kernel);curved_body_target(kernel);zero_corner_limits(kernel);std::cout<<"Independent extrusion limits, inclined planes, Thin, identity and cache passed\n";return 0;}catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

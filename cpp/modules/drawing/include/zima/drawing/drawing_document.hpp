@@ -29,9 +29,11 @@ enum class ProjectionDirection {
 };
 
 struct ProjectionCamera {
+    // View-local X points right, Y up, and depth towards the observer. The
+    // sheet's right-to-left origin placement is independent of this frame.
     zima::kernel::Vec3 horizontal{-1.0, 0.0, 0.0};
     zima::kernel::Vec3 vertical{0.0, 0.0, 1.0};
-    zima::kernel::Vec3 depth{0.0, -1.0, 0.0};
+    zima::kernel::Vec3 depth{0.0, 1.0, 0.0};
     bool operator==(const ProjectionCamera&) const = default;
 };
 

@@ -1,0 +1,10 @@
+{
+    "action": "sweep2dAction",
+    "enabled": true,
+    "height": 23,
+    "image": "sweep2dAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "2D sweep",
+    "width": 146
+}

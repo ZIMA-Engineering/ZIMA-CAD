@@ -71,6 +71,20 @@ bool AssemblyWorkspaceWindow::begin_component_drag(
     const double t = delta.x*component_drag_plane_normal_.x + delta.y*component_drag_plane_normal_.y + delta.z*component_drag_plane_normal_.z;
     component_drag_start_hit_ = {ray_origin.x+t*component_drag_plane_normal_.x,
         ray_origin.y+t*component_drag_plane_normal_.y,ray_origin.z+t*component_drag_plane_normal_.z};
+    discard_component_drag_history_scene();
+    if(!component_placement_dialog_ && active_sketch_id_.empty() &&
+            construction_dimension_object_id_.empty() &&
+            workspace_.active_document_id()==component_drag_document_id_ &&
+            workspace_.displayed_document_id()==component_drag_document_id_ &&
+            workspace_.active_occurrence_path().empty()) {
+        ComponentDragHistoryScene saved;
+        saved.document_id=component_drag_document_id_;saved.runtime_identity=assembly->runtime_identity;
+        saved.before_revision=assembly->session.revision();saved.generation=assembly->session.data_generation();
+        saved.publication=viewer_->base_mesh_revision();
+        saved.before_key="component-drag-before:"+saved.document_id;
+        saved.after_key="component-drag-after:"+saved.document_id;
+        if(viewer_->retain_scene_on_replacement(saved.before_key))component_drag_history_scene_=std::move(saved);
+    }
     state_->setText(component_placement_dialog_
         ? tr("Tažením přesouváte díl podle volných směrů; polohu potvrdí OK.")
         : tr("Tažením přesouváte díl podle volných směrů; uvolnění myši uloží přesun, Escape jej zruší."));
@@ -134,7 +148,76 @@ void AssemblyWorkspaceWindow::end_component_drag() {
     if (committed) {
         preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();select_occurrence(path);
         set_selected_component_origin(path);
+        if(component_drag_history_scene_) {
+            auto& saved=*component_drag_history_scene_;
+            const auto* source=workspace_.open_assembly(saved.document_id);
+            if(source&&source->runtime_identity==saved.runtime_identity&&
+                    source->session.data_generation()==saved.generation+1&&
+                    viewer_->has_retained_scene(saved.before_key)) {
+                saved.after_revision=source->session.revision();saved.generation=source->session.data_generation();
+                saved.publication=viewer_->base_mesh_revision();saved.ready=true;saved.at_after=true;
+            } else discard_component_drag_history_scene();
+        }
+    } else discard_component_drag_history_scene();
+}
+
+void AssemblyWorkspaceWindow::discard_component_drag_history_scene() {
+    if(!component_drag_history_scene_)return;
+    viewer_->discard_retained_scene(component_drag_history_scene_->before_key);
+    viewer_->discard_retained_scene(component_drag_history_scene_->after_key);
+    component_drag_history_scene_.reset();
+}
+
+bool AssemblyWorkspaceWindow::component_drag_history_scene_matches(bool redo) const {
+    if(!component_drag_history_scene_||properties_dialog_||!active_sketch_id_.empty()||
+            !construction_dimension_object_id_.empty()||part_rollback_||assembly_cut_rollback_||
+            derived_copy_assembly_preview_)return false;
+    const auto& saved=*component_drag_history_scene_;
+    const auto* source=workspace_.open_assembly(saved.document_id);
+    return saved.ready&&saved.at_after!=redo&&source&&source->runtime_identity==saved.runtime_identity&&
+        workspace_.active_document_id()==saved.document_id&&workspace_.displayed_document_id()==saved.document_id&&
+        workspace_.active_occurrence_path().empty()&&source->session.data_generation()==saved.generation&&
+        source->session.revision()==(redo?saved.before_revision:saved.after_revision)&&
+        viewer_->base_mesh_revision()==saved.publication&&
+        viewer_->has_retained_scene(redo?saved.after_key:saved.before_key);
+}
+
+std::function<bool()> AssemblyWorkspaceWindow::restore_component_drag_history_scene(bool redo) {
+    if(!component_drag_history_scene_)return {};
+    auto expected=*component_drag_history_scene_;
+    const auto* source=workspace_.open_assembly(expected.document_id);
+    const auto revision=redo?expected.after_revision:expected.before_revision;
+    // A history step advances exactly once. Dependency publications or any
+    // intervening source edit invalidate reuse instead of displaying stale data.
+    if(!source||source->runtime_identity!=expected.runtime_identity||
+            source->session.revision()!=revision||source->session.data_generation()!=expected.generation+1) {
+        discard_component_drag_history_scene();return {};
     }
+    // This exact transaction changes only component placements. Style values
+    // and occurrence identities are unchanged. Advance their existing stamps;
+    // refresh_scene still checks all source generations after its normal source
+    // refresh, so an external geometry/style change takes the ordinary path.
+    if(applied_assembly_appearance_&&applied_assembly_appearance_->displayed==expected.document_id)
+        for(auto& [identity,generation]:applied_assembly_appearance_->sources)
+            if(identity==expected.runtime_identity&&generation==expected.generation)++generation;
+    if(appearance_preview_paths_&&appearance_preview_paths_->source==expected.runtime_identity&&
+            appearance_preview_paths_->generation==expected.generation)++appearance_preview_paths_->generation;
+    ++expected.generation;
+    return [this,expected,revision,redo] {
+        const auto* current=workspace_.open_assembly(expected.document_id);
+        if(!current||current->runtime_identity!=expected.runtime_identity||
+                current->session.revision()!=revision||current->session.data_generation()!=expected.generation||
+                workspace_.active_document_id()!=expected.document_id||workspace_.displayed_document_id()!=expected.document_id||
+                !workspace_.active_occurrence_path().empty()||viewer_->base_mesh_revision()!=expected.publication||
+                !viewer_->restore_retained_scene(redo?expected.after_key:expected.before_key,
+                    redo?expected.before_key:expected.after_key)) {
+            discard_component_drag_history_scene();return false;
+        }
+        component_drag_history_scene_=expected;
+        component_drag_history_scene_->at_after=redo;
+        component_drag_history_scene_->publication=viewer_->base_mesh_revision();
+        return true;
+    };
 }
 
 } // namespace zima::app

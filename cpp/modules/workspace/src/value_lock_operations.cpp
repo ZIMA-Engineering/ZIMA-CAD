@@ -48,6 +48,10 @@ template<bool Const,class Set,class References> void placement(std::vector<Field
 template<bool Const,class Parameters> void derived_numbers(std::vector<Field<Const>>& out,Parameters& parameters) {
     if(!parameters||!parameters->pattern)return;
     number(out,parameters->value_locks,"pattern:angle");
+    if(parameters->pattern->path) {
+        number(out,parameters->value_locks,"pattern:path:start");
+        number(out,parameters->value_locks,"pattern:path:spacing");
+    }
     for(std::size_t i=0;i<3;++i)number(out,parameters->value_locks,"pattern:spacing:"+std::to_string(i));
 }
 template<class Document> auto fields(Document& doc,const std::string& owner) {

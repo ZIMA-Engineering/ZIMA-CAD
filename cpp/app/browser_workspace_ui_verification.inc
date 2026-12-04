@@ -95,14 +95,27 @@ int verify_browser_workspace(QApplication& application) {
         const auto original_settings=zima::app::ApplicationSettings::load();
         for(const auto* language:{"cs","en","de","fr","ru"}) {
             settings.setValue("Application/Language",language);
+            settings.setValue("Paths/DirectoryPrototypes","prototypes/"+QString(language));
+            settings.setValue("Paths/MetadataPrototypes","metadata/"+QString(language));
             settings.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));settings.sync();
             const auto localized=zima::app::ApplicationSettings::load(directory.path());
             zima::app::apply_application_translations(application,localized);
             zima::app::GlobalSettingsDialog options(localized,&window);options.show();flush();
             auto* sections=options.findChild<QTabWidget*>("globalSettingsSections");check(sections,"Global settings sections missing");
             check(sections->tabBar()->width()>=sections->tabBar()->sizeHint().width(),"Global settings clipped the translated tab strip");
+            options.show_file_manager();flush();
+            for(const auto key:{"DirectoryPrototypes","MetadataPrototypes"}) {
+                auto* field=options.findChild<QLineEdit*>(QStringLiteral("fileManager")+key);
+                check(field&&field->isVisible()&&field->text()==localized.configured_paths.value(key),
+                    "File Manager prototype path is missing or does not show its independent setting");
+                field->setText(QString::fromUtf8("pending/žluťoučký/")+key);
+            }
             std::cout<<"Global settings "<<language<<": window="<<options.width()<<", tabs="<<sections->tabBar()->width()<<", required="<<sections->tabBar()->sizeHint().width()<<'\n';
             check(options.width()<=window.width(),"Global settings exceeded the application width");options.reject();flush();
+            const auto cancelled=zima::app::ApplicationSettings::load(directory.path());
+            for(const auto key:{"DirectoryPrototypes","MetadataPrototypes"})
+                check(cancelled.configured_paths.value(key)==localized.configured_paths.value(key),
+                    "Cancel saved a pending File Manager prototype path");
         }
         zima::app::apply_application_translations(application,original_settings);
         std::cout<<"Browser native pixels, stable windows, themes, tabs and five-language settings width passed\n";return 0;

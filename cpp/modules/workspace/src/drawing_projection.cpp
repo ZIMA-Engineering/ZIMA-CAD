@@ -67,6 +67,7 @@ struct DrawingProjection::Impl {
     std::filesystem::path drawing_path;
     std::map<std::pair<std::string,std::filesystem::path>,std::shared_ptr<Entry>> sources;
     std::optional<Workspace> loaded;
+    bool loaded_sources_current{};
     document::NativeReadCapture native_reads;
     using LiveStamp=std::tuple<std::string,std::filesystem::path,std::shared_ptr<const int>,std::uint64_t>;
     std::vector<LiveStamp> live_stamps;
@@ -158,14 +159,28 @@ struct DrawingProjection::Impl {
             auto extension=path.extension().string();std::ranges::transform(extension,extension.begin(),[](unsigned char c){return char(std::tolower(c));});
             if(extension==".asmz") {
                 auto assembly=read_family_assembly(&*loaded,path,view.source_document_id);
-                if(!loaded->find(assembly.document_id))loaded->add_assembly(std::move(assembly),path);
+                if(!loaded->find(assembly.document_id)) {
+                    loaded->add_assembly(std::move(assembly),path);
+                    loaded_sources_current=false;
+                }
             }
             else if((extension==".prtz"||extension==".toolz")) {
                 std::vector<kernel::BodyResult> boundaries;
                 auto part=read_family_part(&*loaded,path,view.source_document_id,boundaries);
                 if(boundaries.empty()&&!part.kernel_operations().empty())throw DrawingOperationError("uncalculated_source","The Part has no saved calculated model. Regenerate and save it first.");
-                if(!loaded->find(part.document_id))loaded->add_part(std::move(part),std::move(boundaries),path);
+                if(!loaded->find(part.document_id)) {
+                    loaded->add_part(std::move(part),std::move(boundaries),path);
+                    loaded_sources_current=false;
+                }
             }
+        }
+        // An open Assembly may still display an earlier Part packet. Refresh
+        // source sharing in this private projection workspace once, so unsaved
+        // calculated Parts are authoritative at every nested occurrence. This
+        // does not solve mates, replay cuts or mutate the live source sessions.
+        if(!loaded_sources_current&&loaded->open_assembly(view.source_document_id)) {
+            loaded->refresh_source_geometry();
+            loaded_sources_current=true;
         }
         auto [id,mesh]=read_drawing_source(&*loaded,path,view.source_document_id);
         stamp("viewer packet");

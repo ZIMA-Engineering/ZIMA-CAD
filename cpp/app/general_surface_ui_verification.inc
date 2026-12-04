@@ -1,3 +1,4 @@
+#include "surface_network_ui_verification.inc"
 int verify_general_surface_ui(QApplication& application,AssemblyWorkspaceWindow& window,const std::filesystem::path& directory) {
     const auto check=[](bool value,const char* message){if(!value)throw std::runtime_error(message);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
@@ -419,6 +420,7 @@ int verify_general_surface_ui(QApplication& application,AssemblyWorkspaceWindow&
         check(!document::PartDocument::load(path).find_container(id),"General Surface Undo failed");
         window.findChild<QAction*>("redoAction")->trigger();flush();window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
         check(document::PartDocument::load(path).find_container(id),"General Surface Redo failed");
+        verify_surface_network_ui(application,window,directory);
         return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<std::endl;return 1;}
 }

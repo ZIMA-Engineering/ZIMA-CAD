@@ -114,6 +114,102 @@ void verify_split_target(const fs::path& directory) {
     require(document::PartDocument::load(source_file).serialized()==source.serialized(),"Split limit modified its read-only source");
     std::cout<<"Split Skeleton limit: current Boolean fragment canonicalized to oldest native face, continuous plane across cut, exact volume, source unchanged and Undo/Redo/reopen passed\n";
 }
+void verify_point_targets(const fs::path& directory) {
+    kernel::OcctKernel kernel;unsigned cases=0;
+    for(bool vertex:{false,true})for(double sign:{-1.,1.})for(bool rotated:{false,true})for(double correction:{-2.,2.})for(bool nested:{false,true}) {
+        auto source=box(30,30,20,4),part=box(2,3,1,2);
+        auto source_cache=workspace::calculate_part_with_resolved_references(kernel,source);
+        const auto part_cache=workspace::calculate_part_with_resolved_references(kernel,part);
+        const auto source_file=directory/(source.document_id+"_skeleton.prtz"),part_file=directory/(part.document_id+".prtz");
+        source.save(source_file,source_cache);part.save(part_file,part_cache);
+        kernel::FaceReference identity;kernel::Vec3 position;
+        if(vertex) {
+            for(const auto& point:source_cache.back().mesh.original_references.points)
+                if(point.reference.owner_id==source.history.front().id&&std::abs(point.position.z-24)<1e-8) {
+                    identity={point.reference.owner_id,point.reference.semantic_key,point.reference.instance_path};position=point.position;break;
+                }
+        } else {
+            const auto& sketch=source.sketches.front();const auto& point=sketch.points.front();
+            identity={sketch.id,"point:"+point.id,{}};
+            assembly::ComponentPlacement body;body.rotation_z=17;
+            position=rotate({point.x,point.y,0},body);position.z=4;
+        }
+        require(identity.valid(),"Skeleton native point fixture has no exact identity");
+        auto owner=assembly::AssemblyDocument::create_default();
+        auto fixed=assembly::AssemblyDocument::create_part_occurrence("Skeleton",source.document_id,source_file,source_cache.back());
+        auto moving=assembly::AssemblyDocument::create_part_occurrence("Part",part.document_id,part_file,part_cache.back());
+        fixed.placement.z=sign*80;moving.placement.z=5;
+        if(rotated) {fixed.placement.rotation_x=20;fixed.placement.rotation_y=-10;fixed.placement.rotation_z=30;
+            moving.placement.rotation_x=30;moving.placement.rotation_y=20;moving.placement.rotation_z=40;}
+        owner.components={fixed,moving};auto from=assembly::InstancePath{}.child(fixed.occurrence_id),to=assembly::InstancePath{}.child(moving.occurrence_id);
+        if(nested) {
+            const auto inner_file=directory/(owner.document_id+".asmz");owner.save(inner_file);
+            auto wrapper=assembly::AssemblyDocument::create_default();
+            auto parent=assembly::AssemblyDocument::create_assembly_occurrence("Rotated parent",owner.document_id,inner_file,owner);
+            parent.placement={50,-20,9,20,-15,40};
+            from=assembly::InstancePath{}.child(parent.occurrence_id).child(fixed.occurrence_id);
+            to=assembly::InstancePath{}.child(parent.occurrence_id).child(moving.occurrence_id);
+            wrapper.components={parent};owner=std::move(wrapper);
+        }
+        workspace::Workspace live;live.add_part(part,part_cache,part_file);live.add_assembly(owner,directory/(owner.document_id+".asmz"));
+        live.activate(owner.document_id);static_cast<void>(live.activate_occurrence(owner.document_id,to));
+        document::ExtrusionParameters::EndTarget requested;requested.kind=document::EndTargetKind::Point;
+        requested.reference=identity;requested.reference.instance_path=from.encoded();
+        const auto id=part.history.front().id;
+        const auto pending=workspace::prepare_skeleton_end_target(live,part,id,requested);
+        const auto p=rotate(position,fixed.placement),o=rotate({0,0,2},moving.placement),n=rotate({0,0,1},moving.placement);
+        const auto dot=[](kernel::Vec3 a,kernel::Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;};
+        const double height=dot({p.x-o.x,p.y-o.y,p.z+sign*80-o.z-5},n);
+        require(pending.kind==document::EndTargetKind::Point&&std::abs(pending.fallback_origin.z-height)<1e-8&&
+            pending.external_source&&pending.external_source->source_face->kernel_shape.empty(),"Skeleton point used a wrong frame or calculated a solid while picking");
+        auto feature=part.history.front();feature.feature.reversed_sides=height<0;
+        feature.feature.sides[0].extrusion_extent=document::EndCondition::UpTo;
+        feature.feature.sides[0].targets={pending};feature.feature.sides[0].up_to.length_correction=correction;
+        workspace::commit_profile(live,kernel,part.document_id,feature,workspace::ProfileEditMode::Replace);
+        auto* current=live.open_part(part.document_id);
+        const auto check_volume=[&](kernel::BodyResult result,double h) {
+            kernel.ensure_body_properties(result);
+            require(result.calculation_errors.empty()&&std::abs(result.volume-24*(std::abs(h)+correction))<1e-6,
+                "Skeleton point cap failed its independent signed axial projection and volume");
+        };
+        check_volume(current->session.calculated_boundaries().back(),height);
+        const auto encoded=current->session.document().serialized();const auto reopened=document::PartDocument::from_serialized(encoded);
+        require(reopened.history.front().feature==current->session.document().history.front().feature&&
+            reopened.history.front().feature.sides[0].targets.front().external_source->source_face->kernel_shape.empty(),
+            "Skeleton point native storage lost identity or copied a source solid");
+        check_volume(kernel.evaluate_history(reopened.kernel_operations()).back(),height);
+        require(current->session.undo()&&current->session.redo()&&current->session.document().serialized()==encoded,"Skeleton point Undo/Redo changed its binding");
+        unsigned calculations=0;const auto revision=current->session.revision();
+        {workspace::CalculationExecutionScope count([&](auto action){++calculations;action();});
+            workspace::commit_profile(live,kernel,part.document_id,current->session.document().history.front(),workspace::ProfileEditMode::Replace);}
+        require(calculations==0&&current->session.revision()==revision,"Unchanged Skeleton point OK recalculated or created history");
+        source.history.front().placement.z+=5;
+        source_cache=workspace::calculate_part_with_resolved_references(kernel,source,&source_cache);live.add_part(source,source_cache,source_file);
+        const auto source_before=live.open_part(source.document_id)->session.document().serialized();
+        static_cast<void>(workspace::regenerate_part(live,kernel,part.document_id));
+        current=live.open_part(part.document_id);
+        check_volume(current->session.calculated_boundaries().back(),height+5*dot(rotate({0,0,1},fixed.placement),n));
+        require(live.open_part(source.document_id)->session.document().serialized()==source_before&&
+            document::PartDocument::load(source_file).history.front().placement.z==0,"Skeleton point regeneration changed or saved the source");
+        if(!rotated&&sign>0&&correction==2) {
+            auto missing=live.open_part(source.document_id)->session.document();
+            missing.history.front().feature.type=document::FeatureType::Sketch;
+            auto empty=sketcher::Sketch::create_default();empty.id=missing.sketches.front().id;
+            empty.owner_container_id=missing.history.front().id;empty.plane_auto=false;missing.sketches={empty};
+            auto absent=workspace::calculate_part_with_resolved_references(kernel,missing,&source_cache);
+            live.open_part(source.document_id)->session.commit(std::move(missing),std::move(absent));
+            const auto protected_state=current->session.document().serialized(current->session.calculated_boundaries());
+            const auto protected_revision=current->session.revision();bool rejected=false;
+            try{static_cast<void>(workspace::regenerate_part(live,kernel,part.document_id));}catch(const std::exception&){rejected=true;}
+            current=live.open_part(part.document_id);
+            require(rejected&&current->session.revision()==protected_revision&&
+                current->session.document().serialized(current->session.calculated_boundaries())==protected_state,
+                "Missing Skeleton point changed the last valid result or used its stale cached position");
+        }
+        ++cases;
+    }
+    std::cout<<"Skeleton point limits: "<<cases<<" native Sketch endpoint/body vertex cases, signed rotated/nested frames, correction, exact volume, cold evaluation, native round trip, unchanged OK, Undo/Redo, unsaved source refresh and missing-source atomic rejection passed\n";
+}
 void verify(const fs::path& directory) {
     kernel::OcctKernel kernel;unsigned cases=0;
     for(double sign:{-1.,1.})for(int rotated:{0,1,2})for(double correction:{-2.,-0.,0.,2.})for(bool nested:{false,true}) {
@@ -230,6 +326,7 @@ void verify(const fs::path& directory) {
     std::cout<<"External Skeleton limits: "<<cases<<" signed/rotated plane cases, Body frames, exact native volume, read-only picking, native identity/cache, Undo/Redo and authoritative unsaved source regeneration passed\n";
     verify_curved_target(directory);
     verify_split_target(directory);
+    verify_point_targets(directory);
 }
 }
 int main(){try {

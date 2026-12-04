@@ -19,8 +19,8 @@ HistoryContainer create_general_surface() {
 void validate_general_surface(const HistoryContainer& feature,bool require_complete) {
     if(feature.feature_kind!=FeatureKind::GeneralSurface||feature.combine_mode!=CombineMode::Add)
         throw std::invalid_argument("Invalid owned surface boundary.");
-    if(require_complete&&feature.general_surface.boundaries.size()<2)
-        throw std::invalid_argument("Boundary surface requires at least two boundaries.");
+    if(require_complete&&std::ranges::none_of(feature.general_surface.boundaries,[](const auto& boundary){return !boundary.guide;}))
+        throw std::invalid_argument("Invalid boundary surface definition.");
     std::set<std::string> ids{feature.id,feature.feature_id,feature.container_origin.id};
     const auto unique=[&](const std::string& id){if(id.empty()||!ids.insert(id).second)throw std::invalid_argument("Invalid owned surface boundary.");};
     for(const auto& boundary:feature.general_surface.boundaries) {
@@ -195,7 +195,9 @@ kernel::BoundarySurfaceRequest general_surface_request(const PartDocument& part,
         fill.boundary_surface.boundaries.push_back({owner,{}});
     }
     carrier.history_order.push_back({PartHistoryKind::Feature,feature.id});
-    return boundary_surface_request(carrier,fill);
+    auto request=boundary_surface_request(carrier,fill,true);
+    for(const auto& boundary:feature.general_surface.boundaries)request.interior.push_back(boundary.guide);
+    return request;
 }
 kernel::ViewerMesh general_surface_definition_mesh(const HistoryContainer& source) {
     auto feature=source;reframe_general_surface(feature);kernel::ViewerMesh result;

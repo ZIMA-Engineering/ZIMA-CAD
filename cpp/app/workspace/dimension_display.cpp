@@ -77,7 +77,11 @@ void AssemblyWorkspaceWindow::update_assembly_dimension_visibility() {
 bool AssemblyWorkspaceWindow::finish_parameter_dimensions() {
     if (properties_dialog_ || !active_sketch_id_.empty() ||
         (construction_dimension_object_id_.empty()&&assembly_dimension_path_.empty())) return false;
-    const bool geometry_changes = !construction_dimension_object_id_.empty();
+    const bool geometry_changes = !construction_dimension_object_id_.empty()&&!sketch_inspection_in_overlay_;
+    if(sketch_inspection_in_overlay_) {
+        viewer_->set_transient_dimensions({});viewer_->set_container_inspection({},{});
+        sketch_inspection_in_overlay_=false;
+    }
     construction_dimension_object_id_.clear();
     assembly_dimension_path_.clear();update_assembly_dimension_visibility();
     opening_component_edit_ = {};
@@ -121,6 +125,22 @@ void AssemblyWorkspaceWindow::show_parameter_dimensions(
     if(active_feature&&!active_feature->mechanics_binding().parent_id.empty()){
         show_parameter_dimensions(active_feature->mechanics_binding().parent_id,component);return;
     }
+    std::function<bool()> retain_inspection_scene;
+    if(component.empty()&&!properties_dialog_&&active_sketch_id_.empty()&&
+            workspace_.active_document_id()==workspace_.displayed_document_id()&&
+            workspace_.active_occurrence_path().empty()&&!part_rollback_&&!assembly_cut_rollback_&&
+            !derived_copy_assembly_preview_&&viewer_->mesh().dimensions.empty())
+        if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id()))
+            if(const auto* container=assembly->session.document().find_sketch_container(owner_id);
+                    container&&!container->suppressed&&container->feature_kind==document::FeatureKind::Sketch) {
+                retain_inspection_scene=[this,id=workspace_.active_document_id(),identity=assembly->runtime_identity,
+                        generation=assembly->session.data_generation(),publication=viewer_->base_mesh_revision()] {
+                    const auto* source=workspace_.open_assembly(id);
+                    return source&&source->runtime_identity==identity&&source->session.data_generation()==generation&&
+                        workspace_.active_document_id()==id&&workspace_.displayed_document_id()==id&&
+                        workspace_.active_occurrence_path().empty()&&viewer_->base_mesh_revision()==publication;
+                };
+            }
     construction_dimension_object_id_ = owner_id;
     opening_component_edit_={owner_id,component};
     preserve_view_on_refresh_ = true;
@@ -130,7 +150,7 @@ void AssemblyWorkspaceWindow::show_parameter_dimensions(
         // Parameter inspection changes the scene but leaves the assembly's
         // occurrence rows intact while a Tree double-click is being handled.
         const QSignalBlocker selection_signals(tree_);
-        refresh_scene({},false);
+        refresh_scene({},false,retain_inspection_scene);
         if(component.empty())select_container(owner_id);
     } else if(component.empty()&&!properties_dialog_&&active_sketch_id_.empty()) {
         // Rebuilding the Tree is not a new user selection. Keep the requested
@@ -140,6 +160,15 @@ void AssemblyWorkspaceWindow::show_parameter_dimensions(
         refresh_scene();
         select_container(owner_id);
     } else refresh_scene();
+    if(retain_inspection_scene&&retain_inspection_scene()) {
+        const auto* assembly=workspace_.open_assembly(workspace_.active_document_id());
+        const auto& sketches=assembly->session.document().sketches;
+        const auto sketch=std::ranges::find(sketches,owner_id,&sketcher::Sketch::owner_container_id);
+        if(sketch!=sketches.end()&&!sketch->suppressed) {
+            viewer_->set_transient_dimensions(sketch->viewer_mesh().dimensions);
+            sketch_inspection_in_overlay_=true;
+        }
+    }
     update_body_color_actions();
     if (!component.empty()) {
         for (QTreeWidgetItemIterator i(tree_);*i;++i) {

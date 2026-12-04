@@ -1,0 +1,10 @@
+{
+    "action": "projectionAction",
+    "enabled": true,
+    "height": 23,
+    "image": "projectionAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Promítnout skicu",
+    "width": 146
+}

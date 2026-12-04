@@ -25,8 +25,13 @@ PrimitiveData make_gear_screw_data(const Sweep3DRequest& request,const std::stri
     last.SetTranslationPart(last.TranslationPart()+(direction*length).XYZ());
     const auto cap=profile_base({wire.wire},false);
     BRepBuilderAPI_Sewing sewing(1e-8);sewing.Add(cap);
-    sewing.Add(BRepBuilderAPI_Transform(cap,last,true).Shape());
+    const auto end_cap=BRepBuilderAPI_Transform(cap,last,true).Shape();
+    sewing.Add(end_cap);
     PrimitiveData data;
+    if(!law.clip_to_tip) {
+        data.faces.push_back({TopoDS::Face(cap),{owner,profile_cap_semantic_key("start",section.profile.region_id)}});
+        data.faces.push_back({TopoDS::Face(end_cap),{owner,profile_cap_semantic_key("end",section.profile.region_id)}});
+    }
     std::vector<Handle(Geom_BSplineCurve)> curves;double radius=0;
     for(const auto& edge:wire.edges) {
         double a,b;const auto original=BRep_Tool::Curve(edge,a,b);
@@ -68,6 +73,7 @@ PrimitiveData make_gear_screw_data(const Sweep3DRequest& request,const std::stri
     const auto sewn=[&](auto& items){for(auto& item:items)
         if(sewing.IsModifiedSubShape(item.shape))item.shape=sewing.ModifiedSubShape(item.shape);};
     sewn(data.faces);sewn(data.edges);
+    if(law.clip_to_tip) {
     // Clip once to the gear's finite tip cylinder before the native Cut/Pattern.
     // This bounds the tooth-space operand without changing surrounding features.
     BRepPrimAPI_MakeCylinder boundary(gp_Ax2(origin.Translated(direction*(-law.negative_width)),normal),
@@ -83,6 +89,7 @@ PrimitiveData make_gear_screw_data(const Sweep3DRequest& request,const std::stri
     data.shape=clip.Shape();
     data.faces=propagate_topology(clip,data.faces,caps);
     data.edges=propagate_topology(clip,data.edges,std::vector<OwnedEdge>{});
+    } else data.shape=solid;
     int solids=0;for(TopExp_Explorer it(data.shape,TopAbs_SOLID);it.More();it.Next())++solids;
     if(solids!=1)throw std::runtime_error("Invalid involute gear definition");
     data.edges=complete_boolean_edges(data.shape,data.faces,data.edges,owner,"gear-screw");

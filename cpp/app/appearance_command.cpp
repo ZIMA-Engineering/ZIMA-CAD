@@ -75,13 +75,42 @@ void AssemblyWorkspaceWindow::show_body_color_dialog() {
   const auto builtin_count = document::default_surface_palette().size();
   const auto initial_custom = document::serialize_palette(
       std::vector<kernel::NamedStyle>(palette.begin()+builtin_count,palette.end()));
+  const auto generations=[this] {
+    std::vector<std::pair<const int*,std::uint64_t>> result;
+    for(const auto& state:workspace_.documents()) {
+      if(const auto* source=std::get_if<workspace::PartState>(&state))
+        result.emplace_back(source->runtime_identity.get(),source->session.data_generation());
+      else if(const auto* source=std::get_if<workspace::AssemblyState>(&state))
+        result.emplace_back(source->runtime_identity.get(),source->session.data_generation());
+    }
+    return result;
+  };
+  const auto geometry_allocations=[this] {
+    std::vector<const void*> result;
+    for(const auto& state:workspace_.documents())
+      if(const auto* source=std::get_if<workspace::PartState>(&state))
+        result.push_back(source->session.calculated_boundaries().data());
+    return result;
+  };
+  auto expected_generations=std::make_shared<decltype(generations())>(generations());
+  const auto original_geometry=geometry_allocations();
+  const auto publication=viewer_->base_mesh_revision();
+  const auto active_path=workspace_.active_occurrence_path();
+  const auto selection_contract=viewer_->selection_contract();
+  const auto candidate_filter=viewer_->candidate_filter();
+  const bool advance_on_hover=viewer_->advances_selection_on_hover();
+  const auto retain_scene=[this,active,displayed,active_path,publication,generations,expected_generations] {
+    return viewer_->base_mesh_revision()==publication&&workspace_.active_document_id()==active&&
+        workspace_.displayed_document_id()==displayed&&workspace_.active_occurrence_path()==active_path&&
+        generations()==*expected_generations;
+  };
   auto *dialog = new AppearanceDialog(
       initial, body_id, std::move(palette),
       [this, path](const Appearance &a) {
         update_viewer_body_colors(&a, path);
       },
-      [this, edit, palette_path,
-       builtin_count, initial_custom](const Appearance &a, const auto &palette) {
+      [this, edit, palette_path, builtin_count, initial_custom,retain_scene,generations,
+       expected_generations,geometry_allocations,original_geometry](const Appearance &a, const auto &palette) {
         std::vector<kernel::NamedStyle> custom(palette.begin() + builtin_count,
                                                palette.end());
         const auto serialized = document::serialize_palette(custom);
@@ -95,7 +124,13 @@ void AssemblyWorkspaceWindow::show_body_color_dialog() {
           if (file.write(bytes) != bytes.size() || !file.commit())
             throw std::runtime_error("Uložení palety selhalo");
         }
+        const bool same_input=retain_scene();
         static_cast<void>(workspace::commit_appearance(workspace_, edit, a));
+        // Only this appearance transaction may advance the retained scene's
+        // generation proof. A Family transaction that replaces calculated
+        // inputs, or any unrelated change, keeps the full refresh path.
+        if(same_input&&geometry_allocations()==original_geometry)
+          *expected_generations=generations();
         update_viewer_body_colors();
       },
       [this, path](const std::vector<std::string> &keys) {
@@ -129,13 +164,22 @@ void AssemblyWorkspaceWindow::show_body_color_dialog() {
     const auto found = owners.find(c.owner_id);
     return found != owners.end() && found->second == body_id;
   });
-  connect(dialog, &QObject::destroyed, this, [this] {
+  connect(dialog, &QObject::destroyed, this, [this,retain_scene,selection_contract,
+      candidate_filter,advance_on_hover] {
     properties_dialog_ = nullptr;
     viewer_->set_result_face_selection(false);
     viewer_->set_inspected_faces({});
     viewer_->set_candidate_filter({});
     viewer_->clear_selection();
-    refresh_scene();
+    if(retain_scene()) {
+      // Appearance has no geometric draft to roll back. Restore the exact
+      // selection scope and current styles without republishing material or
+      // refreshing every inactive Assembly dependency on dialog close.
+      update_viewer_body_colors();
+      viewer_->set_selection_contract(selection_contract);
+      viewer_->set_candidate_filter(candidate_filter,advance_on_hover);
+      refresh_tabs();rebuild_application_toolbar();update_body_color_actions();
+    }else refresh_scene();
   });
   dialog->show();
 }
@@ -149,15 +193,41 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
     const Appearance *preview, const std::string &preview_path,
     std::optional<zima::kernel::ViewerMesh>* assembled_scene) {
   if (assembled_scene) assembled_scene->reset();
-  if (!preview) appearance_preview_paths_.reset();
+  std::optional<AssemblyAppearanceStamp> style_stamp;
+  if(!preview&&!cam_setup_preview_&&workspace_.active_occurrence_path().empty()&&
+      workspace_.active_document_id()==workspace_.displayed_document_id()&&
+      workspace_.open_assembly(workspace_.displayed_document_id())) {
+    style_stamp.emplace();style_stamp->displayed=workspace_.displayed_document_id();
+    for(const auto& state:workspace_.documents()) {
+      if(const auto* part=std::get_if<workspace::PartState>(&state))
+        style_stamp->sources.emplace_back(part->runtime_identity,part->session.data_generation());
+      else if(const auto* assembly=std::get_if<workspace::AssemblyState>(&state))
+        style_stamp->sources.emplace_back(assembly->runtime_identity,assembly->session.data_generation());
+    }
+    // The main View's styles are published only by this method and survive a
+    // mesh publication. Opening/closing a reference command changes none of
+    // these inputs. Preview, in-place Part and CAM paths always rebuild them.
+    if(applied_assembly_appearance_==style_stamp)return;
+  }
+  applied_assembly_appearance_.reset();
+  // Occurrence paths depend on the displayed source and its calculated data,
+  // not on opening or closing a command. Changed inputs and transient
+  // appearance edits rebuild the styles below.
   SurfaceStyle base;
   std::map<std::string, SurfaceStyle> instances, owners, faces;
   const auto add = [&](const Appearance &a, const std::string &path) {
     const auto prefix = path + "\x1f";
-    std::erase_if(owners,
-                  [&](const auto &x) { return x.first.starts_with(prefix); });
-    std::erase_if(faces,
-                  [&](const auto &x) { return x.first.starts_with(prefix); });
+    // A sorted map keeps a complete occurrence prefix in one contiguous
+    // range. Replacement must clear that range, not scan every other Part's
+    // accumulated styles again for each occurrence.
+    const auto clear_occurrence = [&](auto &styles) {
+      const auto first = styles.lower_bound(prefix);
+      auto last = first;
+      while (last != styles.end() && last->first.starts_with(prefix)) ++last;
+      styles.erase(first, last);
+    };
+    clear_occurrence(owners);
+    clear_occurrence(faces);
     if (path.empty())
       base = a.body;
     else
@@ -202,9 +272,10 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
   }
   if (preview)
     add(*preview, preview_path);
-  if (!preview) appearance_preview_paths_.reset();
   apply_cam_surface_styles(base,instances,owners,faces);
   viewer_->set_body_surface_styles(base, std::move(instances),
                                    std::move(owners), std::move(faces));
+  applied_assembly_appearance_=std::move(style_stamp);
+  viewer_->setProperty("appearanceStyleBuildCount",viewer_->property("appearanceStyleBuildCount").toULongLong()+1);
 }
 } // namespace zima::app

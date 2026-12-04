@@ -43,7 +43,7 @@ browser::Tab* AssemblyWorkspaceWindow::open_browser(const QUrl& requested) {
         show_global_settings();if(auto* dialog=dynamic_cast<GlobalSettingsDialog*>(global_settings_dialog_))dialog->show_browser();
     });
     refresh_tabs();browser_stack_->setCurrentWidget(page);update_document_area_visibility();
-    page->navigate(requested.isEmpty()?QUrl(application_settings_.browser.home.isEmpty()?"about:blank":application_settings_.browser.home):requested);
+    page->navigate(requested.isEmpty()?browser::home_url(application_settings_.browser):requested);
     return page;
 }
 void AssemblyWorkspaceWindow::select_browser(const QString& id) {

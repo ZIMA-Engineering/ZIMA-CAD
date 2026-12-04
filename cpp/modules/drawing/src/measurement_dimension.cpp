@@ -94,7 +94,7 @@ std::optional<kernel::EdgeReference> inherited_parent(const kernel::EdgeReferenc
     const std::string_view marker=point?":vertex:from:":":split-edge:from:";
     if(role_end==key.npos||key.substr(role_end,marker.size())!=marker)return {};
     std::size_t offset=role_end+marker.size();
-    const auto read=[&](std::string& value) {
+    const auto read=[&](auto& value) {
         const auto end=key.find(':',offset);if(end==key.npos)return false;
         std::size_t count{};const auto parsed=std::from_chars(key.data()+offset,key.data()+end,count);
         if(parsed.ec!=std::errc{}||parsed.ptr!=key.data()+end||count>key.size()-end-1)return false;

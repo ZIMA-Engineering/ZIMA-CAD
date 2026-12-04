@@ -1,0 +1,10 @@
+{
+    "action": "shaftThreadAction",
+    "enabled": false,
+    "height": 23,
+    "image": "shaftThreadAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Резьба",
+    "width": 187
+}

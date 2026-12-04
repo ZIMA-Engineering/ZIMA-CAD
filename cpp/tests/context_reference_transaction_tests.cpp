@@ -1,7 +1,13 @@
 #include "context_reference_test_support.hpp"
+#include "profile_command_fixture.hpp"
+#include "body_measurement_fixture.hpp"
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/document_operations.hpp>
 #include <zima/workspace/part_transactions.hpp>
+#include <zima/workspace/native_documents.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
+#include <chrono>
+#include <cstdlib>
 #include <iostream>
 using namespace zima;namespace fs=std::filesystem;using commands::Json;
 namespace {
@@ -11,7 +17,7 @@ commands::Result run(command_host::Host& host,const std::string& name,Json args=
     if(!result.ok)throw std::runtime_error(name+": "+result.code+": "+result.message);return result;
 }
 void verify(const fs::path& dir) {
-    kernel::OcctKernel kernel;test_support::ContextReferenceFixture fixture(kernel,dir);
+    kernel::OcctKernel kernel;test_support::ContextReferenceFixture fixture(kernel,dir,true);
     auto& sketch=fixture.target.sketches.front();
     const auto references=sketch.external_references;
     for(const auto& reference:references)sketch.remove_geometry(reference.id);
@@ -74,7 +80,7 @@ void verify(const fs::path& dir) {
         "Cyclic Redo partially changed history or dependencies");
  }
 void create_all_kinds(const fs::path& dir) {
-    kernel::OcctKernel kernel;test_support::ContextReferenceFixture f(kernel,dir);
+    kernel::OcctKernel kernel;test_support::ContextReferenceFixture f(kernel,dir,true);
     const auto expected=f.target.sketches.front().external_references;
     for(const auto& r:expected)f.target.sketches.front().remove_geometry(r.id);
     f.inner.dependencies.clear();workspace::Workspace live;f.load(live);auto cwd=dir;command_host::Host host(live,kernel,cwd);
@@ -112,7 +118,7 @@ void create_all_kinds(const fs::path& dir) {
     require(live.open_assembly(f.inner.document_id)->session.document().dependencies.empty(),"Last shared reference did not remove its owner summary");
 }
 void closed_sibling(const fs::path& dir) {
-    kernel::OcctKernel kernel;test_support::ContextReferenceFixture f(kernel,dir);
+    kernel::OcctKernel kernel;test_support::ContextReferenceFixture f(kernel,dir,true);
     auto sibling=document::PartDocument::create_default();
     auto container=document::PartDocument::create_sketch_container();auto sketch=sketcher::Sketch::create_default();
     sketch.owner_container_id=container.id;sibling.history={container};
@@ -153,7 +159,70 @@ void closed_sibling(const fs::path& dir) {
         "Missing first sibling hid the new candidate Part dependency");
 }
 }
-int main(){try{const auto parent=fs::canonical(fs::temp_directory_path());const auto dir=parent/("zima-context-transaction-"+document::PartDocument::create_default().document_id);
-    require(fs::create_directory(dir),"Cannot create test folder");verify(dir);create_all_kinds(dir);closed_sibling(dir);require(dir.parent_path()==parent,"Unsafe cleanup");fs::remove_all(dir);
+namespace {
+#include "sketch_reference_retirement_contract.inc"
+void cached_history_sources(const fs::path& dir) {
+    kernel::OcctKernel kernel;test_support::ContextReferenceFixture fixture(kernel,dir,true);
+    fixture.source.save(dir/fixture.source_name,fixture.calculated);
+    fixture.target.save(dir/fixture.target_name,{});
+    fixture.inner.save(dir/"context-inner.asmz");fixture.top.save(dir/"context-top.asmz");
+    workspace::Workspace live;
+    const auto id=workspace::insert_native_document(live,workspace::read_native_document(dir/"context-top.asmz"));
+    live.refresh_source_geometry();
+    require(live.cached_part_source_document(dir/fixture.source_name,fixture.source.document_id)&&
+        live.cached_part_source_document(dir/fixture.target_name,fixture.target.document_id)&&
+        live.cached_assembly_source_document(dir/"context-inner.asmz",fixture.inner.document_id),"Hydrated source definitions unavailable for dependency inspection");
+    require(!live.cached_part_source_document(dir/fixture.source_name,fixture.target.document_id)&&
+        !live.cached_assembly_source_document(dir/"context-inner.asmz",id),"Source cache accepted a different native identity");
+    const auto count=live.size();const auto calculations=kernel::body_calculation_count.load();
+    const auto before=live.open_assembly(id)->session.document().serialized();
+    auto next=live.open_assembly(id)->session.document();next.components.front().placement.x+=7.;
+    live.open_assembly(id)->session.commit(std::move(next));
+    const auto after=live.open_assembly(id)->session.document().serialized();
+    for(int repeat=0;repeat<3;++repeat) {
+        require(workspace::step_assembly_document_history(live,id,false)&&
+            live.open_assembly(id)->session.document().serialized()==before,"Cached dependency inspection changed Assembly Undo");
+        require(workspace::step_assembly_document_history(live,id,true)&&
+            live.open_assembly(id)->session.document().serialized()==after,"Cached dependency inspection changed Assembly Redo");
+        require(live.size()==count&&kernel::body_calculation_count.load()==calculations,"Placement history opened unchanged sources or calculated material");
+    }
+    const auto target_file=dir/fixture.target_name;
+    const auto modified=fs::last_write_time(target_file);
+    auto changed=fixture.target;
+    const auto old_references=changed.sketches.front().external_references;
+    for(const auto& reference:old_references)changed.sketches.front().remove_geometry(reference.id);
+    changed.save(target_file,{});
+    fs::last_write_time(target_file,modified+std::chrono::seconds(2));
+    require(!live.cached_part_source_document(target_file,changed.document_id),"Changed native Part reused stale dependency data");
+    require(workspace::step_assembly_document_history(live,id,false),"Undo with changed dependency source failed");
+    require(live.open_assembly(fixture.inner.document_id)&&
+        live.open_assembly(fixture.inner.document_id)->session.document().dependencies.empty(),"Changed closed Part did not retire its old dependency");
+    const auto inner_file=dir/"context-inner.asmz";const auto inner_time=fs::last_write_time(inner_file);
+    fs::last_write_time(inner_file,inner_time+std::chrono::seconds(2));
+    require(!live.cached_assembly_source_document(inner_file,fixture.inner.document_id),"Changed/open Assembly reused stale cached definition");
+    require(fs::remove(dir/fixture.source_name)&&
+        !live.cached_part_source_document(dir/fixture.source_name,fixture.source.document_id),"Missing Part reused cached dependency data");
+}
+void measure_assembly_history(const fs::path& file) {
+    workspace::Workspace live;const auto id=workspace::insert_native_document(live,workspace::read_native_document(file));
+    live.refresh_source_geometry();const auto count=live.size();
+    const auto before=live.open_assembly(id)->session.document().serialized();
+    auto next=live.open_assembly(id)->session.document();require(!next.components.empty(),"Empty Assembly history fixture");
+    next.components.front().placement.x+=7.;live.open_assembly(id)->session.commit(std::move(next));
+    const auto after=live.open_assembly(id)->session.document().serialized();
+    const auto calculations=kernel::body_calculation_count.load();
+    for(const bool redo:{false,true,false}) {
+        const auto start=std::chrono::steady_clock::now();
+        require(workspace::step_assembly_document_history(live,id,redo),"Measured Assembly history step failed");
+        const auto ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+        std::cout<<(redo?"Redo":"Undo")<<" dependency/history ms="<<ms<<std::endl;
+        require(live.open_assembly(id)->session.document().serialized()==(redo?after:before)&&live.size()==count&&
+            kernel::body_calculation_count.load()==calculations,"Measured history changed definitions, context or material");
+    }
+}
+}
+int main(){try{if(const auto* file=std::getenv("ZIMA_TEST_ASSEMBLY_HISTORY_FILE")){measure_assembly_history(fs::u8path(file));return 0;}
+    const auto parent=fs::canonical(fs::temp_directory_path());const auto dir=parent/("zima-context-transaction-"+document::PartDocument::create_default().document_id);
+    require(fs::create_directory(dir),"Cannot create test folder");verify(dir);create_all_kinds(dir);closed_sibling(dir);temporary_reference_policy(dir);temporary_reference_batch(dir);temporary_owned_reference_batches(dir);cached_history_sources(dir);require(dir.parent_path()==parent,"Unsafe cleanup");fs::remove_all(dir);
     std::cout<<"Context reference transactions passed\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

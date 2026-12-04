@@ -155,6 +155,27 @@ void AssemblyWorkspaceWindow::show_component_properties(
         }
         return;
     }
+    std::function<bool()> retain_initial_scene;
+    if (address->owner_assembly_document_id == workspace_.displayed_document_id() &&
+            workspace_.active_document_id() == workspace_.displayed_document_id() &&
+            workspace_.active_occurrence_path().empty() && active_sketch_id_.empty() &&
+            !assembly_cut_rollback_ && !part_rollback_) {
+        // Keep the already presented input while initializing the command UI.
+        // An unchanged preview needs only its interactive placement dimensions.
+        // Capture before opening the source: a refreshed dependency must
+        // invalidate retention and take the ordinary scene path.
+        retain_initial_scene = [this, id=address->owner_assembly_document_id,
+                identity=assembly->runtime_identity,
+                generation=assembly->session.data_generation(),
+                publication=viewer_->base_mesh_revision()] {
+            const auto* source=workspace_.open_assembly(id);
+            return source && source->runtime_identity==identity &&
+                source->session.data_generation()==generation &&
+                workspace_.active_document_id()==id && workspace_.displayed_document_id()==id &&
+                workspace_.active_occurrence_path().empty() && active_sketch_id_.empty() &&
+                viewer_->base_mesh_revision()==publication;
+        };
+    }
     std::string generic, initial_variant;
     std::filesystem::path source_file;
     std::vector<std::pair<std::string, std::string>> variants;
@@ -169,6 +190,11 @@ void AssemblyWorkspaceWindow::show_component_properties(
         variants.emplace_back("", tr("Výchozí (nativní)").toStdString());
         for (const auto& row : workspace::family_table(workspace_, generic).instances)
             variants.emplace_back(row.id, row.name);
+        // Opening a closed source can reveal newer calculated geometry. Refresh
+        // before capturing the dialog's occurrence and immutable label input;
+        // otherwise its preview would overwrite that source with the old copy
+        // after refresh_scene() has already published the current geometry.
+        workspace_.refresh_source_geometry();
         assembly = workspace_.open_assembly(address->owner_assembly_document_id);
         occurrence = assembly->session.document().find_occurrence(address->occurrence_id);
     } catch (const std::exception& error) {
@@ -276,8 +302,19 @@ void AssemblyWorkspaceWindow::show_component_properties(
         return geometry.measure_placement_reference(row);
     });
     dialog->set_reference_label_resolver(
-        [geometry=assembly->session.document().build_scene().original_references](const auto& reference) {
-            return reference_display_label(reference,geometry);
+        [this, retain_initial_scene, source=std::optional{assembly->session.document()}, dialog,
+                geometry=std::optional<zima::kernel::ViewerReferenceGeometry>{}](const auto& reference) mutable {
+            if(retain_initial_scene && retain_initial_scene())
+                return reference_display_label(reference,viewer_->mesh().original_references);
+            // Empty reference rows need no geometric labels. Preserve the
+            // same immutable input as before, but materialize it on first use.
+            if(!geometry) {
+                geometry=source->build_scene().original_references;
+                source.reset();
+                dialog->setProperty("componentReferenceLabelSceneBuildCount",
+                    dialog->property("componentReferenceLabelSceneBuildCount").toUInt()+1);
+            }
+            return reference_display_label(reference,*geometry);
         });
     component_placement_dialog_ = dialog;
     component_placement_assembly_document_id_ = address->owner_assembly_document_id;
@@ -289,9 +326,10 @@ void AssemblyWorkspaceWindow::show_component_properties(
     properties_dialog_instance_path_ = instance_path;
     viewer_->set_editing_origin_visible(true);
     preserve_view_on_refresh_ = true;
-    refresh_scene();
+    refresh_scene({},true,retain_initial_scene);
+    const auto dimensions_in_overlay=std::make_shared<bool>(false);
     dialog->set_preview_callback(
-        [this, dialog, reference_scene_prefix, instance_path,
+        [this, dialog, reference_scene_prefix, instance_path, retain_initial_scene, dimensions_in_overlay,
          assembly_id = address->owner_assembly_document_id,
          occurrence_id = address->occurrence_id](const auto& preview) {
             const auto* assembly = workspace_.open_assembly(assembly_id);
@@ -302,18 +340,37 @@ void AssemblyWorkspaceWindow::show_component_properties(
                     return item.occurrence_id == occurrence_id;
                 });
             if (found == next.components.end()) return;
+            const bool unchanged_input =
+                workspace::component_properties(*found)==workspace::component_properties(preview) &&
+                found->source_document_id==preview.source_document_id &&
+                found->calculated_source.shares_with(preview.calculated_source);
             *found = preview;
             try {
                 next.calculate_placement_references();
                 const auto* solved = next.find_occurrence(occurrence_id);
                 const auto state = next.component_constraint_state(occurrence_id);
                 dialog->set_solved_placement(solved->placement, state);
+                auto dimensions = component_placement_dimensions(
+                    *solved, state, instance_path);
+                // Solving may move followers as well as this occurrence. Keep
+                // the base only if every resulting placement is exactly current.
+                // The shared placement solver and its feedback still run.
+                if(unchanged_input && retain_initial_scene && retain_initial_scene() &&
+                        viewer_->mesh().dimensions.empty() &&
+                        std::ranges::equal(next.components,assembly->session.document().components,
+                            [](const auto& a,const auto& b){return a.placement==b.placement;})) {
+                    viewer_->set_transient_dimensions(std::move(dimensions));
+                    *dimensions_in_overlay=true;
+                    return;
+                }
+                if(*dimensions_in_overlay) {
+                    viewer_->set_transient_dimensions({});
+                    *dimensions_in_overlay=false;
+                }
                 auto scene = reference_scene_prefix.occurrence_ids.empty()
                     ? next.build_scene()
                     : workspace_.build_scene_with_assembly_override(
                         workspace_.displayed_document_id(), reference_scene_prefix, next);
-                auto dimensions = component_placement_dimensions(
-                    *solved, state, instance_path);
                 if (!reference_scene_prefix.occurrence_ids.empty()) {
                     const auto top = workspace_.displayed_document_id();
                     const auto point = [this, &top, &reference_scene_prefix](auto value) {
@@ -345,7 +402,8 @@ void AssemblyWorkspaceWindow::show_component_properties(
                 dialog->set_placement_error(QObject::tr(error.what()));
             }
         });
-    connect(dialog, &QObject::destroyed, this, [this] {
+    connect(dialog, &QObject::destroyed, this, [this, retain_initial_scene, dimensions_in_overlay] {
+        if(*dimensions_in_overlay)viewer_->set_transient_dimensions({});
         properties_dialog_ = nullptr;
         properties_dialog_instance_path_.clear();
         component_placement_dialog_ = nullptr;
@@ -362,7 +420,8 @@ void AssemblyWorkspaceWindow::show_component_properties(
         viewer_->set_component_origin_handle(std::nullopt);
         component_drag_document_.reset();component_drag_preview_.reset();
         component_drag_occurrence_id_.clear();component_drag_document_id_.clear();component_drag_instance_path_.clear();
-        refresh_scene();
+        preserve_view_on_refresh_ = true;
+        refresh_scene({},true,retain_initial_scene);
     });
     dialog->show();
     if (start_reference_entry)

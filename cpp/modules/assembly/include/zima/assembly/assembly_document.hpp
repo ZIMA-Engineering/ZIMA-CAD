@@ -173,6 +173,9 @@ struct PartOccurrence {
     // Runtime display metadata, hydrated from the native source document.
     std::string source_name;
     bool bom_ignore_variant{};
+    // Disposable appearance publication stamp, never serialized. Geometry
+    // identity is checked independently when a source is replaced/reopened.
+    std::optional<std::uint64_t> source_appearance_generation;
 };
 
 inline bool is_skeleton(const PartOccurrence& value) {
@@ -199,7 +202,9 @@ struct AssemblyCut {
     std::vector<std::string> target_occurrence_ids;
     // Persisted full component boundary immediately before this cut. It is
     // consumed by Properties rollback without recalculating through OCCT.
-    std::map<std::string, zima::kernel::BodyResult> input_component_bodies;
+    // Share immutable inputs through document/Undo copies, just as occurrences
+    // do. A later source or cut calculation publishes a replacement snapshot.
+    std::map<std::string, zima::kernel::BodySnapshot> input_component_bodies;
     // Calculated cutter wire in this Assembly's frame, before component
     // subtraction. Presentation only: never component reference topology.
     std::vector<zima::kernel::ViewerEdge> preview_wire;
@@ -320,7 +325,8 @@ public:
         std::string name,
         std::string source_document_id,
         std::filesystem::path source_path,
-        const AssemblyDocument& calculated_document);
+        const AssemblyDocument& calculated_document,
+        std::string source_fingerprint = {});
     [[nodiscard]] const PartOccurrence* find_occurrence(
         const std::string& occurrence_id) const;
     [[nodiscard]] PartOccurrence* find_occurrence(const std::string& occurrence_id);
@@ -354,9 +360,24 @@ public:
         zima::kernel::BodySnapshot calculated_source) const;
     // A resolver supplies current open-document data without reading stale files.
     using SourceResolver = std::function<bool(PartOccurrence&)>;
+    // Optional ownership transfer of closed Parts already read by hydration.
+    // The consumer may reuse them while their file stamp remains valid.
+    struct LoadedPartSource {
+        std::filesystem::path path;
+        std::filesystem::file_time_type modified;
+        zima::document::PartDocument document;
+        std::vector<zima::kernel::BodyResult> boundaries;
+        zima::document::NativeCalculatedCachePtr native_cache;
+        zima::kernel::BodySnapshot geometry;
+    };
+    using LoadedPartSink = std::function<void(LoadedPartSource)>;
+    struct LoadedAssemblySource;
+    using LoadedAssemblySink = std::function<void(LoadedAssemblySource)>;
     [[nodiscard]] static AssemblyDocument load(const std::filesystem::path& path,
-        const SourceResolver& resolver = {}, bool resolve_sources = true);
-    void hydrate_sources(const std::filesystem::path& path, const SourceResolver& resolver = {});
+        const SourceResolver& resolver = {}, bool resolve_sources = true,
+        const LoadedPartSink& retain_part = {}, const LoadedAssemblySink& retain_assembly = {});
+    void hydrate_sources(const std::filesystem::path& path, const SourceResolver& resolver = {},
+        const LoadedPartSink& retain_part = {}, const LoadedAssemblySink& retain_assembly = {});
     [[nodiscard]] bool owns_component_result(const std::string& occurrence_id) const;
     std::filesystem::path native_source_path; // Runtime context for relative family dependencies.
     [[nodiscard]] nlohmann::json serialized(const zima::document::DocumentCopyIdentity& copy = {}) const;
@@ -406,6 +427,12 @@ public:
         const std::string& occurrence_id) const;
     [[nodiscard]] std::unordered_set<std::string>
         effectively_suppressed_occurrences() const;
+};
+
+struct AssemblyDocument::LoadedAssemblySource {
+    std::filesystem::path path;
+    std::filesystem::file_time_type modified;
+    AssemblyDocument document;
 };
 
 class DependencyGraph {

@@ -5,6 +5,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <chrono>
+#include <cstdlib>
 using namespace zima::sketcher;
 namespace {
 void check(bool v,const char* message){if(!v)throw std::runtime_error(message);}
@@ -60,6 +61,52 @@ void equations(const Sketch& s,const std::string& arc_id,const std::string& a,co
 }
 int main(){try {
     const auto start=std::chrono::steady_clock::now();unsigned cases{};
+    unsigned role_cases{};
+    for(auto first_role:{GeometryRole::Profile,GeometryRole::Construction,GeometryRole::Centerline})
+    for(auto second_role:{GeometryRole::Profile,GeometryRole::Construction,GeometryRole::Centerline})
+    for(bool reverse:{false,true})for(int orientation=0;orientation<4;++orientation)
+    for(bool real:{false,true}) {
+        auto f=fixture(0,orientation);if(reverse)std::swap(f.a,f.b);
+        f.sketch.set_geometry_role({f.a},first_role);f.sketch.set_geometry_role({f.b},second_role);
+        const auto initial=f.sketch.serialized();
+        if(first_role!=second_role) {
+            bool rejected=false;
+            try {if(real)static_cast<void>(fillet_sketch_curves(f.sketch,f.a,f.b,1.));
+                else static_cast<void>(f.sketch.add_corner_fillet(f.a,f.b,1.));}
+            catch(const std::invalid_argument& e){rejected=std::string(e.what())=="Fillet requires curves of the same type.";}
+            check(rejected&&f.sketch.serialized()==initial,"Mixed-role fillet was accepted or changed its input");
+        }else {
+            const auto arc=real?fillet_sketch_curves(f.sketch,f.a,f.b,1.).arc_id:
+                f.sketch.add_corner_fillet(f.a,f.b,1.).arc_id;
+            const auto evaluated=real?f.sketch:f.sketch.evaluated_profile_sketch();
+            check(evaluated.geometry_role(arc)==first_role,"Fillet did not inherit the support role");
+            equations(evaluated,arc,f.a,f.b,1.);
+            auto reopened=Sketch::from_serialized(f.sketch.serialized());
+            check((real?reopened:reopened.evaluated_profile_sketch()).geometry_role(arc)==first_role,
+                "Save/reopen changed the fillet role");
+            if(!real) {
+                for(double r:{.7,1.2,.9}) {
+                    static_cast<void>(f.sketch.add_corner_fillet(f.a,f.b,r));
+                    equations(f.sketch.evaluated_profile_sketch(),arc,f.a,f.b,r);
+                }
+                const auto next_role=first_role==GeometryRole::Profile?GeometryRole::Centerline:GeometryRole::Profile;
+                f.sketch.set_geometry_role({f.a,f.b},next_role);
+                check(!f.sketch.corner_radii.front().suppressed,"Atomic role change suppressed a compatible corner");
+                check(f.sketch.evaluated_profile_sketch().geometry_role(arc)==next_role,"Batch change left an orphan profile arc");
+                const auto points=f.sketch.points;
+                f.sketch.set_geometry_role({f.a},first_role);
+                check(f.sketch.corner_radii.front().suppressed&&f.sketch.points==points,
+                    "Mixed-role corner did not restore its unchanged authored supports");
+                const auto sharp=f.sketch.evaluated_profile_sketch();
+                check(!sharp.geometry_role(arc),"Suppressed mixed-role corner still contributes an arc");
+                check(Sketch::from_serialized(f.sketch.serialized()).corner_radii.front().suppressed,
+                    "Save/reopen restored an invalid mixed-role corner");
+            }
+        }
+        ++role_cases;
+    }
+    std::cout<<"Fillet role matrix: "<<role_cases<<" cases passed\n";
+    if(std::getenv("ZIMA_VERIFY_FILLET_ROLES_ONLY"))return 0;
     for(unsigned first_type=0;first_type<5;++first_type)for(unsigned type=0;type<5;++type)for(int orientation=0;orientation<4;++orientation)for(bool reverse:{false,true})for(bool mirror:{false,true}) {
         auto f=fixture(type,orientation,first_type,mirror);if(reverse)std::swap(f.a,f.b);
         const auto original_points=f.sketch.points;

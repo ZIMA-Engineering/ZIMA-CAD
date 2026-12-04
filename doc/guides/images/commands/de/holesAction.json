@@ -1,0 +1,10 @@
+{
+    "action": "holesAction",
+    "enabled": false,
+    "height": 23,
+    "image": "holesAction.png",
+    "language": "de",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Bohrungen",
+    "width": 162
+}

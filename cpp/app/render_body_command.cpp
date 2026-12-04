@@ -27,8 +27,28 @@ bool AssemblyWorkspaceWindow::active_render_body()const {
     return body&&body->render.has_value();
 }
 void AssemblyWorkspaceWindow::remember_document_camera() {
-    const auto& id=workspace_.active_document_id();
+    // A read-only Sketch inspector owns a transient annotation layer. Retire
+    // it before caching a tab's base, so it cannot return without its owner.
+    if(sketch_inspection_in_overlay_)static_cast<void>(finish_parameter_dimensions());
+    // An activated nested Part still shares its top-level Assembly's View.
+    const auto& id=workspace_.displayed_document_id();
     if(!id.empty()&&viewer_)document_camera_states_[id]={viewer_->camera_state(),viewer_->camera_field_of_view(),viewer_->projection_mode()==viewer::ProjectionMode::Orthographic,viewer_->camera_viewport_anchor()};
+    if(!id.empty()&&!document_display_transition_&&workspace_stack_&&workspace_stack_->isVisible()) {
+        // Only retain the document that is actually painted. A nested active
+        // Part still belongs to the displayed top-level Assembly presentation.
+        if(workspace_stack_->currentWidget()==viewer_&&viewer_->isVisible())
+            document_presented_frames_[id]=viewer_->grabFramebuffer();
+        else if(workspace_.open_drawing(id)&&workspace_stack_->currentWidget()==drawing_workspace_)
+            document_presented_frames_[id]=drawing_workspace_->grab().toImage();
+    }
+    if(viewer_&&!properties_dialog_&&active_sketch_id_.empty()&&!part_rollback_&&
+            !assembly_cut_rollback_&&!derived_copy_assembly_preview_&&
+            !construction_parameter_preview_&&!primitive_origin_preview_mesh_&&
+            workspace_.active_document_id()==id&&workspace_.active_occurrence_path().empty())
+        if(const auto* assembly=workspace_.open_assembly(id);
+                assembly&&viewer_->retain_scene_on_replacement(id))
+            retained_assembly_scene_=RetainedAssemblyScene{
+                id,assembly->runtime_identity,assembly->session.data_generation(),viewer_->base_mesh_revision()};
 }
 void AssemblyWorkspaceWindow::restore_document_camera(const std::string& id) {
     const auto found=document_camera_states_.find(id);

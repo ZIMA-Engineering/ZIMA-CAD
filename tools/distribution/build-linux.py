@@ -187,6 +187,8 @@ def main():
     shutil.copy2(source / 'LICENSE', root / 'LICENSE')
     shutil.copy2(source / 'LICENSE', runtime / 'licenses/ZIMA-CAD.txt')
     shutil.copy2(source / 'cpp/third_party/qtkeychain/COPYING', runtime / 'licenses/qtkeychain.txt')
+    shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE', runtime / 'licenses/simdjson.txt')
+    shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE-MIT', runtime / 'licenses/simdjson-MIT.txt')
     shutil.copy2(source / 'tools/distribution/launcher-linux.sh', root / 'ZIMA-CAD.sh')
     (root / 'ZIMA-CAD.sh').chmod(0o755)
     shutil.copytree(source, root / 'source' / version)

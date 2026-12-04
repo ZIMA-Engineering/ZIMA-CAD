@@ -1,0 +1,10 @@
+{
+    "action": "restoreShapeAction",
+    "enabled": false,
+    "height": 23,
+    "image": "restoreShapeAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Rétablir la forme",
+    "width": 165
+}

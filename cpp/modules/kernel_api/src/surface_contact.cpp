@@ -156,9 +156,13 @@ SurfaceContactSolutions solve_exact_surface_contact(const ExactSurfaceGeometry& 
     };
     const auto offer=[&](double u,double v,bool boundary=false) {
         const auto p=evaluate_exact_surface(g,u,v,offset);
-        if(!p.regular||error(p)>residual_tolerance*residual_tolerance||(!boundary&&!exact_surface_domain_contains(g,u,v)))return;
-        if(std::ranges::none_of(result.contacts,[&](const auto& c){return square(sub(c.point,p.point))<1e-14;}))
-            result.contacts.push_back({u,v,p.point,p.normal});
+        if(!p.regular||error(p)>residual_tolerance*residual_tolerance)return;
+        // Every accepted contact has already passed the exact trim check.
+        // Repeated Newton starts often reach that same contact; testing its
+        // trimmed domain again cannot add a candidate or change the result.
+        if(std::ranges::any_of(result.contacts,[&](const auto& c){return square(sub(c.point,p.point))<1e-14;}))return;
+        if(!boundary&&!exact_surface_domain_contains(g,u,v))return;
+        result.contacts.push_back({u,v,p.point,p.normal});
     };
     // A line contained in a spline patch is a continuous contact, not a list
     // of arbitrary grid points. At fixed U/V, each plane equation has a
@@ -222,7 +226,9 @@ SurfaceContactSolutions solve_exact_surface_contact(const ExactSurfaceGeometry& 
                 const double gu=dot(delta,p.du),gv=dot(delta,p.dv);merit=square(delta);
                 if(planes.empty()) {
                     a[0][2]=-gu;a[1][2]=-gv;
-                    if(std::hypot(gu,gv)<1e-10){offer(u,v);return;}
+                    // Finish the physical tangent correction below even when
+                    // the raw gradient is small. Returning this earlier iterate
+                    // repeats its residual tangential motion on every solve.
                 } else {
                     n=3;const auto [normal,rhs]=planes.front();
                     const double h=dot(normal,p.point)-rhs,hu=dot(normal,p.du),hv=dot(normal,p.dv);

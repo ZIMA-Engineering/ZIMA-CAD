@@ -5,6 +5,7 @@
 #include <iostream>
 #include <numbers>
 #include <stdexcept>
+#include "face_identity_fingerprint_fixture.hpp"
 
 using namespace zima::kernel;
 namespace {
@@ -48,6 +49,11 @@ void require(bool condition, const char* message) {
 }
 int main(int argc,char** argv) {
     try {
+        const std::vector<std::string> face_golden{
+#include "face_identity_fingerprints.inc"
+        };
+        require(face_identity_fingerprints()==face_golden,
+            "Face storage changed an existing native history fingerprint");
         std::ofstream snapshot;
         if(argc>1) { snapshot.open(argv[1]); require(bool(snapshot),"Cannot open fingerprint snapshot"); }
         for(int sides:{4,64})for(int count:{32,128}) {

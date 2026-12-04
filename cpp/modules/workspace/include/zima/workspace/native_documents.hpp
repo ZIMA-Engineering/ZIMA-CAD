@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/workspace/workspace.hpp>
+#include <deque>
 
 namespace zima::workspace {
 enum class NativeDocumentType { Part, Assembly, Drawing };
@@ -49,6 +50,11 @@ private:
         document::NativeCalculatedCachePtr native_cache;
     };
     std::variant<Part,assembly::AssemblyDocument,drawing::DrawingDocument> document_;
+    // Sources own large calculated boundaries. Growing a vector may copy all
+    // prior sources when their document move is potentially throwing. Retain
+    // them in place until the owner-thread handoff, preserving insertion order.
+    std::deque<assembly::AssemblyDocument::LoadedPartSource> part_sources_;
+    std::deque<assembly::AssemblyDocument::LoadedAssemblySource> assembly_sources_;
     std::filesystem::path path_;
     bool new_document_{};
     PreparedNativeDocument() = default;

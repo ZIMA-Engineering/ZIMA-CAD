@@ -1,5 +1,7 @@
 #include <zima/workspace/derived_copy_operations.hpp>
 #include <zima/workspace/assembly_history_operations.hpp>
+#include <zima/workspace/feature_reference_input.hpp>
+#include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/document/metadata.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <zima/kernel/pattern_geometry.hpp>
@@ -8,6 +10,8 @@
 #include <cmath>
 #include <cctype>
 #include <set>
+#include <unordered_set>
+#include <unordered_map>
 namespace zima::workspace {
 namespace {
 std::uint64_t revision(const Workspace& live,const std::string& id) {
@@ -15,10 +19,12 @@ std::uint64_t revision(const Workspace& live,const std::string& id) {
     if(const auto* assembly=live.open_assembly(id))return assembly->session.revision();
     throw DerivedCopyError("unsupported_document","Derived copies require an open Part or Assembly.");
 }
-kernel::ViewerReferenceGeometry references(const Workspace& live,const std::string& id,const CopySources& sources) {
+kernel::ViewerReferenceGeometry references(const Workspace& live,const std::string& id,const CopySources& sources,
+        const kernel::ViewerReferenceGeometry* prepared_assembly_references=nullptr) {
     kernel::ViewerReferenceGeometry geometry;
-    const auto available=[&](const std::string& owner){return std::ranges::find(sources.context_bodies,owner)!=sources.context_bodies.end()||
-        std::ranges::any_of(sources.items,[&](const auto& item){return item.id==owner;});};
+    std::unordered_set<std::string> available_owners(sources.context_bodies.begin(),sources.context_bodies.end());
+    for(const auto& item:sources.items)available_owners.insert(item.id);
+    const auto available=[&](const std::string& owner){return available_owners.contains(owner);};
     const auto* part=live.open_part(id);
     if(part) {
         const auto& document=part->session.document();
@@ -27,12 +33,38 @@ kernel::ViewerReferenceGeometry references(const Workspace& live,const std::stri
         append_reference_geometry(geometry,document.body_origin_reference_geometry());
         append_reference_geometry(geometry,document.construction_viewer_mesh().original_references);
         append_reference_geometry(geometry,document.history_origin_reference_geometry_before({}));
+        append_reference_geometry(geometry,document.sketch_placement_reference_geometry({}));
     }else {
         const auto& document=live.open_assembly(id)->session.document();
-        geometry=document.build_scene().original_references;
+        if(!prepared_assembly_references)geometry=document.build_scene().original_references;
         append_reference_geometry(geometry,document.origin_viewer_mesh().original_references);
         append_reference_geometry(geometry,document.construction_viewer_mesh().original_references);
+        append_reference_geometry(geometry,document.feature_document().sketch_placement_reference_geometry({}));
+        if(prepared_assembly_references) {
+            // Reserve the complete packet once. Appending a handful of Origin
+            // references to a copied large scene otherwise relocates its full
+            // reference arrays repeatedly. Preserve the existing packet order.
+            auto supplements=std::move(geometry);
+            geometry={};
+            const auto& prepared=*prepared_assembly_references;
+            geometry.vertices.reserve(prepared.vertices.size()+supplements.vertices.size());
+            geometry.triangles.reserve(prepared.triangles.size()+supplements.triangles.size());
+            geometry.triangle_references.reserve(prepared.triangle_references.size()+supplements.triangle_references.size());
+            geometry.edges.reserve(prepared.edges.size()+supplements.edges.size());
+            geometry.points.reserve(prepared.points.size()+supplements.points.size());
+            geometry.axes.reserve(prepared.axes.size()+supplements.axes.size());
+            // The general append helper takes its source by value. Assign the
+            // prefix directly into the reserved vectors to copy it only once.
+            geometry.vertices=prepared.vertices;
+            geometry.triangles=prepared.triangles;
+            geometry.triangle_references=prepared.triangle_references;
+            geometry.edges=prepared.edges;
+            geometry.points=prepared.points;
+            geometry.axes=prepared.axes;
+            append_reference_geometry(geometry,std::move(supplements));
+        }
     }
+    std::unordered_map<std::string,bool> unavailable_occurrences;
     const auto unavailable=[&](const auto& reference) {
         if(part) {
             const auto* owner=part->session.document().body_owner_for_object(reference.owner_id);
@@ -40,8 +72,12 @@ kernel::ViewerReferenceGeometry references(const Workspace& live,const std::stri
                 return part->session.document().body_owner_for_object(source.id)==owner;
             });
         }
+        const auto found=unavailable_occurrences.find(reference.instance_path);
+        if(found!=unavailable_occurrences.end())return found->second;
         const auto path=assembly::InstancePath::decode(reference.instance_path);
-        return !path.occurrence_ids.empty()&&!available(path.occurrence_ids.front());
+        const bool missing=!path.occurrence_ids.empty()&&!available(path.occurrence_ids.front());
+        unavailable_occurrences.emplace(reference.instance_path,missing);
+        return missing;
     };
     for(auto& ref:geometry.triangle_references)if(unavailable(ref))ref={};
     std::erase_if(geometry.edges,[&](const auto& edge){return unavailable(edge.reference);});
@@ -76,6 +112,10 @@ void validate(const DerivedCopyEdit& edit,const DerivedCopyDefinition& value) {
     if(!std::isfinite(value.parameters.reference.offset))throw DerivedCopyError("invalid_arguments","Placement value must be finite.");
     if(!value.parameters.pattern)return;
     const auto& pattern=*value.parameters.pattern;
+    if(pattern.path&&(!std::isfinite(pattern.path->start)||pattern.path->start<0||
+            !std::isfinite(pattern.path->spacing)||pattern.path->spacing<=0||
+            (value.parameters.path_plane&&!std::isfinite(value.parameters.path_plane->offset))))
+        throw DerivedCopyError("invalid_arguments","Invalid Pattern path distribution.");
     if(pattern.count<2||pattern.count>1000||!std::isfinite(pattern.angle_degrees)||std::abs(pattern.angle_degrees)>359.999)
         throw DerivedCopyError("invalid_arguments","Pattern count or angle is outside the supported range.");
     for(const auto& direction:pattern.linear) {
@@ -92,9 +132,13 @@ void validate(const DerivedCopyEdit& edit,const DerivedCopyDefinition& value) {
             if(edit.initial.parameters.value_locks.contains(key)&&value.parameters.value_locks.contains(key)&&old_value!=new_value)
                 throw DerivedCopyError("value_locked","Unlock the dimension before changing it.");
         };
-        locked("pattern:angle",before.full_circle?360.0/before.count:before.angle_degrees,
+        if(!before.path&&!pattern.path)locked("pattern:angle",before.full_circle?360.0/before.count:before.angle_degrees,
             pattern.full_circle?360.0/pattern.count:pattern.angle_degrees);
         locked("pattern:angle",before.angle_degrees,pattern.angle_degrees);
+        if(before.path&&pattern.path) {
+            locked("pattern:path:start",before.path->start,pattern.path->start);
+            locked("pattern:path:spacing",before.path->spacing,pattern.path->spacing);
+        }
         for(std::size_t i=0;i<pattern.linear.size();++i)locked("pattern:spacing:"+std::to_string(i),before.linear[i].spacing,pattern.linear[i].spacing);
     }
 }
@@ -133,7 +177,8 @@ std::string next_derived_copy_name(const Workspace& live,const std::string& id,
         if(!used(candidate,number))return candidate;
     }
 }
-DerivedCopyEdit prepare_derived_copy_edit(Workspace& live,const std::string& id,const std::string& object,bool pattern) {
+DerivedCopyEdit prepare_derived_copy_edit(Workspace& live,const std::string& id,const std::string& object,bool pattern,
+        const std::function<const kernel::ViewerReferenceGeometry*()>& prepared_assembly_references) {
     // CLI has no scene refresh. Use the same current-source sharing that GUI
     // already performs before opening Properties; never regenerate a source.
     // This keeps Undo from restoring an obsolete source packet with the copy.
@@ -147,9 +192,18 @@ DerivedCopyEdit prepare_derived_copy_edit(Workspace& live,const std::string& id,
             edit.initial.parameters.reference={{},edit.initial.id+":origin","origin:axis:z"};
         } else edit.initial.parameters.reference={{},edit.initial.id+":origin","origin:plane:xy"};
     }else edit.initial=derived_copy_definition(live,id,object);
-    edit.references=references(live,id,edit.sources);return edit;
+    // Both creation and editing filter the complete source packet against the
+    // same preceding-occurrence set above. A validated current publication is
+    // therefore also an exact input for an existing Mirror/Pattern editor.
+    const auto* prepared=live.open_assembly(id)&&prepared_assembly_references
+        ?prepared_assembly_references():nullptr;
+    edit.references=references(live,id,edit.sources,prepared);return edit;
 }
 bool commit_derived_copy(Workspace& live,const kernel::OcctKernel& kernel,const DerivedCopyEdit& edit,DerivedCopyDefinition value) {
+    return commit_derived_copy(live,kernel,edit,std::move(value),edit.references);
+}
+bool commit_derived_copy(Workspace& live,const kernel::OcctKernel& kernel,const DerivedCopyEdit& edit,
+        DerivedCopyDefinition value,const kernel::ViewerReferenceGeometry& input_references) {
     if(revision(live,edit.document_id)!=edit.revision)
         throw DerivedCopyError("document_changed","The document changed while copy properties were open.");
     if(const auto* part=live.open_part(edit.document_id)) {
@@ -162,12 +216,20 @@ bool commit_derived_copy(Workspace& live,const kernel::OcctKernel& kernel,const 
                 });
     }
     validate(edit,value);
-    if(!document::resolve_placement(value.placement,edit.references))
-        throw DerivedCopyError("missing_reference","Chybí reference umístění kontejneru.");
-    document::PartDocument::resolve_copy_reference(value.parameters,value.id,value.placement,edit.references);
+    const bool interactive_path=value.parameters.pattern&&value.parameters.pattern->path&&ModelingConfirmationAttempt::current();
+    std::string preparation_error;
+    try {
+        if(!document::resolve_placement(value.placement,input_references))
+            throw DerivedCopyError("missing_reference","Chybí reference umístění kontejneru.");
+        document::PartDocument::resolve_copy_reference(value.parameters,value.id,value.placement,input_references);
+    }catch(const std::exception& error) {
+        if(!interactive_path||dynamic_cast<const std::bad_alloc*>(&error))throw;
+        value.parameters.reference_valid=false;preparation_error=error.what();
+    }
     if(!edit.creating&&value==edit.initial)return false;
     if(auto* part=live.open_part(edit.document_id)) {
         auto next=part->session.document();auto graph=next.body_history;document::BodyHistory body;
+        if(!preparation_error.empty())next.reference_errors[value.id]=preparation_error;
         if(!edit.sources.body_id.empty()) {
             auto feature=edit.creating?document::HistoryContainer{}:*next.find_container(value.id);
             feature.id=value.id;feature.feature_id=value.id+":entity";feature.feature_parent_id=value.id;
@@ -180,9 +242,16 @@ bool commit_derived_copy(Workspace& live,const kernel::OcctKernel& kernel,const 
                 graph.insert({document::PartHistoryKind::Feature,value.id});next.history.push_back(std::move(feature));
             }else *next.find_container(value.id)=std::move(feature);
             next.set_body_history(std::move(graph));
+            if(value.parameters.pattern&&value.parameters.pattern->path) {
+                if(value.parameters.path_sketch.empty())validate_part_feature_reference_source(next,value.id,value.parameters.reference);
+                if(value.parameters.path_plane&&value.parameters.path_plane->owner_id!=value.id+":origin")
+                    validate_part_feature_reference_source(next,value.id,*value.parameters.path_plane);
+                if(!value.parameters.path_sketch.empty())for(const auto& ref:sketcher::Sketch::from_serialized(value.parameters.path_sketch).external_references)
+                    validate_part_feature_reference_source(next,value.id,{ref.source_instance_path,ref.source_owner_id,ref.source_semantic_key});
+            }
             auto calculated=calculate_part_with_resolved_references(kernel,next,&part->session.calculated_boundaries());
             if(!calculated.empty())if(const auto error=calculated.back().calculation_errors.find(value.id);
-                error!=calculated.back().calculation_errors.end())throw std::runtime_error(error->second);
+                error!=calculated.back().calculation_errors.end()&&!confirmed_unresolved_modeling_definition(value.id))throw std::runtime_error(error->second);
             if(calculated.empty())
                 throw DerivedCopyError("calculation_failed","The in-Body copy could not be calculated.");
             part->session.commit(std::move(next),std::move(calculated));return true;
@@ -195,7 +264,7 @@ bool commit_derived_copy(Workspace& live,const kernel::OcctKernel& kernel,const 
         if(calculated.empty()||!calculated.back().body_outputs.contains(value.id))
             throw DerivedCopyError("calculation_failed","The derived copy has no calculated result.");
         const auto& result=calculated.back().body_outputs.at(value.id).get();
-        if(!result.calculation_errors.empty())throw std::runtime_error(result.calculation_errors.begin()->second);
+        if(!result.calculation_errors.empty()&&!confirmed_unresolved_modeling_definition(value.id))throw std::runtime_error(result.calculation_errors.begin()->second);
         part->session.commit(std::move(next),std::move(calculated));return true;
     }
     auto* assembly=live.open_assembly(edit.document_id);auto next=assembly->session.document();
@@ -213,6 +282,19 @@ bool commit_derived_copy(Workspace& live,const kernel::OcctKernel& kernel,const 
     } else *next.find_occurrence(value.id)=std::move(result);
     next.synchronize_history();
     validate_assembly_history_order(next);
-    next.calculate_derived_copies(kernel);assembly->session.commit(std::move(next));return true;
+    if(interactive_path)ModelingConfirmationAttempt::current()->calculate(next,[&](auto& candidate,bool) {
+        try {
+            if(!preparation_error.empty())throw std::runtime_error(preparation_error);
+            candidate.calculate_derived_copies(kernel);
+        }catch(const std::exception& error) {
+            if(dynamic_cast<const std::bad_alloc*>(&error))throw;
+            auto* failed=candidate.find_occurrence(value.id);
+            auto retained=edit.creating?kernel::BodyResult{}:assembly->session.document().find_occurrence(value.id)->calculated_source.get();
+            retained.calculation_errors[value.id]=error.what();failed->calculated_source=std::move(retained);
+            failed->derived_copy->reference_valid=false;
+        }
+    });
+    else next.calculate_derived_copies(kernel);
+    assembly->session.commit(std::move(next));return true;
 }
 } // namespace zima::workspace

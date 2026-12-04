@@ -118,12 +118,16 @@
     const groups = [...document.querySelectorAll('.guide-group')];
     const filters = [...document.querySelectorAll('[data-guide-filter]')];
     const counter = document.querySelector('#guide-result-count');
+    const searchOnly = document.querySelector('[data-search-only]');
+    const categories = document.querySelector('.guide-category-grid');
     const entries = [...document.querySelectorAll('.guide-tile')].map(tile => ({
       tile, text: normalize(tile.dataset.search), group: tile.closest('.guide-group')?.dataset.guideGroup
     }));
     let selectedGroup = 'all';
     const update = () => {
       const words = normalize(search.value.trim()).split(/\s+/).filter(Boolean);
+      if (searchOnly) searchOnly.hidden = words.length === 0;
+      if (categories && searchOnly) categories.hidden = words.length !== 0;
       let count = 0;
       entries.forEach(({ tile, text, group }) => {
         tile.hidden = (selectedGroup !== 'all' && selectedGroup !== group) || !words.every(word => text.includes(word));

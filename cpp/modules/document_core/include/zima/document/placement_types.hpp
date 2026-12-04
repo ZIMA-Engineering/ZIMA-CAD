@@ -11,6 +11,19 @@ namespace zima::document {
 
 enum class PlacementStationMode { None, Distance, Fraction };
 
+// The signed radial side of an origin-to-curve distance. A companion plane,
+// when present in the placement, supplies a covariant side through rotation.
+// The last valid tangent/radial pair retains the free bearing through zero or
+// removal of that companion. It is not a second positional constraint.
+struct PerpendicularDistance {
+    std::array<double,3> tangent{0.,0.,1.};
+    std::array<double,3> direction{1.,0.,0.};
+    std::optional<std::array<std::string,3>> plane_source;
+    int plane_side{1};
+    int last_nonzero_sign{1};
+    bool operator==(const PerpendicularDistance&) const = default;
+};
+
 struct ConstructionReference {
     std::string instance_path;
     std::string owner_id;
@@ -69,6 +82,7 @@ struct ConstructionReference {
     // plane's oriented normal (including flip) defines zero; positive values
     // always follow the right-hand rule about the cylinder's persisted axis.
     bool use_angle{};
+    std::optional<PerpendicularDistance> perpendicular_distance;
     bool operator==(const ConstructionReference&) const = default;
 };
 

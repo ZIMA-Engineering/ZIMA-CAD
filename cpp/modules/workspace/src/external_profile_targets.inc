@@ -9,7 +9,7 @@ void append_inverse_target_frame(std::vector<kernel::KernelRigidPlacement>& fram
 document::ExtrusionParameters::EndTarget resolve_cached_external_target(
         const document::PartDocument& part,const std::string& frame,
         const document::ExtrusionParameters::EndTarget& requested,bool bounded_current_face=false) {
-    if(!requested.external_source||requested.kind==document::EndTargetKind::Point)
+    if(!requested.external_source||(bounded_current_face&&requested.kind==document::EndTargetKind::Point))
         throw ProfileOperationError("invalid_reference","The original extrusion target is unavailable.");
     const auto& binding=*requested.external_source;
     if(binding.document_id.empty()||binding.document_id==part.document_id||binding.source_file.empty()||
@@ -72,14 +72,15 @@ document::ExtrusionParameters::EndTarget prepare_skeleton_end_target(
         throw ProfileOperationError("invalid_reference_source","External extrusion targets must belong to a Skeleton Part.");
     binding.document_id=source_address->source_document_id;binding.source_file=*file;
     require_acyclic_document_dependency(live,part.document_id,binding.document_id,*file);
+    const bool point=requested.kind==document::EndTargetKind::Point;
     const auto matches=[&](OriginalReferenceKind kind,const auto& owner,const auto& key,const auto& path) {
-        return kind==OriginalReferenceKind::Face&&owner==requested.reference.owner_id&&
+        return kind==(point?OriginalReferenceKind::Point:OriginalReferenceKind::Face)&&owner==requested.reference.owner_id&&
             key==requested.reference.semantic_key&&path==requested.reference.instance_path;
     };
     auto geometry=context_original_reference_geometry(live,binding.context_assembly_id,dependent,binding.document_id,matches);
-    if(geometry.triangle_references.empty())throw ProfileOperationError("missing_reference","The original extrusion target is unavailable.");
+    if(point?geometry.points.empty():geometry.triangle_references.empty())throw ProfileOperationError("missing_reference","The original extrusion target is unavailable.");
     kernel::BodyResult cached;
-    if(capture&&!document::profile_target_is_datum(requested.reference)) {
+    if(capture&&!point&&!document::profile_target_is_datum(requested.reference)) {
         const auto source=read_body_link_source(live,*file,binding.document_id);
         if(source.calculated.empty())throw ProfileOperationError("missing_reference","The original extrusion target is unavailable.");
         auto local=requested.reference;local.instance_path.clear();

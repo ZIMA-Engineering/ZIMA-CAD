@@ -12,6 +12,7 @@
 #include <zima/document/feature_serialization.hpp>
 #include "feature_parameter_panel.hpp"
 #include "resource_icon.hpp"
+#include "sketch_geometry_roles.hpp"
 #include "thumbnail_image.hpp"
 #include "../common/interaction_colors.hpp"
 #include "../tests/gui_profile_fixture.hpp"
@@ -137,6 +138,7 @@ int verify_render_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesys
 #include "partial_generator_ui_verification.inc"
 #include "sheet_form_ui_verification.inc"
 #include "sketch_exit_ui_verification.inc"
+#include "sketch_reference_retirement_ui_verification.inc"
 #include "sketch_toolbar_ui_verification.inc"
 #include "sheet_transform_ui_verification.inc"
 // Specialized GUI suites must not inherit the large general console suite's
@@ -234,11 +236,90 @@ Q_NEVER_INLINE static int verify_sketch_roles(QApplication& application, Assembl
                 auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());if(!menu)return;
                 both=menu->findChild<QAction*>("sketchAuxiliaryRoleAction")&&menu->findChild<QAction*>("sketchConstructionRoleAction");
                 auto* action=menu->findChild<QAction*>(action_name);
-                if(action){found=true;action->trigger();}menu->close();
+                if(action){found=!action->icon().isNull();action->trigger();}menu->close();
             });
             QMetaObject::invokeMethod(tree,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,tree->visualItemRect(item).center()));flush();
             check(found,"Construction context action missing");check(!expect_both||both,"Normal geometry must offer both alternative roles");
         };
+        // A real rectangle selection has no confirmed single candidate. Right
+        // click must retain it and convert all of its native items atomically.
+        const auto mouse=[&](QEvent::Type type,QPointF p,Qt::MouseButton button,Qt::MouseButtons buttons) {
+            QMouseEvent event(type,p,view->mapToGlobal(p.toPoint()),button,buttons,Qt::NoModifier);
+            QApplication::sendEvent(view,&event);flush();
+        };
+        view->clear_selection();
+        mouse(QEvent::MouseMove,{2,2},Qt::NoButton,Qt::NoButton);
+        mouse(QEvent::MouseButtonPress,{2,2},Qt::LeftButton,Qt::LeftButton);
+        mouse(QEvent::MouseMove,{double(view->width()-2),double(view->height()-2)},Qt::NoButton,Qt::LeftButton);
+        mouse(QEvent::MouseButtonRelease,{double(view->width()-2),double(view->height()-2)},Qt::LeftButton,Qt::NoButton);
+        check(view->sketch_selection().size()>=6,"Rectangle did not select the fixture curves");
+        const auto initial=*window.active_sketch_for_test();
+        const auto batch=[&](const char* action_name,SketchGeometryRole role) {
+            bool found=false;QTimer::singleShot(0,&window,[&]{
+                auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());if(!menu)return;
+                if(auto* action=menu->findChild<QAction*>(action_name)){found=!action->icon().isNull();action->trigger();}menu->close();
+            });
+            mouse(QEvent::MouseButtonPress,{2,2},Qt::RightButton,Qt::RightButton);
+            mouse(QEvent::MouseButtonRelease,{2,2},Qt::RightButton,Qt::NoButton);
+            check(found,"Multi-selection right click did not offer the role action");
+            for(const auto& id:{line,circle,arc,ellipse,elliptical_arc,spline})
+                check(sketch_geometry_role(*window.active_sketch_for_test(),id)==role,"Batch conversion omitted a selected curve");
+            check(view->sketch_selection().size()>=6,"Batch conversion lost the View selection");
+        };
+        batch("sketchAuxiliaryRoleAction",SketchGeometryRole::Construction);
+        const auto auxiliary=*window.active_sketch_for_test();
+        auto* undo=window.findChild<QAction*>("undoAction");
+        auto* redo=window.findChild<QAction*>("redoAction");
+        check(undo&&undo->isEnabled(),"Batch Undo unavailable");undo->trigger();flush();
+        check(window.active_sketch_for_test()->serialized()==initial.serialized(),"Batch conversion was not one Undo step");
+        check(redo&&redo->isEnabled(),"Batch Redo unavailable");redo->trigger();flush();
+        check(window.active_sketch_for_test()->serialized()==auxiliary.serialized(),"Batch Redo changed geometry");
+        // Undo may retire picking state. Recreate the same rectangle explicitly.
+        view->clear_selection();
+        mouse(QEvent::MouseMove,{2,2},Qt::NoButton,Qt::NoButton);
+        mouse(QEvent::MouseButtonPress,{2,2},Qt::LeftButton,Qt::LeftButton);
+        mouse(QEvent::MouseMove,{double(view->width()-2),double(view->height()-2)},Qt::NoButton,Qt::LeftButton);
+        mouse(QEvent::MouseButtonRelease,{double(view->width()-2),double(view->height()-2)},Qt::LeftButton,Qt::NoButton);
+        batch("sketchConstructionRoleAction",SketchGeometryRole::Centerline);
+        batch("sketchProfileRoleAction",SketchGeometryRole::Profile);
+        check(window.active_sketch_for_test()->points.size()==initial.points.size(),"Batch roles changed native point ownership");
+        view->clear_selection();tree->clearSelection();flush();
+        const auto before_tree_group=window.active_sketch_for_test()->serialized();
+        const std::set<std::string> tree_group{line,circle,spline};
+        bool first_tree_click=true;
+        for(const auto& id:tree_group) {
+            auto* item=find_row(id);check(item,"Tree group curve missing");
+            for(auto* parent=item->parent();parent;parent=parent->parent())parent->setExpanded(true);
+            tree->scrollToItem(item);flush();const QPointF p=tree->visualItemRect(item).center();
+            for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type,p,tree->viewport()->mapToGlobal(p.toPoint()),Qt::LeftButton,
+                    type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,first_tree_click?Qt::NoModifier:Qt::ControlModifier);
+                QApplication::sendEvent(tree->viewport(),&event);flush();
+            }
+            first_tree_click=false;
+        }
+        check(tree->selectedItems().size()==3,"Ctrl-click did not retain the Tree curve group");
+        auto* tree_group_row=find_row(line);tree->scrollToItem(tree_group_row);flush();
+        bool tree_action=false;
+        QTimer::singleShot(0,&window,[&] {
+            auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());if(!menu)return;
+            if(auto* action=menu->findChild<QAction*>("sketchAuxiliaryRoleAction")) {
+                tree_action=menu->property("sketchRoleSelectionCount").toInt()==3;action->trigger();
+            }
+            menu->close();
+        });
+        tree->customContextMenuRequested(tree->visualItemRect(tree_group_row).center());flush();
+        check(tree_action&&tree->selectedItems().size()==3,"Tree context conversion lost its selection group");
+        const auto tree_candidates=view->sketch_selection();
+        for(const auto& id:tree_group) {
+            check(window.active_sketch_for_test()->geometry_role(id)==sketcher::GeometryRole::Construction,"Tree batch omitted a selected curve");
+            check(std::ranges::any_of(tree_candidates,[&](const auto& c){return c.semantic_key.ends_with(":"+id);}),"Tree batch omitted a curve's View highlight");
+        }
+        check(window.active_sketch_for_test()->geometry_role(arc)==sketcher::GeometryRole::Profile,"Tree batch modified an unselected curve");
+        const auto after_tree_group=window.active_sketch_for_test()->serialized();
+        undo->trigger();flush();check(window.active_sketch_for_test()->serialized()==before_tree_group,"Tree group was not one Undo step");
+        redo->trigger();flush();check(window.active_sketch_for_test()->serialized()==after_tree_group,"Tree group Redo changed geometry");
+        undo->trigger();flush();view->clear_selection();tree->clearSelection();flush();
         const auto verify_roles=[&](const std::string& geometry,const char* kind) {
             context(geometry,"sketchAuxiliaryRoleAction",true);
             check(visible_points()==sketch.points.size(),
@@ -332,7 +413,11 @@ Q_NEVER_INLINE static int verify_feature_axis_ends(QApplication& application,Ass
             check(action&&action->isEnabled(),"Shared Axis shortcut unavailable");action->trigger();flush();
             const auto editor=[&]{return dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("featurePropertiesDialog"));};
             auto* dialog=editor();check(dialog&&dialog->isVisible(),"Shared Axis dialog missing");
-            check(!dialog->findChild<QGroupBox*>("featurePlaneGroup")->isVisible(),"Axis exposes its inactive work plane");
+            check(dialog->findChild<QGroupBox*>("featurePlaneGroup")->isVisible()&&
+                dialog->findChild<QWidget*>("featureAxisDirectionSelector")->isVisible()&&
+                !dialog->findChild<QWidget*>("featureProfilePlaneSelector")->isVisible()&&
+                !dialog->findChild<QComboBox*>("featureProfilePlane")->isVisible(),
+                "Axis must expose direction while hiding its inactive work-plane selector");
             check(dialog->set_reference(0,{{},owner+":origin","origin:point"},"Origin"),"Axis Origin entry rejected");flush();
             const auto id=dialog->container_id();
             auto* first=dialog->findChild<QComboBox*>("featureSideEnd0");
@@ -650,11 +735,14 @@ Q_NEVER_INLINE static int verify_shaft_thread_dialog(AssemblyWorkspaceWindow& wi
         std::cout<<"Shaft thread GUI: reference rows, OK/Cancel, Undo/Redo, cylinder identity and both individual root outlines/end-rim external-reference picking passed\n";return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }
+#include "template_console_ui_verification.inc"
 int verify_command_console(QApplication& application,AssemblyWorkspaceWindow& window,const std::filesystem::path& directory) {
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CONSOLE_TEMPLATES_ONLY"))return verify_template_console_ui(application,window,directory,"template-focused");
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SHEET_TRANSFORM_ONLY"))return verify_sheet_transform_ui(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_TOOLBAR_ONLY"))return verify_sketch_toolbar_ui(application,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CONTROLLERS_ONLY"))return verify_controller_ui(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_EXIT_ONLY"))return verify_sketch_exit_ui(application,window,directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_REFERENCE_RETIREMENT_ONLY"))return verify_sketch_reference_retirement_ui(application,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_BROKEN_REFERENCE_ONLY"))return verify_broken_reference_ui(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PARTIAL_GENERATOR_SOURCE"))return verify_partial_generator_ui(application,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_PREVIEW_WIRE"))return verify_assembly_preview_wire_ui(application,window);
@@ -725,7 +813,8 @@ int verify_command_console(QApplication& application,AssemblyWorkspaceWindow& wi
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_ROTATION_HANDLE_ONLY")) return verify_rotation_handle_ui(application,window,directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_RENDER_ONLY")) return verify_render_body(application,window,directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_HOLES_ONLY")) return verify_holes_ui(application,window,directory);
-    if (qEnvironmentVariableIsSet("ZIMA_VERIFY_EDGE_TREATMENT_ONLY")) return verify_edge_treatment_ui(application,window,directory);
+    if (qEnvironmentVariableIsSet("ZIMA_VERIFY_EDGE_TREATMENT_ONLY")||
+        qEnvironmentVariableIsSet("ZIMA_VERIFY_TREATMENT_CLI_ROUTES_ONLY")) return verify_edge_treatment_ui(application,window,directory);
     return verify_general_command_console(application,window,directory);
 }
 
@@ -2155,13 +2244,41 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
         run("save");const auto saved_sketch=zima::test::load_part_with_properties(directory/(stem+"-sketch.prtz"));
         check(saved_sketch.sketches.back().id==command_sketch && saved_sketch.sketches.back().circles.front().radius==10 && saved_sketch.sketches.back().dimensions.front().locked && saved_sketch.dimension_layouts.back().layout.text_along==3,"GUI console did not persist native Sketch");
         check(saved_sketch.sketches.back().texts.size()==1 && saved_sketch.sketches.back().texts.front().value=="ZIMA","Console did not persist native text");
-        check(saved_sketch.sketches.back().external_references.size()==3 && saved_sketch.sketches.back().import_blocks.empty() &&
-            !saved_sketch.sketches.back().segments.empty(),"Console did not persist the linked native segment and its endpoint references");
+        const auto& projected=saved_sketch.sketches.back();
+        check(projected.external_references.size()==4 && projected.import_blocks.empty() &&
+            !projected.segments.empty(),"Console did not persist the linked native segment, endpoints and exact midpoint");
+        for(const auto kind:{sketcher::ExternalReferenceKind::Edge,sketcher::ExternalReferenceKind::EdgeStart,
+                sketcher::ExternalReferenceKind::EdgeEnd,sketcher::ExternalReferenceKind::EdgeMidpoint}) {
+            const auto reference=std::ranges::find(projected.external_references,kind,&sketcher::SketchExternalReference::kind);
+            check(reference!=projected.external_references.end() && !reference->broken &&
+                reference->source_owner_id==projected_reference.at("owner").get<std::string>() &&
+                reference->source_semantic_key==projected_reference.at("key").get<std::string>(),
+                "Console projection lost the persisted source or an endpoint/midpoint identity");
+        }
         auto dxf_profile=sketcher::Sketch::create_default();static_cast<void>(dxf_profile.add_rectangle(0,0,12,6));
         const auto dxf_source=directory/std::filesystem::path(u8"obrys konzole.dxf");interchange::export_dxf(dxf_source,dxf_profile);
         commands::Json dxf_import={{"command","import.dxf"},{"arguments",{{"path",document::path_to_utf8(dxf_source)}}}};
         const auto dxf_result=run(QString::fromStdString(dxf_import.dump())).data;flush();
         check(dxf_result.at("imported_entities")==4 && !dxf_result.at("body_calculated").get<bool>(),"Console import did not use the DXF transaction");
+        const auto verify_dxf_tree_icons=[&] {
+            auto* import_tree=window.findChild<QTreeWidget*>("documentTree");
+            check(import_tree,"DXF import Tree missing");
+            QTreeWidgetItem* geometry_row=nullptr;
+            const auto imported_sketch=dxf_result.at("sketch").get<std::string>();
+            for(QTreeWidgetItemIterator it(import_tree);*it;++it)
+                if((*it)->data(0,Qt::UserRole+3)=="part-sketch"&&
+                        (*it)->data(0,Qt::UserRole).toString().toStdString()==imported_sketch) {
+                    geometry_row=*it;break;
+                }
+            check(geometry_row&&geometry_row->parent(),"DXF geometry lost its imported container");
+            const auto icon=[](const QIcon& value){return value.pixmap(24,24).toImage();};
+            check(icon(geometry_row->parent()->icon(0))==icon(resource_tree_icon("import-dxf")),
+                "DXF container does not show its format badge");
+            check(icon(geometry_row->icon(0))==icon(resource_icon("geometry"))&&
+                    icon(geometry_row->icon(0))!=icon(geometry_row->parent()->icon(0)),
+                "DXF child does not show a distinct geometry icon");
+        };
+        verify_dxf_tree_icons();
         const auto before_menu_import=run("sketch.list").data.at("total").get<int>();
         auto* import_action=window.findChild<QAction*>("importDocumentAction");check(import_action,"Import menu action missing");
         auto menu_import_source=dxf_source;
@@ -2192,6 +2309,7 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
         const auto after_menu_import=run("sketch.list").data.at("total").get<int>();
         std::cout<<"Menu import result: selected="<<chosen<<", timeout="<<timed_out<<", sketches="<<before_menu_import<<" -> "<<after_menu_import<<'\n';
         check(chosen && !timed_out && after_menu_import==before_menu_import+1,"Menu import did not use the shared model transaction");
+        verify_dxf_tree_icons();
         const auto exported_profile=directory/(stem+"-export.dxf");
         commands::Json export_dxf={{"command","export.dxf"},{"arguments",{{"path",document::path_to_utf8(exported_profile)},{"sketch",dxf_result.at("sketch")}}}};
         check(run(QString::fromStdString(export_dxf.dump())).data.at("model_changed")==false && std::filesystem::file_size(exported_profile)>0,"Console export did not write its model snapshot");
@@ -2581,11 +2699,17 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
                 check(action && action->isEnabled(), "File removal menu action missing or disabled");
                 int confirmations = 0;
                 bool unexpected = false, discard_explained = false;
+                std::vector<QPointer<QMessageBox>> answered;
                 QTimer responder; responder.setInterval(5);
                 QObject::connect(&responder, &QTimer::timeout, [&] {
                     for (auto* widget : QApplication::topLevelWidgets()) {
                         auto* message = qobject_cast<QMessageBox*>(widget);
-                        if (!message || !message->isVisible()) continue;
+                        if (!message || !message->isVisible() ||
+                            std::ranges::any_of(answered,[&](const auto& seen){return seen==message;})) continue;
+                        // Removal can process events while the confirmation's
+                        // click is still unwinding. Count each actual dialog
+                        // once; keep watching for a second Save prompt.
+                        answered.push_back(message);
                         auto* button = message->button(accept ? QMessageBox::Yes : QMessageBox::No);
                         discard_explained = message->text().contains(window.tr("Unsaved changes in this document will also be discarded."));
                         if (!button) { unexpected = true; message->reject(); }
@@ -2594,6 +2718,9 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
                     }
                 });
                 responder.start(); action->trigger(); responder.stop(); flush();
+                if(confirmations!=1||unexpected||discard_explained!=dirty)
+                    std::cerr<<"File removal confirmation: count="<<confirmations<<" unexpected="<<unexpected
+                        <<" discard_explained="<<discard_explained<<" dirty="<<dirty<<std::endl;
                 check(confirmations == 1 && !unexpected && discard_explained == dirty,
                     "File removal lacked its single confirmation/discard explanation or asked Save after deletion");
             };
@@ -3773,14 +3900,44 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
             const auto path=directory/(name+".prtz");run("save");
             const auto edge_source=zima::test::load_part_with_properties(path);
             const kernel::EdgeReference edge{box,test::profile_key(edge_source,box,"edge:x_max:y_min:z_max--x_max:y_min:z_min"),{}};
+            const auto select_input_edge=[&] {
+                auto* treatment_view=dynamic_cast<viewer::MeshView*>(window.findChild<QWidget*>("modelWorkspace"));
+                check(treatment_view,"Edge treatment View missing");
+                treatment_view->fit_all();flush();
+                const auto wanted=[&](const auto& candidate) {
+                    return candidate.kind==viewer::CandidateKind::Edge&&candidate.owner_id==edge.owner_id&&
+                        candidate.semantic_key==edge.semantic_key&&candidate.instance_path==edge.instance_path;
+                };
+                std::optional<QPointF> hit;
+                for(int y=12;y<treatment_view->height()-12&&!hit;y+=4)
+                    for(int x=12;x<treatment_view->width()-12&&!hit;x+=4)
+                        if(std::ranges::any_of(treatment_view->selection_candidates_at(QPointF(x,y)),wanted))hit=QPointF(x,y);
+                check(hit.has_value(),"Edge treatment input is not offered by the View");
+                const auto mouse=[&](QEvent::Type type,Qt::MouseButton button,Qt::MouseButtons buttons) {
+                    QMouseEvent event(type,*hit,treatment_view->mapToGlobal(hit->toPoint()),button,buttons,Qt::NoModifier);
+                    QApplication::sendEvent(treatment_view,&event);flush();
+                };
+                mouse(QEvent::MouseMove,Qt::NoButton,Qt::NoButton);
+                const auto count=treatment_view->selection_candidates_at(*hit).size();
+                for(std::size_t i=0;i<count&&(!treatment_view->offered_candidate()||!wanted(*treatment_view->offered_candidate()));++i) {
+                    mouse(QEvent::MouseButtonPress,Qt::RightButton,Qt::RightButton);
+                    mouse(QEvent::MouseButtonRelease,Qt::RightButton,Qt::NoButton);
+                }
+                check(treatment_view->offered_candidate()&&wanted(*treatment_view->offered_candidate()),
+                    "Edge treatment reference cycle did not reach the authored input");
+                mouse(QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);
+                mouse(QEvent::MouseButtonRelease,Qt::LeftButton,Qt::NoButton);
+            };
             const auto dialog_open=[&]() {
                 for(auto* candidate:window.findChildren<QDialog*>())if(auto* dialog=dynamic_cast<PrimitivePropertiesDialog*>(candidate);dialog&&dialog->isVisible()&&dialog->findChild<QDoubleSpinBox*>("edgeTreatmentPrimary"))return dialog;
                 throw std::runtime_error("Edge treatment Properties did not open");
             };
             auto* action=window.findChild<QAction*>(fillet?"filletAction":"chamferAction");check(action&&action->isEnabled(),"Edge treatment action is unavailable");
             for(const bool commit:{false,true}) {
-                action->trigger();flush();auto* dialog=dialog_open();dialog->set_edge_groups({{edge}});
+                action->trigger();flush();auto* dialog=dialog_open();select_input_edge();
                 dialog->findChild<QDoubleSpinBox*>("edgeTreatmentPrimary")->setValue(1);
+                check(dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled(),
+                    "Selected edge treatment route cannot be confirmed");
                 dialog->findChild<QDialogButtonBox*>()->button(commit?QDialogButtonBox::Ok:QDialogButtonBox::Cancel)->click();flush();run("save");
                 check(zima::test::load_part_with_properties(path).history.size()==(commit?2:1),"GUI edge treatment creation OK/Cancel failed");
             }
@@ -3789,7 +3946,11 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
             const auto selected=std::ranges::find_if(input_edges,[&](const auto& value){return value.at("key")==edge.semantic_key;});check(selected!=input_edges.end(),"Missing rollback edge");
             auto start=selected->at("segments")[0].at("endpoints")[1];const double start_z=start.at("position_mm")[2];start.erase("position_mm");
             const auto routes=commands::Json::array({commands::Json{{"edges",commands::Json::array({commands::Json{{"owner",box},{"key",edge.semantic_key}}})},{"start",start}}});
-            if(fillet)json_run("fillet.set",{{"container",id},{"routes",routes},{"mode","linear"},{"radius_mm",2},{"radius_end_mm",3}});
+            // Variable-radius verification explicitly uses its supported engine.
+            // The authored constant-radius GUI default is ZIMA; changing only
+            // the radius mode must not silently switch that persisted choice.
+            if(fillet)json_run("fillet.set",{{"container",id},{"routes",routes},{"mode","linear"},
+                {"calculation_method","occt"},{"radius_mm",2},{"radius_end_mm",3}});
             else json_run("chamfer.set",{{"container",id},{"mode","two_distances"},{"distance_b_mm",2},{"flip",true}});
             flush();const auto get=[&]{return json_run((prefix+".get").c_str(),{{"container",id}}).data;};const auto stored_routes=get().at("routes");
             const auto edit=[&]() {
@@ -3799,6 +3960,9 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
                 check(item,"CLI edge treatment is missing from tree");window.show_tree_item_properties(item);flush();return dialog_open();
             };
             auto* dialog=edit();dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            if(get().at("routes")!=stored_routes)
+                std::cerr<<"Unchanged "<<prefix<<" route differences: "
+                    <<commands::Json::diff(stored_routes,get().at("routes")).dump()<<std::endl;
             check(get().at("routes")==stored_routes,"Opening Properties silently replaced the stored R1 endpoint");
             for(const bool commit:{false,true}) {
                 dialog=edit();auto* value=dialog->findChild<QDoubleSpinBox*>("edgeTreatmentPrimary");check(value->value()==(fillet?2:1),"Properties lost CLI edge treatment size");
@@ -3845,6 +4009,34 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
         run(QString::fromStdString("new part "+stem+"-cut-source"));
         zima::test::gui_rectangular_profile(window,10,10,10);run("save");
         const auto cut_source_id=run("context").data.at("active_document");
+        // Material authoring is Part-only. Exercise the supported editing of
+        // existing Assembly cuts by loading an authored native fixture, rather
+        // than bypassing the production command's authoring restriction.
+        const auto seed_existing_assembly_cut=[&](const std::filesystem::path& file,const commands::Json& args) {
+            run("save");json_run("close",{{"discard",true}});
+            auto native=assembly::AssemblyDocument::load(file);
+            const auto sketch_id=args.at("sketch").get<std::string>();
+            auto value=workspace::profile_from_sketch(native,sketch_id,document::FeatureKind::Feature);
+            auto parameters=document::serialize_feature_parameters(value.feature);
+            auto patch=args.at("parameters");
+            for(auto& side:patch["sides"])
+                if(side.value("operation",std::string{})=="extrude")side["operation"]="extrusion";
+            parameters.merge_patch(patch);
+            value.feature=document::load_feature_parameters(parameters);value.feature.sketch_id=sketch_id;
+            auto& sketch=*std::ranges::find(native.sketches,sketch_id,&sketcher::Sketch::id);
+            if(value.feature.effective_side(0).operation==document::FeatureSideOperation::Revolution)
+                value.feature.axis_segment_id=workspace::prepare_revolution_axis(sketch,value.feature.axis_segment_id,true);
+            const auto id=value.id;sketch.owner_container_id=id;sketch.plane_offset=value.feature.profile_plane_offset;
+            workspace::normalize_owned_profile_front_references(value);
+            std::erase_if(native.sketch_containers,[&](const auto& row){return row.id==id;});
+            for(auto& row:native.history_order)if(row.id==id)row.kind=assembly::AssemblyDocument::HistoryKind::Cut;
+            native.cuts.push_back({std::move(value),args.at("targets").get<std::vector<std::string>>()});
+            native.synchronize_history();native.validate_sketch_containers();
+            kernel::OcctKernel fixture_kernel;workspace::calculate_resolved_assembly_cuts(fixture_kernel,native,false);
+            native.save(file);
+            json_run("open",{{"path",document::path_to_utf8(file)}});flush();
+            return json_run("feature.get",{{"container",id}}).data;
+        };
         for(const std::string kind:{"extrusion","revolution"}) {
             const bool extrusion=kind=="extrusion";
             run(QString::fromStdString("new assembly "+stem+"-cut-"+kind));
@@ -3858,7 +4050,8 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
                 const auto axis=json_run("sketch.segment.create",{{"sketch",sketch},{"first",{0,0}},{"second",{0,4}}}).data.at("geometry");
                 json_run("sketch.segment.centerline",{{"sketch",sketch},{"segment",axis},{"centerline",true}});args["parameters"]["axis_segment_id"]=axis;
             }
-            const auto created=json_run("feature.create",args).data;const auto id=created.at("container").get<std::string>();flush();
+            const auto created=seed_existing_assembly_cut(directory/(stem+"-cut-"+kind+".asmz"),args);
+            const auto id=created.at("container").get<std::string>();flush();
             const auto* field="featureSideValue0";
             const auto* key=extrusion?"length":"angle_degrees";
             const double initial=extrusion?4:360,changed=extrusion?3:180;
@@ -3896,7 +4089,8 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
             run("undo");check(get().at("parameters").at("sides")[0].at(key)==initial,"Assembly cut Undo failed");
             const auto extra_sketch=json_run("sketch.create",{{"name","Second cut"},{"plane","XY"}}).data.at("sketch");
             json_run("sketch.rectangle.create",{{"sketch",extra_sketch},{"first",{-4,-1}},{"second",{-3,1}}});
-            const auto extra=json_run("feature.create",{{"sketch",extra_sketch},{"parameters",zima::test::feature_profile_parameters(2)},{"targets",{occurrence}}}).data.at("container").get<std::string>();flush();
+            const auto extra=seed_existing_assembly_cut(batch_path,{{"sketch",extra_sketch},
+                {"parameters",zima::test::feature_profile_parameters(2)},{"targets",{occurrence}}}).at("container").get<std::string>();flush();
             const auto history_action=[&](const std::string& target,const char* action_name) {
                 QTreeWidgetItem* item=nullptr;
                 for(QTreeWidgetItemIterator it(model_tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==target){item=*it;break;}
@@ -4160,93 +4354,7 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
             check(checked>=3,"Point dimension identity audit did not inspect visible coordinates");
             json_run("close",{{"discard",true}});flush();
         }
-        for(const bool title:{false,true}) {
-            const std::string name=stem+(title?"-template-title":"-template-frame"),suffix=title?".tblz":".frmz";
-            const auto created=json_run("template.new",{{"kind",title?"title_block":"drawing_format"},{"name",name}}).data;flush();
-            const auto enter_template_sketch=[&] {
-            // Native Part-based libraries enter their owned Sketch through
-            // the ordinary properties window before drawing tools are enabled.
-            QTreeWidgetItem* template_sketch_row=nullptr;
-            for(QTreeWidgetItemIterator it(model_tree);*it;++it)
-                if((*it)->data(0,Qt::UserRole+3)=="part-sketch"&&
-                    (*it)->data(0,Qt::UserRole).toString().toStdString()==created.at("sketch").get<std::string>())
-                    {template_sketch_row=*it;break;}
-            check(template_sketch_row,"Template owned Sketch is absent from Tree");
-            window.show_tree_item_properties(template_sketch_row);flush();
-            QDialog* sketch_editor=nullptr;
-            QPushButton* open_sketch=nullptr;
-            for(auto* candidate:window.findChildren<QDialog*>())
-                if(candidate->isVisible()) {
-                    auto* button=candidate->findChild<QPushButton*>("sketchOpenButton");
-                    if(!button)button=candidate->findChild<QPushButton*>("featureSketchButton");
-                    if(button){sketch_editor=candidate;open_sketch=button;break;}
-                }
-            check(sketch_editor&&sketch_editor->isVisible(),"Template owned Sketch Properties did not open");
-            check(open_sketch&&open_sketch->isEnabled(),"Template owned Sketch editor unavailable");
-            open_sketch->click();flush();
-            };
-            enter_template_sketch();
-            const auto operations=commands::Json::array({{{"command","sketch.segment.create"},{"arguments",{{"first",{0,0}},{"second",{-20,0}}}}},
-                {{"command","sketch.text.create"},{"arguments",{{"value","Console template"},{"position",{-5,3}},{"height_mm",2.5}}}}});
-            const commands::Json batch={{"command","template.sketch.edit"},{"arguments",{{"operations",operations}}}};
-            auto* line_action=window.findChild<QAction*>("sketchSegmentAction");check(line_action&&line_action->isEnabled(),"Missing enabled template line action");line_action->trigger();flush();
-            check(window.execute_console_command(QString::fromStdString(batch.dump())).code=="editing_in_progress","Template command overwrote active drawing tool");
-            window.findChild<QAction*>("viewSelectionAction")->trigger();flush();
-            const auto made=run(QString::fromStdString(batch.dump())).data;flush();const auto text_id=made.at("results")[1].at("text").get<std::string>();
-            const auto edit_text=[&]() {
-                QTreeWidgetItem* item=nullptr;for(QTreeWidgetItemIterator it(model_tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==text_id){item=*it;break;}
-                check(item,"Template text missing from Tree");component_menu_action(text_id,"sketch-geometry","",nullptr);
-                check(!window.findChild<QDialog*>("sketchTextProperties"),"Dismissing text menu opened Properties");
-                component_menu_action(text_id,"sketch-geometry","","sketchGeometryPropertiesAction");
-                auto* dialog=window.findChild<QDialog*>("sketchTextProperties");check(dialog&&dialog->isVisible(),"Template text Properties did not open");return dialog;
-            };
-            auto* dialog=edit_text();check(dialog->findChild<QDoubleSpinBox*>("sketchTextHeight")->value()==2.5,"Template Properties lost CLI text size");
-            check(window.execute_console_command("template.save").code=="editing_in_progress","Template save interrupted Properties");
-            dialog->findChild<QDoubleSpinBox*>("sketchTextHeight")->setValue(4);
-            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
-            dialog=edit_text();check(dialog->findChild<QDoubleSpinBox*>("sketchTextHeight")->value()==2.5,"Template Cancel changed text");
-            dialog->findChild<QDoubleSpinBox*>("sketchTextHeight")->setValue(4);dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
-            run("template.save");const auto file=directory/(name+suffix);
-            const auto load=[&check](const std::filesystem::path& path) {
-                const auto native=zima::test::load_part_with_properties(path);
-                const auto found=std::ranges::find_if(native.sketches,[](const auto& sketch){return sketch.drawing_template.has_value();});
-                check(found!=native.sketches.end(),"Saved native template has no owned Sketch");return *found;
-            };
-            check(load(file).texts.front().height==4,"GUI template edit did not persist through CLI Save");
-            run("undo");run("template.save");check(load(file).texts.front().height==2.5,"Template GUI edit did not Undo once");
-            run("redo");json_run("template.save",{{"path",name+"-copy"+suffix},{"copy",true}});flush();
-            check(load(directory/(name+"-copy"+suffix)).texts.front().height==4,"Template Copy lost GUI changes");
-            json_run("close",{{"discard",true}});flush();json_run("template.open",{{"path",name+suffix}});flush();
-            check(json_run("template.get",commands::Json::object()).data.at("sketch")==created.at("sketch"),"GUI template reopen lost Sketch identity");
-            if(title) {
-                enter_template_sketch();
-                const auto logo=directory/(name+".svg");{std::ofstream out(logo);out<<R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 2"><rect width="4" height="2" fill="red"/></svg>)";}
-                const auto image=json_run("template.image.create",{{"path",logo.filename().string()},{"x_mm",10},{"y_mm",20},{"width_mm",20}}).data;
-                const auto image_id=image.at("image").get<std::string>();flush();
-                const auto get_image=[&](){return json_run("template.image.get",{{"image",image_id}}).data;};
-                const auto image_dialog=[&](){component_menu_action(image_id,"template-image","","templateImagePropertiesAction");auto* dialog=window.findChild<QDialog*>("templateImageDialog");check(dialog&&dialog->isVisible(),"Template image Properties missing");return dialog;};
-                auto* image_properties=image_dialog();auto* width=image_properties->findChild<QDoubleSpinBox*>("templateImageValue2");auto* height=image_properties->findChild<QDoubleSpinBox*>("templateImageValue3");
-                check(width->value()==20&&height->value()==10,"Image Properties lost CLI dimensions");width->setValue(24);check(height->value()==12,"GUI aspect ratio differs from CLI");
-                check(window.execute_console_command(QString::fromStdString(commands::Json({{"command","template.image.remove"},{"arguments",{{"image",image_id}}}}).dump())).code=="editing_in_progress","Image command interrupted Properties");
-                image_properties->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();check(get_image().at("width_mm")==20,"Image Cancel committed a preview");
-                image_properties=image_dialog();image_properties->findChild<QDoubleSpinBox*>("templateImageValue2")->setValue(24);image_properties->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
-                check(get_image().at("width_mm")==24&&get_image().at("height_mm")==12,"Image GUI OK did not reach command data");run("undo");check(get_image().at("width_mm")==20,"Image edit Undo failed");run("redo");
-                json_run("template.image.set",{{"image",image_id},{"value_locks",{"height"}}});flush();image_properties=image_dialog();height=image_properties->findChild<QDoubleSpinBox*>("templateImageValue3");width=image_properties->findChild<QDoubleSpinBox*>("templateImageValue2");
-                check(height->isReadOnly(),"CLI image numeric lock did not reach GUI");width->setValue(30);check(width->value()==24&&height->value()==12,"Image aspect change ignored locked height");
-                image_properties->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
-                const auto region_id=json_run("template.region.create",{{"x_mm",0},{"y_mm",0},{"width_mm",50},{"height_mm",8},{"direction","left"}}).data.at("region").get<std::string>();flush();
-                const auto region_dialog=[&](){component_menu_action(region_id,"template-repeat-region","","templateRegionPropertiesAction");auto* dialog=window.findChild<QDialog*>("templateRepeatRegionDialog");check(dialog&&dialog->isVisible(),"Template region Properties missing");return dialog;};
-                auto* region_properties=region_dialog();region_properties->findChild<QDoubleSpinBox*>("templateRegionValue4")->setValue(12);region_properties->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
-                check(json_run("template.region.get",{{"region",region_id}}).data.at("step_mm")==8,"Region Cancel changed pitch");
-                region_properties=region_dialog();region_properties->findChild<QDoubleSpinBox*>("templateRegionValue4")->setValue(12);auto* direction=region_properties->findChild<QComboBox*>("templateRegionDirection");direction->setCurrentIndex(direction->findData("down"));region_properties->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
-                check(json_run("template.region.get",{{"region",region_id}}).data.at("step_mm")==12,"Region GUI OK lost pitch");
-                component_menu_action(image_id,"template-image","","templateImageRemoveAction");check(json_run("template.image.list",commands::Json::object()).data.at("total")==0,"GUI image removal failed");run("undo");flush();
-                component_menu_action(region_id,"template-repeat-region","","templateRegionRemoveAction");check(json_run("template.region.list",commands::Json::object()).data.at("total")==0,"GUI region removal failed");run("undo");flush();run("template.save");
-                const auto saved=load(file);check(saved.drawing_template->images.front().id==image_id&&saved.drawing_template->images.front().value_locks.contains("height")&&saved.drawing_template->repeat_regions.front().id==region_id&&saved.drawing_template->repeat_regions.front().direction=="down","GUI object save lost identity or metadata");
-            }
-
-            json_run("close",{{"discard",true}});flush();
-        }
+        check(verify_template_console_ui(application,window,directory,stem)==0,"Native template Console checks failed");
         input->setText("context");QApplication::sendEvent(input,&enter);flush();
         check(window.grab().save(QString::fromStdString((directory/"command-console.png").string())),"Console screenshot failed");
         toggle->trigger();flush();check(!dock->isVisible(),"Console toggle did not hide panel");

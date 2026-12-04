@@ -2,6 +2,10 @@
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/component_source_operations.hpp>
 #include <zima/workspace/native_documents.hpp>
+#include <zima/workspace/model_calculation.hpp>
+#include <zima/assembly/physical_properties.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
+#include <chrono>
 #include <iostream>
 #include <cmath>
 using namespace zima;using commands::Json;namespace fs=std::filesystem;
@@ -19,9 +23,94 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     const auto path=assembly::InstancePath{}.child(root).child(leaf);
     run(host,"close",{{"document",part_id}});run(host,"close",{{"document",middle_id}});
     const auto revision=live.open_assembly(top)->session.revision();
-    auto opened=workspace::open_component_source(live,top,path);
+    live.refresh_source_geometry();
+    const auto calculations=kernel::body_calculation_count.load();
+    {
+        // Opening an already displayed subassembly must promote its authored
+        // definition and preserve the parent's exact current source packet.
+        auto cached=live;
+        const auto middle_path=assembly::InstancePath{}.child(root);
+        const auto original=cached.open_assembly(top)->session.document().components.front().calculated_source;
+        const auto generation=cached.open_assembly(top)->session.data_generation();
+        cached.file_reservation=[](const auto&){throw std::runtime_error("test Assembly reservation refused");};
+        bool rejected=false;
+        try{static_cast<void>(workspace::open_component_source(cached,top,middle_path));}
+        catch(const std::runtime_error&){rejected=true;}
+        require(rejected&&!cached.open_assembly(middle_id),"Cached Assembly bypassed file reservation");
+        cached.file_reservation={};
+        for(int repeat=0;repeat<3;++repeat) {
+            bool read=false;
+            const auto opened=workspace::open_component_source(cached,top,middle_path,[&](auto load){read=true;load();});
+            require(opened.opened&&!read&&cached.active_document_id()==top&&cached.displayed_document_id()==top,
+                "Hydrated Assembly opening reread native data or changed context");
+            cached.refresh_source_geometry();
+            require(cached.open_assembly(top)->session.data_generation()==generation&&
+                cached.open_assembly(top)->session.document().components.front().calculated_source.shares_with(original),
+                "Opening an unchanged Assembly replaced the parent source packet");
+            require(!cached.open_assembly(middle_id)->session.is_dirty()&&!cached.open_assembly(middle_id)->session.can_undo(),
+                "Promoting an Assembly created an authored transaction");
+            require(cached.remove(middle_id),"Cannot close promoted Assembly");cached.refresh_source_geometry();
+            require(cached.open_assembly(top)->session.data_generation()==generation&&
+                cached.open_assembly(top)->session.document().components.front().calculated_source.shares_with(original),
+                "Closing an unchanged Assembly replaced the parent source packet");
+        }
+        static_cast<void>(workspace::open_component_source(cached,top,middle_path));
+        auto moved=cached.open_assembly(middle_id)->session.document();
+        moved.components.front().placement.x+=25;
+        cached.open_assembly(middle_id)->session.commit(std::move(moved));
+        cached.refresh_source_geometry();
+        const auto& changed=cached.open_assembly(top)->session.document().components.front();
+        require(!changed.calculated_source.shares_with(original)&&changed.nested_snapshot.front().placement.x==25,
+            "Promoted Assembly ignored a current unsaved child placement");
+        require(!original->mesh.vertices.empty()&&changed.calculated_source->mesh.vertices.size()==original->mesh.vertices.size()&&
+            std::abs(changed.calculated_source->mesh.vertices.front().x-original->mesh.vertices.front().x-25)<1e-9&&
+            changed.calculated_source->mesh.triangles==original->mesh.triangles,
+            "Promoted Assembly changed topology or failed to display the exact child translation");
+        require(cached.open_assembly(middle_id)->session.undo(),"Promoted Assembly Undo failed");cached.refresh_source_geometry();
+        require(cached.open_assembly(top)->session.document().components.front().nested_snapshot.front().placement.x==0,
+            "Promoted Assembly Undo retained an obsolete child placement");
+        require(cached.remove(middle_id),"Cannot close edited Assembly");
+        cached.refresh_source_geometry();
+        const auto file=dir/"source-middle.asmz",backup=dir/"middle-cache-backup.asmz";
+        const auto modified=fs::last_write_time(file);fs::copy_file(file,backup);
+        auto disk=assembly::AssemblyDocument::load(file);disk.name="Newer native Assembly";disk.save(file);
+        fs::last_write_time(file,modified+std::chrono::seconds(2));
+        bool reread=false;
+        static_cast<void>(workspace::open_component_source(cached,top,middle_path,[&](auto load){reread=true;load();}));
+        require(reread&&cached.open_assembly(middle_id)->session.document().name==disk.name,
+            "Changed Assembly file reused an obsolete hydrated definition");
+        fs::copy_file(backup,file,fs::copy_options::overwrite_existing);fs::last_write_time(file,modified);
+        require(kernel::body_calculation_count.load()==calculations,"Opening or editing reference placement calculated material");
+    }
+    live.file_reservation=[](const auto&){throw std::runtime_error("test reservation refused");};
+    bool reservation_rejected=false;
+    try {static_cast<void>(workspace::open_component_source(live,top,path));}
+    catch(const std::runtime_error&){reservation_rejected=true;}
+    require(reservation_rejected&&!live.open_part(part_id),"Cached source bypassed file reservation");
+    live.file_reservation={};
+    bool cached_read=false;
+    auto opened=workspace::open_component_source(live,top,path,[&](auto read){cached_read=true;read();});
+    require(!cached_read&&kernel::body_calculation_count.load()==calculations,
+        "Hydrated current source was read or calculated again");
     require(opened.opened && opened.document_id==part_id && opened.source_instance_path==path && live.active_document_id()==top && live.displayed_document_id()==top && !live.open_assembly(middle_id),"Nested source open changed context or opened intermediate assemblies");
     require(live.open_assembly(top)->session.revision()==revision && std::abs(live.open_part(part_id)->session.calculated_boundaries().back().volume-6000)<1e-8,"Source open regenerated geometry or parent");
+    live.refresh_source_geometry();
+    const auto unchanged_generation=live.open_assembly(top)->session.data_generation();
+    const auto unchanged_source=live.open_assembly(top)->session.document().components.front().calculated_source;
+    const auto part_source=*live.open_part(part_id)->source_geometry;
+    for(int repeat=0;repeat<3;++repeat) {
+        run(host,"close",{{"document",part_id}});
+        live.refresh_source_geometry();
+        require(live.open_assembly(top)->session.data_generation()==unchanged_generation&&
+            live.open_assembly(top)->session.document().components.front().calculated_source.shares_with(unchanged_source),
+            "Closing an unchanged Part replaced its Assembly source packet");
+        bool reread=false;
+        opened=workspace::open_component_source(live,top,path,[&](auto read){reread=true;read();});
+        require(opened.opened&&!reread&&live.open_part(part_id)->source_geometry->shares_with(part_source)&&
+            kernel::body_calculation_count.load()==calculations,
+            "Reopening an unchanged Part discarded its hydrated source");
+        live.refresh_source_geometry();
+    }
     run(host,"activate",{{"document",part_id}});zima::test::resize_rectangular_commands([&](const char* n,commands::Json a){return run(host,n,std::move(a));},{{"container",box},{"height_mm","40"}});run(host,"activate",{{"document",top}});
     bool io=false;opened=workspace::open_component_source(live,top,path,[&](auto){io=true;});
     const auto& edited_vertices=live.open_part(part_id)->session.
@@ -37,8 +126,57 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
         throw std::runtime_error("Opening an already edited source reloaded its file: opened="+
             std::to_string(opened.opened)+", io="+std::to_string(io)+
             ", height="+std::to_string(edited_height));
+    live.refresh_source_geometry();
+    const auto& changed_nested=live.open_assembly(top)->session.document().components.front().calculated_source;
+    require(!changed_nested->physical_properties_current||std::abs(changed_nested->volume-8000.)<1e-8,
+        "Changed descendant geometry reused obsolete subassembly physical analysis");
+    const auto refresh_calculations=kernel::body_calculation_count.load();
+    const auto top_revision=live.open_assembly(top)->session.revision();
+    auto& source_session=live.open_part(part_id)->session;
+    for(int repeat=0;repeat<3;++repeat)for(bool redo:{false,true}) {
+        require(redo?source_session.redo():source_session.undo(),"Physical source history step failed");
+        live.refresh_source_geometry();
+        const auto& nested=live.open_assembly(top)->session.document().components.front().calculated_source;
+        require(!nested->physical_properties_current||std::abs(nested->volume-(redo?8000.:6000.))<1e-8,
+            "Source Undo/Redo reused another revision's physical analysis");
+        const auto measures=assembly::physical_values(live.open_assembly(top)->session.document());
+        require(nested->physical_properties_current||(!measures.contains("model.volume")&&
+            !measures.contains("model.area")&&!measures.contains("model.mass")),
+            "Pending descendant analysis was exposed as current Assembly measurements");
+    }
+    auto analyzed_document=source_session.document();
+    auto analyzed_boundaries=source_session.calculated_boundaries();
+    static_cast<void>(workspace::complete_part_physical_analysis(kernel,analyzed_document,analyzed_boundaries));
+    source_session.update_calculated_boundaries(std::move(analyzed_boundaries));
+    live.refresh_source_geometry();
+    const auto& analyzed=live.open_assembly(top)->session.document().components.front().calculated_source;
+    require(analyzed->physical_properties_current&&std::abs(analyzed->volume-8000.)<1e-8&&
+        std::abs(assembly::physical_values(live.open_assembly(top)->session.document()).at("model.volume")-8000.)<1e-8,
+        "Completed descendant analysis did not publish the exact new Assembly volume");
+    require(kernel::body_calculation_count.load()==refresh_calculations&&
+        live.open_assembly(top)->session.revision()==top_revision,
+        "Source analysis refresh calculated material or changed Assembly history");
     run(host,"close",{{"document",part_id},{"discard",true}});
+    // Prime the read-only cache, then replace only authored metadata on disk.
+    // Opening must take the ordinary native reader and see the new definition.
+    live.refresh_source_geometry();
+    const auto source_file=dir/"source-part.prtz",backup=dir/"source-backup.prtz";
+    fs::copy_file(source_file,backup);
+    auto replacement=workspace::read_native_document(source_file);
+    workspace::Workspace edited_source;
+    static_cast<void>(workspace::insert_native_document(edited_source,std::move(replacement)));
+    auto changed=edited_source.open_part(part_id)->session.document();changed.name="changed on disk";
+    changed.save(source_file,edited_source.open_part(part_id)->session.calculated_boundaries());
+    fs::last_write_time(source_file,fs::last_write_time(source_file)+std::chrono::seconds(2));
+    bool stale_read=false;
+    opened=workspace::open_component_source(live,top,path,[&](auto read){stale_read=true;read();});
+    require(stale_read&&live.open_part(part_id)->session.document().name=="changed on disk",
+        "Changed native source reused an obsolete hydrated definition");
+    static_cast<void>(live.remove(part_id));
+    fs::copy_file(backup,source_file,fs::copy_options::overwrite_existing);
     const auto fails=[&](const auto& runner,const char* code) {
+        // These assertions exercise the delayed-read path, not a cache hit.
+        fs::last_write_time(source_file,fs::last_write_time(source_file)+std::chrono::seconds(2));
         bool failed=false;try{static_cast<void>(workspace::open_component_source(live,top,path,runner));}catch(const workspace::ComponentOperationError& e){failed=e.code==std::string(code);}
         require(failed && !live.open_part(part_id),"Delayed source open was not rejected atomically");
     };
@@ -47,9 +185,9 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     fails([&](auto read){read();auto doc=live.open_assembly(top)->session.document();static_cast<void>(live.remove(top));live.add_assembly(std::move(doc),dir/"source-top.asmz");},"document_changed");
     auto other=document::PartDocument::create_default();const auto other_id=other.document_id;live.add_part(std::move(other),{},dir/"other.prtz");
     fails([&](auto read){read();live.activate(other_id);live.display_top_level(other_id);},"document_changed");live.activate(top);live.display_top_level(top);
-    const auto source_file=dir/"source-part.prtz",backup=dir/"source-backup.prtz";fs::copy_file(source_file,backup);
     document::PartDocument::create_default().save(source_file,{});
     fails([](auto read){read();},"dependency_identity");fs::copy_file(backup,source_file,fs::copy_options::overwrite_existing);
+    fs::last_write_time(source_file,fs::last_write_time(source_file)+std::chrono::seconds(2));
     opened=workspace::open_component_source(live,top,path,[&](auto read){read();static_cast<void>(workspace::insert_native_document(live,workspace::read_native_document(source_file)));auto doc=live.open_part(part_id)->session.document();doc.name="already edited";live.open_part(part_id)->session.commit(std::move(doc),live.open_part(part_id)->session.calculated_boundaries());});
     require(!opened.opened && live.open_part(part_id)->session.document().name=="already edited","Source opened during reading was overwritten");
     // A copied subassembly redirects opening to its editable original occurrence.
@@ -68,6 +206,7 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     const auto first_middle=assembly::InstancePath{}.child(root),second_middle=assembly::InstancePath{}.child("second-ordinary");
     static_cast<void>(workspace::activate_component_source(live,top,first_middle));
     static_cast<void>(live.remove(part_id));bool path_rejected=false;
+    fs::last_write_time(source_file,fs::last_write_time(source_file)+std::chrono::seconds(2));
     try {static_cast<void>(workspace::activate_component_source(live,top,path,[&](auto read){read();static_cast<void>(live.activate_occurrence(top,second_middle));}));}
     catch(const workspace::ComponentOperationError& error){path_rejected=error.code=="document_changed";}
     require(path_rejected&&!live.open_part(part_id)&&live.active_document_id()==middle_id&&live.active_occurrence_path()==second_middle.encoded(),

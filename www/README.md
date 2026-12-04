@@ -15,6 +15,8 @@ separate from the private browser profile under `config/www/`.
 | `0300-documentation/0000-index/metadata.ini` | Shared guide registry and stable command IDs |
 | `0300-documentation/<guide>/0000-index/` | Generated individual guides |
 | `0400-download/0000-index/` | Release download entry pages |
+| `0500-support/0000-index/` | Individual support, corporate sponsorship and sponsor listing |
+| `0600-contact/0000-index/` | Developer identity, verified business details and direct email |
 | `_source/` | Shared stylesheet, browser behavior, translations and output inventory |
 | `../doc/guides/` | The only authored guide text, images and annotation coordinates |
 | `../doc/guides/commands-*.json` | Localized procedures and source evidence for individual native commands |
@@ -36,11 +38,35 @@ visitors therefore receive the matching layout after a deployment even when
 their browser retains an older asset response. Unchanged content keeps its URL.
 
 Navigation, labels and marketing copy are translated in `_source/translations.json`.
+The `[Developer]` section in `0000-index/metadata.ini` is the single source for
+the developer's name, business identity, registered office, IČO and DIČ in every
+page footer. These details were checked against the official ARES record for
+73840203 on 2026-12-01. Footer labels are localized in all five languages; proper
+names and identifiers retain their original spelling. The website contact email
+remains the separate `[Website]/ContactEmail` setting.
 The user guides, screenshot explanations and command procedures are maintained
 in Czech, English, German, French and Russian under the user's explicit guide
 localization requirement. Each page uses native screenshots captured in its own
 language. The build rejects missing translations or screenshots instead of
 substituting another language.
+
+## Sponsorship and individual payments
+
+`_source/sponsorship.json` owns the payment details, annual corporate sponsorship
+prices in CZK excluding VAT, and actual sponsor records. The recipient, domestic
+account, IBAN and BIC were supplied by the user on 2026-12-01. The generator
+checks the IBAN checksum and its equality with the domestic account before
+creating the QR Platba image. Its SPAYD payload intentionally omits `AM`: the
+supporter enters any chosen amount in their banking application. This is separate
+from the corporate annual price table. The image is generated locally using
+the pinned QR encoder; no payment details are sent to a QR generation service.
+See the [QR Platba specification](https://qr-platba.cz/pro-vyvojare/specifikace-formatu/).
+
+The agreed tiers are Bronze (10,000), Silver (25,000), Gold (50,000), Platinum
+(100,000), and Main Partner (individual agreement). Actual sponsors have `name`,
+`tier`, HTTPS `website`, and a repository-owned `logo` below `0500-support/logos/`.
+The public listing runs from Main Partner down to Bronze, with larger logo space
+for higher tiers. No demonstration sponsors or company logos are published.
 
 ## Build and preview
 
@@ -78,6 +104,26 @@ unchanged. Annotated guides render numbered arrows over the original image using
 percentage coordinates, so the complete image must keep its aspect ratio.
 
 ## Add a guide
+
+`doc/guides/navigation.json` is the shared navigation definition for Program,
+File Manager, Part, Assembly, Drawings and Work Examples. It places each overview
+and command group in exactly one category. Part has nine task groups. Category
+pages, localized directory labels and breadcrumbs are generated from that same
+definition. The root and Part landing pages show categories first; typing in the
+search field searches their underlying guide content. Clearing search restores
+the category cards. Individual guides and native models keep their existing
+canonical paths and URLs.
+
+The generated root `0000-index/filters.ini` uses the ordinary File Manager filter
+contract to present the six categories instead of the flat canonical directories.
+Local HTML links into a directory index navigate that File Manager directory, so
+the Files tab follows the guide; links to native models use the ordinary document
+opening callback. No virtual duplicate models, symlinks or private browser data
+are needed. File Manager currently has a localized introductory category page;
+the detailed tutorials described there will be added incrementally.
+
+Add new overviews/groups to this navigation definition as well as the content
+registries below. The build rejects unassigned or duplicate primary categories.
 
 1. Write the English overview in `doc/guides/` and its four translations in the
    corresponding `cs/`, `de/`, `fr/` and `ru/` directories. Add its stable slug

@@ -49,8 +49,9 @@ def main():
                     note="https://wilsontool.com/en-us/resources/air-bending-force-chart",
                     thickness_mm=thickness, opening_mm=opening,
                     inside_radius_mm=thickness, k_factor=K[group["id"]],
-                    minimum_angle=90, maximum_angle=90, preferred=False))
-    data = dict(format="zima-bending-catalogue", version=1, groups=groups, tools=tools)
+                    minimum_angle=90, maximum_angle=90, preferred=False,
+                    allowance_method="k_factor", deduction90_mm=0))
+    data = dict(format="zima-bending-catalogue", version=2, groups=groups, tools=tools)
     DEST.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {len(tools)} starter estimates in {len(groups)} groups")
 

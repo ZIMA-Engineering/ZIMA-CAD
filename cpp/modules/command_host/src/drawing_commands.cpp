@@ -347,7 +347,8 @@ void Host::register_drawing_commands(){
     parameters.insert(parameters.begin(),{"sheet",true});
     add({"drawing.sheet.set",tr("Edit drawing sheet settings through the shared sheet operation."),parameters,true},[this](auto& doc,const Json& args,const auto& document_path){
         const auto id=args["sheet"].get<std::string>();const auto* sheet=doc.find_sheet(id);if(!sheet)throw workspace::DrawingOperationError("sheet_not_found","The drawing sheet does not exist.");
-        const bool changed=workspace::set_drawing_sheet(doc,id,settings(args,workspace::sheet_settings(*sheet)),[&](const auto& view){auto path=view.source_path;if(path.is_relative()&&!document_path.empty())path=document_path.parent_path()/path;return workspace::read_drawing_source(&workspace_,path,view.source_document_id).second;});
+        workspace::DrawingProjection projection(&workspace_,document_path);
+        const bool changed=workspace::set_drawing_sheet(doc,id,settings(args,workspace::sheet_settings(*sheet)),[&](const auto& view){return projection.placement_source(view);});
         auto result=sheet_json(*doc.find_sheet(id));result["changed"]=changed;return result;
     });
     add({"drawing.sheet.delete",tr("Delete one drawing sheet and its contained views and dimensions."),{{"sheet",true},{"document",false}},true},[](auto& doc,const Json& args,const auto&){const auto id=args["sheet"].get<std::string>();workspace::delete_drawing_sheet(doc,id);return Json{{"sheet",id},{"changed",true}};});

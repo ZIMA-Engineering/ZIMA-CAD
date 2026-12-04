@@ -225,7 +225,7 @@
   "patternAction": {
     "slug": "command-pattern",
     "group": "shared",
-    "dialogCapture": "linear-pattern",
+    "dialogCapture": "planar-pattern",
     "sources": [
       "cpp/app/workspace/actions.cpp",
       "cpp/app/derived_copy_command.cpp",
@@ -234,68 +234,73 @@
     "locales": {
       "cs": {
         "title": "Pole",
-        "intro": "Opakuje odkazovaný zdroj v lineárním nebo kruhovém poli.",
+        "intro": "Opakuje odkazovaný zdroj v lineárním či kruhovém poli nebo podél rovinné skici.",
         "prerequisites": "Připravte předcházející zdrojový solid, dostupné těleso nebo bezprostřední komponentu aktivní sestavy.",
         "steps": [
           "Vyberte Zdroj a umístěte vlastní počátek pole.",
-          "Zvolte lineární nebo kruhový typ; použijte pouze osy tohoto počátku.",
-          "Nastavte počty a rozteče, případně úhel; u lineárního pole určete směr každé řady.",
-          "Zkontrolujte náhled a potvrďte OK."
+          "Zvolte lineární nebo kruhový typ. Lineární směry vybírejte z os vlastního počátku; kruhové pole může použít také existující osu. Nastavte počty a rozteče, případně úhel; u lineárního pole určete směr každé řady.",
+          "Pro pole podél skici zvolte vlastní nebo existující skicu. Vlastní skicu umístěte stejnými referencemi jako prvek a nastavte rovinu a odsazení. Vyberte souvislý otevřený nebo uzavřený obrys.",
+          "U dráhy nastavte počet a počáteční vzdálenost. Celá dráha rozmístí kopie rovnoměrně; jinak zadejte rozteč měřenou po křivce. Volitelně obraťte směr nebo natočte kopie podle tečny.",
+          "Po ukončení zadávání referencí klikněte na bod kopie, kterou chcete vypnout nebo zapnout. Fialová znamená zapnuto, bílá vypnuto. Zkontrolujte náhled a potvrďte OK."
         ],
         "result": "Vzniknou odkazované kopie; původní zdroj zůstane samostatný.",
-        "note": "Počet zahrnuje zdroj a celkem lze mít nejvýše 1000 výskytů. Symetrický počet je lichý. Zrušit zahodí návrh."
+        "note": "Počet zahrnuje zdroj a celkem lze mít nejvýše 1000 pozic. Dva nebo tři lineární směry tvoří mřížku všech kombinací. Symetrický počet je lichý. Vypnutí kopie zachovává její pozici v pořadí; zdroj vypnout nelze. Zrušit zahodí návrh."
       },
       "en": {
         "title": "Pattern",
-        "intro": "Repeats a referenced source in a linear or circular pattern.",
+        "intro": "Repeats a referenced source in a linear or circular pattern, or along a planar Sketch.",
         "prerequisites": "Prepare a preceding source solid, available Body or immediate component of the active Assembly.",
         "steps": [
           "Select the Source and place the pattern's own Origin.",
-          "Choose linear or circular mode; use only axes of that Origin.",
-          "Set counts and spacings or angle; choose each linear direction's distribution.",
-          "Inspect the preview and confirm with OK."
+          "Choose linear or circular mode. Linear directions use the pattern's own Origin axes; a circular pattern may also use an existing axis. Set counts and spacings or angle; choose each linear direction's distribution.",
+          "For a path pattern, choose an owned or existing Sketch. Place the owned Sketch using the same references as a feature, then select its plane and offset. Select a connected open or closed contour.",
+          "Set the path count and start distance. Full path distributes copies evenly; otherwise enter spacing measured along the curve. Optionally reverse the direction or orient copies along the tangent.",
+          "After finishing reference entry, click a copy's point to turn it off or on. Purple means on; white means off. Inspect the preview and confirm with OK."
         ],
         "result": "Referenced copies are created while the original source remains independent.",
-        "note": "Counts include the source, with at most 1000 total occurrences. Symmetric counts are odd. Cancel discards the draft."
+        "note": "Counts include the source, with at most 1000 positions. Two or three linear directions form a grid of all combinations. Symmetric counts are odd. Excluding a copy preserves its position in the sequence; the source cannot be excluded. Cancel discards the draft."
       },
       "de": {
         "title": "Muster",
-        "intro": "Wiederholt eine referenzierte Quelle als lineares oder kreisförmiges Muster.",
+        "intro": "Wiederholt eine referenzierte Quelle als lineares oder kreisförmiges Muster oder entlang einer ebenen Skizze.",
         "prerequisites": "Bereiten Sie ein vorhergehendes Volumenelement, einen verfügbaren Körper oder eine unmittelbare Komponente der aktiven Baugruppe vor.",
         "steps": [
           "Wählen Sie die Quelle und platzieren Sie den eigenen Musterursprung.",
-          "Wählen Sie linearen oder kreisförmigen Modus; verwenden Sie ausschließlich dessen Achsen.",
-          "Stellen Sie Anzahlen und Abstände oder Winkel sowie die Verteilung jeder linearen Richtung ein.",
-          "Prüfen Sie die Vorschau und bestätigen Sie mit OK."
+          "Wählen Sie den linearen oder kreisförmigen Modus. Lineare Richtungen verwenden die Achsen des eigenen Musterursprungs; kreisförmige Muster können auch eine vorhandene Achse verwenden. Stellen Sie Anzahlen und Abstände oder Winkel sowie die Verteilung jeder linearen Richtung ein.",
+          "Wählen Sie für ein Pfadmuster eine eigene oder vorhandene Skizze. Platzieren Sie die eigene Skizze mit denselben Referenzen wie ein Element und stellen Sie Ebene und Versatz ein. Wählen Sie eine zusammenhängende offene oder geschlossene Kontur.",
+          "Stellen Sie Anzahl und Startabstand ein. Gesamter Pfad verteilt die Kopien gleichmäßig; andernfalls geben Sie den entlang der Kurve gemessenen Abstand ein. Optional können Sie die Richtung umkehren oder die Kopien an der Tangente ausrichten.",
+          "Beenden Sie die Referenzeingabe und klicken Sie auf den Punkt einer Kopie, um sie aus- oder einzuschalten. Violett bedeutet ein, Weiß aus. Prüfen Sie die Vorschau und bestätigen Sie mit OK."
         ],
         "result": "Referenzierte Kopien entstehen; die ursprüngliche Quelle bleibt unabhängig.",
-        "note": "Die Anzahl enthält die Quelle, insgesamt höchstens 1000 Vorkommen. Symmetrische Anzahlen sind ungerade. Abbrechen verwirft den Entwurf."
+        "note": "Die Anzahl enthält die Quelle, insgesamt höchstens 1000 Positionen. Zwei oder drei lineare Richtungen bilden ein Raster aller Kombinationen. Symmetrische Anzahlen sind ungerade. Eine ausgeschaltete Kopie behält ihre Position in der Folge; die Quelle kann nicht ausgeschaltet werden. Abbrechen verwirft den Entwurf."
       },
       "fr": {
         "title": "Répétition",
-        "intro": "Répète une source liée selon un réseau linéaire ou circulaire.",
+        "intro": "Répète une source liée selon un réseau linéaire ou circulaire, ou le long d’une esquisse plane.",
         "prerequisites": "Préparez un solide antérieur, un corps disponible ou un composant direct de l’assemblage actif.",
         "steps": [
           "Sélectionnez la source et placez l’origine propre de la répétition.",
-          "Choisissez le mode linéaire ou circulaire et uniquement les axes de cette origine.",
-          "Réglez les nombres et espacements ou l’angle, puis la répartition de chaque direction linéaire.",
-          "Examinez l’aperçu et validez avec OK."
+          "Choisissez le mode linéaire ou circulaire. Les directions linéaires utilisent les axes de l’origine propre ; une répétition circulaire peut aussi utiliser un axe existant. Réglez les nombres et espacements ou l’angle, puis la répartition de chaque direction linéaire.",
+          "Pour une répétition sur trajectoire, choisissez une esquisse propre ou existante. Placez l’esquisse propre avec les mêmes références qu’un élément, puis réglez son plan et son décalage. Sélectionnez un contour continu ouvert ou fermé.",
+          "Réglez le nombre et la distance de départ. Trajectoire entière répartit les copies régulièrement ; sinon, saisissez l’espacement mesuré le long de la courbe. Vous pouvez inverser le sens ou orienter les copies selon la tangente.",
+          "Terminez la saisie des références, puis cliquez sur le point d’une copie pour la désactiver ou l’activer. Violet signifie activée, blanc désactivée. Examinez l’aperçu et validez avec OK."
         ],
         "result": "Des copies liées sont créées ; la source originale reste indépendante.",
-        "note": "Le nombre inclut la source, avec au maximum 1000 occurrences au total. Les nombres symétriques sont impairs. Annuler abandonne le brouillon."
+        "note": "Le nombre inclut la source, avec au maximum 1000 positions. Deux ou trois directions linéaires forment une grille de toutes les combinaisons. Les nombres symétriques sont impairs. Une copie désactivée conserve sa position dans la séquence ; la source ne peut pas être désactivée. Annuler abandonne le brouillon."
       },
       "ru": {
         "title": "Массив",
-        "intro": "Повторяет связанный источник в линейном или круговом массиве.",
+        "intro": "Повторяет связанный источник в линейном или круговом массиве либо вдоль плоского эскиза.",
         "prerequisites": "Подготовьте предшествующий объёмный элемент, доступное тело либо непосредственный компонент активной сборки.",
         "steps": [
           "Выберите источник и разместите собственное начало координат массива.",
-          "Выберите линейный или круговой режим; используйте только оси этого начала координат.",
-          "Задайте количества и шаги либо угол, а также распределение каждого линейного направления.",
-          "Проверьте предварительный вид и нажмите OK."
+          "Выберите линейный или круговой режим. Линейные направления используют оси собственного начала координат массива; для кругового массива можно выбрать и существующую ось. Задайте количества и шаги либо угол, а также распределение каждого линейного направления.",
+          "Для массива по траектории выберите собственный или существующий эскиз. Разместите собственный эскиз теми же ссылками, что и элемент, затем задайте плоскость и смещение. Выберите непрерывный открытый или замкнутый контур.",
+          "Задайте количество и начальное расстояние. Вся траектория распределяет копии равномерно; иначе задайте шаг, измеряемый вдоль кривой. При необходимости измените направление или ориентируйте копии по касательной.",
+          "Завершите ввод ссылок и нажмите на точку копии, чтобы отключить или включить её. Фиолетовый означает включённую копию, белый — отключённую. Проверьте предварительный вид и нажмите OK."
         ],
         "result": "Создаются связанные копии, а исходный объект остаётся независимым.",
-        "note": "Количество включает источник; допускается не более 1000 вхождений всего. Симметричное количество нечётное. Отмена отбрасывает черновик."
+        "note": "Количество включает источник; допускается не более 1000 позиций. Два или три линейных направления образуют сетку всех комбинаций. Симметричное количество нечётное. Отключённая копия сохраняет свою позицию в последовательности; источник отключить нельзя. Отмена отбрасывает черновик."
       }
     }
   },
@@ -2782,5 +2787,365 @@
         "note": "В эскизе вращение по умолчанию отключено; в чертеже используются только перемещение и масштаб. Ввод текста и открытые диалоги блокируют команды. NaviGo использует 115200 8N1 и настраиваемый диапазон входа; его текущий протокол из шести значений не содержит событий назначаемых кнопок. Дисплеи устройств и радиальные меню драйвера не реализованы."
       }
     }
+  },
+  "mechGearAction": {
+    "slug": "command-cylindrical-gear",
+    "group": "mech",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mech_gear_parameter_panel.hpp",
+      "cpp/modules/workspace/src/mech_gear_operations.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Čelní ozubené kolo",
+        "intro": "Vytvořte vnější válcové ozubení s přímými nebo šikmými zuby.",
+        "prerequisites": "Aktivujte upravitelné těleso v dílu a přepněte aplikaci na Mechaniku.",
+        "steps": [
+          "Umístěte počátek a orientaci společnými referencemi kontejneru.",
+          "Zadejte normálový modul, počet zubů, úhel záběru a úhel sklonu; pro přímé zuby použijte 0°.",
+          "Zadejte šířku v kladném a záporném směru Z, zkontrolujte náhled a potvrďte OK."
+        ],
+        "result": "Historie obsahuje polotovar, odebrání jedné zubové mezery a kruhové pole.",
+        "note": "Korekci profilu lze určit výpočtem pro protikolo; kladný a záporný sklon rozlišují pravé a levé ozubení. Vlastnosti umožňují upravit parametry; Zrušit ponechá dokument beze změny."
+      },
+      "en": {
+        "title": "Cylindrical gear",
+        "intro": "Create external cylindrical gearing with straight or helical teeth.",
+        "prerequisites": "Activate an editable Body in a Part and switch to Mechanics.",
+        "steps": [
+          "Place the origin and orientation using the shared container references.",
+          "Enter normal module, tooth count, pressure angle and helix angle; use 0° for straight teeth.",
+          "Set the widths in positive and negative Z, inspect the preview and confirm OK."
+        ],
+        "result": "History contains the blank, one tooth-space removal and a circular Pattern.",
+        "note": "Profile shift can be calculated for a mating gear; positive and negative helix angles distinguish right and left hands. Properties allow parameter changes; Cancel leaves the document unchanged."
+      },
+      "de": {
+        "title": "Stirnrad",
+        "intro": "Erstellen Sie eine Außenverzahnung mit geraden oder schrägen Zähnen.",
+        "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper in einem Teil und wechseln Sie zu Mechanik.",
+        "steps": [
+          "Legen Sie Ursprung und Ausrichtung mit den gemeinsamen Containerreferenzen fest.",
+          "Geben Sie Normalmodul, Zähnezahl, Eingriffswinkel und Schrägungswinkel ein; 0° erzeugt gerade Zähne.",
+          "Geben Sie die Breiten in positiver und negativer Z-Richtung ein, prüfen Sie die Vorschau und bestätigen Sie OK."
+        ],
+        "result": "Die Historie enthält den Rohling, den Abtrag einer Zahnlücke und ein Kreismuster.",
+        "note": "Die Profilverschiebung kann für ein Gegenrad berechnet werden; positive und negative Schrägungswinkel unterscheiden Rechts- und Linksverzahnung. Die Parameter lassen sich in den Eigenschaften ändern; Abbrechen lässt das Dokument unverändert."
+      },
+      "fr": {
+        "title": "Roue dentée cylindrique",
+        "intro": "Créez une denture cylindrique extérieure droite ou hélicoïdale.",
+        "prerequisites": "Activez un corps modifiable dans une pièce et passez à Mécanique.",
+        "steps": [
+          "Placez l’origine et l’orientation avec les références communes du conteneur.",
+          "Saisissez le module normal, le nombre de dents, l’angle de pression et l’angle d’hélice ; utilisez 0° pour une denture droite.",
+          "Réglez les largeurs suivant Z positif et négatif, vérifiez l’aperçu et confirmez par OK."
+        ],
+        "result": "L’historique contient l’ébauche, l’enlèvement d’un entre-dents et une répétition circulaire.",
+        "note": "Le déport de profil peut être calculé pour la roue conjuguée ; les angles d’hélice positifs et négatifs distinguent les sens droit et gauche. Les propriétés permettent de modifier les paramètres ; Annuler laisse le document inchangé."
+      },
+      "ru": {
+        "title": "Цилиндрическое зубчатое колесо",
+        "intro": "Создайте внешнее цилиндрическое прямозубое или косозубое колесо.",
+        "prerequisites": "Активируйте редактируемое тело в детали и переключитесь в приложение «Механика».",
+        "steps": [
+          "Задайте начало и ориентацию с помощью общих ссылок контейнера.",
+          "Задайте нормальный модуль, число зубьев, угол профиля и угол наклона зубьев; для прямых зубьев используйте 0°.",
+          "Задайте ширину в положительном и отрицательном направлениях Z, проверьте предпросмотр и нажмите OK."
+        ],
+        "result": "История содержит заготовку, вырез одной впадины зуба и круговой массив.",
+        "note": "Смещение профиля можно рассчитать для сопряжённого колеса; положительный и отрицательный углы наклона различают правое и левое направления. Параметры можно изменить в свойствах; отмена оставляет документ без изменений."
+      }
+    },
+    "dialogCapture": "gearing-cylindrical-gear"
+  },
+  "mechInternalGearAction": {
+    "slug": "command-internal-gear",
+    "group": "mech",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mech_gear_parameter_panel.hpp",
+      "cpp/modules/workspace/src/mech_gear_operations.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Vnitřní čelní ozubení",
+        "intro": "Vytvořte válcové kolo s vnitřním přímým ozubením.",
+        "prerequisites": "Aktivujte upravitelné těleso v dílu a přepněte aplikaci na Mechaniku.",
+        "steps": [
+          "Umístěte počátek a orientaci společnými referencemi kontejneru.",
+          "Zadejte modul, počet zubů kola a parametry obrážecího pastorku včetně jeho počtu zubů a korekce.",
+          "Zadejte šířku v kladném a záporném směru Z, zkontrolujte náhled a potvrďte OK."
+        ],
+        "result": "Vznikne prstenec s odvalovanými zubovými mezerami, kořenovým přechodem a kruhovým polem.",
+        "note": "Tloušťka věnce se zadává za patou zubu; neproveditelné kombinace kola a nástroje výpočet odmítne. Vlastnosti umožňují upravit parametry; Zrušit ponechá dokument beze změny."
+      },
+      "en": {
+        "title": "Internal cylindrical gear",
+        "intro": "Create a cylindrical ring gear with internal straight teeth.",
+        "prerequisites": "Activate an editable Body in a Part and switch to Mechanics.",
+        "steps": [
+          "Place the origin and orientation using the shared container references.",
+          "Enter module, wheel tooth count and pinion-cutter parameters, including its tooth count and profile shift.",
+          "Set the widths in positive and negative Z, inspect the preview and confirm OK."
+        ],
+        "result": "The result is a ring with generated tooth spaces, root transitions and a circular Pattern.",
+        "note": "Rim thickness is measured beyond the tooth root; calculation rejects infeasible wheel/cutter combinations. Properties allow parameter changes; Cancel leaves the document unchanged."
+      },
+      "de": {
+        "title": "Innenverzahnung",
+        "intro": "Erstellen Sie ein zylindrisches Hohlrad mit gerader Innenverzahnung.",
+        "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper in einem Teil und wechseln Sie zu Mechanik.",
+        "steps": [
+          "Legen Sie Ursprung und Ausrichtung mit den gemeinsamen Containerreferenzen fest.",
+          "Geben Sie Modul, Zähnezahl des Rades und die Parameter des Schneidrades einschließlich Zähnezahl und Profilverschiebung ein.",
+          "Geben Sie die Breiten in positiver und negativer Z-Richtung ein, prüfen Sie die Vorschau und bestätigen Sie OK."
+        ],
+        "result": "Es entsteht ein Ring mit erzeugten Zahnlücken, Fußübergängen und einem Kreismuster.",
+        "note": "Die Kranzdicke wird ab dem Zahnfuß gemessen; nicht ausführbare Kombinationen von Rad und Werkzeug werden bei der Berechnung abgelehnt. Die Parameter lassen sich in den Eigenschaften ändern; Abbrechen lässt das Dokument unverändert."
+      },
+      "fr": {
+        "title": "Engrenage cylindrique intérieur",
+        "intro": "Créez une couronne cylindrique à denture intérieure droite.",
+        "prerequisites": "Activez un corps modifiable dans une pièce et passez à Mécanique.",
+        "steps": [
+          "Placez l’origine et l’orientation avec les références communes du conteneur.",
+          "Saisissez le module, le nombre de dents de la roue et les paramètres du pignon-outil, dont son nombre de dents et son déport de profil.",
+          "Réglez les largeurs suivant Z positif et négatif, vérifiez l’aperçu et confirmez par OK."
+        ],
+        "result": "Le résultat est une couronne avec des entre-dents générés, des raccordements de pied et une répétition circulaire.",
+        "note": "L’épaisseur de la couronne est mesurée au-delà du pied de dent ; le calcul rejette les combinaisons roue-outil irréalisables. Les propriétés permettent de modifier les paramètres ; Annuler laisse le document inchangé."
+      },
+      "ru": {
+        "title": "Внутреннее цилиндрическое зацепление",
+        "intro": "Создайте цилиндрическое колесо с внутренними прямыми зубьями.",
+        "prerequisites": "Активируйте редактируемое тело в детали и переключитесь в приложение «Механика».",
+        "steps": [
+          "Задайте начало и ориентацию с помощью общих ссылок контейнера.",
+          "Задайте модуль, число зубьев колеса и параметры долбяка, включая число зубьев и смещение профиля.",
+          "Задайте ширину в положительном и отрицательном направлениях Z, проверьте предпросмотр и нажмите OK."
+        ],
+        "result": "Получается кольцо с образованными обкаткой впадинами, переходами у основания зубьев и круговым массивом.",
+        "note": "Толщина обода измеряется за ножкой зуба; расчёт отклоняет недопустимые сочетания колеса и инструмента. Параметры можно изменить в свойствах; отмена оставляет документ без изменений."
+      }
+    },
+    "dialogCapture": "gearing-internal-gear"
+  },
+  "mechBevelGearAction": {
+    "slug": "command-bevel-gear",
+    "group": "mech",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mech_gear_parameter_panel.hpp",
+      "cpp/modules/workspace/src/mech_gear_operations.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Přímé kuželové ozubení",
+        "intro": "Vytvořte kuželové ozubené kolo s přímými zuby a navazovatelnou roztečnou kružnicí.",
+        "prerequisites": "Aktivujte upravitelné těleso v dílu a přepněte aplikaci na Mechaniku.",
+        "steps": [
+          "Umístěte počátek a orientaci společnými referencemi kontejneru.",
+          "Zadejte modul v referenčním řezu, počty zubů obou kol a úhel mezi osami hřídelů.",
+          "Zadejte šířku v kladném a záporném směru Z, zkontrolujte náhled a potvrďte OK."
+        ],
+        "result": "Historie uchovává profily polotovaru i zubové mezery a kruhové pole zubů.",
+        "note": "Roztečná kružnice leží v Z = 0, vrchol roztečného kužele na záporné ose Z. Šířka nesmí dosáhnout vrcholu. Vlastnosti umožňují upravit parametry; Zrušit ponechá dokument beze změny."
+      },
+      "en": {
+        "title": "Straight bevel gear",
+        "intro": "Create a straight bevel gear with an associative pitch circle.",
+        "prerequisites": "Activate an editable Body in a Part and switch to Mechanics.",
+        "steps": [
+          "Place the origin and orientation using the shared container references.",
+          "Enter module at the reference section, both tooth counts and the angle between shaft axes.",
+          "Set the widths in positive and negative Z, inspect the preview and confirm OK."
+        ],
+        "result": "History retains the blank and tooth-space profiles and the circular tooth Pattern.",
+        "note": "The pitch circle lies in Z = 0 and the pitch-cone apex on negative Z. The width must not reach the apex. Properties allow parameter changes; Cancel leaves the document unchanged."
+      },
+      "de": {
+        "title": "Geradverzahntes Kegelrad",
+        "intro": "Erstellen Sie ein geradverzahntes Kegelrad mit einem assoziativen Teilkreis.",
+        "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper in einem Teil und wechseln Sie zu Mechanik.",
+        "steps": [
+          "Legen Sie Ursprung und Ausrichtung mit den gemeinsamen Containerreferenzen fest.",
+          "Geben Sie den Modul am Referenzquerschnitt, beide Zähnezahlen und den Winkel zwischen den Wellenachsen ein.",
+          "Geben Sie die Breiten in positiver und negativer Z-Richtung ein, prüfen Sie die Vorschau und bestätigen Sie OK."
+        ],
+        "result": "Die Historie behält die Profile von Rohling und Zahnlücke sowie das kreisförmige Zahnmuster.",
+        "note": "Der Teilkreis liegt in Z = 0, die Teilkegelspitze auf der negativen Z-Achse. Die Breite darf die Spitze nicht erreichen. Die Parameter lassen sich in den Eigenschaften ändern; Abbrechen lässt das Dokument unverändert."
+      },
+      "fr": {
+        "title": "Engrenage conique droit",
+        "intro": "Créez une roue conique à denture droite avec un cercle primitif associatif.",
+        "prerequisites": "Activez un corps modifiable dans une pièce et passez à Mécanique.",
+        "steps": [
+          "Placez l’origine et l’orientation avec les références communes du conteneur.",
+          "Saisissez le module à la section de référence, les deux nombres de dents et l’angle entre les axes des arbres.",
+          "Réglez les largeurs suivant Z positif et négatif, vérifiez l’aperçu et confirmez par OK."
+        ],
+        "result": "L’historique conserve les profils de l’ébauche et de l’entre-dents ainsi que la répétition circulaire des dents.",
+        "note": "Le cercle primitif se trouve dans Z = 0 et le sommet du cône primitif sur Z négatif. La largeur ne doit pas atteindre le sommet. Les propriétés permettent de modifier les paramètres ; Annuler laisse le document inchangé."
+      },
+      "ru": {
+        "title": "Прямозубое коническое колесо",
+        "intro": "Создайте прямозубое коническое колесо с ассоциативной делительной окружностью.",
+        "prerequisites": "Активируйте редактируемое тело в детали и переключитесь в приложение «Механика».",
+        "steps": [
+          "Задайте начало и ориентацию с помощью общих ссылок контейнера.",
+          "Задайте модуль в опорном сечении, числа зубьев обоих колёс и угол между осями валов.",
+          "Задайте ширину в положительном и отрицательном направлениях Z, проверьте предпросмотр и нажмите OK."
+        ],
+        "result": "История сохраняет профили заготовки и впадины зуба, а также круговой массив зубьев.",
+        "note": "Делительная окружность лежит в Z = 0, вершина делительного конуса — на отрицательной оси Z. Ширина не должна достигать вершины. Параметры можно изменить в свойствах; отмена оставляет документ без изменений."
+      }
+    },
+    "dialogCapture": "gearing-bevel-gear"
+  },
+  "mechWormAction": {
+    "slug": "command-cylindrical-worm",
+    "group": "mech",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mech_gear_parameter_panel.hpp",
+      "cpp/modules/workspace/src/mech_gear_operations.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Válcový šnek",
+        "intro": "Vytvořte válcový šnek ZA s pravým nebo levým stoupáním.",
+        "prerequisites": "Aktivujte upravitelné těleso v dílu a přepněte aplikaci na Mechaniku.",
+        "steps": [
+          "Umístěte počátek a orientaci společnými referencemi kontejneru.",
+          "Zadejte osový modul, počet chodů, průměrový součinitel q, smysl stoupání a osový úhel záběru.",
+          "Zadejte šířku v kladném a záporném směru Z, zkontrolujte náhled a potvrďte OK."
+        ],
+        "result": "Šnek vzniká šroubovým pohybem skutečného uzavřeného profilu; jeho parametry a profil zůstávají v historii.",
+        "note": "Stoupání za otáčku se odvozuje z modulu a počtu chodů. Pro protikolo použijte odpovídající parametry šnekového nástroje. Vlastnosti umožňují upravit parametry; Zrušit ponechá dokument beze změny."
+      },
+      "en": {
+        "title": "Cylindrical worm",
+        "intro": "Create a cylindrical ZA worm with right- or left-hand lead.",
+        "prerequisites": "Activate an editable Body in a Part and switch to Mechanics.",
+        "steps": [
+          "Place the origin and orientation using the shared container references.",
+          "Enter axial module, start count, diameter quotient q, handedness and axial pressure angle.",
+          "Set the widths in positive and negative Z, inspect the preview and confirm OK."
+        ],
+        "result": "The worm is generated by screw motion of its actual closed profile; parameters and profile remain in history.",
+        "note": "Lead per revolution is derived from module and start count. Use matching worm-cutter parameters for its mating wheel. Properties allow parameter changes; Cancel leaves the document unchanged."
+      },
+      "de": {
+        "title": "Zylinderschnecke",
+        "intro": "Erstellen Sie eine zylindrische ZA-Schnecke mit Rechts- oder Linkssteigung.",
+        "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper in einem Teil und wechseln Sie zu Mechanik.",
+        "steps": [
+          "Legen Sie Ursprung und Ausrichtung mit den gemeinsamen Containerreferenzen fest.",
+          "Geben Sie Axialmodul, Gangzahl, Durchmesserquotient q, Steigungsrichtung und Axialeingriffswinkel ein.",
+          "Geben Sie die Breiten in positiver und negativer Z-Richtung ein, prüfen Sie die Vorschau und bestätigen Sie OK."
+        ],
+        "result": "Die Schnecke entsteht durch Schraubbewegung ihres geschlossenen Profils; Parameter und Profil bleiben in der Historie.",
+        "note": "Die Steigung pro Umdrehung wird aus Modul und Gangzahl abgeleitet. Verwenden Sie passende Schneckenwerkzeugparameter für das Gegenrad. Die Parameter lassen sich in den Eigenschaften ändern; Abbrechen lässt das Dokument unverändert."
+      },
+      "fr": {
+        "title": "Vis sans fin cylindrique",
+        "intro": "Créez une vis cylindrique ZA à hélice droite ou gauche.",
+        "prerequisites": "Activez un corps modifiable dans une pièce et passez à Mécanique.",
+        "steps": [
+          "Placez l’origine et l’orientation avec les références communes du conteneur.",
+          "Saisissez le module axial, le nombre de filets, le quotient de diamètre q, le sens de l’hélice et l’angle de pression axial.",
+          "Réglez les largeurs suivant Z positif et négatif, vérifiez l’aperçu et confirmez par OK."
+        ],
+        "result": "La vis est générée par le mouvement hélicoïdal de son profil fermé réel ; paramètres et profil restent dans l’historique.",
+        "note": "L’avance par tour est déduite du module et du nombre de filets. Utilisez les paramètres correspondants de l’outil-vis pour la roue conjuguée. Les propriétés permettent de modifier les paramètres ; Annuler laisse le document inchangé."
+      },
+      "ru": {
+        "title": "Цилиндрический червяк",
+        "intro": "Создайте цилиндрический червяк ZA с правым или левым направлением витков.",
+        "prerequisites": "Активируйте редактируемое тело в детали и переключитесь в приложение «Механика».",
+        "steps": [
+          "Задайте начало и ориентацию с помощью общих ссылок контейнера.",
+          "Задайте осевой модуль, число заходов, коэффициент диаметра q, направление витков и осевой угол профиля.",
+          "Задайте ширину в положительном и отрицательном направлениях Z, проверьте предпросмотр и нажмите OK."
+        ],
+        "result": "Червяк образуется винтовым движением его замкнутого профиля; параметры и профиль сохраняются в истории.",
+        "note": "Ход за оборот вычисляется по модулю и числу заходов. Для сопряжённого колеса используйте соответствующие параметры червячного инструмента. Параметры можно изменить в свойствах; отмена оставляет документ без изменений."
+      }
+    },
+    "dialogCapture": "gearing-cylindrical-worm"
+  },
+  "mechWormWheelAction": {
+    "slug": "command-worm-wheel",
+    "group": "mech",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mech_gear_parameter_panel.hpp",
+      "cpp/modules/workspace/src/mech_gear_operations.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Šnekové kolo",
+        "intro": "Vytvořte šnekové kolo obálkou odpovídajícího válcového šneku ZA.",
+        "prerequisites": "Aktivujte upravitelné těleso v dílu a přepněte aplikaci na Mechaniku.",
+        "steps": [
+          "Umístěte počátek a orientaci společnými referencemi kontejneru.",
+          "Zadejte počet zubů kola, osový modul a parametry šneku: počet chodů, q, smysl stoupání a úhel záběru.",
+          "Zadejte šířku v kladném a záporném směru Z, zkontrolujte náhled a potvrďte OK."
+        ],
+        "result": "Historie obsahuje rotační polotovar s prohlubní, řez tvořicí plochou a kruhové pole.",
+        "note": "Roztečná kružnice leží ve středním řezu Z = 0. Přípustná šířka závisí na průměru tvořicího šneku; jeho parametry musí odpovídat protikusu. Vlastnosti umožňují upravit parametry; Zrušit ponechá dokument beze změny."
+      },
+      "en": {
+        "title": "Worm wheel",
+        "intro": "Create a worm wheel from the envelope of a matching cylindrical ZA worm.",
+        "prerequisites": "Activate an editable Body in a Part and switch to Mechanics.",
+        "steps": [
+          "Place the origin and orientation using the shared container references.",
+          "Enter wheel tooth count, axial module and worm parameters: starts, q, handedness and pressure angle.",
+          "Set the widths in positive and negative Z, inspect the preview and confirm OK."
+        ],
+        "result": "History contains the revolved throat blank, generating-surface cut and circular Pattern.",
+        "note": "The pitch circle lies in the central section Z = 0. Permitted width depends on the generating worm diameter; its parameters must match the mating worm. Properties allow parameter changes; Cancel leaves the document unchanged."
+      },
+      "de": {
+        "title": "Schneckenrad",
+        "intro": "Erstellen Sie ein Schneckenrad aus der Hüllfläche einer passenden zylindrischen ZA-Schnecke.",
+        "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper in einem Teil und wechseln Sie zu Mechanik.",
+        "steps": [
+          "Legen Sie Ursprung und Ausrichtung mit den gemeinsamen Containerreferenzen fest.",
+          "Geben Sie Zähnezahl, Axialmodul und Schneckenparameter ein: Gangzahl, q, Steigungsrichtung und Eingriffswinkel.",
+          "Geben Sie die Breiten in positiver und negativer Z-Richtung ein, prüfen Sie die Vorschau und bestätigen Sie OK."
+        ],
+        "result": "Die Historie enthält den durch Rotation erzeugten taillierten Rohling, den Hüllflächenschnitt und das Kreismuster.",
+        "note": "Der Teilkreis liegt im Mittelschnitt Z = 0. Die zulässige Breite hängt vom Durchmesser der erzeugenden Schnecke ab; ihre Parameter müssen zur Gegen-Schnecke passen. Die Parameter lassen sich in den Eigenschaften ändern; Abbrechen lässt das Dokument unverändert."
+      },
+      "fr": {
+        "title": "Roue tangente",
+        "intro": "Créez une roue tangente par l’enveloppe d’une vis cylindrique ZA correspondante.",
+        "prerequisites": "Activez un corps modifiable dans une pièce et passez à Mécanique.",
+        "steps": [
+          "Placez l’origine et l’orientation avec les références communes du conteneur.",
+          "Saisissez le nombre de dents, le module axial et les paramètres de la vis : filets, q, sens et angle de pression.",
+          "Réglez les largeurs suivant Z positif et négatif, vérifiez l’aperçu et confirmez par OK."
+        ],
+        "result": "L’historique contient l’ébauche à gorge obtenue par révolution, la découpe par surface génératrice et la répétition circulaire.",
+        "note": "Le cercle primitif se trouve dans la section centrale Z = 0. La largeur admissible dépend du diamètre de la vis génératrice ; ses paramètres doivent correspondre à la vis conjuguée. Les propriétés permettent de modifier les paramètres ; Annuler laisse le document inchangé."
+      },
+      "ru": {
+        "title": "Червячное колесо",
+        "intro": "Создайте червячное колесо по огибающей соответствующего цилиндрического червяка ZA.",
+        "prerequisites": "Активируйте редактируемое тело в детали и переключитесь в приложение «Механика».",
+        "steps": [
+          "Задайте начало и ориентацию с помощью общих ссылок контейнера.",
+          "Задайте число зубьев колеса, осевой модуль и параметры червяка: число заходов, q, направление и угол профиля.",
+          "Задайте ширину в положительном и отрицательном направлениях Z, проверьте предпросмотр и нажмите OK."
+        ],
+        "result": "История содержит вращательную заготовку с горловиной, вырез образующей поверхностью и круговой массив.",
+        "note": "Делительная окружность лежит в среднем сечении Z = 0. Допустимая ширина зависит от диаметра образующего червяка; его параметры должны соответствовать сопряжённому червяку. Параметры можно изменить в свойствах; отмена оставляет документ без изменений."
+      }
+    },
+    "dialogCapture": "gearing-worm-wheel"
   }
 }

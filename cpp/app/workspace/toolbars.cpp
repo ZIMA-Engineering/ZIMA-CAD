@@ -23,6 +23,8 @@ void AssemblyWorkspaceWindow::update_document_area_visibility() {
     const bool files=active_file_manager_!=nullptr;const bool preview=active_preview_!=nullptr;
     const bool render=active_render_page_!=nullptr;
     const bool has_document = workspace_.size() != 0 && !web && !files && !preview && !render;
+    if(!has_document&&document_splitter_&&document_splitter_->isVisible())
+        remember_document_camera();
     if(render_stack_)render_stack_->setVisible(render);
     if (tabs_ != nullptr) tabs_->setVisible(workspace_.size()!=0||!browser_tabs_.empty()||!file_manager_tabs_.empty()||!preview_tabs_.empty());
     if(preview_stack_)preview_stack_->setVisible(preview);
@@ -720,6 +722,26 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         if(!gear){gear=new QAction(resource_icon("mech"),tr("Cylindrical gear"),this);
             gear->setObjectName("mechGearAction");connect(gear,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::MechGear);});}
         gear->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(gear);
+        auto* internal_gear=findChild<QAction*>("mechInternalGearAction");
+        if(!internal_gear){internal_gear=new QAction(resource_icon("mech"),tr("Internal cylindrical gear"),this);
+            internal_gear->setObjectName("mechInternalGearAction");connect(internal_gear,&QAction::triggered,this,[this]{
+                show_primitive_properties(document::FeatureKind::MechGear,{},false,{},false,false,false,false,false,true);});}
+        internal_gear->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(internal_gear);
+        auto* bevel_gear=findChild<QAction*>("mechBevelGearAction");
+        if(!bevel_gear){bevel_gear=new QAction(resource_icon("mech"),tr("Straight bevel gear"),this);
+            bevel_gear->setObjectName("mechBevelGearAction");connect(bevel_gear,&QAction::triggered,this,[this]{
+                show_primitive_properties(document::FeatureKind::MechGear,{},false,{},false,false,false,false,false,false,true);});}
+        bevel_gear->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(bevel_gear);
+        auto* worm=findChild<QAction*>("mechWormAction");
+        if(!worm){worm=new QAction(resource_icon("mech"),tr("Cylindrical worm"),this);
+            worm->setObjectName("mechWormAction");connect(worm,&QAction::triggered,this,[this]{
+                show_primitive_properties(document::FeatureKind::MechGear,{},false,{},false,false,false,false,false,false,false,true);});}
+        worm->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(worm);
+        auto* wheel=findChild<QAction*>("mechWormWheelAction");
+        if(!wheel){wheel=new QAction(resource_icon("mech"),tr("Worm wheel"),this);
+            wheel->setObjectName("mechWormWheelAction");connect(wheel,&QAction::triggered,this,[this]{
+                show_primitive_properties(document::FeatureKind::MechGear,{},false,{},false,false,false,false,false,false,false,false,true);});}
+        wheel->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(wheel);
         add_group_separator();add_command(mirror_action_);add_command(pattern_action_);add_symbol_group();return;
     }
     if (active_application_ == ApplicationMode::Surface) {

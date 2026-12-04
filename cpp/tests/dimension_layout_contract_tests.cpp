@@ -29,6 +29,7 @@
 #include <zima/viewer/dimension_presentation.hpp>
 #include <zima/viewer/mesh_view.hpp>
 using namespace zima;
+#include "object_envelope_contract.inc"
 void require(bool b, const char *m) {
     if (!b)
         throw std::runtime_error(m);
@@ -591,6 +592,7 @@ int main(int argc, char **argv) {
         }
         verify_annotation_units();
         verify_converted_tolerance_layout();
+        object_envelope_contract::verify();
         verify_occurrence_bounds();
         verify_drawing_angular_clearance();
         verify_model_dimension_units();

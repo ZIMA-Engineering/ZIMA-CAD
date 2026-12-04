@@ -5,6 +5,7 @@
 #include <set>
 #include <stdexcept>
 #include <tuple>
+#include <numbers>
 
 namespace zima::document {
 namespace {
@@ -14,7 +15,9 @@ nlohmann::json encode(const BendingToolRecord& t) {
         {"name",t.name},{"manufacturer",t.manufacturer},{"punch",t.punch},{"note",t.note},
         {"thickness_mm",t.thickness_mm},{"opening_mm",t.opening_mm},
         {"inside_radius_mm",t.inside_radius_mm},{"k_factor",t.k_factor},
-        {"minimum_angle",t.minimum_angle},{"maximum_angle",t.maximum_angle},{"preferred",t.preferred}};
+        {"minimum_angle",t.minimum_angle},{"maximum_angle",t.maximum_angle},{"preferred",t.preferred},
+        {"allowance_method",t.allowance_method==BendAllowanceMethod::KFactor?"k_factor":"deduction_90"},
+        {"deduction90_mm",t.deduction90_mm}};
 }
 BendingToolRecord decode(const nlohmann::json& j) {
     BendingToolRecord t;
@@ -23,17 +26,28 @@ BendingToolRecord decode(const nlohmann::json& j) {
     t.thickness_mm=j.at("thickness_mm");t.opening_mm=j.at("opening_mm");
     t.inside_radius_mm=j.at("inside_radius_mm");t.k_factor=j.at("k_factor");
     t.minimum_angle=j.at("minimum_angle");t.maximum_angle=j.at("maximum_angle");t.preferred=j.at("preferred");
+    const auto method=j.at("allowance_method").get<std::string>();
+    if(method=="k_factor")t.allowance_method=BendAllowanceMethod::KFactor;
+    else if(method=="deduction_90")t.allowance_method=BendAllowanceMethod::Deduction90;
+    else throw std::invalid_argument("Unsupported bend allowance method.");
+    t.deduction90_mm=j.at("deduction90_mm");
     validate_bending_tool(t);return t;
 }
 }
 void validate_bending_tool(const BendingToolRecord& t) {
     if(t.id.empty()||t.group_id.empty()||t.group_name.empty()||t.name.empty())
         throw std::invalid_argument("A bending tool needs an identifier, material group and name.");
-    for(double v:{t.thickness_mm,t.opening_mm,t.inside_radius_mm,t.k_factor,t.minimum_angle,t.maximum_angle})
+    for(double v:{t.thickness_mm,t.opening_mm,t.inside_radius_mm,t.k_factor,t.minimum_angle,t.maximum_angle,t.deduction90_mm})
         if(!std::isfinite(v))throw std::invalid_argument("Bending tool values must be finite numbers.");
     if(t.thickness_mm<=0||t.opening_mm<=0||t.inside_radius_mm<0||t.k_factor<0||t.k_factor>1||
        t.minimum_angle<0||t.maximum_angle>180||t.minimum_angle>t.maximum_angle)
         throw std::invalid_argument("Check tool thickness, V opening, radius, K factor and angle range.");
+    if(t.allowance_method!=BendAllowanceMethod::KFactor&&t.allowance_method!=BendAllowanceMethod::Deduction90)
+        throw std::invalid_argument("Unsupported bend allowance method.");
+    if(t.deduction90_mm<0||(t.allowance_method==BendAllowanceMethod::Deduction90&&
+            (!same(t.minimum_angle,90)||!same(t.maximum_angle,90)||
+             2*(t.inside_radius_mm+t.thickness_mm)-t.deduction90_mm<=1e-9)))
+        throw std::invalid_argument("A 90-degree deduction needs a positive developed bend length and a 90-degree angle range.");
 }
 void validate_bending_catalogue(const BendingCatalogue& c) {
     std::set<std::string> groups,tools;
@@ -57,26 +71,35 @@ void validate_bending_catalogue(const BendingCatalogue& c) {
 }
 bool bending_tool_matches(const BendingToolRecord& t,double thickness,double radius,double angle,bool match_radius) {
     return std::isfinite(thickness)&&std::isfinite(radius)&&std::isfinite(angle)&&same(t.thickness_mm,thickness)&&
-        (!match_radius||same(t.inside_radius_mm,radius))&&std::abs(angle)>=t.minimum_angle-1e-7&&
+        (!match_radius||t.allowance_method==BendAllowanceMethod::Deduction90||same(t.inside_radius_mm,radius))&&std::abs(angle)>=t.minimum_angle-1e-7&&
         std::abs(angle)<=t.maximum_angle+1e-7;
 }
 std::string serialize_bending_tool(const BendingToolRecord& t){validate_bending_tool(t);return encode(t).dump();}
 void validate_bending_assignment(const std::optional<BendingToolRecord>& tool,double t,double r,double k,double a) {
     if(!tool)return;
     validate_bending_tool(*tool);
-    if(!bending_tool_matches(*tool,t,r,a)||!same(tool->k_factor,k))
+    if(!bending_tool_matches(*tool,t,r,a)||(tool->allowance_method==BendAllowanceMethod::KFactor&&!same(tool->k_factor,k)))
         throw std::invalid_argument("The selected bending tool does not match this bend. Select a compatible tool or use manual values.");
+    if(tool->allowance_method==BendAllowanceMethod::Deduction90&&
+            (!same(std::abs(a),90)||2*(r+t)-tool->deduction90_mm<=1e-9))
+        throw std::invalid_argument("The selected deduction requires a 90-degree bend with a positive developed length.");
+}
+double bending_development_radius(const std::optional<BendingToolRecord>& tool,double t,double r,double k,double a) {
+    validate_bending_assignment(tool,t,r,k,a);
+    if(tool&&tool->allowance_method==BendAllowanceMethod::Deduction90)
+        return (2*(r+t)-tool->deduction90_mm)/(std::numbers::pi/2);
+    return r+k*t;
 }
 BendingToolRecord parse_bending_tool(const std::string& text){return decode(nlohmann::json::parse(text));}
 std::string serialize_bending_catalogue(const BendingCatalogue& c) {
     validate_bending_catalogue(c);nlohmann::json groups=nlohmann::json::array(),tools=nlohmann::json::array();
     for(const auto& g:c.groups)groups.push_back({{"id",g.id},{"name",g.name},{"labels",g.labels},{"thicknesses",g.thicknesses}});
     for(const auto& t:c.tools)tools.push_back(encode(t));
-    return nlohmann::json{{"format","zima-bending-catalogue"},{"version",1},{"groups",groups},{"tools",tools}}.dump(2)+"\n";
+    return nlohmann::json{{"format","zima-bending-catalogue"},{"version",2},{"groups",groups},{"tools",tools}}.dump(2)+"\n";
 }
 BendingCatalogue parse_bending_catalogue(const std::string& text) {
     const auto j=nlohmann::json::parse(text);
-    if(j.at("format")!="zima-bending-catalogue"||j.at("version")!=1)
+    if(j.at("format")!="zima-bending-catalogue"||j.at("version")!=2)
         throw std::invalid_argument("Unsupported bending catalogue format.");
     BendingCatalogue c;
     for(const auto& g:j.at("groups"))c.groups.push_back({g.at("id"),g.at("name"),

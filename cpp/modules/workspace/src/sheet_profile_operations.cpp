@@ -865,7 +865,14 @@ void resolve_sheet_feature_drafts(document::PartDocument& next,
     }
     carrier.history_cursor=carrier.history_order.size();
     carrier.resolve_constructions(std::move(references));
-    for(auto& feature:carrier.history)*next.find_container(feature.id)=std::move(feature);
+    for(auto& feature:carrier.history) {
+        // Geometric preparation failures belong to the owning definition just
+        // like failures during reference settling of the complete document.
+        next.reference_errors.erase(feature.id);
+        if(const auto error=carrier.reference_errors.find(feature.id);error!=carrier.reference_errors.end())
+            next.reference_errors[feature.id]=error->second;
+        *next.find_container(feature.id)=std::move(feature);
+    }
     for(auto& sketch:carrier.sketches)
         *std::ranges::find(next.sketches,sketch.id,&sketcher::Sketch::id)=std::move(sketch);
 }

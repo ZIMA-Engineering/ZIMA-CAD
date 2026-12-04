@@ -3,10 +3,49 @@
 #include <zima/workspace/assembly_scene.hpp>
 #include <zima/workspace/placement_edit.hpp>
 #include <zima/document/viewer_packet_json.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <iostream>
+#include <chrono>
 #include <numbers>
 using namespace assembly_profile_test;
 namespace {
+void origin_only_resolution(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    Fixture f(kernel,directory,"assembly-origin-only-resolution");
+    const std::string id=f.run("sketch.create",{{"name","Origin layout"}}).at("sketch");
+    const auto origin=f.owner+":origin";
+    for(int count:{0,1,3})for(int plane=0;plane<3;++plane)for(bool back:{false,true})for(int repeat=0;repeat<3;++repeat) {
+        auto input=f.doc();auto& feature=input.sketch_containers.front();
+        auto& sketch=*std::ranges::find(input.sketches,id,&sketcher::Sketch::id);
+        feature.placement.references.clear();
+        const char* keys[]{"origin:plane:xy","origin:plane:xz","origin:plane:yz"};
+        for(int i=0;i<count;++i) {
+            document::ConstructionReference ref{{},origin,keys[i]};ref.offset=repeat*2.5;ref.flip=back;
+            feature.placement.references.push_back(ref);
+        }
+        feature.placement.x=11;feature.placement.y=-4;feature.placement.z=7;
+        feature.placement.rotation_offset_z=17.*repeat;
+        feature.placement.orientation_back=back;feature.placement.orientation_quarter_turns=repeat;
+        sketch.plane_auto=false;sketch.plane=static_cast<sketcher::SketchPlane>(plane);sketch.plane_offset=3.5*repeat;
+        for(const auto kind:{document::ConstructionKind::Point,document::ConstructionKind::Axis,document::ConstructionKind::Plane}) {
+            auto datum=document::PartDocument::create_construction(kind);
+            datum.references=feature.placement.references;datum.offset=2.;input.constructions.push_back(std::move(datum));
+        }
+        auto source=input;source.constructions.clear();
+        auto full=document::PartDocument::create_default();full.document_id=input.document_id;
+        full.constructions=input.constructions;full.history=input.sketch_containers;full.sketches=input.sketches;
+        full.resolve_constructions(source.build_drawing_scene().original_references);
+        auto optimized=input;optimized.resolve_constructions();
+        require(optimized.constructions==full.constructions&&optimized.sketch_containers==full.history,
+            "Origin-only resolution changed datum or placement output");
+        require(optimized.sketches.front().serialized()==full.sketches.front().serialized(),
+            "Origin-only resolution changed the exact native Sketch frame");
+        for(std::size_t i=0;i<input.components.size();++i)
+            require(optimized.components[i].placement==input.components[i].placement&&
+                optimized.components[i].calculated_source.shares_with(input.components[i].calculated_source),
+                "Origin-only layout resolution touched component geometry");
+    }
+    std::cout<<"Origin-only Assembly layouts: 54 exact full-source comparisons passed\n";
+}
 void standalone(const kernel::OcctKernel& kernel,const fs::path& directory) {
     Fixture f(kernel,directory,"assembly-sketch-properties");
     const std::string sketch=f.run("sketch.create",{{"name","Plane profile"}}).at("sketch");
@@ -155,6 +194,40 @@ void nested_display(const kernel::OcctKernel& kernel,const fs::path& directory) 
     for(const auto& component:before.components)
         require(after.find_occurrence(component.occurrence_id)->calculated_source.shares_with(component.calculated_source),
             "Viewing nested Sketch published transient geometry into the parent");
+    f.run("save");
+    f.run("new",{{"type","assembly"},{"name","assembly-sketch-display-root"}});
+    const auto root=f.live.active_document_id();
+    const std::string branch=f.run("component.insert",{{"source",parent}}).at("occurrence");
+    static_cast<void>(f.run("component.insert",{{"source",parent}}));
+    const auto branch_path=assembly::InstancePath{}.child(branch);
+    f.run("component.set",{{"instance_path",branch_path.encoded()},{"placement",{{"x_mm",100}}}});
+    f.run("close",{{"document",parent},{"discard",true}});
+    f.live.refresh_source_geometry();
+    const auto nested_path=branch_path.child(second);
+    const auto root_before=f.live.open_assembly(root)->session.document().serialized();
+    const auto count=f.live.size();
+    const auto material=f.live.open_assembly(root)->session.document().build_scene();
+    const auto file=directory/"assembly-sketch-display-parent.asmz";
+    const auto calculations=kernel::body_calculation_count.load();
+    for(const bool invalidate:{false,true}) {
+        if(invalidate)fs::last_write_time(file,fs::last_write_time(file)+std::chrono::seconds(2));
+        const auto nested_scene=workspace::build_scene_with_assembly_override(f.live,root,nested_path,f.doc(),&display);
+        const auto selected=std::ranges::find_if(nested_scene.points,[&](const auto& point) {
+            return point.reference.owner_id==sketch&&point.reference.semantic_key=="point:preview";
+        });
+        require(selected!=nested_scene.points.end()&&selected->reference.instance_path==nested_path.encoded(),
+            "Closed-owner override lost exact nested occurrence");
+        near(selected->position.x,131);near(selected->position.y,12);near(selected->position.z,13);
+        require(std::ranges::count_if(nested_scene.points,[&](const auto& point){return point.reference.owner_id==sketch;})==1,
+            "Closed-owner override leaked its preview into a sibling");
+        require(nested_scene.vertices==material.vertices&&nested_scene.triangles==material.triangles,
+            "Closed-owner Sketch preview changed material geometry");
+        require(!f.live.open_assembly(parent)&&f.live.size()==count&&
+            f.live.open_assembly(root)->session.document().serialized()==root_before,
+            "Nested preview opened or changed a passive owner");
+        require(kernel::body_calculation_count.load()==calculations,
+            "Nested preview recalculated material");
+    }
 }
 void conversion(const kernel::OcctKernel& kernel,const fs::path& directory,bool extrusion) {
     Fixture f(kernel,directory,extrusion?"assembly-sketch-extrusion":"assembly-sketch-revolution");
@@ -203,7 +276,7 @@ int main(){try {
     const auto root=fs::canonical(fs::temp_directory_path());
     const auto directory=root/("zima-assembly-sketch-"+document::PartDocument::create_default().document_id);
     require(fs::create_directory(directory),"Cannot create fixture directory");
-    kernel::OcctKernel kernel;standalone(kernel,directory);occurrence_reference(kernel,directory);
+    kernel::OcctKernel kernel;origin_only_resolution(kernel,directory);standalone(kernel,directory);occurrence_reference(kernel,directory);
     conversion(kernel,directory,true);conversion(kernel,directory,false);dependencies(kernel,directory);nested_display(kernel,directory);
     require(fs::canonical(directory).parent_path()==root,"Unsafe cleanup");fs::remove_all(directory);
     std::cout<<"Assembly Sketch placement, occurrence references, native ownership, deletion and subtract-only conversion passed\n";return 0;

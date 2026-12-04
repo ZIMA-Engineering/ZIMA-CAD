@@ -4,6 +4,10 @@
 #include <zima/assembly/physical_properties.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/dimension_layout.hpp>
+#include <zima/kernel/exact_surface.hpp>
+#include <zima/assembly/scene_reference_geometry.hpp>
+#include <zima/document/viewer_packet_json.hpp>
+#include <nlohmann/json.hpp>
 #include <zima/viewer/picking.hpp>
 
 #include <iostream>
@@ -36,10 +40,14 @@ zima::assembly::AssemblyDocument::SourceResolver fixture_sources(const zima::ass
         return false;
     };
 }
+#include "assembly_surface_frame_tests.inc"
 }
 
+#include "assembly_transform_contract.inc"
+#include "assembly_scene_validation_contract.inc"
 int main() {
     try {
+        verify_assembly_scene_validation();
         const auto start_assembly_template =
             zima::assembly::AssemblyDocument::load(
                 std::filesystem::current_path() /
@@ -58,6 +66,7 @@ int main() {
         zima::kernel::OcctKernel kernel;
         const auto fixture_body=kernel.evaluate_history({
             {"fixture-source",zima::test::ProfilePrism{4,5,6},zima::kernel::BooleanOperation::Add}}).back();
+        verify_repeated_assembly_surface_frames(fixture_body);
         {
             using namespace zima::assembly;
             auto exact=AssemblyDocument::create_default();
@@ -202,6 +211,7 @@ int main() {
             {"same-source-container", zima::test::ProfilePrism{10.0, 10.0, 10.0},
              zima::kernel::BooleanOperation::Add},
         });
+        verify_prepared_component_transforms(source.back());
         {
             // Source Sketch glyphs must follow the same complete occurrence
             // transform as their geometry, including nested Assemblies.
@@ -259,6 +269,25 @@ int main() {
         assembly.components.push_back(std::move(first));
         assembly.components.push_back(std::move(second));
         const auto scene = assembly.build_scene();
+        {
+            std::map<std::string,zima::kernel::ReferencePath> published_paths;
+            for(const auto& ref:scene.original_references.triangle_references) {
+                if(ref.instance_path.empty()||ref.semantic_key.starts_with("origin:"))continue;
+                const auto [it,inserted]=published_paths.emplace(ref.instance_path.get(),ref.instance_path);
+                require(inserted||it->second.shares_with(ref.instance_path),
+                    "Occurrence publication duplicated immutable path storage per face");
+            }
+            require(published_paths.size()==2,"Reference path pool merged repeated Part occurrences");
+            auto snapshot=scene;
+            for(std::size_t i=0;i<scene.original_references.triangle_references.size();++i)
+                require(snapshot.original_references.triangle_references[i].instance_path.shares_with(
+                        scene.original_references.triangle_references[i].instance_path),
+                    "Scene snapshot copied immutable path text");
+            const auto original=scene.original_references.triangle_references.front().instance_path.get();
+            snapshot.original_references.triangle_references.front().instance_path="/changed-occurrence";
+            require(scene.original_references.triangle_references.front().instance_path==original,
+                "Editing a snapshot changed the source occurrence identity");
+        }
         const std::set<std::string> expected_instance_paths{
             zima::assembly::InstancePath{}.child(first_id).encoded(),
             zima::assembly::InstancePath{}.child(second_id).encoded()};
@@ -473,6 +502,14 @@ int main() {
             first_id, assembly.components.front().calculated_source);
         assembly.cuts.back().input_component_bodies.emplace(
             second_id, assembly.components.back().calculated_source);
+        const auto shared_inputs=assembly;
+        for(const auto& occurrence:assembly.components) {
+            const auto& input=shared_inputs.cuts.back().input_component_bodies.at(occurrence.occurrence_id);
+            require(input.shares_with(occurrence.calculated_source)&&
+                zima::document::serialize_body_result(input.get())==
+                    zima::document::serialize_body_result(occurrence.calculated_source.get()),
+                "Copied Assembly input is not the identical current native snapshot");
+        }
         assembly.save(assembly_path);
         std::ifstream assembly_file(assembly_path);
         const std::string assembly_text(
@@ -529,7 +566,7 @@ int main() {
                         assembly.sketches.front().serialized() &&
                     loaded.cuts == assembly.cuts &&
                     loaded.cuts.front().input_component_bodies.size() == 2 &&
-                    loaded.cuts.front().input_component_bodies.at(first_id).volume ==
+                    loaded.cuts.front().input_component_bodies.at(first_id)->volume ==
                         assembly.components.front().calculated_source->volume &&
                     loaded.find_cut(cut_definition.id) != nullptr,
                 "Assembly identity and placement did not survive save/load");
