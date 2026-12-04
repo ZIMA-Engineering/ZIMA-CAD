@@ -4,6 +4,7 @@
 #include <zima/workspace/edge_treatment_operations.hpp>
 #include <zima/kernel/placement_route.hpp>
 #include <zima/kernel/sheet_attachment_reference.hpp>
+#include <zima/kernel/sheet_reference_aliases.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/workspace/history_deletion.hpp>
 #include <zima/document/physical_properties.hpp>
@@ -583,6 +584,8 @@ static kernel::ViewerReferenceGeometry select_boundary_references(
     // its original creation packet does not contain that joining region.
     if(sheet_attachment&&!boundary.mesh.triangles.empty()) {
         auto result=select_visible_references(boundary.mesh,references);
+        for(auto& edge:result.edges)
+            kernel::retain_sheet_endpoint_aliases(edge,result.points,boundary.mesh.original_references);
         kernel::append_sheet_edge_midpoints(result);
         return result;
     }

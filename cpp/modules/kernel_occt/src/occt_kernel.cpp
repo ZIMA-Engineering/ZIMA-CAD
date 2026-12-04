@@ -21,6 +21,7 @@
 #include "occt_edge_treatment_terminals.hpp"
 #include <zima/kernel/ordered_up_to_resolution.hpp>
 #include <zima/kernel/sheet_attachment_reference.hpp>
+#include <zima/kernel/sheet_reference_aliases.hpp>
 #include <BRepOffsetAPI_MakeFilling.hxx>
 #include <GeomFill_Gordon.hxx>
 #include <GeomFill_Profiler.hxx>
@@ -13576,6 +13577,12 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                             return x*x+y*y+z*z;
                         };
                         constexpr double endpoint_tolerance_squared=1.e-12;
+                        const auto complete_sheet_endpoints=[&](auto& geometry) {
+                            for(auto& edge:geometry.edges)
+                                if(requested_references->contains({edge.reference.owner_id,
+                                        edge.reference.semantic_key,edge.reference.instance_path}))
+                                    retain_sheet_endpoint_aliases(edge,geometry.points,original_references);
+                        };
                         for(auto& published:
                                 result.mesh.original_references.edges) {
                             if(published.points.size()<2||
@@ -13616,6 +13623,8 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                                 current->edge_treatment_endpoint_references[1],
                                 current->edge_treatment_endpoint_references[0]};
                         }
+                        complete_sheet_endpoints(result.mesh);
+                        complete_sheet_endpoints(result.mesh.original_references);
                         // Full output packets and compact dependency packets
                         // must expose the same requested edge datums. The full
                         // packet builder has no request filter of its own.

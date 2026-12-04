@@ -1,4 +1,5 @@
 #include <zima/kernel/sheet_exchange.hpp>
+#include <zima/kernel/sheet_reference_aliases.hpp>
 #include <zima/document/part_document.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/kernel/occt_kernel.hpp>
@@ -904,6 +905,55 @@ void boundary_graph_correction_contract(const workspace::SheetBodyConversion&,ke
     std::vector<std::size_t>* observed_calculations=nullptr,
     const std::filesystem::path& output="build");
 void contract(bool include_oblique_corners = true) {
+    // Shared coincident vertices may have another branch's public identity.
+    // Recovery must keep native aliases without resurrecting shortened edges.
+    {
+        kernel::ViewerReferenceGeometry authored;
+        kernel::ViewerEdge edge;
+        edge.reference={"flat","boundary",{}};
+        edge.points={{0,0,0},{10,0,0}};
+        edge.edge_treatment_endpoint_references={{"flat","first",{}},{"flat","last",{}}};
+        edge.edge_treatment_side_references.resize(2);
+        edge.edge_treatment_side_references[0].sheet_role=kernel::SheetFaceRole::SideA;
+        edge.edge_treatment_side_references[1].sheet_role=kernel::SheetFaceRole::ThicknessFace;
+        edge.exact_spline=kernel::BSplineGeometry{1,edge.points,{0,0,10,10},{1,1}};
+        authored.edges.push_back(edge);
+        for(std::size_t end=0;end<2;++end)
+            authored.points.push_back({edge.points[end],edge.edge_treatment_endpoint_references[end]});
+        for(bool reverse:{false,true})for(bool markers:{false,true}) {
+            auto published=edge;
+            published.edge_treatment_endpoint_references={{"bend","joined-a",{}},{"bend","joined-b",{}}};
+            published.points.front().y=2e-14;
+            if(reverse)std::ranges::reverse(published.points);
+            auto points=markers?authored.points:std::vector<kernel::ViewerPoint>{};
+            kernel::retain_sheet_endpoint_aliases(published,points,authored);
+            check(points.size()==2&&published.reference==edge.reference&&
+                    published.edge_treatment_side_references==edge.edge_treatment_side_references,
+                "Sheet alias recovery changed edge identity, material side or point count");
+            for(std::size_t end=0;end<2;++end) {
+                const auto expected=reverse?1-end:end;
+                check(published.edge_treatment_endpoint_references[end]==edge.edge_treatment_endpoint_references[expected],
+                    "Sheet alias recovery changed endpoint order");
+                const auto position=end?published.points.back():published.points.front();
+                near(position.x,edge.points[expected].x,1e-12);near(position.y,0.,1e-12);
+            }
+            kernel::retain_sheet_endpoint_aliases(published,points,authored);
+            check(points.size()==2,"Repeated sheet alias publication duplicated a point");
+        }
+        for(int variant:{0,1,2,3}) {
+            auto changed=edge;
+            changed.edge_treatment_endpoint_references={{"bend","joined-a",{}},{"bend","joined-b",{}}};
+            if(variant<2)changed.points[variant].x+=variant?-.01:.01;
+            if(variant==2)changed.reference.owner_id="another-branch";
+            if(variant==3)changed.exact_spline=kernel::BSplineGeometry{2,{{0,0,0},{5,1,0},{10,0,0}},
+                {0,0,0,1,1,1},{1,1,1}};
+            const auto identities=changed.edge_treatment_endpoint_references;
+            std::vector<kernel::ViewerPoint> points;
+            kernel::retain_sheet_endpoint_aliases(changed,points,authored);
+            check(points.empty()&&changed.edge_treatment_endpoint_references==identities,
+                "Changed, shortened or foreign sheet edge recovered an unrelated point alias");
+        }
+    }
     kernel::OcctKernel kernel;
     empty_conversion_contract(kernel);
     std::cout<<"Empty conversion passed\n"<<std::flush;
@@ -1232,12 +1282,35 @@ void contract(bool include_oblique_corners = true) {
                     calculated.back().body_outputs,
                     [](const auto& output){return output.second->has_solid();});
         };
+        const auto check_imported_attachments=[&](const document::PartDocument& current) {
+            for(const auto& id:reconverted.created) {
+                const auto* expected=reconverted.document.find_container(id);
+                const auto* actual=current.find_container(id);
+                check(expected&&actual&&actual->placement.reference_valid&&
+                        actual->placement.references==expected->placement.references,
+                    "Imported sheet attachment lost its authored reference identity");
+                near(actual->placement.x,expected->placement.x,1e-7);
+                near(actual->placement.y,expected->placement.y,1e-7);
+                near(actual->placement.z,expected->placement.z,1e-7);
+                for(const auto& sketch:reconverted.document.sketches)if(sketch.owner_container_id==id) {
+                    const auto found=std::ranges::find(current.sketches,sketch.id,&sketcher::Sketch::id);
+                    check(found!=current.sketches.end(),"Imported sheet attachment lost its Sketch");
+                    for(const auto delta:{kernel::sheet_material::sub(found->resolved_origin,sketch.resolved_origin),
+                            kernel::sheet_material::sub(found->resolved_x_axis,sketch.resolved_x_axis),
+                            kernel::sheet_material::sub(found->resolved_y_axis,sketch.resolved_y_axis),
+                            kernel::sheet_material::sub(found->resolved_normal,sketch.resolved_normal)})
+                        near(std::hypot(delta.x,delta.y,delta.z),0.,1e-7);
+                }
+            }
+        };
+        check_imported_attachments(reconverted.document);
         auto imported_cold_document=reconverted.document;
         const auto imported_cold=
             workspace::calculate_part_with_resolved_references(
                 kernel,imported_cold_document);
         check(complete_imported_sheet(imported_cold),
             "Imported STEP conversion failed cold regeneration");
+        check_imported_attachments(imported_cold_document);
         const auto* converted_sheet_body=
             reconverted.document.body_owner_for_object(holed_flat->id);
         check(converted_sheet_body,
@@ -1327,6 +1400,7 @@ void contract(bool include_oblique_corners = true) {
             imported_native_path,reconverted.calculated);
         auto imported_reopened=document::PartDocument::load(
             imported_native_path);
+        check_imported_attachments(imported_reopened);
         const auto imported_reopened_cold=
             workspace::calculate_part_with_resolved_references(
                 kernel,imported_reopened);
@@ -1335,6 +1409,7 @@ void contract(bool include_oblique_corners = true) {
                     return imported_reopened.find_container(id)!=nullptr;
                 }),
             "Imported STEP conversion failed save, reopen or cold regeneration");
+        check_imported_attachments(imported_reopened);
         workspace::Workspace imported_live;
         const auto imported_document_id=imported.document.document_id;
         imported_live.add_part(imported.document,imported.calculated);
@@ -1355,6 +1430,7 @@ void contract(bool include_oblique_corners = true) {
                 })&&complete_imported_sheet(imported_live.open_part(
                     imported_document_id)->session.calculated_boundaries()),
             "Imported STEP conversion Redo did not restore its native sheet");
+        check_imported_attachments(imported_live.open_part(imported_document_id)->session.document());
 
         workspace::Workspace live;
         const auto document_id=converted.document.document_id;

@@ -8,6 +8,15 @@ taking any action.
 
 ## 2026-12-04 continuation checkpoint
 
+- The fresh release gate exposed a sheet endpoint alias lost after joining
+  branches, with different full/compact boundary behavior. Publication and
+  sheet boundary selection now share a same-edge/both-endpoint certification;
+  changed or shortened edges cannot recover unrelated points. The complete
+  native sheet exchange contract passed in 108.627 s, including eight alias
+  guards and attachment identity/frame checks through cold calculation,
+  native reopening and Undo/Redo. Broader release gates remain required.
+  See [verification](../verification/20261204-sheet-boundary-endpoint-aliases.md).
+
 - Follow-up after this release: the user proposed retaining projected views on
   their originally selected side of the parent. Current dragging preserves the
   camera/direction but accepts negative distance along the projection axis.
