@@ -38,8 +38,8 @@
       "directory": "0200-file-manager",
       "locales": {
         "cs": {
-          "title": "FileManager",
-          "intro": "Práce se soubory a adresáři, náhledy modelů a metadata. Sem patří také vytváření adresářů podle prototypů, načítání vzorových metadat a přístup ke knihovnám, návodům a příkladům. Cesty k prototypům adresářů a metadat se nastavují samostatně v konfiguraci FileManageru."
+          "title": "Správce souborů",
+          "intro": "Práce se soubory a adresáři, náhledy modelů a metadata. Sem patří také vytváření adresářů podle prototypů, načítání vzorových metadat a přístup ke knihovnám, návodům a příkladům. Cesty k prototypům adresářů a metadat se nastavují samostatně v nastavení správce souborů."
         },
         "en": {
           "title": "File Manager",
@@ -54,8 +54,8 @@
           "intro": "Fichiers et dossiers, aperçus des modèles et métadonnées. Cette section regroupe les prototypes de dossiers, les modèles de métadonnées et l’accès aux bibliothèques, guides et exemples. Les chemins des prototypes de dossiers et de métadonnées se règlent séparément dans le gestionnaire de fichiers."
         },
         "ru": {
-          "title": "Файловый менеджер",
-          "intro": "Файлы и папки, эскизы моделей и метаданные. Сюда относятся прототипы папок, шаблоны метаданных и доступ к библиотекам, руководствам и примерам. Пути к прототипам папок и метаданных задаются отдельно в настройках файлового менеджера."
+          "title": "Диспетчер файлов",
+          "intro": "Файлы и папки, эскизы моделей и метаданные. Сюда относятся прототипы папок, шаблоны метаданных и доступ к библиотекам, руководствам и примерам. Пути к прототипам папок и метаданных задаются отдельно в настройках диспетчера файлов."
         }
       },
       "guides": [],

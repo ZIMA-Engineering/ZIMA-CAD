@@ -925,7 +925,9 @@ void circular_cylinder_terminal_wire() {
         const double y=first?0.:80.;
         kernel::FaceReference face{"boss",first?"first":"last",{}};
         auto surface=std::make_shared<kernel::SurfaceGeometry>();
-        surface->kind=kernel::SurfaceGeometry::Kind::Cylinder;face.surface=surface;
+        surface->kind=kernel::SurfaceGeometry::Kind::Cylinder;
+        surface->origin={0,y,0};surface->axis={0,0,1};surface->radius=20.;
+        face.surface=surface;
         mesh.triangle_references.push_back(face);
         kernel::ViewerEdge boundary;boundary.edge_treatment_side_references={face};
         const double angle=std::atan2(node.y-y,node.x);

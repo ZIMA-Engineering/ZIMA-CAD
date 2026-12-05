@@ -33,11 +33,15 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileSystemModel>
+#include <QFontDatabase>
 #include <QPlainTextEdit>
 #include <QListWidget>
 #include <QLineEdit>
 #include <QLabel>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPainter>
 #include <QMenu>
 #include <QPushButton>
@@ -150,8 +154,8 @@ void verify_checkbox_gestures(QApplication& application) {
     std::cout<<"File checkbox gestures: real Ctrl/Shift selection, repeated press/release, mixed states, double-click, single rows and Space passed\n";
 }
 void verify_source_branding(QApplication& application) {
-    QImage artwork(7*72,2*72,QImage::Format_ARGB32_Premultiplied);artwork.fill(Qt::white);QPainter art(&artwork);art.fillRect(0,72,artwork.width(),72,QColor("#20262d"));int column=0;
-    for(const auto* root:{"formats","materials","symbols","templates","lib/01-SHEETMETAL","lib/02-NATIVE","lib/03-ENGINEERING-TABLES"}) {
+    QImage artwork(8*72,2*72,QImage::Format_ARGB32_Premultiplied);artwork.fill(Qt::white);QPainter art(&artwork);art.fillRect(0,72,artwork.width(),72,QColor("#20262d"));int column=0;
+    for(const auto* root:{"formats","materials","symbols","templates","lib/01-SHEETMETAL","lib/02-NATIVE","lib/03-ENGINEERING-TABLES","lib/04-MANUFACTURERS"}) {
         const QString directory=QFileInfo(QString("config/%1/0000-index").arg(root)).absoluteFilePath();
         QSettings metadata(directory+"/metadata.ini",QSettings::IniFormat);
         for(const auto* language:{"cs","en","de","fr","ru"})check(!metadata.value(QString("Directory/Label/%1").arg(language)).toString().trimmed().isEmpty(),"Factory root metadata is missing a localized label");
@@ -207,6 +211,88 @@ void verify_source_branding(QApplication& application) {
     QSettings metadata(logo+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/LogoMode","none");metadata.sync();tab.reload_settings(settings);
     auto* list=tab.findChild<QListWidget*>("fileManagerSources");check(list->item(1)->text()=="Label ru","Disabling source branding failed to restore its localized label");
     std::cout<<"Source branding: five languages, custom/factory metadata, Home exception, logo/logo-text/missing/disabled fallbacks, Light/Dark/Light and actual source navigation passed\n";
+}
+void verify_manufacturer_catalog(QApplication& application) {
+    const QString root=QFileInfo("config/lib/04-MANUFACTURERS").absoluteFilePath();
+    const auto original_palette=application.palette();
+    const auto original_font=application.font();
+    // The Windows offscreen plugin has no system font database. Use the same
+    // bundled font as the other offscreen text oracles for readable evidence.
+    if(application.platformName()=="offscreen") {
+        const int id=QFontDatabase::addApplicationFont(":/zima/fonts/osifont-lgpl3fe.ttf");
+        const auto families=QFontDatabase::applicationFontFamilies(id);
+        check(!families.empty(),"Manufacturer catalog screenshot font is unavailable");
+        application.setFont(QFont(families.front(),10));
+    }
+    zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";
+    settings.file_manager.sources={{"manufacturers","Manufacturer libraries",root,root,true,true,true}};
+    zima::app::FileManagerTab manager(settings,QDir::currentPath());manager.resize(1200,900);manager.show();
+    const std::array<QString,5> labels={"Knihovny výrobců","Manufacturer libraries","Herstellerbibliotheken",
+        "Bibliothèques de fabricants","Библиотеки производителей"};
+    const std::array<QString,5> pneumatics={"Pneumatika","Pneumatics","Pneumatik","Pneumatique","Пневматика"};
+    int language_index=0;
+    for(const auto* language:{"cs","en","de","fr","ru"}) {
+        settings.language=language;manager.reload_settings(settings);application.processEvents();
+        auto* list=manager.findChild<QListWidget*>("fileManagerSources");
+        const auto found=list->findItems(labels[language_index],Qt::MatchExactly);
+        check(found.size()==1,"Manufacturer source did not follow the selected language");
+        const auto point=list->visualItemRect(found.front()).center();
+        QTest::mouseClick(list->viewport(),Qt::LeftButton,Qt::NoModifier,point);application.processEvents();
+        check(manager.current_directory()==root,"Manufacturer source click did not navigate");
+        auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");
+        const auto category=table->findItems(pneumatics[language_index],Qt::MatchExactly);
+        check(category.size()==1,"Localized category missing in manufacturer source");
+        const auto path=category.front()->data(0,Qt::UserRole).toString();
+        check(path==root+"/05-PNEUMATICS","Localized category changed its physical English path");
+        // Inspect every real catalog row through the production File Manager.
+        QFile manifest("tools/data/manufacturer-library.json");
+        check(manifest.open(QIODevice::ReadOnly),"Manufacturer catalog mapping is unavailable");
+        const auto entries=QJsonDocument::fromJson(manifest.readAll()).array();
+        check(!entries.empty(),"Manufacturer catalog mapping is empty");
+        QStringList directories;
+        for(const auto& entry:entries) {
+            const auto directory=QDir(root).filePath(entry.toObject().value("directory").toString());
+            check(QFileInfo(directory).isDir(),"Manufacturer catalog lost an imported directory");
+            directories.push_back(directory);
+        }
+        for(const auto& directory:directories) {
+            manager.navigate(directory);application.processEvents();
+            for(int row=0;row<table->topLevelItemCount();++row) {
+                const auto* item=table->topLevelItem(row);const auto child=item->data(0,Qt::UserRole).toString();
+                if(!QFileInfo(child).isDir())continue;
+                check(item->text(0)==zima::app::localized_directory_label(child,language),
+                    "Manufacturer directory row ignored its selected-language metadata");
+            }
+        }
+        manager.navigate(root+"/05-PNEUMATICS");application.processEvents();
+        check(table->findItems("FESTO",Qt::MatchExactly).size()==1,"Manufacturer proper name changed");
+        for(bool dark:{false,true,false}) {
+            auto palette=original_palette;
+            palette.setColor(QPalette::Window,dark?QColor("#20262d"):QColor(Qt::white));
+            palette.setColor(QPalette::WindowText,dark?QColor(Qt::white):QColor(Qt::black));
+            application.setPalette(palette);application.processEvents();
+            check(!found.front()->icon().pixmap(24,24).isNull(),"Manufacturer source icon disappeared after a theme change");
+        }
+        if(settings.language=="cs") {
+            QDir().mkpath("build/drawing-sheet-20261204");
+            check(manager.grab().save("build/drawing-sheet-20261204/manufacturer-library-cs.png"),"Manufacturer catalog screenshot could not be saved");
+            manager.navigate(root+"/02-METAL-STOCK");
+            for(bool dark:{false,true}) {
+                auto palette=original_palette;
+                for(auto role:{QPalette::Window,QPalette::Base,QPalette::Button})
+                    palette.setColor(role,dark?QColor("#20262d"):QColor(Qt::white));
+                for(auto role:{QPalette::WindowText,QPalette::Text,QPalette::ButtonText})
+                    palette.setColor(role,dark?QColor("#eef2f6"):QColor(Qt::black));
+                application.setPalette(palette);application.processEvents();
+                check(manager.grab().save(QString("build/drawing-sheet-20261204/manufacturer-assets-native-%1.png")
+                    .arg(dark?"dark":"light")),"Manufacturer logo screenshot could not be saved");
+            }
+            application.setPalette(original_palette);application.processEvents();
+        }
+        ++language_index;
+    }
+    application.setPalette(original_palette);application.setFont(original_font);application.processEvents();
+    std::cout<<"Manufacturer library: source click, all mapped directories in five languages, English paths, proper names and Light/Dark/Light passed\n";
 }
 void verify_symbol_thumbnails(QApplication& application){
     const auto root=QString::fromStdString((std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/symbols").generic_string());
@@ -265,6 +351,21 @@ void verify_compact_action_row(zima::app::FileManagerTab& first,QApplication& ap
 }
 void verify_file_controls(QApplication& application){
     QTemporaryDir fixture;check(fixture.isValid(),"Cannot create file controls fixture");const QString root=fixture.path(),child=fixture.filePath("child");QDir().mkpath(child+"/0000-index");QDir().mkpath(root+"/0000-index");
+    {
+        zima::app::ApplicationSettings navigation;navigation.file_manager.default_view="files";
+        navigation.file_manager.sources.push_back({"parent","Parent",root,root,true,false,false});
+        zima::app::FileManagerTab manager(navigation,root,child);manager.resize(1100,700);manager.show();application.processEvents();
+        auto* up=manager.findChild<QToolButton*>("fileManagerUp");
+        auto* back=manager.findChild<QToolButton*>("fileManagerBack");
+        auto* forward=manager.findChild<QToolButton*>("fileManagerForward");
+        check(up&&back&&forward&&!up->icon().isNull()&&up->isEnabled(),"Up navigation is unavailable at a nested source root");
+        if(const auto capture=qEnvironmentVariable("ZIMA_VERIFY_FILE_CONTROLS_CAPTURE");!capture.isEmpty())
+            check(manager.grab().save(capture),"Cannot capture File Manager navigation controls");
+        up->click();application.processEvents();
+        check(manager.current_directory()==QDir::cleanPath(root)&&!up->isEnabled(),"Up did not enter the allowed parent or escaped its source boundary");
+        back->click();application.processEvents();check(manager.current_directory()==QDir::cleanPath(child),"Back lost the folder before Up");
+        forward->click();application.processEvents();check(manager.current_directory()==QDir::cleanPath(root),"Forward lost the parent reached by Up");
+    }
     {QSettings legacy(root+"/0000-index/files.ini",QSettings::IniFormat);legacy.setValue("files/groups","zima-cad");legacy.setValue("group/zima-cad/patterns","*.prtz");legacy.setValue("group/zima-cad/disabledPatterns","*.prtz");legacy.setValue("custom/keep","authored");legacy.sync();QSettings parent(root+"/0000-index/filters.ini",QSettings::IniFormat);parent.setValue("Filters/Hide",QStringList{"*.matz"});parent.sync();QSettings local(child+"/0000-index/filters.ini",QSettings::IniFormat);local.setValue("Filters/Hide",QStringList{"*.asmz","*.txt"});local.setValue("custom/keep","local");local.sync();}
     for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt"})touch(QDir(child).filePath(name));
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";settings.local_config_path=root+"/local.ini";
@@ -478,15 +579,18 @@ void verify_reference_themes(QApplication& application,const QString& relative_r
 #include "portable_factory_file_manager_ui_contract.hpp"
 #include "work_examples_file_manager_ui.hpp"
 #include "directory_prototypes_ui_contract.hpp"
+#include "file_manager_website_ui_contract.hpp"
 int main(int argc,char** argv){
     QApplication application(argc,argv);std::cout.setf(std::ios::unitbuf);
     try{
+        if(argc==2&&std::string(argv[1])=="--manufacturer-websites") {verify_file_manager_website_navigation(application,false);return 0;}
+        if(argc==2&&std::string(argv[1])=="--manufacturer-websites-live") {verify_file_manager_website_navigation(application,true);return 0;}
         if(argc==2&&std::string(argv[1])=="--directory-prototypes") {verify_directory_prototypes(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--work-examples") {verify_work_examples(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-controls") {verify_checkbox_gestures(application);verify_file_controls(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--drawing-thumbnails") {verify_drawing_part_thumbnails(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-checkboxes") {verify_checkbox_gestures(application);return 0;}
-        if(argc==2&&std::string(argv[1])=="--source-branding") {verify_source_branding(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--source-branding") {verify_source_branding(application);verify_manufacturer_catalog(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-operations-small") {verify_background_file_operations(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-operations") {verify_background_file_operations(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--portable-factory-sources") {verify_portable_factory_file_manager_ui(application);return 0;}

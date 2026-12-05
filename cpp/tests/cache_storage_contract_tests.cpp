@@ -7,6 +7,8 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <functional>
+#include <bit>
+#include <limits>
 #include <zstd.h>
 #include <zlib.h>
 #include <openssl/evp.h>
@@ -252,6 +254,36 @@ int main() {
         require(zima::document::pack_cache_storage(std::move(owned_nested)).dump()==nested_packed.dump(),"Consuming nested cache changed thresholds or signed zero");
         require(nested_packed.dump()==copying_pack(nested).dump(),"Nested/threshold cache bytes changed");
         require(zima::document::unpack_cache_storage(nested_packed).dump()==nested.dump(),"Nested cache changed signed zero or Unicode");
+        // Compare exact block boundaries/order with the independent dump-based
+        // writer, including numbers at either side of the pooling threshold.
+        json numeric_values=json::array({nullptr,true,false,0.,-0.,1.,-1.,
+            1e-7,1e-6,1e15,1e16,std::numeric_limits<double>::denorm_min(),
+            std::numeric_limits<double>::min(),std::numeric_limits<double>::max(),
+            std::numeric_limits<double>::infinity(),-std::numeric_limits<double>::infinity(),
+            std::numeric_limits<double>::quiet_NaN(),
+            std::numeric_limits<std::int64_t>::min(),std::numeric_limits<std::int64_t>::max(),
+            std::numeric_limits<std::uint64_t>::max()});
+        json numeric_thresholds=json::array();
+        for(const auto& number:numeric_values)for(std::size_t size=984;size<=1025;++size)
+            numeric_thresholds.push_back(json::array({number,std::string(size,'n')}));
+        std::uint64_t numeric_state=0x5ab973fe84226d11ULL;
+        for(std::size_t row=0;row<64;++row) {
+            auto numbers=json::array();
+            for(std::size_t col=0;col<64;++col) {
+                numeric_state=numeric_state*6364136223846793005ULL+1442695040888963407ULL;
+                numbers.push_back(std::bit_cast<double>(numeric_state));
+            }
+            numeric_thresholds.push_back(std::move(numbers));
+        }
+        const auto numeric_expected=copying_pack(numeric_thresholds).dump();
+        const auto numeric_packed=zima::document::pack_cache_storage(numeric_thresholds);
+        require(raw_storage(numeric_packed).dump()==numeric_expected,
+            "Numeric serialization changed cache thresholds or exact block bytes");
+        auto numeric_owned=numeric_thresholds;
+        require(zima::document::pack_cache_storage(std::move(numeric_owned)).dump()==numeric_packed.dump(),
+            "Consuming numeric serialization differs from read-only packing");
+        require(zima::document::unpack_cache_storage(numeric_packed).dump()==numeric_thresholds.dump(),
+            "Numeric cache round-trip changed exact serialized values");
         auto large_strings=json::array();
         for(int i=0;i<600;++i)large_strings.push_back(std::string(4096,'x')+std::to_string(i)+"\n\"\\\xc3\xa1");
         const auto distinct=large_strings;
@@ -310,6 +342,37 @@ int main() {
         json deep=nullptr;
         for(int depth=0;depth<258;++depth)deep=json::array({std::move(deep)});
         require(rejects_pack(deep),"Cache writers disagree on the nesting limit");
+        // A shared history fingerprint is not proof of equal calculated data.
+        // Exercise repeated complete packets, changed geometry/branch metadata,
+        // signed zero and rejected nested input through both ownership paths.
+        {
+        json body={{"source_fingerprint","same-history"},
+            {"viewer_binary_encoding","f64le-u32le-base64-v2"},
+            {"kernel_shape",std::string(8192,'B')},
+            {"original_references",json::array({-0.0,0.0,"Český/Русский","side:left"})},
+            {"vertices",json::array()}};
+        for(int i=0;i<512;++i)body["vertices"].push_back(json::array({i,i*.125,-i*.25}));
+        auto changed_body=body;changed_body["vertices"][511][2]=-123.5;
+        auto changed_branch=body;changed_branch["original_references"][3]="side:right";
+        const auto repeated_bodies=json::array({body,body,changed_body,body,changed_branch,changed_body});
+        const auto body_storage=zima::document::pack_cache_storage(repeated_bodies);
+        auto consumed_bodies=repeated_bodies;
+        require(zima::document::pack_cache_storage(std::move(consumed_bodies)).dump()==body_storage.dump(),
+            "Body packet pooling depends on JSON ownership");
+        const auto body_raw=raw_storage(body_storage);
+        require(recursive_decode(body_raw.at("root"),body_raw.at("values"),body_raw.at("values").size()).dump()==repeated_bodies.dump(),
+            "Body packet pooling lost changed geometry, metadata or signed zero");
+        check_readers(body_storage);
+        auto invalid_body=body;invalid_body["original_references"]=json{{"$zima_cache",0}};
+        require(rejects_pack(json::array({body,invalid_body})),"Body pooling bypassed reserved-key rejection");
+        invalid_body=body;invalid_body["original_references"]=deep;
+        require(rejects_pack(json::array({body,invalid_body})),"Body pooling bypassed the source nesting limit");
+        invalid_body=body;invalid_body["kernel_shape"]=std::string(5000,'x')+char(0xff);
+        require(rejects_pack(json::array({body,invalid_body})),"Body pooling bypassed UTF-8 validation");
+        auto deeper_body=body;
+        for(int i=0;i<255;++i)deeper_body=json::array({std::move(deeper_body)});
+        require(rejects_pack(json::array({body,deeper_body})),"Reused Body packet bypassed its deeper nesting limit");
+        }
         for(const auto* fixture:{&packed,&nested_packed,&strings_packed})check_readers(*fixture);
         // Repeated parents and descendants, including a root/child shared leaf.
         json shared={{"format","zima-shared-cache-v1"},

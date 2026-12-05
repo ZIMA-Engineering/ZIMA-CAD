@@ -228,12 +228,6 @@ std::size_t serialized_string_size(std::string_view value) {
     return result;
 }
 
-std::size_t serialized_leaf_size(const Json& value) {
-    if (value.is_string())
-        return serialized_string_size(value.get_ref<const Json::string_t&>());
-    return std::min(minimum_block_size, value.dump().size());
-}
-
 class Writer {
 public:
     struct Encoded {
@@ -247,6 +241,8 @@ public:
         std::size_t large_strings{};
         std::size_t compound_blocks{};
         std::size_t equality_checks{};
+        std::size_t body_checks{}, body_hits{};
+        double body_comparison_ms{};
     } timings;
     Json values = Json::array();
     template<class Source>
@@ -254,6 +250,42 @@ public:
         return encode_node(std::forward<Source>(source), depth).value;
     }
 private:
+    std::size_t serialized_leaf_size(const Json& value) {
+        if (value.is_string())
+            return serialized_string_size(value.get_ref<const Json::string_t&>());
+        // Use the very same serializer/options as json::dump(), retaining its
+        // exact numeric text and pooling threshold. A large native packet has
+        // millions of numeric leaves: constructing a serializer for each one
+        // repeatedly allocates its indentation buffer and queries the locale.
+        // The scratch output and serializer belong only to this Writer.
+        leaf_text_.clear();
+        leaf_serializer_.dump(value,false,false,0);
+        return std::min(minimum_block_size,leaf_text_.size());
+    }
+
+    bool same_expanded_source(const Json& source,const Json& encoded,std::size_t depth) const {
+        if(depth>maximum_depth)throw std::runtime_error("Cache nesting is too deep");
+        if(source.is_object()&&source.contains(reference_key))
+            throw std::runtime_error("Reserved cache reference key in source data");
+        if(encoded.is_object()&&encoded.contains(reference_key))
+            return same_expanded_source(source,values.at(encoded.at(reference_key).get<std::size_t>()),depth);
+        if(source.is_object()!=encoded.is_object()||source.is_array()!=encoded.is_array())return false;
+        if(source.is_object()) {
+            if(source.size()!=encoded.size())return false;
+            auto a=source.begin(),b=encoded.begin();
+            for(;a!=source.end();++a,++b)
+                if(a.key()!=b.key()||!same_expanded_source(a.value(),b.value(),depth+1))return false;
+            return true;
+        }
+        if(source.is_array()) {
+            if(source.size()!=encoded.size())return false;
+            for(std::size_t index=0;index<source.size();++index)
+                if(!same_expanded_source(source[index],encoded[index],depth+1))return false;
+            return true;
+        }
+        return exact_json_text_equal(source,encoded);
+    }
+
     Encoded reference(std::size_t index) const {
         // {"$zima_cache":N}: braces, quoted key, colon and decimal index.
         return {Json{{reference_key, index}}, 16 + decimal_digits(index)};
@@ -264,6 +296,34 @@ private:
         if (depth > maximum_depth) throw std::runtime_error("Cache nesting is too deep");
         if (source.is_object() && source.contains(reference_key))
             throw std::runtime_error("Reserved cache reference key in source data");
+        // Final Parts repeat immutable Body packets in outputs and history.
+        // A fingerprint is only a lookup hint: compare every original field
+        // against the existing lossless DAG before reusing its reference. This
+        // avoids encoding and immediately discarding the same subtree again.
+        std::string body_key;
+        if(source.is_object()) {
+            const auto key=source.find("source_fingerprint");
+            if(key!=source.end()&&key->is_string()&&source.contains("viewer_binary_encoding")&&
+                    source.contains("kernel_shape")&&source.contains("original_references"))
+                body_key=key->template get<std::string>();
+        }
+        if(!body_key.empty())if(const auto found=body_indices_.find(body_key);found!=body_indices_.end())
+            for(const auto index:found->second) {
+                const auto started=profile_?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
+                const bool equal=same_expanded_source(source,values.at(index),depth);
+                if(profile_) {
+                    ++timings.body_checks;
+                    timings.body_comparison_ms+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
+                }
+                if(equal) {
+                    if(profile_)++timings.body_hits;
+                    return reference(index);
+                }
+            }
+        const auto pooled_reference=[&](std::size_t index) {
+            if(!body_key.empty())body_indices_[body_key].push_back(index);
+            return reference(index);
+        };
         // Build children directly: copying a whole subtree here would copy it
         // again at every nested level before replacing each copied child.
         Json encoded;
@@ -369,15 +429,19 @@ private:
                     ++timings.equality_checks;
                 }
                 if (equal)
-                    return reference(index);
+                    return pooled_reference(index);
             }
         }
         const auto index = values.size();
         indices[fingerprint].push_back(index);
         values.push_back(std::move(encoded));
-        return reference(index);
+        return pooled_reference(index);
     }
+    std::string leaf_text_;
+    nlohmann::detail::serializer<Json> leaf_serializer_{
+        nlohmann::detail::output_adapter<char>(leaf_text_),' '};
     bool profile_=std::getenv("ZIMA_CPP_PROFILE_NATIVE_IO")!=nullptr;
+    std::unordered_map<std::string,std::vector<std::size_t>> body_indices_;
     std::unordered_map<std::uint64_t, std::vector<std::size_t>> indices;
     std::unordered_map<std::uint64_t, std::vector<std::size_t>> string_indices;
 };
@@ -528,11 +592,12 @@ nlohmann::json pack_cache_storage(nlohmann::json&& value) {
             return std::chrono::duration<double, std::milli>(to - from).count();
         };
         std::fprintf(stderr,
-            "Native IO cache writer encode: %.3f ms; compression: %.3f ms; strings=%zu/%.3f ms; blocks=%zu fingerprint=%.3f ms; equality=%zu/%.3f ms\n",
+            "Native IO cache writer encode: %.3f ms; compression: %.3f ms; strings=%zu/%.3f ms; blocks=%zu fingerprint=%.3f ms; equality=%zu/%.3f ms; bodies=%zu/%zu/%.3f ms\n",
             milliseconds(started, encoded), milliseconds(encoded, finished),
             writer.timings.large_strings,writer.timings.string_lookup_ms,
             writer.timings.compound_blocks,writer.timings.fingerprint_ms,writer.timings.equality_checks,
-            writer.timings.equality_ms);
+            writer.timings.equality_ms,writer.timings.body_hits,writer.timings.body_checks,
+            writer.timings.body_comparison_ms);
     }
     return compressed;
 }

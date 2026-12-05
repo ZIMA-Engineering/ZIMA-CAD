@@ -15,6 +15,10 @@
 #include "surface_thicken_dialog.hpp"
 #include "surface_intersection_dialog.hpp"
 #include "surface_trim_dialog.hpp"
+#include "component_properties_dialog.hpp"
+#include "mass_properties_dialog.hpp"
+#include "sketch_dimension_properties_dialog.hpp"
+#include "drawing_dimension_dialog.hpp"
 #include <zima/document/sheet_form_definition.hpp>
 #include <QApplication>
 #include <QSettings>
@@ -154,6 +158,8 @@ int verify_part_dialog_layout(QApplication& application, QWidget& parent) {
     const auto flush=[&]{for(int i=0;i<12;++i)application.processEvents();};
     int failures=0, count=0;
     for(const QString language:{"cs","en","de","fr","ru"}) {
+        const auto language_filter=qEnvironmentVariable("ZIMA_VERIFY_DIALOG_LANGUAGE");
+        if(!language_filter.isEmpty()&&language!=language_filter)continue;
         QSettings config(temporary.filePath("config.ini"),QSettings::IniFormat);
         config.setValue("Application/Language",language);
         if(!capture_directory.isEmpty()) {
@@ -168,12 +174,65 @@ int verify_part_dialog_layout(QApplication& application, QWidget& parent) {
             parent.resize(available);flush();
             const auto check=[&](ui::PropertiesSubWindow* raw,const QString& name) {
                 std::unique_ptr<ui::PropertiesSubWindow> dialog(raw);dialog->setAttribute(Qt::WA_DeleteOnClose,false);
+                const auto dialog_filter=qEnvironmentVariable("ZIMA_VERIFY_DIALOG_FILTER");
+                if(!dialog_filter.isEmpty()&&!name.contains(dialog_filter))return;
                 dialog->show();flush();++count;
                 QStringList errors;
-                if(name.startsWith("default-")) {
-                    auto* scroll=dialog->findChild<QScrollArea*>("propertiesContentScrollArea");
-                    if(scroll&&scroll->verticalScrollBar()->maximum()>0&&dialog->height()<available.height()-30)
-                        errors<<"initial Feature height hides content while parent space is available";
+                for(auto* scroll:dialog->findChildren<QScrollArea*>())
+                    if(scroll->isVisible()&&scroll->verticalScrollBar()->maximum()>0&&dialog->height()<available.height()-30)
+                        errors<<scroll->objectName()+": initial command height hides content while parent space is available";
+                if(auto* toggle=dialog->findChild<QPushButton*>("numericPlacementToggle");toggle&&toggle->isVisible()) {
+                    auto* beside=dialog->findChild<QPushButton*>("containerOrientationRotateButton");
+                    if(!beside)beside=dialog->findChild<QPushButton*>("componentDefaultOriginButton");
+                    if(beside&&beside->isVisible()&&std::abs(
+                            toggle->mapTo(dialog.get(),toggle->rect().center()).y()-
+                            beside->mapTo(dialog.get(),beside->rect().center()).y())>1)
+                        errors<<"numeric disclosure occupies a separate action row";
+                    if(beside&&beside->objectName()=="containerOrientationRotateButton"&&
+                            toggle->mapTo(dialog.get(),QPoint{}).x()<=
+                            beside->mapTo(dialog.get(),QPoint(beside->width(),0)).x())
+                        errors<<"numeric disclosure is not after quarter-turn rotation";
+                    if(auto* table=dialog->findChild<QTableWidget*>("componentPlacementTable");table&&
+                            toggle->mapTo(dialog.get(),QPoint{}).y()<=
+                            table->mapTo(dialog.get(),QPoint(0,table->height())).y())
+                        errors<<"component placement actions are not below the reference table";
+                    const int collapsed_height=dialog->height();
+                    const int collapsed_width=dialog->width();
+                    if(toggle->isChecked())errors<<"numeric placement initially expanded";
+                    toggle->click();flush();
+                    auto* numeric=dialog->findChild<QWidget*>("containerPlacementNumericPanel");
+                    if(!numeric)numeric=dialog->findChild<QWidget*>("componentPlacementNumericPanel");
+                    if(!numeric||!numeric->isVisible())errors<<"numeric placement did not expand";
+                    if(auto* scroll=dialog->findChild<QScrollArea*>("propertiesContentScrollArea");
+                            scroll&&scroll->verticalScrollBar()->maximum()>0&&dialog->height()<available.height()-30)
+                        errors<<QString("expanded numeric placement scrolls despite available parent height (height %1, hint %2, range %3, width %4, viewport %5x%6, content %7x%8, hfw %9/%10, minimum %11)")
+                            .arg(dialog->height()).arg(dialog->sizeHint().height()).arg(scroll->verticalScrollBar()->maximum())
+                            .arg(dialog->width()).arg(scroll->viewport()->width()).arg(scroll->viewport()->height())
+                            .arg(scroll->widget()->width()).arg(scroll->widget()->height())
+                            .arg(dialog->content_layout()->heightForWidth(scroll->viewport()->width()))
+                            .arg(dialog->content_layout()->heightForWidth(scroll->width()))
+                            .arg(dialog->content_layout()->minimumSize().height());
+                    toggle->click();flush();
+                    if(numeric&&!numeric->isHidden())errors<<"numeric placement did not collapse";
+                    // Revealing the three numeric columns may widen a small
+                    // form. At that width wrapped notes legitimately use fewer
+                    // lines; verify exact height restoration at a stable width.
+                    if(dialog->width()==collapsed_width&&dialog->height()!=collapsed_height)errors<<QString("collapsing numeric placement did not restore natural height (%1x%2 -> %3x%4, hint %5)")
+                        .arg(collapsed_width).arg(collapsed_height).arg(dialog->width()).arg(dialog->height()).arg(dialog->sizeHint().height());
+                    const auto settled=dialog->size();
+                    toggle->click();flush();toggle->click();flush();
+                    if(dialog->size()!=settled)errors<<"repeated disclosure did not restore the settled form size";
+                }
+                if(name=="default-extrusion") {
+                    const auto settled=dialog->size();
+                    const auto message=QString(12,QChar(' ')).replace(" ",
+                        QStringLiteral("A long submission failure must remain readable beside the confirmation controls. "));
+                    dialog->show_submission_error(message);flush();
+                    auto* error=dialog->findChild<QLabel*>("propertiesSubmitError");
+                    if(!error||!error->isVisible()||error->height()<error->heightForWidth(error->width()))
+                        errors<<"wrapped submission error is clipped";
+                    dialog->show_submission_error({});flush();
+                    if(dialog->size()!=settled)errors<<"clearing a submission error did not restore the form size";
                 }
                 std::vector<std::pair<QWidget*,int>> anchored;
                 for(auto* field:dialog->findChildren<QTableWidget*>())if(field->isVisible())
@@ -188,8 +247,14 @@ int verify_part_dialog_layout(QApplication& application, QWidget& parent) {
                         if(view->isVisible()&&view->maximumHeight()>view->minimumHeight())
                             expanding.emplace_back(view,view->height());
                 dialog->resize(dialog->width(),std::min(available.height(),dialog->height()+100));flush();
-                for(const auto& [field,y]:anchored)if(field->mapTo(dialog.get(),QPoint{}).y()!=y)
-                    errors<<field->objectName()+QString(": fields moved vertically on resize (%1 -> %2, height %3 -> %4)").arg(y).arg(field->mapTo(dialog.get(),QPoint{}).y()).arg(original_size.height()).arg(dialog->height());
+                for(const auto& [field,y]:anchored) {
+                    int preceding_growth{};
+                    for(const auto& [view,height]:expanding)
+                        if(view!=field&&view->mapTo(dialog.get(),QPoint{}).y()<field->mapTo(dialog.get(),QPoint{}).y())
+                            preceding_growth+=view->height()-height;
+                    if(field->mapTo(dialog.get(),QPoint{}).y()!=y+preceding_growth)
+                        errors<<field->objectName()+QString(": fields moved vertically on resize (%1 -> %2, expected table growth %3, height %4 -> %5)").arg(y).arg(field->mapTo(dialog.get(),QPoint{}).y()).arg(preceding_growth).arg(original_size.height()).arg(dialog->height());
+                }
                 const auto growth=dialog->height()-original_size.height();
                 if(growth>10&&!expanding.empty()) {
                     int gained=0;for(const auto& [view,height]:expanding)gained+=view->height()-height;
@@ -198,8 +263,8 @@ int verify_part_dialog_layout(QApplication& application, QWidget& parent) {
                 dialog->resize(original_size);flush();
                 if(name=="revolution"&&available.width()<=1366) {
                     auto* scroll=dialog->findChild<QScrollArea*>("propertiesContentScrollArea");
-                    if(!scroll||scroll->verticalScrollBar()->maximum()<=0)errors<<"tall properties have no scrollable content";
-                    else {
+                    if(!scroll)errors<<"properties content viewport is missing";
+                    else if(scroll->verticalScrollBar()->maximum()>0) {
                         const auto confirmation=dialog->buttons()->mapTo(dialog.get(),QPoint{});
                         scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());flush();
                         if(dialog->buttons()->mapTo(dialog.get(),QPoint{})!=confirmation)errors<<"scrolling moved confirmation controls";
@@ -363,6 +428,19 @@ int verify_part_dialog_layout(QApplication& application, QWidget& parent) {
                 dialog->hide();
             };
             using Part=document::PartDocument;
+            assembly::PartOccurrence component;component.name="Source";
+            component.placement={12.25,-3.5,7.125,15.,-20.,35.};
+            check(new app::ComponentPropertiesDialog(component,[](auto){},&parent),"component");
+            document::BodyProperties measurement;measurement.name="Surface";
+            measurement.area=300;measurement.surface_centroid=kernel::Vec3{1,2,3};
+            check(new app::MassPropertiesDialog(measurement,{{"Length","mm"},{"Mass","kg"}},"Surface",
+                [](auto){},[](auto){},&parent),"body-measurement");
+            sketcher::SketchDimension sketch_dimension{"units",sketcher::DimensionKind::Distance,"first","second",10};
+            check(new app::SketchDimensionPropertiesDialog(sketch_dimension,sketcher::SketchPlane::XY,true,
+                [](auto){},&parent),"sketch-dimension");
+            drawing::DrawingDimension drawing_dimension;
+            check(new app::DrawingDimensionDialog(drawing_dimension,false,
+                [](const auto&)->const drawing::DrawingView*{return nullptr;},[](auto){},&parent),"drawing-dimension");
             for(bool revolve:{false,true}) {
                 auto feature=Part::create_feature_container("profile");
                 for(auto& side:feature.feature.sides)

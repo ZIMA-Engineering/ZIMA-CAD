@@ -34,9 +34,12 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
             }
             imported.document.save(path,imported.calculated);std::filesystem::remove(step);
         }
+        QElapsedTimer load_timer;load_timer.start();
         std::vector<kernel::BodyResult> calculated;auto original=document::PartDocument::load(path,&calculated);
+        std::cout<<"Imported native fixture load_ms="<<load_timer.nsecsElapsed()/1e6<<std::endl;
         const auto found=std::ranges::find_if(original.history,[](const auto& feature){return feature.feature_kind==document::FeatureKind::ImportedStep;});
         check(found!=original.history.end()&&!calculated.empty(),"Imported Body fixture is missing");
+        const double original_volume=calculated.back().volume;
         check(!found->imported_step.topology.empty(),"Imported Body fixture lacks persisted STEP topology");
         const auto import_id=found->id;
         const auto* owner=original.body_owner_for_object(found->id);check(owner,"Import is outside its Body");
@@ -53,7 +56,9 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
         // The oracle needs the complete local viewer packet and Body graph,
         // not another copy of every archive/branch during measured interaction.
         calculated.clear();
+        load_timer.restart();
         check(window.open_document_path(QString::fromStdWString(path.wstring())),"Cannot open imported preview fixture");flush();
+        std::cout<<"Imported document open_ms="<<load_timer.nsecsElapsed()/1e6<<std::endl;
         auto* import_tree=window.findChild<QTreeWidget*>("documentTree");check(import_tree,"Import Tree missing");
         QTreeWidgetItem* import_row=nullptr;
         for(QTreeWidgetItemIterator it(import_tree);*it;++it)
@@ -160,11 +165,13 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
                 return nullptr;
             };
             const auto open=[&] {
+                QElapsedTimer timer;timer.start();
                 auto* action=window.findChild<QAction*>(qEnvironmentVariableIsSet("ZIMA_VERIFY_IMPORT_FEATURE_PREVIEW")
                     ? "featurePrototypeAction" : "extrusionAction");
                 check(action&&action->isEnabled(),"Extrusion is unavailable in imported Body");action->trigger();flush();
                 check(feature_dialog(),"Extrusion over import did not open");
                 check(view->mesh().triangles.size()>=source_triangle_indices,"Extrusion hid imported context");
+                std::cout<<"Imported Feature open_ms="<<timer.nsecsElapsed()/1e6<<std::endl;
             };
             open();feature_dialog()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_IMPORT_PLANE_VISIBILITY")){
@@ -172,7 +179,12 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
                 for(int row=2;row>=0;--row){auto* table=feature_dialog()->findChild<QTableWidget*>("primitiveReferenceTable");auto* indicator=table?table->cellWidget(row,0):nullptr;auto* remove=indicator?indicator->findChild<QPushButton*>():nullptr;if(remove&&remove->isVisible())remove->click();flush();}
                 auto* table=feature_dialog()->findChild<QTableWidget*>("primitiveReferenceTable");check(table,"Extrusion reference table missing");table->cellClicked(0,1);flush();
                 std::optional<QPointF> hit;viewer::ViewerCandidate offered;std::size_t offered_index{};
-                for(int y=16;y<view->height()&&!hit;y+=16)for(int x=16;x<view->width()&&!hit;x+=16){const auto candidates=view->selection_candidates_at({double(x),double(y)});const auto face=std::ranges::find_if(candidates,[&](const auto& candidate){return candidate.kind==viewer::CandidateKind::Face&&candidate.owner_id==import_id;});if(face!=candidates.end()){hit=QPointF(x,y);offered=*face;offered_index=static_cast<std::size_t>(face-candidates.begin());}}
+                std::unordered_set<std::string> cut_planes;
+                if(qEnvironmentVariableIsSet("ZIMA_VERIFY_IMPORT_DRAWN_CUT"))
+                    for(const auto& face:local.original_references.triangle_references)
+                        if(face.owner_id==import_id&&face.surface&&face.surface->kind==kernel::SurfaceGeometry::Kind::Plane)
+                            cut_planes.insert(face.semantic_key);
+                for(int y=16;y<view->height()&&!hit;y+=16)for(int x=16;x<view->width()&&!hit;x+=16){const auto candidates=view->selection_candidates_at({double(x),double(y)});const auto face=std::ranges::find_if(candidates,[&](const auto& candidate){return candidate.kind==viewer::CandidateKind::Face&&candidate.owner_id==import_id&&(!qEnvironmentVariableIsSet("ZIMA_VERIFY_IMPORT_DRAWN_CUT")||cut_planes.contains(candidate.semantic_key));});if(face!=candidates.end()){hit=QPointF(x,y);offered=*face;offered_index=static_cast<std::size_t>(face-candidates.begin());}}
                 check(hit.has_value(),"No imported face can be entered for Extrusion");
                 std::optional<kernel::Vec3> clicked_scene_point;
                 if(qEnvironmentVariableIsSet("ZIMA_VERIFY_IMPORT_FEATURE_PREVIEW")) {
@@ -194,7 +206,9 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
                             QString::fromStdString(imported_feature->name)) &&
                         hovered_reference_status.count(QStringLiteral(" — "))>=2,
                     "Placement hover status does not identify Part, feature and face");
+                QElapsedTimer reference_timer;reference_timer.start();
                 QMouseEvent press(QEvent::MouseButtonPress,*hit,*hit,*hit,Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);QMouseEvent release(QEvent::MouseButtonRelease,*hit,*hit,*hit,Qt::LeftButton,Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&press);QApplication::sendEvent(view,&release);flush();
+                std::cout<<"Imported face confirmation_ms="<<reference_timer.nsecsElapsed()/1e6<<std::endl;
                 const auto pending=feature_dialog()->pending_value();check(!pending.placement.references.empty()&&pending.placement.references.front().owner_id==offered.owner_id,"Extrusion lost the clicked source identity");
                 const auto short_reference_label=table->item(0,1)
                     ? table->item(0,1)->text() : QString{};
@@ -203,8 +217,9 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
                         hovered_reference_status.endsWith(
                             short_reference_label.sliced(3)),
                     "Placement field does not keep the short numbered geometry label");
-                const auto verify_placement_dimensions=[&] {
-                    const auto value=feature_dialog()->pending_value();
+                const auto verify_placement_dimensions=[&](const document::Placement* solved=nullptr) {
+                    auto value=feature_dialog()->pending_value();
+                    if(solved)value.placement=*solved;
                     const auto dimensions=document::container_placement_dimensions(value.id,value.placement,local.original_references);
                     const auto rotation=owner->scope.rotation_degrees(),translation=owner->scope.translation();
                     const auto point=[&](kernel::Vec3 p) {
@@ -238,17 +253,31 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
                         // The viewer may arrange annotation lines around model
                         // bounds. Its witnesses and pre-layout source must use
                         // the same Body frame as the selected support.
-                        check(actual_value.has_value()&&
+                        const bool matches=actual_value.has_value()&&
                             std::abs(*actual_value-expected.value)<1e-7&&
                             close(source->witness_first,point(expected.witness_first))&&
                             close(source->witness_second,point(expected.witness_second))&&
                             close(source->line_first,point(expected.line_first))&&
-                            close(source->line_second,point(expected.line_second)),"Placement dimension uses a different Body frame from its selected reference");
+                            close(source->line_second,point(expected.line_second));
+                        if(!matches) {
+                            std::cerr.precision(17);
+                            std::cerr<<"Imported dimension mismatch key="<<expected.reference.semantic_key
+                                <<" expected_value="<<expected.value<<" actual_value="<<actual_value.value_or(-1)<<std::endl;
+                            const auto report=[&](const char* label,kernel::Vec3 actual,kernel::Vec3 expected_point) {
+                                const auto target=point(expected_point);
+                                std::cerr<<label<<" actual=["<<actual.x<<','<<actual.y<<','<<actual.z
+                                    <<"] expected=["<<target.x<<','<<target.y<<','<<target.z<<']'<<std::endl;
+                            };
+                            report("witness_first",source->witness_first,expected.witness_first);
+                            report("witness_second",source->witness_second,expected.witness_second);
+                            report("line_first",source->line_first,expected.line_first);
+                            report("line_second",source->line_second,expected.line_second);
+                        }
+                        check(matches,"Placement dimension uses a different Body frame from its selected reference");
                         view->clear_selection();
                         ++checked;
                     }
-                    if(std::ranges::count_if(value.placement.references,[](const auto& reference){return !reference.orientation_only;})==1)
-                        check(checked>0,"Translated import fixture did not exercise visible placement dimensions");
+                    return checked;
                 };
                 verify_placement_dimensions();
                 std::cout<<"First reference placement=["<<pending.placement.x<<','<<pending.placement.y<<','<<pending.placement.z<<"] extent handles="<<view->extent_manipulators().size()<<std::endl;
@@ -281,9 +310,20 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
                         check(std::hypot(std::hypot(handle.origin.x-center.x,handle.origin.y-center.y),
                             handle.origin.z-center.z)<1e-7,"First STEP extent is displaced from its resolved work plane");
                     const auto& handle=view->extent_manipulators().front();
-                    check(std::hypot(std::hypot(handle.origin.x-clicked_scene_point->x,
-                        handle.origin.y-clicked_scene_point->y),handle.origin.z-clicked_scene_point->z)<1e-5,
-                        "First STEP extent does not follow the actual clicked View point");
+                    auto expected_origin=*clicked_scene_point;
+                    const auto& scene_faces=view->mesh().original_references.triangle_references;
+                    const auto support=std::ranges::find_if(scene_faces,[&](const auto& face){return face.owner_id==offered.owner_id&&face.semantic_key==offered.semantic_key&&face.instance_path==offered.instance_path;});
+                    if(support!=scene_faces.end()&&support->surface&&support->surface->kind==kernel::SurfaceGeometry::Kind::Plane) {
+                        // The approved one-plane contract projects the owning
+                        // Body Origin; only curved supports retain the pick seed.
+                        const auto origin=owner->scope.translation();
+                        const auto& surface=*support->surface;const auto n=surface.axis;
+                        const auto distance=((surface.origin.x-origin.x)*n.x+(surface.origin.y-origin.y)*n.y+(surface.origin.z-origin.z)*n.z)/(n.x*n.x+n.y*n.y+n.z*n.z);
+                        expected_origin={origin.x+distance*n.x,origin.y+distance*n.y,origin.z+distance*n.z};
+                    }
+                    check(std::hypot(handle.origin.x-expected_origin.x,
+                        handle.origin.y-expected_origin.y,handle.origin.z-expected_origin.z)<1e-5,
+                        "First STEP extent disagrees with its planar Origin projection or curved pick seed");
                 }
                 const auto& geometry=view->mesh().original_references;
                 const auto source_plane=std::ranges::find_if(geometry.triangle_references,[&](const auto& value){return value.owner_id==offered.owner_id&&value.semantic_key==offered.semantic_key&&value.instance_path==offered.instance_path;});
@@ -333,6 +373,36 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
                             "Length-only preview republished the base mesh or changed the document");
                     }
                 }
+                // A first face click can legitimately produce only zero
+                // placement values. Exercise a nonzero dimension explicitly
+                // instead of depending on which face the View offers first.
+                const auto offset_plane=std::ranges::find_if(local.original_references.triangle_references,
+                    [&](const auto& face){return face.owner_id==offered.owner_id&&face.semantic_key==offered.semantic_key&&
+                        face.surface&&face.surface->kind==kernel::SurfaceGeometry::Kind::Plane;});
+                if(offset_plane!=local.original_references.triangle_references.end())for(const double offset:{2.5,0.}) {
+                    // Pending numeric values are solver inputs, not necessarily
+                    // its complete output along free coordinates. Predict this
+                    // one-plane solution from the input before editing, using
+                    // the exact independent signed plane projection equation.
+                    auto expected=feature_dialog()->pending_value().placement;
+                    expected.references.front().offset=offset;
+                    const auto& surface=*offset_plane->surface;
+                    const auto length=std::hypot(surface.axis.x,surface.axis.y,surface.axis.z);
+                    check(length>1e-12,"Imported offset plane has no normal");
+                    // Offset follows the authored face side, which may be
+                    // reversed relative to its analytic surface's axis.
+                    const auto sign=surface.reversed?-1.:1.;
+                    const kernel::Vec3 n{sign*surface.axis.x/length,sign*surface.axis.y/length,sign*surface.axis.z/length};
+                    const auto delta=offset-((expected.x-surface.origin.x)*n.x+
+                        (expected.y-surface.origin.y)*n.y+(expected.z-surface.origin.z)*n.z);
+                    expected.x+=delta*n.x;expected.y+=delta*n.y;expected.z+=delta*n.z;
+                    check(feature_dialog()->set_inline_parameter_value("placement:reference_offset:0",offset),
+                        "First imported reference offset is not editable");flush();
+                    const auto checked=verify_placement_dimensions(&expected);
+                    if(offset!=0)check(checked>0,"Nonzero imported reference offset has no visible dimension");
+                }
+                check(window.execute_console_command("documents").data==state,
+                    "Imported reference offset preview changed the document");
                 if(qEnvironmentVariableIsSet("ZIMA_VERIFY_IMPORT_MULTIPLE_REFERENCES")) {
                     for(std::size_t row=1;row<3;++row) {
                         const auto value=feature_dialog()->pending_value();
@@ -397,6 +467,19 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
                     feature_dialog()->findChild<QPushButton*>("featureSketchButton")->click();flush();
                     check(!feature_dialog(),"Imported Feature did not enter Sketcher");
                     QEventLoop animation;QTimer::singleShot(950,&animation,&QEventLoop::quit);animation.exec();flush();
+                    const bool cut=qEnvironmentVariableIsSet("ZIMA_VERIFY_IMPORT_DRAWN_CUT");
+                    if(cut) {
+                        // Zoom to the selected support while preserving the
+                        // Sketcher's ordinary perpendicular camera orientation.
+                        // Draw around the actual face hit: the projected Body
+                        // Origin need not lie inside that face's trimmed domain.
+                        const kernel::Vec3 delta{clicked_scene_point->x-plane.resolved_origin.x,
+                            clicked_scene_point->y-plane.resolved_origin.y,clicked_scene_point->z-plane.resolved_origin.z};
+                        const auto cx=delta.x*x.x+delta.y*x.y+delta.z*x.z;
+                        const auto cy=delta.x*y.x+delta.y*y.y+delta.z*y.z;
+                        view->fit_points({plane.world_point(cx-20,cy-20),plane.world_point(cx+20,cy-20),
+                            plane.world_point(cx+20,cy+20),plane.world_point(cx-20,cy+20)});flush();
+                    }
                     const auto click=[&](QPointF p) {
                         for(const auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
                             QMouseEvent event(type,p,QPointF(view->mapToGlobal(p.toPoint())),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
@@ -404,7 +487,9 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
                             QApplication::sendEvent(view,&event);flush();
                         }
                     };
-                    const QPointF first_click(view->width()*.45,view->height()*.45),second_click=first_click+QPointF(95,65);
+                    const QPointF first_click=cut?QPointF(view->width()*.5-35,view->height()*.5-25):
+                        QPointF(view->width()*.45,view->height()*.45);
+                    const QPointF second_click=first_click+(cut?QPointF(70,50):QPointF(95,65));
                     std::array<kernel::Vec3,2> corners;
                     for(int i=0;i<2;++i) {
                         const auto ray=view->ray_at(i?second_click:first_click);check(ray.has_value(),"Imported Sketch has no View ray");
@@ -429,6 +514,74 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
                         double maximum=0;
                         for(const auto& edge:view->transient_edges())for(const auto p:edge.points)maximum=std::max(maximum,std::abs((p.x-plane.resolved_origin.x)*plane.resolved_normal.x+(p.y-plane.resolved_origin.y)*plane.resolved_normal.y+(p.z-plane.resolved_origin.z)*plane.resolved_normal.z));
                         check(std::abs(maximum-length)<1e-5,"Imported wire length does not match its independent work-plane equation");
+                    }
+                    if(cut) {
+                        feature_dialog()->findChild<QPushButton*>("featureSubtract")->click();
+                        feature_dialog()->findChild<QCheckBox*>("featureSymmetric")->setChecked(false);
+                        double reach=1+std::hypot(plane.resolved_origin.x,plane.resolved_origin.y,plane.resolved_origin.z);
+                        const auto translation=owner->scope.translation();
+                        reach+=std::hypot(translation.x,translation.y,translation.z);
+                        double radius{};
+                        for(const auto p:local.vertices)radius=std::max(radius,std::hypot(p.x,p.y,p.z));
+                        reach+=radius;
+                        for(int side=0;side<2;++side) {
+                            feature_dialog()->findChild<QComboBox*>(QString("featureSideMode%1").arg(side))->setCurrentIndex(1);
+                            feature_dialog()->findChild<QComboBox*>(QString("featureSideEnd%1").arg(side))->setCurrentIndex(0);
+                            feature_dialog()->findChild<QDoubleSpinBox*>(QString("featureSideValue%1").arg(side))->setValue(reach);
+                        }
+                        flush();
+                        const auto cut_definition=feature_dialog()->pending_value();
+                        check(cut_definition.combine_mode==document::CombineMode::Subtract,"Imported cut is not subtractive");
+                        QElapsedTimer timer;timer.start();
+                        feature_dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                        std::cout<<"Imported cut OK_ms="<<timer.nsecsElapsed()/1e6<<std::endl;
+                        if(feature_dialog())for(auto* label:feature_dialog()->findChildren<QLabel*>())
+                            if(!label->text().isEmpty())std::cerr<<"Cut dialog: "<<label->text().toStdString()<<std::endl;
+                        check(!feature_dialog(),"Imported cut did not calculate and commit on its first OK");
+                        run("save");
+                        std::vector<kernel::BodyResult> cut_bodies;
+                        const auto saved=document::PartDocument::load(path,&cut_bodies);
+                        const auto* feature=saved.find_container(draft.id);
+                        check(feature&&feature->combine_mode==document::CombineMode::Subtract&&
+                            feature->placement.references==cut_definition.placement.references,
+                            "Imported cut lost its operation or exact placement references");
+                        check(saved.history.size()==original.history.size()+1&&!cut_bodies.empty()&&
+                            cut_bodies.back().calculation_errors.empty(),"Imported cut saved an unresolved result");
+                        const auto digest=[](const kernel::BodyResult& body) {
+                            return QCryptographicHash::hash(QByteArray::fromStdString(
+                                document::serialize_body_result(body,false).dump()),QCryptographicHash::Sha256);
+                        };
+                        const auto expected=digest(cut_bodies.back());cut_bodies.clear();
+                        const auto same_sketches=[](const auto& a,const auto& b) {
+                            return a.size()==b.size()&&std::equal(a.begin(),a.end(),b.begin(),
+                                [](const auto& first,const auto& second){return first.serialized_json()==second.serialized_json();});
+                        };
+                        run("undo");run("save");
+                        const auto undone=document::PartDocument::load(path);
+                        check(undone.history==original.history&&same_sketches(undone.sketches,original.sketches),
+                            "Imported cut Undo did not restore the authored input");
+                        run("redo");run("save");
+                        std::vector<kernel::BodyResult> redone_bodies;
+                        const auto redone=document::PartDocument::load(path,&redone_bodies);
+                        check(redone.history==saved.history&&same_sketches(redone.sketches,saved.sketches)&&
+                            !redone_bodies.empty()&&digest(redone_bodies.back())==expected,
+                            "Imported cut Redo/reopen changed the complete result or authored definition");
+                        run("close");timer.restart();
+                        check(window.open_document_path(QString::fromStdWString(path.wstring())),"Cannot reopen imported cut");flush();
+                        std::cout<<"Imported cut reopen_ms="<<timer.nsecsElapsed()/1e6<<std::endl;
+                        const auto capture=qEnvironmentVariable("ZIMA_VERIFY_IMPORT_CUT_CAPTURE");
+                        if(!capture.isEmpty())check(window.grab().save(capture),"Cannot capture imported cut");
+                        // Ordinary editing may defer costly adaptive analysis.
+                        // Verify material independently after the timed UI/IO
+                        // actions without changing the saved pending-analysis state.
+                        auto measured=redone_bodies.back();kernel::OcctKernel analysis_kernel;
+                        timer.restart();analysis_kernel.ensure_body_properties(measured);
+                        std::cout<<"Imported cut explicit_analysis_ms="<<timer.nsecsElapsed()/1e6
+                            <<" volume_before="<<original_volume<<" volume_after="<<measured.volume<<std::endl;
+                        check(measured.physical_properties_current&&measured.volume>0&&measured.volume<original_volume,
+                            "Imported cut did not remove a proper subset of the original material");
+                        std::cout<<"Imported drawn cut, exact references, material removal, Undo/Redo and native reopen passed"<<std::endl;
+                        return 0;
                     }
                     feature_dialog()->reject();flush();check(window.execute_console_command("documents").data==state,"Imported draft Cancel committed a transaction");
                     std::cout<<"Imported drawn profile wire, repeated lengths and Cancel passed"<<std::endl;return 0;

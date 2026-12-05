@@ -7,6 +7,8 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepCheck_Result.hxx>
+#include <BRepLib_CheckCurveOnSurface.hxx>
 #include <BOPAlgo_ArgumentAnalyzer.hxx>
 #include <sstream>
 #include <BRepClass_FaceClassifier.hxx>
@@ -1403,6 +1405,93 @@ void verify_oblique_round_route() {
     }
 }
 
+void verify_closed_oblique_round_route() {
+    const auto box=BRepPrimAPI_MakeBox(100,60,50).Shape();
+    std::vector<TopoDS_Edge> longitudinal;
+    for(double y:{0.,60.})for(double z:{0.,50.})
+        longitudinal.push_back(straight_edge_between(box,{0,y,z},{100,y,z}));
+    const auto rounded=zima::kernel::occt_planar_edge_fillet(box,longitudinal,6.,1.e-7).shape;
+    for(double slope:{.5,1.}) {
+        const gp_Pln plane(gp_Pnt(50,0,0),gp_Dir(1,0,slope));
+        const auto half=BRepPrimAPI_MakeHalfSpace(BRepBuilderAPI_MakeFace(plane).Face(),gp_Pnt(90,30,25)).Solid();
+        BRepAlgoAPI_Common trim(rounded,half);trim.Build();
+        require(trim.IsDone()&&BRepCheck_Analyzer(trim.Shape()).IsValid(),"Closed oblique fixture trim failed");
+        std::vector<TopoDS_Edge> route;
+        NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> edges;
+        TopExp::MapShapes(trim.Shape(),TopAbs_EDGE,edges);
+        for(const auto& item:edges) {
+            const auto edge=TopoDS::Edge(item);const BRepAdaptor_Curve curve(edge);
+            if(plane.Distance(curve.Value(curve.FirstParameter()))<1.e-7&&
+               plane.Distance(curve.Value(curve.LastParameter()))<1.e-7&&
+               plane.Distance(curve.Value(.5*(curve.FirstParameter()+curve.LastParameter())))<1.e-7)
+                route.push_back(edge);
+        }
+        require(route.size()==8,"Closed oblique route must have four lines and four ellipses");
+        for(double radius:{.5,1.,2.}) {
+            std::optional<double> expected_volume,expected_area;
+            for(bool reverse:{false,true}) {
+                auto selected=route;
+                if(reverse){std::ranges::reverse(selected);for(auto& edge:selected)edge.Reverse();}
+                const std::array counts{selected.size()};
+                const auto result=zima::kernel::occt_planar_edge_fillet(trim.Shape(),selected,radius,1.e-7,{},
+                    zima::kernel::OcctPlanarEdgeFilletEndMode::AutomaticBodyEnvelope,counts);
+                BRepCheck_Analyzer exact_check(result.shape,true,false,true);
+                if(!exact_check.IsValid()) {
+                    std::cerr<<"Closed oblique invalid slope="<<slope<<" radius="<<radius<<" input_exact="
+                        <<BRepCheck_Analyzer(trim.Shape(),true,false,true).IsValid()<<'\n';
+                    for(auto type:{TopAbs_FACE,TopAbs_EDGE,TopAbs_VERTEX})for(TopExp_Explorer it(result.shape,type);it.More();it.Next()) {
+                        const auto checked=exact_check.Result(it.Current());
+                        if(checked.IsNull())continue;
+                        for(auto status:checked->Status())if(status!=BRepCheck_NoError)
+                            std::cerr<<"  type="<<int(type)<<" status="<<int(status)<<'\n';
+                        for(checked->InitContextIterator();checked->MoreShapeInContext();checked->NextShapeInContext())
+                            for(auto status:checked->StatusOnShape())if(status!=BRepCheck_NoError) {
+                                std::cerr<<"  type="<<int(type)<<" context="<<int(checked->ContextualShape().ShapeType())<<" status="<<int(status);
+                                if(type==TopAbs_EDGE&&checked->ContextualShape().ShapeType()==TopAbs_FACE) {
+                                    const auto edge=TopoDS::Edge(it.Current());
+                                    const auto face=TopoDS::Face(checked->ContextualShape());
+                                    BRepLib_CheckCurveOnSurface check(edge,face);check.Perform();
+                                    std::cerr<<" surface="<<int(BRepAdaptor_Surface(face).GetType())<<" tolerance="<<BRep_Tool::Tolerance(edge)
+                                        <<" residual="<<(check.IsDone()?check.MaxDistance():-1.);
+                                }
+                                std::cerr<<'\n';
+                            }
+                    }
+                }
+                require(exact_check.IsValid(),"Closed oblique blend is invalid");
+                NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> treatments;
+                for(const auto& faces:result.fillet_faces) {
+                    require(!faces.empty(),"Closed oblique blend lost source ancestry");
+                    for(const auto& face:faces)treatments.Add(face);
+                }
+                NCollection_IndexedDataMap<TopoDS_Shape,NCollection_List<TopoDS_Shape>,TopTools_ShapeMapHasher> adjacency;
+                TopExp::MapShapesAndAncestors(result.shape,TopAbs_EDGE,TopAbs_FACE,adjacency);
+                unsigned contacts{};
+                for(int index=1;index<=adjacency.Extent();++index) {
+                    const auto& faces=adjacency.FindFromIndex(index);
+                    require(faces.Size()==2,"Closed oblique blend has a non-manifold edge");
+                    auto it=faces.cbegin();const auto a=TopoDS::Face(*it++),b=TopoDS::Face(*it);
+                    if(!treatments.Contains(a)&&!treatments.Contains(b))continue;
+                    const auto edge=TopoDS::Edge(adjacency.FindKey(index));
+                    if(BRep_Tool::Degenerated(edge))continue;
+                    require(std::abs(face_normal_on_edge(a,edge).Dot(face_normal_on_edge(b,edge)))>1.-1.e-7,
+                        "Closed oblique blend retained a sharp material flap at a support join");
+                    ++contacts;
+                }
+                require(contacts>=16,"Closed oblique blend lost its contact boundaries");
+                BRepAlgoAPI_Cut outside(result.shape,trim.Shape());
+                require(outside.IsDone()&&volume(outside.Shape())<1.e-7,"Subtractive blend added material");
+                const double actual_volume=volume(result.shape),actual_area=area(result.shape);
+                if(expected_volume) {
+                    near(actual_volume,*expected_volume,"Closed oblique volume depends on route direction");
+                    near(actual_area,*expected_area,"Closed oblique area depends on route direction");
+                } else {expected_volume=actual_volume;expected_area=actual_area;}
+                std::cout<<"Closed oblique support joins slope="<<slope<<" radius="<<radius<<" reversed="<<reverse<<" contacts="<<contacts<<'\n';
+            }
+        }
+    }
+}
+
 void verify_toroidal_runouts(double tangent_residual=0.) {
     using namespace zima::kernel;
     TopoDS_Shape plate=BRepPrimAPI_MakeBox(gp_Pnt(-50,-50,-10),100,100,20).Shape();
@@ -1517,6 +1606,8 @@ void verify_toroidal_runouts(double tangent_residual=0.) {
 #include "oversized_fillet_corner_fixture.hpp"
 
 int main() try {
+    verify_closed_oblique_round_route();
+    if(std::getenv("ZIMA_VERIFY_CLOSED_OBLIQUE_ROUTE")){std::cout<<"Closed oblique support joins passed\n";return 0;}
     verify_oversized_fillet_corners();
     if(std::getenv("ZIMA_VERIFY_OVERSIZED_FILLET")){std::cout<<"Oversized corner matrix passed\n";return 0;}
     // Separate reproduction of the remaining positive-gap contact-trim issue.

@@ -16,8 +16,8 @@ commands::Result run(command_host::Host& host,const std::string& name,Json args=
     auto result=host.execute({{"command",name},{"arguments",std::move(args)}});
     if(!result.ok)throw std::runtime_error(name+": "+result.code+": "+result.message);return result;
 }
-void verify(const fs::path& dir) {
-    kernel::OcctKernel kernel;test_support::ContextReferenceFixture fixture(kernel,dir,true);
+void verify(const fs::path& dir,bool skeleton) {
+    kernel::OcctKernel kernel;test_support::ContextReferenceFixture fixture(kernel,dir,skeleton);
     auto& sketch=fixture.target.sketches.front();
     const auto references=sketch.external_references;
     for(const auto& reference:references)sketch.remove_geometry(reference.id);
@@ -79,8 +79,8 @@ void verify(const fs::path& dir) {
         live.open_part(fixture.target.document_id)->session.revision()==redo_revision&&live.open_assembly(fixture.inner.document_id)->session.document().dependencies.empty(),
         "Cyclic Redo partially changed history or dependencies");
  }
-void create_all_kinds(const fs::path& dir) {
-    kernel::OcctKernel kernel;test_support::ContextReferenceFixture f(kernel,dir,true);
+void create_all_kinds(const fs::path& dir,bool skeleton) {
+    kernel::OcctKernel kernel;test_support::ContextReferenceFixture f(kernel,dir,skeleton);
     const auto expected=f.target.sketches.front().external_references;
     for(const auto& r:expected)f.target.sketches.front().remove_geometry(r.id);
     f.inner.dependencies.clear();workspace::Workspace live;f.load(live);auto cwd=dir;command_host::Host host(live,kernel,cwd);
@@ -223,6 +223,8 @@ void measure_assembly_history(const fs::path& file) {
 }
 int main(){try{if(const auto* file=std::getenv("ZIMA_TEST_ASSEMBLY_HISTORY_FILE")){measure_assembly_history(fs::u8path(file));return 0;}
     const auto parent=fs::canonical(fs::temp_directory_path());const auto dir=parent/("zima-context-transaction-"+document::PartDocument::create_default().document_id);
-    require(fs::create_directory(dir),"Cannot create test folder");verify(dir);create_all_kinds(dir);closed_sibling(dir);temporary_reference_policy(dir);temporary_reference_batch(dir);temporary_owned_reference_batches(dir);cached_history_sources(dir);require(dir.parent_path()==parent,"Unsafe cleanup");fs::remove_all(dir);
+    require(fs::create_directory(dir),"Cannot create test folder");
+    for(bool skeleton:{false,true}){verify(dir,skeleton);create_all_kinds(dir,skeleton);}
+    closed_sibling(dir);explicit_reference_detachment(dir);persistent_reference_batch(dir);persistent_owned_reference_batches(dir);cached_history_sources(dir);require(dir.parent_path()==parent,"Unsafe cleanup");fs::remove_all(dir);
     std::cout<<"Context reference transactions passed\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

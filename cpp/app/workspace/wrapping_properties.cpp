@@ -64,12 +64,18 @@ void AssemblyWorkspaceWindow::install_wrapping_properties(PrimitivePropertiesDia
                     analytic_faces->emplace(face.owner_id,face.semantic_key,face.instance_path);
             }
         std::set<FaceKey> examined;
-        const auto supports=*analytic_faces;
+        // Boolean ancestry cannot cross an occurrence. Avoid comparing every
+        // face with every analytic support in the entire displayed Assembly.
+        std::map<std::string,std::vector<kernel::FaceReference>> supports;
+        for(const auto& [owner,semantic,occurrence]:*analytic_faces)
+            supports[occurrence].push_back({owner,semantic,occurrence});
         for(const auto& face:viewer_->mesh().triangle_references) {
             const FaceKey key{face.owner_id,face.semantic_key,face.instance_path};
             if(analytic_faces->contains(key)||!examined.insert(key).second)continue;
-            for(const auto& [owner,semantic,path]:supports)
-                if(kernel::wrapped_image_face_matches(face,kernel::FaceReference{owner,semantic,path})) {
+            const auto group=supports.find(face.instance_path.get());
+            if(group==supports.end())continue;
+            for(const auto& support:group->second)
+                if(kernel::wrapped_image_face_matches(face,support)) {
                     analytic_faces->insert(key);break;
                 }
         }

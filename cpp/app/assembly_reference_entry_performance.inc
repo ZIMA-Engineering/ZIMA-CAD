@@ -13,10 +13,11 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
         application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
         application.processEvents();static_cast<void>(render_frame());
     };
-    // Container placement in an Assembly accepts its immediate components.
-    // This fixture consists of nested Assemblies, so insert one of its existing
-    // calculated Parts directly into the unsaved private root for the point pick.
-    const bool face_entry=qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_REFERENCE_FACE");
+    // Exercise the real nested occurrence path in the user's Assembly. Do not
+    // replace it with an immediate insertion that would bypass nested entry.
+    const bool sketch_entry=qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_SKETCH_REFERENCE_ENTRY");
+    const bool feature_sketch_entry=qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_FEATURE_SKETCH_REFERENCE");
+    const bool face_entry=sketch_entry||feature_sketch_entry||qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_REFERENCE_FACE");
     std::map<std::string,std::size_t> occurrence_faces;
     for(const auto& face:view.mesh().triangle_references)
         if(!face.instance_path.empty() && (!face_entry ||
@@ -24,21 +25,82 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
             ++occurrence_faces[face.instance_path];
     check(!occurrence_faces.empty(),"Reference timing has no Part source");
     const auto source_path=std::ranges::max_element(occurrence_faces,{},[](const auto& item){return item.second;})->first;
-    auto* tabs=window.findChild<QTabBar*>("documentTabs");check(tabs,"Reference timing tabs missing");
-    const auto root=tabs->tabData(tabs->currentIndex());
-    check(window.open_component_source(source_path),"Cannot open reference timing source");flush();
-    const auto source_id=window.execute_console_command("context").data.at("active_document").get<std::string>();
-    bool restored=false;
-    for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==root){tabs->setCurrentIndex(i);restored=true;break;}
-    check(restored,"Reference timing Assembly tab missing");flush();
-    const auto insertion=window.execute_console_command(QString::fromStdString(commands::Json{
-        {"command","component.insert"},{"arguments",{{"source",source_id},{"name","Reference timing immediate source"}}}}.dump()));
-    check(insertion.ok,"Cannot prepare immediate reference timing source");
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_ACTIVATION")) {
+        const auto calculations=kernel::body_calculation_count.load();
+        const auto triangles=view.mesh().triangles.size();
+        const auto root_context=window.execute_console_command("context").data;
+        const auto sample=[&](const std::string& name,auto operation) {
+            QThreadPool::globalInstance()->waitForDone();
+            const auto publications=view.base_mesh_revision();
+            QElapsedTimer timer;timer.start();operation();flush();
+            std::cout<<"Assembly activation "<<name<<" ms="<<timer.nsecsElapsed()/1e6
+                <<" publications="<<view.base_mesh_revision()-publications<<std::endl;
+            check(kernel::body_calculation_count.load()==calculations,"Activation calculated material");
+            check(view.mesh().triangles.size()==triangles,"Activation changed material triangle count");
+            check(window.execute_console_command("context").data.at("displayed_document")==root_context.at("displayed_document"),
+                "Activation replaced the displayed top Assembly");
+        };
+        for(int repeat=0;repeat<2;++repeat)for(const bool part:{true,false}) {
+            auto path=assembly::InstancePath::decode(source_path);
+            if(!part) {check(path.occurrence_ids.size()>1,"Activation fixture has no nested Assembly");path.occurrence_ids.pop_back();}
+            sample(part?"part":"assembly",[&]{check(window.activate_occurrence_for_test(path.encoded()),"Cannot activate representative occurrence");});
+            check(window.active_occurrence_path_for_test()==path.encoded(),"Activation selected the wrong occurrence");
+            if(part&&qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_ORDINARY_SELECTION")) {
+                verify_active_part_selection(application,window,view,render_frame);return;
+            }
+            if(part) {
+                auto* filter_combo=window.findChild<QComboBox*>("selectionFilterCombo");
+                check(filter_combo,"Activation selection filter missing");
+                const int initial=filter_combo->currentIndex();
+                for(const auto filter:{viewer::SelectionFilter::Faces,viewer::SelectionFilter::Curves,viewer::SelectionFilter::Points}) {
+                    filter_combo->setCurrentIndex(static_cast<int>(filter));flush();
+                    const auto predicate=view.candidate_filter();check(bool(predicate),"Active Part lost its occurrence filter");
+                    for(const auto kind:{viewer::CandidateKind::Face,viewer::CandidateKind::Edge,viewer::CandidateKind::Vertex}) {
+                        viewer::ViewerCandidate own;own.kind=kind;own.instance_path=path.encoded();
+                        check(predicate(own),"Ordinary Part filter rejected its active occurrence");
+                        auto foreign=own;foreign.instance_path.clear();check(!predicate(foreign),"Ordinary Part filter admitted root geometry");
+                        for(const auto& [other,count]:occurrence_faces)if(other!=path.encoded()) {
+                            foreign.instance_path=other;check(!predicate(foreign),"Ordinary Part filter admitted another occurrence");
+                        }
+                    }
+                }
+                filter_combo->setCurrentIndex(initial);flush();
+            }
+            sample("deactivate",[&]{window.deactivate_active_occurrence_for_test();});
+            check(window.active_occurrence_path_for_test().empty(),"Deactivation retained an active occurrence");
+        }
+        std::cout<<"Assembly activation: repeated Part/Assembly activation, displayed root and material count retained, no calculation; private fixture not saved\n";
+        return;
+    }
+    std::string target_occurrence=source_path;
+    const auto active_context=qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_REFERENCE_CONTEXT").toStdString();
+    const bool standalone=active_context=="standalone";
+    const auto displayed=window.execute_console_command("context");
+    check(displayed.ok,"Cannot read the displayed reference fixture document");
+    const auto hierarchy=window.execute_console_command(QString::fromStdString(commands::Json{
+        {"command","component.list"},{"arguments",{{"document",displayed.data.at("displayed_document")},
+            {"recursive",true},{"limit",10000}}}}.dump()));
+    check(hierarchy.ok,"Cannot read persisted reference occurrence frames");
+    std::map<std::string,commands::Json> occurrence_placements;
+    for(const auto& row:hierarchy.data.at("items"))occurrence_placements.emplace(row.at("instance_path").get<std::string>(),row.at("placement"));
+    if(standalone) {
+        check(window.open_component_source(source_path),"Cannot open standalone reference timing source");flush();
+        target_occurrence.clear();
+    }else if(!active_context.empty()) {
+        auto path=assembly::InstancePath::decode(source_path);
+        if(active_context=="assembly") {
+            check(path.occurrence_ids.size()>1,"Reference fixture has no nested Assembly");
+            path.occurrence_ids.pop_back();
+        }else check(active_context=="part","Unknown reference timing context");
+        QElapsedTimer activation;activation.start();
+        check(window.activate_occurrence_for_test(path.encoded()),"Cannot activate reference timing context");flush();
+        std::cout<<"Assembly reference activate-"<<active_context<<" ms="<<activation.nsecsElapsed()/1e6<<std::endl;
+    }
     view.set_selection_filter(viewer::SelectionFilter::All);view.fit_all();flush();
     if(face_entry) {
         // Aim at the largest planar triangle of the inserted source. A coarse
         // whole-Assembly screen grid can miss an otherwise valid small face.
-        const auto occurrence=insertion.data.at("instance_path").get<std::string>();
+        const auto& occurrence=target_occurrence;
         const auto& mesh=view.mesh();double best=0;kernel::Vec3 center{},normal{},up{};
         for(std::size_t i=0;i<mesh.triangle_references.size();++i) {
             const auto& face=mesh.triangle_references[i];
@@ -89,14 +151,22 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
             <<" source_refreshes="<<view.property("sourceRefreshCount").toULongLong()-refreshes<<std::endl;
         std::cout<<"Assembly reference "<<label<<" reference_builds="<<view.reference_mesh_build_count()-reference_builds<<std::endl;
         check(kernel::body_calculation_count.load()==calculations,"Reference draft calculated material");
+        check(!view.property("curveDraftOracleFailure").toBool(),"Curve reference oracle reported a caught preview failure");
     };
     const bool all_commands=qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_REFERENCE_COMMANDS");
-    const bool all_datums=all_commands||qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_REFERENCE_DATUMS");
+    const bool material_commands=qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_MATERIAL_REFERENCES");
+    const bool curve_draft=qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_CURVE_DRAFT_ONLY");
+    const bool all_datums=all_commands||material_commands||qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_REFERENCE_DATUMS");
     std::optional<QPointF> previous_pixel;
-    for(int datum=all_datums?0:2;datum<(all_commands?5:3);++datum)for(int repeat=0;repeat<2;++repeat) {
-        const auto expected=datum==0?document::FeatureType::Point:datum==1?document::FeatureType::Axis:document::FeatureType::Plane;
-        const std::string name=datum==0?"point":datum==1?"axis":datum==2?"plane":datum==3?"curve3d":"pattern";
-        const auto action_name=datum<3?"featureShortcut"+std::to_string(datum)+"Action":datum==3?"curve3DAction":"patternAction";
+    const std::array material_names{"extrusion","revolution","sweep2d","helical-curve","helical-sweep","loft","hole","sweep3d","holes"};
+    const std::array material_actions{"extrusionAction","revolutionAction","sweep2dAction","helicalCurveAction","helicalSweepAction","loftAction","threadAction","sweep3DAction","holesAction"};
+    for(int datum=material_commands?7:feature_sketch_entry?6:curve_draft?3:sketch_entry?5:all_datums?0:2;datum<(material_commands?16:feature_sketch_entry?7:curve_draft?4:sketch_entry?6:all_commands?5:3);++datum)for(int repeat=0;repeat<(curve_draft?1:2);++repeat) {
+        const bool primitive_entry=datum<3||datum==6||datum==7||datum==8||datum==13;
+        const bool sweep_entry=datum>=9&&datum<=12;
+        const bool curve_entry=datum==3||datum==14;
+        const auto expected=datum==6?document::FeatureType::Sketch:datum==0?document::FeatureType::Point:datum==1?document::FeatureType::Axis:document::FeatureType::Plane;
+        const std::string name=material_commands?material_names.at(datum-7):datum==6?"feature-sketch":datum==0?"point":datum==1?"axis":datum==2?"plane":datum==3?"curve3d":datum==4?"pattern":"sketch";
+        const std::string action_name=material_commands?material_actions.at(datum-7):primitive_entry?"featureShortcut"+std::to_string(datum==6?3:datum)+"Action":datum==3?"curve3DAction":datum==4?"patternAction":"sketchAction";
         auto* action=window.findChild<QAction*>(action_name.c_str());
         check(action&&action->isEnabled(),"Assembly reference command unavailable");
         measure("open-"+name,[&]{action->trigger();});
@@ -107,12 +177,22 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                 check(!dialog,"Multiple placement editors visible");dialog=candidate;placement_dialog=placement;
             }
         check(dialog&&placement_dialog,"Reference timing placement editor missing");
+        const QPointer<QDialog> dialog_guard=dialog;
+        const auto close_failed_draft=qScopeGuard([&] {
+            if(dialog_guard) {
+                for(auto* child:window.findChildren<QDialog*>())
+                    if(child!=dialog_guard&&child->isVisible())child->reject();
+                dialog_guard->reject();flush();
+            }
+        });
         auto* primitive=dynamic_cast<PrimitivePropertiesDialog*>(dialog);
-        if(datum<3)check(primitive&&primitive->pending_value().feature.type==expected,
+        if(primitive_entry)check(primitive&&(material_commands||primitive->pending_value().feature.type==expected),
             "Reference timing opened a different datum feature");
-        else if(datum==3)check(dialog->findChild<QTableWidget*>("curve3DPoints"),"Reference timing did not open 3D Curve");
-        else check(dialog->objectName()=="patternDialog","Reference timing did not open Pattern");
-        auto* table=dialog->findChild<QTableWidget*>(datum<3?"primitiveReferenceTable":datum==3?"constructionReferenceTable":"sweepPlacementReferences");
+        else if(curve_entry)check(dialog->findChild<QTableWidget*>("curve3DPoints"),"Reference timing did not open 3D Curve");
+        else if(sweep_entry)check(dynamic_cast<SweepPlacementDialog*>(dialog),"Reference timing did not open Sweep/Loft");
+        else if(datum==4)check(dialog->objectName()=="patternDialog","Reference timing did not open Pattern");
+        else check(dynamic_cast<SketchPropertiesDialog*>(dialog),"Reference timing did not open Sketch");
+        auto* table=dialog->findChild<QTableWidget*>(primitive_entry?"primitiveReferenceTable":curve_entry?"constructionReferenceTable":datum==4||sweep_entry?"sweepPlacementReferences":"sketchReferenceTable");
         check(table&&table->rowCount()>0&&table->item(0,1),"Container placement field missing");
         table->scrollToItem(table->item(0,1));flush();
         measure("arm-reference",[&]{mouse(table->viewport(),table->visualItemRect(table->item(0,1)).center(),Qt::LeftButton);});
@@ -125,7 +205,11 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
         // picker. The draft must reach that exact source position.
         std::vector<QPointF> probes;
         if(previous_pixel)probes.push_back(*previous_pixel);
-        for(int y=30;y<view.height();y+=45)for(int x=30;x<view.width();x+=45)probes.emplace_back(x,y);
+        if(face_entry)probes.emplace_back(view.rect().center());
+        if(face_entry) {
+            for(const auto offset:{QPointF(-8,0),QPointF(8,0),QPointF(0,-8),QPointF(0,8)})
+                probes.push_back(QPointF(view.rect().center())+offset);
+        }else for(int y=30;y<view.height();y+=45)for(int x=30;x<view.width();x+=45)probes.emplace_back(x,y);
         for(const auto& at:probes) {
             if(selected)break;
             // Grip hits own the click even when source geometry can
@@ -147,9 +231,13 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                 }
             }
             if(on_extent)continue;
-            for(const auto& candidate:view.selection_candidates_at(at)) {
+            QElapsedTimer pick_timer;pick_timer.start();
+            const auto offered=view.selection_candidates_at(at);
+            std::cout<<"Assembly reference candidate-query ms="<<pick_timer.nsecsElapsed()/1e6
+                <<" count="<<offered.size()<<std::endl;
+            for(const auto& candidate:offered) {
                 ++offered_kinds[static_cast<int>(candidate.kind)];
-                if(candidate.kind!=(face_entry?viewer::CandidateKind::Face:viewer::CandidateKind::Vertex)||candidate.instance_path.empty()||
+                if(candidate.kind!=(face_entry?viewer::CandidateKind::Face:viewer::CandidateKind::Vertex)||(!standalone&&candidate.instance_path.empty())||
                     candidate.semantic_key.starts_with("origin:"))continue;
                 if(face_entry) {
                     // Verify the exact authored support, independently of
@@ -163,6 +251,25 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                     if(face==faces.end() || !face->surface || face->surface->kind!=kernel::SurfaceGeometry::Kind::Plane)continue;
                     ++offered_planes;
                     anchor=face->surface->origin;normal=face->surface->axis;
+                    // Analytic tags remain leaf-local while screen triangles
+                    // include all occurrence frames. Independently compose the
+                    // persisted Euler equations up to the active document.
+                    auto path=assembly::InstancePath::decode(candidate.instance_path);
+                    const auto active=assembly::InstancePath::decode(window.active_occurrence_path_for_test());
+                    while(path.occurrence_ids.size()>active.occurrence_ids.size()) {
+                        const auto& p=occurrence_placements.at(path.encoded());
+                        const double unit=std::acos(-1.)/180.;
+                        const double x=p.at("rotation_x_deg").get<double>()*unit,y=p.at("rotation_y_deg").get<double>()*unit,z=p.at("rotation_z_deg").get<double>()*unit;
+                        const double cx=std::cos(x),sx=std::sin(x),cy=std::cos(y),sy=std::sin(y),cz=std::cos(z),sz=std::sin(z);
+                        const auto rotate=[&](kernel::Vec3 v) {
+                            return kernel::Vec3{cz*cy*v.x+(cz*sy*sx-sz*cx)*v.y+(cz*sy*cx+sz*sx)*v.z,
+                                sz*cy*v.x+(sz*sy*sx+cz*cx)*v.y+(sz*sy*cx-cz*sx)*v.z,
+                                -sy*v.x+cy*sx*v.y+cy*cx*v.z};
+                        };
+                        anchor=rotate(anchor);normal=rotate(normal);
+                        anchor.x+=p.at("x_mm").get<double>();anchor.y+=p.at("y_mm").get<double>();anchor.z+=p.at("z_mm").get<double>();
+                        path.occurrence_ids.pop_back();
+                    }
                 } else {
                     const auto point=view.candidate_point(candidate);if(!point)continue;
                     anchor=point->position;
@@ -176,27 +283,36 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
             std::cerr<<'\n';
             const auto filter=view.candidate_filter();view.set_candidate_filter({},false);
             std::map<std::string,std::size_t> raw_faces;
-            for(int y=30;y<view.height();y+=90)for(int x=30;x<view.width();x+=90)
-                for(const auto& candidate:view.selection_candidates_at({double(x),double(y)}))
+            for(const auto& at:probes)
+                for(const auto& candidate:view.selection_candidates_at(at))
                     if(candidate.kind==viewer::CandidateKind::Face)++raw_faces[candidate.instance_path];
             view.set_candidate_filter(filter,false);
             for(const auto& [path,count]:raw_faces)std::cerr<<"Reference timing raw face path="<<path<<" count="<<count<<'\n';
         }
         check(selected.has_value(),"No offered component point/planar face for reference timing");
         QMouseEvent move(QEvent::MouseMove,*pixel,QPointF(view.mapToGlobal(pixel->toPoint())),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
-        QApplication::sendEvent(&view,&move);flush();
+        measure("hover-reference",[&]{QApplication::sendEvent(&view,&move);});
         const auto candidates=view.selection_candidates_at(*pixel);
-        for(std::size_t i=0;i<candidates.size()&&view.hovered_candidate()!=selected;++i)
-            mouse(&view,*pixel,Qt::RightButton);
+        std::size_t cycle_count=0;double maximum_cycle_ms=0;
+        for(;cycle_count<candidates.size()&&view.hovered_candidate()!=selected;++cycle_count) {
+            QElapsedTimer cycle;cycle.start();mouse(&view,*pixel,Qt::RightButton);flush();
+            maximum_cycle_ms=std::max(maximum_cycle_ms,cycle.nsecsElapsed()/1e6);
+        }
+        std::cout<<"Assembly reference cycle count="<<cycle_count<<" candidates="<<candidates.size()
+            <<" maximum_ms="<<maximum_cycle_ms<<std::endl;
         check(view.hovered_candidate()==selected,"Reference cycling did not offer the selected exact point");
         std::cout<<"Reference timing click "<<name<<" x="<<pixel->x()<<" y="<<pixel->y()
             <<" key="<<selected->semantic_key<<std::endl;
         measure(all_datums?name+"-confirm-reference":"confirm-reference",[&]{mouse(&view,*pixel,Qt::LeftButton);});
         const auto placement=primitive?primitive->pending_value().placement:placement_dialog->placement_seed();
         const auto references=placement_dialog->references_without(std::numeric_limits<std::size_t>::max());
+        auto local_selected=assembly::InstancePath::decode(selected->instance_path);
+        const auto active_prefix=assembly::InstancePath::decode(window.active_occurrence_path_for_test());
+        local_selected.occurrence_ids.erase(local_selected.occurrence_ids.begin(),
+            local_selected.occurrence_ids.begin()+static_cast<std::ptrdiff_t>(active_prefix.occurrence_ids.size()));
         check(std::ranges::any_of(references,[&](const auto& reference){
             return reference.owner_id==selected->owner_id&&reference.semantic_key==selected->semantic_key&&
-                reference.instance_path==selected->instance_path;}),"Container lost the confirmed occurrence/reference identity");
+                reference.instance_path==local_selected.encoded();}),"Container lost the confirmed occurrence/reference identity");
         if(primitive)check(placement.reference_valid,"Confirmed datum placement is unresolved");
         if(face_entry)
             check(std::abs((placement.x-anchor.x)*normal.x+(placement.y-anchor.y)*normal.y+
@@ -204,12 +320,174 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
         else check(std::abs(placement.x-anchor.x)<1e-6&&std::abs(placement.y-anchor.y)<1e-6&&
             std::abs(placement.z-anchor.z)<1e-6,"Container Origin differs from the selected exact point");
         check(window.execute_console_command("documents").data==before,"Reference draft changed the document");
+        if(sketch_entry&&qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_SKETCH_REFERENCE_COMMIT")) {
+            const auto pending=dynamic_cast<SketchPropertiesDialog*>(dialog)->pending_value().first;
+            const auto material_vertices=view.mesh().vertices;
+            const auto material_triangles=view.mesh().triangles;
+            const auto material_faces=view.mesh().triangle_references;
+            measure("commit-referenced-sketch",[&]{dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();});
+            check(!dialog_guard||!dialog_guard->isVisible(),"Referenced Sketch OK did not close Properties");
+            const auto query=[&] {
+                return window.execute_console_command(QString::fromStdString(commands::Json{
+                    {"command","sketch.get"},{"arguments",{{"sketch",pending.id}}}}.dump()));
+            };
+            const auto saved=query();check(saved.ok,"Referenced Sketch OK did not commit");
+            const auto intact=[&] {
+                check(view.mesh().vertices==material_vertices&&view.mesh().triangles==material_triangles&&
+                    view.mesh().triangle_references==material_faces,"Referenced Sketch changed component material or identity");
+            };
+            intact();
+            const auto undo=window.findChild<QAction*>("undoAction"),redo=window.findChild<QAction*>("redoAction");
+            check(undo&&redo,"Referenced Sketch Undo/Redo actions missing");
+            measure("undo-referenced-sketch",[&]{undo->trigger();});check(!query().ok,"Undo retained referenced Sketch");intact();
+            measure("redo-referenced-sketch",[&]{redo->trigger();});
+            check(query().ok&&query().data==saved.data,"Redo changed referenced Sketch metadata");intact();
+            std::cout<<"Referenced Sketch actual face pick, OK, Undo/Redo and unchanged material passed; fixture was not saved\n";
+            return;
+        }
+        if(curve_draft) {
+            auto* curve=dynamic_cast<ConstructionPropertiesDialog*>(dialog);
+            check(curve,"Curve draft editor missing");
+            const auto edit_point=[&](int row,kernel::Vec3 position) {
+                auto* points=curve->findChild<QTableWidget*>("curve3DPoints");
+                check(points&&points->item(row,0),"Curve point input row missing");
+                points->scrollToItem(points->item(row,0));flush();
+                measure("curve-open-point-"+std::to_string(row),[&] {
+                    mouse(points->viewport(),points->visualItemRect(points->item(row,0)).center(),Qt::LeftButton);
+                });
+                ConstructionPropertiesDialog* child{};
+                for(auto* candidate:window.findChildren<QDialog*>())if(candidate->isVisible())
+                    if(auto* point=dynamic_cast<ConstructionPropertiesDialog*>(candidate);point&&point!=curve) {
+                        check(!child,"Multiple Curve point editors visible");child=point;
+                    }
+                check(child,"Curve point click did not open its editor");
+                int axis=0;
+                for(const auto* name:{"constructionX","constructionY","constructionZ"}) {
+                    auto* field=child->findChild<QDoubleSpinBox*>(name);
+                    check(field&&field->isEnabled(),"Curve point coordinate unavailable");
+                    const double value=axis==0?position.x:axis==1?position.y:position.z;
+                    if(field->value()!=value)measure("curve-point-coordinate",[&]{field->setValue(value);});
+                    ++axis;
+                }
+                measure("curve-confirm-point-"+std::to_string(row),[&] {
+                    child->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+                });
+                check(curve->isVisible(),"Point OK did not return to the private Curve");
+                const auto* point=curve->curve_point(static_cast<std::size_t>(row));
+                check(point&&std::hypot(point->origin.x-position.x,point->origin.y-position.y,
+                    point->origin.z-position.z)<1e-8,"Curve point editor changed authored coordinates");
+                check(window.execute_console_command("documents").data==before,
+                    "Private Curve point OK committed the document");
+            };
+            edit_point(0,{0,0,0});edit_point(1,{20,10,5});edit_point(2,{40,0,0});
+            const auto point_id=curve->curve_point(1)->id;
+            edit_point(1,{20,15,5});edit_point(1,{20,5,5});
+            check(curve->curve_point(1)->id==point_id,"Repeated Curve point edits lost identity");
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CURVE_PARENT_TANGENTS")) {
+                const auto initial=curve->pending_value();
+                auto* type=curve->findChild<QComboBox*>("curve3DType");
+                check(type,"Curve type input missing");
+                measure("curve-parent-spline",[&]{type->setCurrentIndex(type->findData(
+                    static_cast<int>(document::Curve3DType::InterpolatingSpline)));});
+                const auto direction=[&] {
+                    auto* control=curve->findChild<QCheckBox*>("curve3DDirectionEnabled1");
+                    check(control&&control->isEnabled(),"Curve parent tangent checkbox missing");return control;
+                };
+                measure("curve-parent-enable-tangent",[&]{direction()->click();});
+                const auto equations=[&](kernel::Vec3 expected) {
+                    const auto value=curve->pending_value();
+                    check(value.curve_points.size()==initial.curve_points.size(),"Tangent edit changed point count");
+                    for(std::size_t i=0;i<value.curve_points.size();++i)
+                        check(value.curve_points[i].id==initial.curve_points[i].id&&
+                            value.curve_points[i].origin==initial.curve_points[i].origin,"Tangent edit moved/replaced an authored point");
+                    check(value.curve_points[1].rotation==kernel::Vec3{},"Tangent equation fixture requires an unrotated local Point");
+                    const auto route=document::curve3d_route(value);
+                    check(route.segments.size()==2,"Tangent edit changed segment topology");
+                    for(int i=0;i<2;++i) {
+                        const auto& controls=route.segments[i].bezier_control_points;
+                        check(controls.size()==4,"Spline segment has no native cubic controls");
+                        const auto a=i==0?controls[2]:controls[0],b=i==0?controls[3]:controls[1];
+                        const auto length=std::hypot(b.x-a.x,b.y-a.y,b.z-a.z);
+                        check(length>1e-10&&std::hypot((b.x-a.x)/length-expected.x,
+                            (b.y-a.y)/length-expected.y,(b.z-a.z)/length-expected.z)<1e-10,
+                            "Native incoming/outgoing cubic derivatives lost the chosen tangent direction");
+                    }
+                    check(window.execute_console_command("documents").data==before,"Private tangent edit committed the document");
+                };
+                equations({1,0,0});
+                for(int axis:{1,2,0}) {
+                    auto* choice=curve->findChild<QComboBox*>("curve3DAxis1");
+                    check(choice&&choice->isEnabled(),"Curve parent axis selector missing");
+                    measure("curve-parent-tangent-axis",[&]{choice->setCurrentIndex(axis);});
+                    const kernel::Vec3 positive=axis==0?kernel::Vec3{1,0,0}:axis==1?kernel::Vec3{0,1,0}:kernel::Vec3{0,0,1};
+                    equations(positive);
+                    for(int sign:{-1,1}) {
+                        auto* flip=curve->findChild<QCheckBox*>("curve3DFlip1");
+                        check(flip&&flip->isEnabled(),"Curve parent tangent flip missing");
+                        measure("curve-parent-tangent-flip",[&]{flip->click();});
+                        equations({sign*positive.x,sign*positive.y,sign*positive.z});
+                    }
+                }
+                measure("curve-parent-disable-tangent",[&]{direction()->click();});
+                measure("curve-parent-polyline",[&]{type->setCurrentIndex(type->findData(static_cast<int>(initial.curve_type)));});
+                check(!curve->curve_point(1)->curve_tangent_enabled,"Tangent disable was not retained");
+            }
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CURVE_DRAFT_ORACLE")&&!standalone&&active_context!="part")
+                check(view.property("curveDraftOracleComparisonCount").toULongLong()>0,"Curve reference oracle did not compare any inputs");
+            const auto draft=curve->pending_value();
+            check(draft.curve_points.size()==3,"Curve draft lost authored points");
+            const auto curve_endpoints=[&](const auto& mesh) {
+                std::array<const kernel::ViewerEdge*,2> segments{};
+                for(int i=0;i<2;++i) {
+                    const auto key="curve:segment:"+draft.curve_points[i].id+":"+draft.curve_points[i+1].id;
+                    const auto edge=std::ranges::find_if(mesh.edges,[&](const auto& edge) {
+                        return edge.reference.owner_id==draft.entity_id&&edge.reference.semantic_key==key&&edge.points.size()>1;
+                    });
+                    if(edge==mesh.edges.end())return false;
+                    segments[i]=&*edge;
+                }
+                const auto distance=[](auto a,auto b){return std::hypot(a.x-b.x,a.y-b.y,a.z-b.z);};
+                return distance(segments[0]->points.back(),segments[1]->points.front())<1e-8&&
+                    std::abs(distance(segments[0]->points.front(),segments[1]->points.back())-40.)<1e-7&&
+                    std::abs(distance(segments[0]->points.front(),segments[0]->points.back())-std::sqrt(450.))<1e-7&&
+                    std::abs(distance(segments[1]->points.front(),segments[1]->points.back())-std::sqrt(450.))<1e-7;
+            };
+            check(curve_endpoints(view.transient_context_mesh())||curve_endpoints(view.mesh()),
+                "Curve preview lost its exact endpoint distance");
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_CURVE_REFERENCE_COMMIT")) {
+                const auto material_vertices=view.mesh().vertices;
+                const auto material_triangles=view.mesh().triangles;
+                const auto material_faces=view.mesh().triangle_references;
+                const auto query=[&] {
+                    return window.execute_console_command(QString::fromStdString(commands::Json{
+                        {"command","construction.get"},{"arguments",{{"construction",draft.id}}}}.dump()));
+                };
+                const auto intact=[&] {
+                    check(view.mesh().vertices==material_vertices&&view.mesh().triangles==material_triangles&&
+                        view.mesh().triangle_references==material_faces,"Referenced Curve changed component material or identity");
+                };
+                measure("commit-referenced-curve",[&]{dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();});
+                check(!dialog_guard||!dialog_guard->isVisible(),"Referenced Curve OK did not close Properties");
+                const auto saved=query();check(saved.ok&&curve_endpoints(view.mesh()),"Curve OK lost native definition or exact endpoints");intact();
+                const auto undo=window.findChild<QAction*>("undoAction"),redo=window.findChild<QAction*>("redoAction");
+                check(undo&&redo,"Referenced Curve Undo/Redo actions missing");
+                measure("undo-referenced-curve",[&]{undo->trigger();});check(!query().ok,"Undo retained referenced Curve");intact();
+                measure("redo-referenced-curve",[&]{redo->trigger();});
+                check(query().ok&&query().data==saved.data&&curve_endpoints(view.mesh()),"Redo changed Curve data or exact endpoints");intact();
+                std::cout<<"Referenced Curve actual face pick, repeated child edits, OK, Undo/Redo and unchanged material passed; fixture was not saved\n";
+                return;
+            }
+        }
         previous_pixel=pixel;
         measure("cancel-entered-"+name,[&]{dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();});
         check(window.execute_console_command("documents").data==before,"Reference Cancel changed the document");
+        std::cout<<"Reference Cancel camera_equal="<<(view.camera_state()==camera)
+            <<" triangles="<<triangles<<"/"<<view.mesh().triangles.size()
+            <<" vertices="<<vertices<<"/"<<view.mesh().vertices.size()<<std::endl;
         check(view.camera_state()==camera&&view.mesh().triangles.size()==triangles&&view.mesh().vertices.size()==vertices,
             "Reference Cancel changed Assembly camera or geometry counts");
     }
-    std::cout<<"Assembly reference: two actual "<<(all_commands?"Point/Axis/Plane/Curve3D/Pattern":all_datums?"Point/Axis/Plane":"Plane")<<' '
+    std::cout<<"Assembly reference: "<<(curve_draft?"nonempty Curve child editor, repeated coordinates, endpoint equations and one ":"two actual ")
+        <<(material_commands?"Extrusion/Revolution/Sweep2D/HelicalCurve/HelicalSweep/Loft/Hole/Sweep3D/Holes":curve_draft?"Curve3D":sketch_entry?"Sketch":all_commands?"Point/Axis/Plane/Curve3D/Pattern":all_datums?"Point/Axis/Plane":"Plane")<<' '
         <<(face_entry?"face":"point")<<" picks per command and unchanged Cancels passed; fixture was not saved\n";
 }

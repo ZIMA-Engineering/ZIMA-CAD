@@ -22,7 +22,12 @@ template<class Doc> auto object_name(Doc& doc,const std::string& kind,const std:
         if(kind=="document-measurement")return named(doc.measurements,id);
         if(kind=="part-construction"||kind=="assembly-construction")return named(doc.constructions,id);
         if(kind=="curve3d-point")for(auto& curve:doc.constructions)if(auto* name=named(curve.curve_points,id))return name;
-        if(kind=="part-sketch"||kind=="assembly-sketch")return named(doc.sketches,id);
+        if(kind=="part-sketch"||kind=="assembly-sketch") {
+            if(auto* name=named(doc.sketches,id))return name;
+            // A Section owns its ordinary Sketch outside the document's
+            // standalone Sketch list. Its authored name is still metadata.
+            for(auto& section:doc.sections)if(section.sketch.id==id)return &section.sketch.name;
+        }
         if constexpr(requires {doc.history;}) {
             if(kind=="part-container")return named(doc.history,id);
             if(kind=="body-properties")return named(doc.body_properties,id);

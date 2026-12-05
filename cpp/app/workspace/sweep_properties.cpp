@@ -9,6 +9,7 @@
 #include "../general_surface_dialog.hpp"
 #include "../sweep2d_profile_context.hpp"
 #include "../sweep2d_station_markers.hpp"
+#include "../assembly_scene_reference.hpp"
 #include <zima/workspace/general_surface_operations.hpp>
 #include <zima/viewer/view_theme.hpp>
 #include "../../common/interaction_colors.hpp"
@@ -112,6 +113,12 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
     const bool planar=kind==zima::document::FeatureKind::Sweep2D;
     const bool transition=kind==zima::document::FeatureKind::SheetTransition;
     const bool general=kind==zima::document::FeatureKind::GeneralSurface;
+    std::function<bool()> retain_creation_scene;
+    if(id.empty()&&!transition&&viewer_->mesh().dimensions.empty()&&!part_rollback_&&!assembly_cut_rollback_&&
+            !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
+            part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
+            std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))
+        retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
     if(transition&&id.empty()&&zima::document::has_sheet_transition(part->session.document())) {
         state_->setText(tr("A Part can contain only one sheet transition."));return;
     }
@@ -256,7 +263,7 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
             state_->setText(tr("Vyberte rovinu nebo rovinnou plochu pro skicu dráhy."));
         };
     }
-    dialog->changed=[this,dialog,planar,transition,general,geometry,body_id,sheet_defaults]{
+    dialog->changed=[this,dialog,planar,transition,general,geometry,body_id,sheet_defaults,retain_creation_scene]{
         const auto* planar_editor=dynamic_cast<Sweep2DDialog*>(dialog);
         if(!dialog->isVisible()&&!(planar_editor&&planar_editor->point_order_open()))return;
         const bool valid=dialog->resolve_pending_placement(geometry);
@@ -295,7 +302,17 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
         if(general)zima::document::reframe_general_surface(c);
         parameter_dimension_preview_=c;construction_dimension_object_id_=c.id;
         viewer_->set_feature_preview_owners({c.feature_id,c.container_origin.id});
-        preserve_view_on_refresh_=true;refresh_scene();
+        // A new sweep publishes only its authored wire and Origin until OK.
+        // Keep the validated input material while refreshing Tree and picking.
+        primitive_origin_preview_in_overlay_=retain_creation_scene&&retain_creation_scene();
+        preserve_view_on_refresh_=true;refresh_scene({},true,retain_creation_scene,{},true);
+        if(primitive_origin_preview_in_overlay_) {
+            auto context=*primitive_origin_preview_mesh_;
+            if(!body_id.empty())if(const auto* live=workspace_.open_part(workspace_.active_document_id()))
+                context=live->session.document().place_body_mesh(std::move(context),body_id);
+            viewer_->set_transient_context_mesh(std::move(context));
+            ++primitive_retained_preview_generation_;
+        }else viewer_->set_transient_context_mesh({});
         auto highlights=highlighted_reference_edge_keys(*dialog);
         if(auto* planar_dialog=dynamic_cast<Sweep2DDialog*>(dialog);planar_dialog&&c.sweep2d.path_plane) {
             const auto& ref=*c.sweep2d.path_plane;
@@ -372,7 +389,7 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
         } else viewer_->set_transient_points(std::move(points));
         if(!pending_primitive_reference_index_&&!feature_reference_pick_&&!local_origin_selection_active_)set_primitive_properties_dimension_selection();
     };
-    dialog->edit_sketch=[this,dialog,planar,transition,general,geometry,body_id](unsigned stage){
+    dialog->edit_sketch=[this,dialog,planar,transition,general,geometry,body_id,retain_creation_scene](unsigned stage){
         if(general) {
             if(auto* editor=dynamic_cast<GeneralSurfaceDialog*>(dialog))show_general_surface_sketch_properties(editor,stage);
             return;
@@ -404,15 +421,23 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
                 // owned Sketch frame. Context is presentation, not validation.
             }
             sweep_profile_sketch_draft_=zima::sketcher::Sketch::from_serialized(general?dialog->pending.general_surface.boundaries.at(stage).sketch_serialized:transition?dialog->pending.sheet_transition.sketches.at(stage):planar?dialog->pending.sweep2d.sketch_data(stage):dialog->pending.helical.sketches.at(stage));
-            embedded_sketch_finished_=[this,dialog,stage](auto s){
+            retain_sketch_scene_=retain_creation_scene ? std::function<bool()>{[this,retain_creation_scene,id=sweep_profile_sketch_draft_->id] {
+                return active_sketch_id_==id&&retain_creation_scene();
+            }} : std::function<bool()>{};
+            embedded_sketch_finished_=[this,dialog,stage,retain_creation_scene](auto s){
+                viewer_->clear_editing_sketch_mesh();retain_sketch_scene_={};
                 viewer_->set_read_only_profile_context({});
                 helical_sketch_context_.reset();
                 properties_dialog_=dialog;primitive_reference_dialog_=dialog;dialog->set_sketch(stage,s);dialog->show();dialog->raise();
-                preserve_view_on_refresh_=true;refresh_scene();dialog->changed();
+                preserve_view_on_refresh_=true;
+                if(!retain_creation_scene||!retain_creation_scene())refresh_scene();
+                dialog->changed();
             };
             feature_reference_pick_={};pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;dialog->set_active_reference_index(std::nullopt);dialog->clear_reference_highlights();
             set_local_origin_selection_mode(false);local_origin_selection_dialog_=nullptr;primitive_reference_dialog_=nullptr;
             viewer_->set_constraint_reference_highlights({},{});primitive_origin_preview_mesh_.reset();parameter_dimension_preview_.reset();
+            primitive_origin_preview_in_overlay_=false;
+            viewer_->set_transient_context_mesh({});viewer_->set_transient_dimensions({});
             dialog->hide();properties_dialog_=nullptr;viewer_->set_transient_edges({});viewer_->set_transient_labels({});viewer_->set_transient_points({});
             active_sketch_id_=sweep_profile_sketch_draft_->id;selected_sketch_id_=active_sketch_id_;
             if(general) {
@@ -477,16 +502,18 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
             viewer_->set_transient_model_points(std::move(mesh.points));viewer_->set_transient_labels(std::move(labels));
         };
     }
-    connect(dialog,&QDialog::finished,this,[this]{
+    connect(dialog,&QDialog::finished,this,[this,retain_creation_scene]{
         viewer_->set_read_only_profile_context({});
         helical_sketch_context_.reset();
         feature_reference_pick_={};feature_reference_end_={};pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
         local_origin_selection_dialog_=nullptr;local_origin_selection_active_=false;visible_local_origin_ids_.clear();visible_occurrence_origin_paths_.clear();selectable_local_origin_container_ids_.clear();suspended_primitive_reference_index_.reset();suspended_construction_reference_index_.reset();
         primitive_reference_dialog_=nullptr;primitive_reference_geometry_={};primitive_origin_preview_mesh_.reset();parameter_dimension_preview_.reset();construction_dimension_object_id_.clear();
+        primitive_origin_preview_in_overlay_=false;
+        viewer_->set_transient_context_mesh({});viewer_->set_transient_dimensions({});
         viewer_->set_constraint_reference_highlights({},{});viewer_->set_feature_preview_owners({});
         properties_dialog_=nullptr;properties_dialog_instance_path_.clear();primitive_parameter_owner_id_.clear();
         part_rollback_.reset();viewer_->set_transient_edges({});viewer_->set_transient_labels({});viewer_->set_transient_points({});viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();
-        tree_->setProperty("commandSelectionActive",false);preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+        tree_->setProperty("commandSelectionActive",false);preserve_view_on_refresh_=true;refresh_tabs();refresh_scene({},true,retain_creation_scene);
     });
     // The visible Sweep preview immediately publishes the complete rollback
     // scene, dimensions and origins. Do not build the same scene beforehand.
@@ -511,6 +538,13 @@ void AssemblyWorkspaceWindow::show_sweep3d_properties(
         (edited == nullptr || edited->feature_kind !=
             zima::document::FeatureKind::Sweep3D)) return;
     const bool edit_mode = edited != nullptr;
+    std::function<bool()> retain_curve_input;
+    if(container_id.empty()&&active_sketch_id_.empty()&&
+            viewer_->mesh().dimensions.empty()&&!part_rollback_&&!assembly_cut_rollback_&&
+            !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
+            part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
+            std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))
+        retain_curve_input=retain_active_assembly_input(workspace_,*viewer_);
     auto initial = edit_mode ? *edited
         : zima::document::PartDocument::create_sweep3d_container();
     if (!edit_mode) {
@@ -625,7 +659,7 @@ void AssemblyWorkspaceWindow::show_sweep3d_properties(
     }
 
     dialog->set_preview_callback(
-        [this, document_id, dialog](zima::document::ConstructionObject preview) {
+        [this, document_id, dialog, retain_curve_input](zima::document::ConstructionObject preview) {
             auto* source = workspace_.open_part(document_id);
             if (source == nullptr) return;
             auto pending = dialog->pending_sweep_value();
@@ -712,7 +746,12 @@ void AssemblyWorkspaceWindow::show_sweep3d_properties(
             }
             viewer_->set_feature_preview_owners(preview_owners);
             preserve_view_on_refresh_ = true;
-            refresh_scene();
+            construction_preview_in_overlay_=retain_curve_input&&retain_curve_input();
+            refresh_scene({},true,construction_preview_in_overlay_?retain_curve_input:std::function<bool()>{});
+            if(construction_preview_in_overlay_&&retain_curve_input()) {
+                viewer_->set_transient_context_mesh(*construction_preview_mesh_);
+                viewer_->set_transient_dimensions(construction_preview_mesh_->dimensions);
+            }
             if (!pending_construction_reference_index_) {
                 tree_->setProperty("commandSelectionActive", false);
                 set_construction_properties_dimension_selection();
@@ -723,7 +762,7 @@ void AssemblyWorkspaceWindow::show_sweep3d_properties(
     track_tree_edit(dialog);
 
     viewer_->set_editing_origin_visible(true);
-    connect(dialog, &QObject::destroyed, this, [this, dialog] {
+    connect(dialog, &QObject::destroyed, this, [this, dialog, retain_curve_input] {
         if (properties_dialog_ == dialog) properties_dialog_ = nullptr;
         if (construction_reference_dialog_ == dialog)
             construction_reference_dialog_ = nullptr;
@@ -733,6 +772,10 @@ void AssemblyWorkspaceWindow::show_sweep3d_properties(
         pending_construction_reference_index_.reset();
         construction_reference_auto_advance_ = false;
         construction_preview_mesh_.reset();
+        if(construction_preview_in_overlay_) {
+            viewer_->set_transient_context_mesh({});viewer_->set_transient_dimensions({});
+            construction_preview_in_overlay_=false;
+        }
         construction_parameter_preview_.reset();
         construction_reference_geometry_ = {};
         part_rollback_.reset();
@@ -746,7 +789,7 @@ void AssemblyWorkspaceWindow::show_sweep3d_properties(
         viewer_->set_constraint_reference_highlights({}, {});
         refresh_tabs();
         preserve_view_on_refresh_ = true;
-        refresh_scene();
+        refresh_scene({},true,retain_curve_input);
     });
     dialog->show();
     const auto first = dialog->first_empty_position_index();

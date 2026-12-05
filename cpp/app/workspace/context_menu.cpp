@@ -7,6 +7,7 @@
 #include "../general_surface_dialog.hpp"
 #include "../loft_dialog.hpp"
 #include "../sheet_from_body_dialog.hpp"
+#include "../assembly_activation_scene.hpp"
 #include <zima/document/sheet_from_body.hpp>
 
 namespace zima::app {
@@ -293,21 +294,52 @@ void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
 bool AssemblyWorkspaceWindow::activate_occurrence_for_test(const std::string& selected_path) {
     if(properties_dialog_||!active_sketch_id_.empty())return false;
     try {
+        auto retain=viewer_->mesh().dimensions.empty()&&visible_local_origin_ids_.empty()&&!construction_parameter_preview_
+            ?retain_activation_material(workspace_,*viewer_):std::function<bool()>{};
         const auto opened=zima::workspace::activate_component_source(workspace_,workspace_.displayed_document_id(),
             zima::assembly::InstancePath::decode(selected_path),[](auto task){run_background_task(std::move(task));});
         active_sketch_id_.clear();selected_sketch_id_.clear();
         active_application_=workspace_.open_assembly(opened.document_id)?ApplicationMode::Assembly:ApplicationMode::Modeling;
         preserve_view_on_refresh_=true;
-        refresh_tabs();refresh_scene();return true;
+        const auto path=assembly::InstancePath::decode(selected_path);
+        if(retain&&!activation_uses_published_material(workspace_,path))retain={};
+        refresh_tabs();
+        refresh_scene({},true,retain?std::function<bool()>{[this,retain,path] {
+            if(!retain()||!activation_uses_published_material(workspace_,path))return false;
+            kernel::ViewerMesh origins;
+            if(const auto* part=workspace_.open_part(workspace_.active_document_id())) {
+                origins=active_part_origins(part->session.document());
+                const auto top=workspace_.displayed_document_id();
+                const auto transform=[&](auto point){return workspace_.occurrence_point_to_scene(top,path,point);};
+                const auto encoded=path.encoded();
+                for(auto& edge:origins.edges) {
+                    for(auto& point:edge.points)point=transform(point);
+                    edge.reference.instance_path=encoded;
+                }
+                for(auto& point:origins.points){point.position=transform(point.position);point.reference.instance_path=encoded;}
+                for(auto& axis:origins.axes) {
+                    axis.point=transform(axis.point);
+                    axis.direction=workspace_.occurrence_direction_to_scene(top,path,axis.direction);
+                    axis.reference.instance_path=encoded;
+                }
+            }
+            viewer_->set_document_origin_context(std::move(origins));
+            return true;
+        }}:std::function<bool()>{});return true;
     }catch(const std::exception&){return false;}
 }
 
 void AssemblyWorkspaceWindow::deactivate_active_occurrence_for_test() {
     if(properties_dialog_||!active_sketch_id_.empty())return;
+    auto retain=viewer_->mesh().dimensions.empty()&&visible_local_origin_ids_.empty()&&!construction_parameter_preview_
+        ?retain_activation_material(workspace_,*viewer_):std::function<bool()>{};
     if(!zima::workspace::deactivate_component_source(workspace_))return;
     active_sketch_id_.clear();selected_sketch_id_.clear();active_application_=ApplicationMode::Assembly;
     preserve_view_on_refresh_=true;
-    refresh_tabs();refresh_scene();
+    refresh_tabs();refresh_scene({},true,retain?std::function<bool()>{[this,retain] {
+        if(!retain())return false;
+        viewer_->set_document_origin_context({});return true;
+    }}:std::function<bool()>{});
 }
 
 bool AssemblyWorkspaceWindow::open_component_source(const std::string& instance_path) {

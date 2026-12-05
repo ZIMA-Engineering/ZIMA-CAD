@@ -3,8 +3,10 @@
 #include <QElapsedTimer>
 #include <zima/document/bend.hpp>
 #include "../sketch_point_pick_priority.hpp"
+#include "../occurrence_annotation_mesh.hpp"
 #include "../surface_wire_visibility.hpp"
 #include "../sketch_external_reference_kind.hpp"
+#include "../assembly_scene_reference.hpp"
 #include <zima/workspace/sketch_operations.hpp>
 #include <zima/workspace/sketch_reference_operations.hpp>
 #include <zima/workspace/family_operations.hpp>
@@ -127,7 +129,6 @@ void AssemblyWorkspaceWindow::accept_sketch_external_reference(
             throw std::runtime_error("Source face cannot be projected into the Sketch plane");
         const auto reference_id=reference.id;
         const auto reference_kind=reference.kind;
-        const bool persistent=workspace::persistent_sketch_reference_source(workspace_,owner,reference);
         pending.add_external_reference(std::move(reference));
         // A finite face-outline candidate is persisted as a Face reference so
         // its source-side identity survives refresh, but it still owns the
@@ -141,8 +142,7 @@ void AssemblyWorkspaceWindow::accept_sketch_external_reference(
         // publishes the derived Assembly dependency together with the Sketch.
         if(!mutate_active_sketch([&](auto& target){target=std::move(pending);}))return;
         preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
-        state_->setText(persistent?tr("Reference byla uložena. Vyberte další zdroj."):
-            tr("Temporary reference added. Finishing the Sketch keeps the geometry and removes the external link. Select another source."));
+        state_->setText(tr("Reference byla uložena. Vyberte další zdroj."));
     }catch(const std::exception& error) {
         state_->setText(tr("Referenci nelze vytvořit: %1").arg(QObject::tr(error.what())));
     }
@@ -201,7 +201,6 @@ void AssemblyWorkspaceWindow::accept_sketch_intersection_reference(const viewer:
                 return candidate.semantic_key==(sketcher::is_external_point_kind(branch.kind)?"external_point:":"external_edge:")+branch.id;
             });
             auto pending=*active;const auto branch=*found;
-            const bool persistent=workspace::persistent_sketch_reference_source(workspace_,workspace_.active_document_id(),branch);
             pending.add_external_reference(branch);
             if(sketch_external_profile_active_) {
                 if(sketcher::is_external_point_kind(branch.kind)) {
@@ -215,7 +214,6 @@ void AssemblyWorkspaceWindow::accept_sketch_intersection_reference(const viewer:
             preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
             auto message=sketch_intersection_choices_.empty()?tr("Intersection reference saved. Select another face or curve."):
                 tr("Select another intersection branch. Short middle click returns to source selection.");
-            if(!persistent)message=tr("Temporary reference: finishing the Sketch keeps the geometry and removes the external link.")+" "+message;
             state_->setText(message);return;
         }
         if(!sketch_external_reference_has_stable_geometry(candidate,false,true))return;
@@ -347,8 +345,10 @@ void AssemblyWorkspaceWindow::align_active_sketch_view(bool fit_view) {
     const double frame_roll = camera_roll_for_direction(
         direction, screen_x, 0.0);
     const bool assembly_context=workspace_.open_assembly(workspace_.displayed_document_id())!=nullptr;
+    // Own the entry transition here: a profile dialog can request alignment
+    // before its deferred close publishes the new active Sketch to the View.
     viewer_->set_view_direction(direction, static_cast<float>(
-        frame_roll + sketch_view_quarter_turns_ * 90.0 + (sketch->drawing_template ? 180.0 : 0.0)),assembly_context&&!fit_view);
+        frame_roll + sketch_view_quarter_turns_ * 90.0 + (sketch->drawing_template ? 180.0 : 0.0)),assembly_context&&!fit_view,250);
     if(fit_view) {
         // Fit the actual editing subject, not helper Origins or a distant
         // passive body. A genuinely empty Sketch starts at monitor-based
@@ -560,10 +560,27 @@ zima::kernel::ViewerMesh AssemblyWorkspaceWindow::sketch_input_mesh(
     return count && count <= calculated.size() ? calculated[count-1].mesh : zima::kernel::ViewerMesh{};
 }
 
+bool AssemblyWorkspaceWindow::publish_retained_sketch_mesh(const std::string& owner,
+        zima::kernel::ViewerMesh mesh) {
+    const auto path=workspace_.active_occurrence_path();
+    if(!place_occurrence_annotations(workspace_,mesh,path))return false;
+    std::vector<std::string> context_owners;
+    if(helical_sketch_context_&&owner==active_sketch_id_) {
+        const auto collect=[&](const auto& items) {
+            for(const auto& item:items)if(!item.reference.owner_id.empty()&&item.reference.owner_id!=owner)
+                context_owners.push_back(item.reference.owner_id);
+        };
+        collect(helical_sketch_context_->edges);collect(helical_sketch_context_->points);
+        collect(helical_sketch_context_->axes);collect(helical_sketch_context_->dimensions);
+        collect(helical_sketch_context_->constraint_markers);collect(helical_sketch_context_->images);
+    }
+    return viewer_->set_editing_sketch_mesh(owner,std::move(mesh),path,std::move(context_owners));
+}
+
 void AssemblyWorkspaceWindow::show_sketch_drag_preview(const zima::sketcher::Sketch& sketch) {
     if(retain_sketch_scene_&&retain_sketch_scene_()&&
             !sketch_external_reference_active_&&!sketch_external_intersection_active_&&
-            viewer_->set_editing_sketch_mesh(sketch.id,place_sketch_mesh(sketch,sketch.viewer_mesh(false)))) {
+            publish_retained_sketch_mesh(sketch.id,place_sketch_mesh(sketch,sketch.viewer_mesh(false)))) {
         sketch_drag_overlay_active_=true;
         return;
     }
@@ -673,7 +690,7 @@ void AssemblyWorkspaceWindow::clear_sketch_drag_preview() {
     viewer_->set_transient_dimensions({});
     sketch_drag_overlay_active_ = false;
     if(retain_sketch_scene_&&retain_sketch_scene_())if(const auto* sketch=active_sketch())
-        static_cast<void>(viewer_->set_editing_sketch_mesh(sketch->id,sketch_viewer_mesh(*sketch)));
+        static_cast<void>(publish_retained_sketch_mesh(sketch->id,sketch_viewer_mesh(*sketch)));
 }
 
 zima::kernel::ViewerMesh AssemblyWorkspaceWindow::sketch_viewer_mesh(
@@ -879,16 +896,8 @@ void AssemblyWorkspaceWindow::finish_active_sketch() {
     if (active_sketch_id_.empty() || properties_dialog_ != nullptr) return;
     // Flush a pending trim before validating or copying an embedded Sketch.
     if (sketch_trim_active_ && !finish_sketch_trim()) return;
-    if(sketch_edit_initial_&&workspace_.open_part(workspace_.active_document_id())) {
-        try {
-            if(const auto* active=active_sketch()) {
-                auto pending=*active;
-                if(workspace::retire_temporary_sketch_references(workspace_,workspace_.active_document_id(),
-                        *sketch_edit_initial_,pending)&&
-                    !mutate_active_sketch([&](auto& target){target=std::move(pending);}))return;
-            }
-        }catch(const std::exception& error){state_->setText(QObject::tr(error.what()));return;}
-    }
+    // Keep exact external bindings in the private draft. The parent's atomic
+    // commit validates dependencies and publishes the owning Assembly summary.
     sketch_edit_initial_.reset();
     if (sweep_profile_sketch_draft_ && embedded_sketch_finished_) {
         // Returning to Properties must also allow an incomplete Section draft,
@@ -969,6 +978,14 @@ void AssemblyWorkspaceWindow::finish_active_sketch() {
             }
         }
     }
+    // The creation editor owns an unchanged material base. Retire only its
+    // private Sketch layer before returning to the parent's ordinary preview.
+    // Actual rollback/source changes fail the existing generation guard.
+    auto retain_input=retain_sketch_scene_&&retain_sketch_scene_()
+        ? retain_active_assembly_input(workspace_,*viewer_) : std::function<bool()>{};
+    if(retain_sketch_scene_) {
+        viewer_->clear_editing_sketch_mesh();retain_sketch_scene_={};
+    }
     selected_sketch_id_ = active_sketch_id_;
     cancel_sketch_segment();
     first_empty_sketch_entry_id_.clear();
@@ -983,7 +1000,7 @@ void AssemblyWorkspaceWindow::finish_active_sketch() {
     selected_sketch_point_id_.clear();
     viewer_->clear_selection();
     preserve_view_on_refresh_ = true;
-    refresh_scene();
+    refresh_scene({},true,std::move(retain_input));
     state_->setText(tr("Skica dokončena. Návrat do vlastností kontejneru."));
     if (return_feature_kind && !return_container_id.empty()) {
         QTimer::singleShot(0, this,

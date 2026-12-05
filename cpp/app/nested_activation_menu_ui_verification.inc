@@ -50,6 +50,7 @@ int verify_nested_activation_menu(QApplication& application,const std::filesyste
                 if(select_part)path.occurrence_ids.push_back(leaf_id);
                 const auto encoded=path.encoded();
                 const auto expected=select_part?part.document_id:inner.document_id;
+                tree->collapseAll();
                 const auto invoke=[&] {
                     std::cerr<<"Nested menu view="<<use_view<<" part="<<select_part<<" repeat="<<repeat
                         <<" active="<<window.active_occurrence_path_for_test()<<'\n';
@@ -103,6 +104,16 @@ int verify_nested_activation_menu(QApplication& application,const std::filesyste
                 check(window.execute_console_command("documents").data.size()==2,"Activation opened intermediate Assembly documents");
                 check(material(view->mesh())==original_material,"Activation changed referenced material triangles");
                 check(kernel::body_calculation_count.load()==calculations,"Activation calculated a Body");
+                QTreeWidgetItem* active_row{};
+                for(QTreeWidgetItemIterator it(tree);*it;++it)
+                    if((*it)->data(0,Qt::UserRole+1).toString().toStdString()==encoded&&
+                       (*it)->data(0,Qt::UserRole+3).toString().endsWith("-occurrence")){active_row=*it;break;}
+                check(active_row,"Activated occurrence is absent from the Tree");
+                for(auto* row=active_row;row;row=row->parent())check(row->isExpanded(),"Activation left its Tree path collapsed");
+                for(int i=0;i<active_row->childCount();++i) {
+                    const auto* row=active_row->child(i);const auto kind=row->data(0,Qt::UserRole+3).toString();
+                    if(kind=="part-body"||kind=="assembly-model-group")check(row->isExpanded(),"Activation left its editable contents collapsed");
+                }
                 invoke();
                 check(window.active_occurrence_path_for_test().empty(),"Nested context menu did not deactivate");
             }

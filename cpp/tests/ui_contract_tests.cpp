@@ -1,4 +1,5 @@
 #include <limits>
+#include <zima/ui/numeric_placement_toggle.hpp>
 #include <zima/document/bend.hpp>
 #include <zima/document/flat.hpp>
 #include <zima/document/fem_presentation.hpp>
@@ -1427,6 +1428,27 @@ int verify_stable_placement_rows() {
     host.resize(660,500);host.show();QApplication::processEvents();
     auto* numeric_panel=host.findChild<QWidget*>("containerPlacementNumericPanel");
     require(numeric_panel!=nullptr,"Placement numeric panel is missing");
+    auto* numeric_toggle=host.findChild<QPushButton*>("numericPlacementToggle");
+    require(numeric_toggle&&numeric_panel->isHidden()&&!numeric_toggle->isChecked(),
+        "Numeric placement must start collapsed");
+    auto* numeric_x=placement.translation_fields()[0];
+    require(zima::ui::is_visible_or_collapsed_numeric_editor(numeric_x),
+        "Collapsed numeric placement disabled View dimension entry");
+    numeric_x->hide();
+    require(!zima::ui::is_visible_or_collapsed_numeric_editor(numeric_x),
+        "Disclosure enabled a command-hidden numeric field");
+    numeric_x->show();host.hide();
+    require(!zima::ui::is_visible_or_collapsed_numeric_editor(numeric_x),
+        "Disclosure enabled numeric entry in a hidden dialog");
+    host.show();QApplication::processEvents();
+    int visibility_changes{};placement.set_changed_callback([&]{++visibility_changes;});
+    const auto numeric_before=placement.numeric_placement();
+    numeric_toggle->click();QApplication::processEvents();
+    numeric_toggle->click();QApplication::processEvents();
+    numeric_toggle->click();QApplication::processEvents();
+    require(numeric_panel->isVisible()&&visibility_changes==0&&placement.numeric_placement()==numeric_before,
+        "Expanding numeric placement changed its definition or recalculated preview");
+    placement.set_changed_callback({});
     for(int i=0;i<3;++i) {
         const auto position=placement.translation_fields()[i]->geometry();
         const auto absolute=placement.rotation_fields()[i]->geometry();
@@ -2815,16 +2837,8 @@ int main(int argc, char* argv[]) {
             auto* treatment = new zima::app::PrimitivePropertiesDialog(initial, edit_mode, false,
                 [](zima::document::HistoryContainer) {}, &parent);
             auto* action = treatment->findChild<QPushButton*>("containerOriginSelectionButton");
-            if (kind == zima::document::FeatureKind::DrillPoint) {
-                require(action && action->isCheckable() && !action->autoDefault(),
-                    "Drill Point lost the shared Origin action");
-                require(treatment->ensure_origin_selection_button() == action &&
-                    treatment->findChildren<QPushButton*>("containerOriginSelectionButton").size() == 1,
-                    "Shared Origin action was duplicated");
-            } else {
-                require(!action && treatment->property("originSelectionBound").toBool(),
-                    "Fillet/Chamfer/Shell exposes or permits rebinding an unrelated Origin action");
-            }
+            require(!action && treatment->property("originSelectionBound").toBool(),
+                "A face/edge body operation exposes or permits rebinding an unrelated Origin action");
             delete treatment;
         }
         std::cout << "Treatment Origin policy passed for creation and editing" << std::endl;
@@ -3975,6 +3989,38 @@ int main(int argc, char* argv[]) {
         QApplication::sendEvent(&face_cycle_view,&confirm_face);
         require(!face_cycle_view.hovered_candidate()&&!face_cycle_view.confirmed_candidate(),
             "Hover, RMB or LMB bypassed the user filter");
+
+        {
+            // A Sketch-plane analytical generator is transient, but retains
+            // the exact source identity consumed by reference confirmation.
+            using namespace zima;
+            face_cycle_view.set_camera_frame({0,0,10},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,5,45);
+            face_cycle_view.set_active_sketch_owner("private-sketch",true);
+            face_cycle_view.set_selection_contract({viewer::CandidateKind::Edge,viewer::CandidateKind::Face});
+            face_cycle_view.set_selection_filter(viewer::SelectionFilter::Curves);
+            const auto publication=face_cycle_view.base_mesh_revision();
+            const auto prefix=face_cycle_view.mesh().original_references.edges.size();
+            kernel::ViewerEdge generator;
+            generator.points={{-1,0,1},{1,0,1}};
+            generator.reference={"analytic-owner","face-curve:generator","nested/source"};
+            face_cycle_view.set_sketch_reference_edges({generator});
+            const auto offered=face_cycle_view.selection_candidates_at(face_pointer);
+            const auto found=std::ranges::find(offered,generator.reference.semantic_key,&viewer::ViewerCandidate::semantic_key);
+            require(found!=offered.end()&&found->geometry==viewer::CandidateGeometry::OriginalReference&&
+                found->geometry_index==prefix&&found->instance_path=="nested/source",
+                "Sketch analytical layer lost exact geometry or occurrence identity");
+            require(face_cycle_view.candidate_edge(*found).has_value(),"Sketch analytical candidate cannot resolve its source edge");
+            // Exercise the alternate local-face mode that rebuilds the base
+            // reference index while the transient suffix is installed.
+            face_cycle_view.set_original_face_selection(true);
+            face_cycle_view.set_original_face_selection(false);
+            face_cycle_view.set_sketch_reference_edges({});
+            require(face_cycle_view.selection_candidates_at(face_pointer).empty()&&
+                face_cycle_view.mesh().original_references.edges.size()==prefix&&
+                face_cycle_view.base_mesh_revision()==publication,
+                "Removing Sketch analytical references retained stale picks or republished material");
+            face_cycle_view.set_active_sketch_owner({});
+        }
 
         {
             zima::kernel::ViewerMesh imported;
@@ -7467,6 +7513,14 @@ int main(int argc, char* argv[]) {
             "C", {"box-selection-sketch", "constraint:first"}});
         box_selection_mesh.constraint_markers.push_back({{0.0, 0.0, 0.0},
             "T", {"box-selection-sketch", "constraint:second"}});
+        // A repeated source has the same Sketch/geometry IDs. Its distinct
+        // occurrence must never enter native editing or rectangle selection.
+        auto repeated_edge=box_selection_mesh.edges.front();
+        repeated_edge.reference.instance_path="another-occurrence";
+        box_selection_mesh.edges.push_back(std::move(repeated_edge));
+        auto repeated_point=box_selection_mesh.points.front();
+        repeated_point.reference.instance_path="another-occurrence";
+        box_selection_mesh.points.push_back(std::move(repeated_point));
         // A passive outer edge establishes a larger camera extent, leaving
         // the active Sketch segment wholly inside the drag rectangle.
         box_selection_mesh.edges.push_back({
@@ -7507,6 +7561,17 @@ int main(int argc, char* argv[]) {
                                 zima::viewer::CandidateKind::SketchSegment;
                         }) == 2,
                 "Sketch View drag rectangle did not select its enclosed geometry");
+        const auto native_box_selection=box_selected;
+        for(const auto filter:{zima::viewer::SelectionFilter::Faces,zima::viewer::SelectionFilter::Points,
+                zima::viewer::SelectionFilter::Axes,zima::viewer::SelectionFilter::Curves,
+                zima::viewer::SelectionFilter::Planes,zima::viewer::SelectionFilter::Origins}) {
+            box_selection_view.set_selection_filter(filter);
+            QApplication::sendEvent(&box_selection_view,&box_press);
+            QApplication::sendEvent(&box_selection_view,&box_move);
+            QApplication::sendEvent(&box_selection_view,&box_release);
+            require(box_selected==native_box_selection,"Model filter changed native Sketch rectangle selection");
+        }
+        box_selection_view.set_active_sketch_owner("box-selection-sketch",true);
         box_selection_view.set_selection_filter(zima::viewer::SelectionFilter::Points);
         QApplication::sendEvent(&box_selection_view, &box_press);
         QApplication::sendEvent(&box_selection_view, &box_move);
@@ -7519,6 +7584,7 @@ int main(int argc, char* argv[]) {
         QApplication::sendEvent(&box_selection_view, &box_move);
         QApplication::sendEvent(&box_selection_view, &box_release);
         require(box_selected.empty(), "Rectangle selection bypassed the user Axes filter");
+        box_selection_view.set_active_sketch_owner("box-selection-sketch");
         box_selection_view.set_selection_filter(zima::viewer::SelectionFilter::All);
         box_selection_view.set_selection_contract({
             zima::viewer::CandidateKind::SketchSegment,

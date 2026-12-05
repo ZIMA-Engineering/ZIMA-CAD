@@ -8,6 +8,20 @@
     "ru"
   ],
   "labels": {
+    "wrench_space_original_drawing": [
+      "Původní obrázek z tabulek ZIMA: prostor pro užití klíčů na šestihrany.",
+      "Original drawing from the ZIMA tables: wrench clearance for hexagons.",
+      "Originalzeichnung aus den ZIMA-Tabellen: Freiraum für Schraubenschlüssel an Sechskanten.",
+      "Dessin original des tables ZIMA : dégagement pour les clés sur les six pans.",
+      "Исходный чертёж из таблиц ZIMA: пространство для работы ключами с шестигранниками."
+    ],
+    "manufacturing_holes_original_drawing": [
+      "Původní obrázek z tabulek ZIMA: zahloubení, opěrné plochy a díry pro šrouby.",
+      "Original drawing from the ZIMA tables: counterbores, bearing surfaces and screw holes.",
+      "Originalzeichnung aus den ZIMA-Tabellen: Senkungen, Auflageflächen und Schraubenlöcher.",
+      "Dessin original des tables ZIMA : lamages, surfaces d’appui et trous pour vis.",
+      "Исходный чертёж из таблиц ZIMA: цековки, опорные поверхности и отверстия под винты."
+    ],
     "keyway_original_drawing": [
       "Původní výkres ze starších tabulek ZIMA: kótování drážky hřídele a náboje. Číselná doporučení zachovávají historický stav zdroje.",
       "Original drawing from the older ZIMA tables: shaft and hub keyway dimensions. Numerical recommendations retain the historical source status.",
@@ -19408,6 +19422,12 @@
         20
       ],
       "heading": "table_14-MANUFACTURING/11-WRENCHES",
+      "figures": [
+        {
+          "path": "01.png",
+          "caption": "wrench_space_original_drawing"
+        }
+      ],
       "source_path": "14-MANUFACTURING/11-WRENCHES/00-TABLES",
       "id": "54372512-aea1-5c8c-bded-969039cfca50",
       "sections": [],
@@ -19732,8 +19752,8 @@
       "heading": "table_14-MANUFACTURING/12-HOLES",
       "figures": [
         {
-          "path": "../../../0000-index/diagrams/hole.svg",
-          "caption": "own_schematic"
+          "path": "01.png",
+          "caption": "manufacturing_holes_original_drawing"
         }
       ],
       "source_path": "14-MANUFACTURING/12-HOLES/00-TABLES",

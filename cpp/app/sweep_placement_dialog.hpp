@@ -1,5 +1,6 @@
 #include <zima/ui/numeric_value_lock.hpp>
 #pragma once
+#include <zima/ui/numeric_placement_toggle.hpp>
 #include "sweep_precision_controls.hpp"
 #include "placement_reference_dialog.hpp"
 #include "feature_operation_buttons.hpp"
@@ -79,7 +80,7 @@ public:
         constexpr std::string_view prefix{"placement:"};
         if(!key.starts_with(prefix))return false;
         key.remove_prefix(prefix.size());
-        const auto set=[value](QDoubleSpinBox* field){if(!field||!field->isEnabled()||field->isReadOnly()||!field->isVisible())return false;field->setValue(value);return true;};
+        const auto set=[value](QDoubleSpinBox* field){if(!field||!field->isEnabled()||field->isReadOnly()||!ui::is_visible_or_collapsed_numeric_editor(field))return false;field->setValue(value);return true;};
         constexpr std::array<std::string_view,3> positions{"x","y","z"},rotations{"rotation_x","rotation_y","rotation_z"};
         for(unsigned i=0;i<3;++i){if(key==positions[i])return set(placement_->translation_fields()[i]);if(key==rotations[i]){if(placement_->rotation_fields()[i]->isEnabled()&&placement_->rotation_fields()[i]->isReadOnly())return false;return set(placement_->rotation_fields()[i])||set(placement_->rotation_offset_fields()[i]);}}
         constexpr std::string_view offset{"reference_offset:"};

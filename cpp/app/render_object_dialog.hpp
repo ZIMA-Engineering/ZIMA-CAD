@@ -2,6 +2,7 @@
 #include "placement_reference_dialog.hpp"
 #include <zima/document/render_definition.hpp>
 #include <zima/ui/container_placement_section.hpp>
+#include <zima/ui/numeric_placement_toggle.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include <QCheckBox>
 #include <QColor>
@@ -108,7 +109,7 @@ public:
     void set_orientation_base_rotation(const kernel::Vec3& v,bool c)override{placement_->set_orientation_base_rotation(v,c);}
     void set_resolved_rotation(const kernel::Vec3& v,bool valid=true)override{placement_->set_resolved_rotation(v,valid);}
     bool set_inline_parameter_value(std::string_view key,double value)override {
-        const auto set=[value](QDoubleSpinBox* w){if(!w||!w->isEnabled()||w->isReadOnly()||!w->isVisible())return false;w->setValue(value);return true;};
+        const auto set=[value](QDoubleSpinBox* w){if(!w||!w->isEnabled()||w->isReadOnly()||!ui::is_visible_or_collapsed_numeric_editor(w))return false;w->setValue(value);return true;};
         const std::array<std::string_view,3> xyz{"placement:x","placement:y","placement:z"},rot{"placement:rotation_x","placement:rotation_y","placement:rotation_z"};
         for(int i=0;i<3;++i){if(key==xyz[i])return set(placement_->translation_fields()[i]);if(key==rot[i]){if(placement_->rotation_fields()[i]->isEnabled()&&placement_->rotation_fields()[i]->isReadOnly())return false;return set(placement_->rotation_fields()[i])||set(placement_->rotation_offset_fields()[i]);}}
         constexpr std::string_view prefix="placement:reference_offset:";

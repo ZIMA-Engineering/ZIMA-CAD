@@ -459,7 +459,7 @@ void supplied_extrusion(const kernel::OcctKernel& kernel,const char* source) {
     check(faces(cold.back())==faces(result.back()),"Supplied extrusion changed face identities after reopen");
     check(reopened.history==part.history,"Supplied extrusion round trip changed history");
     std::filesystem::remove(copy);
-    std::cout<<"Supplied skeleton: unchanged authored history, final Thin extrusion, save/reopen, cold volume and face identities passed; volume="<<result.back().volume<<std::endl;
+    std::cout<<"Supplied extrusion document: unchanged authored history, regeneration, save/reopen, cold volume and face identities passed; volume="<<result.back().volume<<std::endl;
 }
 
 }

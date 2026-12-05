@@ -2,18 +2,6 @@
 #include <zima/workspace/sketch_operations.hpp>
 
 namespace zima::workspace {
-// Part references to other Parts are temporary unless their exact occurrence
-// is a Skeleton. Assembly-owned references retain the ordinary dependency rules.
-[[nodiscard]] bool persistent_sketch_reference_source(
-    const Workspace&,const std::string& document,const sketcher::SketchExternalReference&);
-[[nodiscard]] std::vector<std::string> new_temporary_sketch_reference_ids(
-    const Workspace&,const std::string& document,
-    const std::vector<sketcher::SketchExternalReference>& before,const sketcher::Sketch& pending);
-// Finish an editing boundary: preserve previous bindings, retire only newly
-// authored temporary bindings, and keep evaluated native geometry unchanged.
-// Callers own the ordinary draft/Undo transaction. No source is loaded or solved.
-[[nodiscard]] std::size_t retire_temporary_sketch_references(
-    const Workspace&,const std::string& document,const sketcher::Sketch& before,sketcher::Sketch& pending);
 // Owned General Surface/Loft Sketch definitions are parent-local; their interactive
 // display Sketch is already in Body coordinates. Consumers declare the frame.
 enum class SketchIntersectionFrame { Definition, Body };

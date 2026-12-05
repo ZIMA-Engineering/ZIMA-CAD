@@ -34,6 +34,8 @@
 #include <QThread>
 #include <QToolButton>
 #include <iostream>
+#include <QAbstractItemView>
+#include "feature_icons_ui_verification.inc"
 static void verify_projection_panel(QApplication& application,QWidget& parent) {
     using namespace zima;
     const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
@@ -582,6 +584,10 @@ int main(int argc,char** argv) {
     QApplication application(argc,argv);
     QWidget parent;if(qEnvironmentVariableIsSet("ZIMA_VERIFY_HIDDEN_WINDOWS"))parent.setAttribute(Qt::WA_DontShowOnScreen);
     parent.resize(1600,1000);parent.show();
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FEATURE_ICONS_ONLY")) {
+        try {verify_feature_icons(application,parent);return 0;}
+        catch(const std::exception& error){std::cerr<<error.what()<<std::endl;return 1;}
+    }
     auto feature=zima::document::PartDocument::create_feature_container("fixture-sketch");
     auto part=zima::document::PartDocument::create_default();
     feature.name=zima::app::next_feature_name(part,feature.feature.type,feature.id);

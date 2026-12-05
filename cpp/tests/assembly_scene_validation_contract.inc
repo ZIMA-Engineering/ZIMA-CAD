@@ -18,6 +18,12 @@ void verify_assembly_scene_validation() {
             std::string error;
             try {if(serialize)static_cast<void>(candidate.serialized());else static_cast<void>(candidate.build_scene());}
             catch(const std::exception& failure){error=failure.what();}
+            if(!serialize) {
+                std::string input_error;
+                try {assembly::validate_scene_input(candidate);}
+                catch(const std::exception& failure){input_error=failure.what();}
+                require(input_error==error,"Assembly input validation differs from the ordinary complete scene");
+            }
             if(error.empty()!=(serialize?saved_valid:scene_valid))
                 throw std::runtime_error("Assembly scene preflight case "+std::to_string(cases)+
                     (serialize?" serialization: ":" scene: ")+error);

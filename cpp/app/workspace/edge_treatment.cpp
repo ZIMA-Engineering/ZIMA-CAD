@@ -8,6 +8,7 @@
 #include <zima/document/profile_targets.hpp>
 #include <zima/document/sketch_placement.hpp>
 #include "../construction_reference_candidate_policy.hpp"
+#include "../assembly_scene_reference.hpp"
 #include <limits>
 #include <cmath>
 #include <QUuid>
@@ -97,6 +98,12 @@ void AssemblyWorkspaceWindow::start_edge_treatment(
         return;
     }
     edge_treatment_selection_ = kind;
+    std::function<bool()> retain_creation_scene;
+    if(active_sketch_id_.empty()&&viewer_->mesh().dimensions.empty()&&!part_rollback_&&!assembly_cut_rollback_&&
+            !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
+            part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
+            std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))
+        retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
     edge_treatment_hover_seed_.reset();
     viewer_->set_feature_hover_edges({});
     pending_edge_treatment_edges_.clear();
@@ -142,7 +149,7 @@ void AssemblyWorkspaceWindow::start_edge_treatment(
         refresh_edge_treatment_preview();
     });
     refresh_edge_treatment_selection_ui();
-    connect(dialog, &QObject::destroyed, this, [this, owner=initial.id] {
+    connect(dialog, &QObject::destroyed, this, [this, owner=initial.id,retain_creation_scene] {
         properties_dialog_ = nullptr;
         edge_treatment_dialog_ = nullptr;
         edge_treatment_selection_.reset();
@@ -175,7 +182,7 @@ void AssemblyWorkspaceWindow::start_edge_treatment(
         viewer_->set_inspected_faces({});
         refresh_tabs();
         preserve_view_on_refresh_ = true;
-        refresh_scene();
+        refresh_scene({},true,retain_creation_scene);
     });
     dialog->show();
     state_->setText(tr(
@@ -861,6 +868,12 @@ void AssemblyWorkspaceWindow::start_shell(bool surface_only) {
         return;
     }
 
+    std::function<bool()> retain_creation_scene;
+    if(active_sketch_id_.empty()&&viewer_->mesh().dimensions.empty()&&!part_rollback_&&!assembly_cut_rollback_&&
+            !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
+            part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
+            std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))
+        retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
     auto initial = zima::document::PartDocument::create_shell_container();
     initial.name = part->session.document().next_numbered_name(
         tr(surface_only?"Plochy z tělesa":"Shell").toStdString(),initial.id);
@@ -891,7 +904,7 @@ void AssemblyWorkspaceWindow::start_shell(bool surface_only) {
         });
     configure_shell_source_entry(dialog);
     refresh_shell_selection_ui();
-    connect(dialog, &QObject::destroyed, this, [this] {
+    connect(dialog, &QObject::destroyed, this, [this,retain_creation_scene] {
         properties_dialog_ = nullptr;
         shell_dialog_ = nullptr;
         shell_face_selection_active_ = false;
@@ -901,7 +914,7 @@ void AssemblyWorkspaceWindow::start_shell(bool surface_only) {
         viewer_->set_constraint_reference_highlights({}, {});
         refresh_tabs();
         preserve_view_on_refresh_ = true;
-        refresh_scene();
+        refresh_scene({},true,retain_creation_scene);
     });
     dialog->show();
     state_->setText(dialog->shell_source_selection_active()?tr("Vyberte zdrojové těleso. MMB výběr ukončí."):surface_only?tr("Vyberte plochy k odstranění. MMB výběr ukončí."):

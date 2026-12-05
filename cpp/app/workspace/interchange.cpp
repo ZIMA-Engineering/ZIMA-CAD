@@ -54,7 +54,7 @@ void AssemblyWorkspaceWindow::import_file() {
     import_selected_file(path);
 }
 
-void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::optional<double> mesh_deflection) {
+void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::optional<double> mesh_deflection, bool insert_components_directly) {
     const auto context = !active_sketch_id_.empty()
         ? zima::interchange::Context::Sketch
         : workspace_.open_part(workspace_.active_document_id()) != nullptr
@@ -74,17 +74,18 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
                 ? new_part_from_template(application_settings_).document_precision
                 : new_assembly_from_template(application_settings_).document_precision;
             auto* dialog=new ImportOptionsDialog(path,
-                zima::document::precision_value(precision,"mesh_deflection",0.1),this);
+                zima::document::precision_value(precision,"mesh_deflection",0.1),this,context==zima::interchange::Context::Assembly);
             properties_dialog_=dialog;
             const auto target_id=workspace_.active_document_id();
             connect(dialog,&QDialog::accepted,this,[this,dialog,path,target_id] {
                 const double selected=dialog->mesh_deflection();
-                QTimer::singleShot(0,this,[this,path,target_id,selected] {
+                const bool direct=dialog->insert_components_directly();
+                QTimer::singleShot(0,this,[this,path,target_id,selected,direct] {
                     if(workspace_.active_document_id()!=target_id || !active_sketch_id_.empty()) {
                         QMessageBox::warning(this,tr("Import nelze provést"),tr("Cílový dokument se během nastavení importu změnil."));
                         return;
                     }
-                    import_selected_file(path,selected);
+                    import_selected_file(path,selected,direct);
                 });
             });
             connect(dialog,&QObject::destroyed,this,[this,dialog] {
@@ -156,6 +157,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
     try {
         zima::workspace::AssemblyImportOptions options;
         options.geometry.mesh_deflection=mesh_deflection;options.geometry.sketch_id=active_sketch_id_;
+        options.insert_components_directly=insert_components_directly;
         options.working_directory=working_directory_;options.templates=native_template_settings(application_settings_);
         const auto report=zima::workspace::import_assembly(workspace_,workspace_.active_document_id(),
             std::filesystem::u8path(path.toStdString()),options,[](auto task){run_background_task(std::move(task));});

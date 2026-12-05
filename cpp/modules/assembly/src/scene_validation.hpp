@@ -77,13 +77,12 @@ inline void validate_serialization_scene(const AssemblyDocument& source) {
     for(const auto& component:source.components) {
         validate_scene_occurrence(component,ids);
         if(!visible(component))continue;
-        const auto& mesh=component.calculated_source->mesh;
-        for(const auto index:mesh.triangles)validate_scene_triangle_index(index,mesh.vertices.size(),false);
-        for(const auto index:mesh.original_references.triangles)
-            validate_scene_triangle_index(index,mesh.original_references.vertices.size(),true);
-        triangles+=mesh.triangles.size();references+=mesh.triangle_references.size();
-        original_triangles+=mesh.original_references.triangles.size();
-        original_references+=mesh.original_references.triangle_references.size();
+        const auto topology=component.calculated_source.scene_topology();
+        if(!topology.indices_valid)validate_scene_triangle_index(0,0,false);
+        if(!topology.original_indices_valid)validate_scene_triangle_index(0,0,true);
+        triangles+=topology.triangles;references+=topology.references;
+        original_triangles+=topology.original_triangles;
+        original_references+=topology.original_references;
     }
     // Keep authored construction/Sketch validation and frame preparation. Bounds
     // and placement-dimension strokes are display products, not input validation.

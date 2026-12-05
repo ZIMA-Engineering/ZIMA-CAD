@@ -11,6 +11,9 @@
 #include <zima/drawing/view_breaks.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/document/viewer_packet_json.hpp>
+#include "../modules/workspace/src/drawing_sheet_seams.hpp"
+#include "../modules/drawing/src/drawing_projection.hpp"
 #include <algorithm>
 #include <iostream>
 #include <cmath>
@@ -25,6 +28,7 @@ commands::Result run(command_host::Host& host,const char* name,Json args=Json::o
 double width(const drawing::DrawingView& view){double low=1e100,high=-1e100;for(const auto& t:view.projected_triangles)for(auto p:t.points){low=std::min(low,p.x);high=std::max(high,p.x);}return high-low;}
 void near(double a,double b){require(std::abs(a-b)<1e-6,"Projected size or dimension differs from the analytical box size");}
 #include "drawing_associative_assembly_tests.inc"
+#include "drawing_sheet_attachment_tests.inc"
 void verify_detail_dimensions(const fs::path& directory) {
     auto document=drawing::DrawingDocument::create_default();
     drawing::DrawingView parent;parent.id="dimension-parent";parent.source_document_id="part";
@@ -565,4 +569,6 @@ void verify_projected_lengths() {
         }
 }
 int main(){try{
+    verify_sheet_attachment_intervals();
+    {kernel::OcctKernel engine;const auto dir=fs::temp_directory_path()/("zima-sheet-drawing-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);verify_sheet_box_drawing(engine,dir);fs::remove_all(dir);}
     verify_projected_lengths();verify_annotation_guides();verify_inherited_break_axes();kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-drawing-view-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);verify_detail_dimensions(dir);verify_current_state_snapshots(kernel);verify_associative_assembly(kernel,dir);verify_projection_reuse(kernel,dir);verify_breaks(dir);verify(kernel,dir);verify_editing(kernel,dir);require(dir.parent_path()==root,"Unsafe cleanup");fs::remove_all(dir);std::cout<<"Drawing view snapshots, original references, parent-first regeneration, dimensions, native sources and deletion passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

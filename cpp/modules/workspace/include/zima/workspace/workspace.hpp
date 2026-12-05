@@ -260,6 +260,11 @@ public:
     // Does not publish a partial update into the live Assembly session.
     [[nodiscard]] zima::assembly::AssemblyDocument prepare_assembly_calculation(
         const std::string& assembly_document_id) const;
+    // Private current source snapshot for reference-only authoring. Shares
+    // immutable calculated packets, never copies Undo history, solves mates,
+    // calculates material or publishes a source refresh to the live sessions.
+    [[nodiscard]] zima::assembly::AssemblyDocument prepare_assembly_reference_input(
+        const std::string& assembly_document_id) const;
     void regenerate_assembly_from_open_dependencies(
         const std::string& assembly_document_id);
 

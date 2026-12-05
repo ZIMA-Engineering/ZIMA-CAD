@@ -1,5 +1,6 @@
 #include <zima/viewer/mesh_view.hpp>
 #include <zima/document/part_document.hpp>
+#include <zima/document/component_source.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <QApplication>
 #include <QElapsedTimer>
@@ -433,7 +434,9 @@ void verify_replaced_edge_metadata(QApplication& application) {
     std::cout<<"Edge metadata replacement: "<<comparisons
         <<" fresh-frame comparisons, five modes, Light/Dark/Light, selection and shifted overlay slots passed\n";
 }
+#include "rigid_translation_gpu_contract.inc"
 int main(int argc,char** argv){QApplication application(argc,argv);try {
+    if(argc==2&&std::string_view(argv[1])=="--rigid-translation") {verify_rigid_translation(application);return 0;}
     viewer::MeshView view;view.resize(800,600);
     kernel::ViewerMesh mesh;std::string owner="cut";
     unsigned long long hover_uploads=1;

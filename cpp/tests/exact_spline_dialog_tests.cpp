@@ -4,6 +4,11 @@
 #include <QTemporaryDir>
 #include <QFile>
 #include <QLabel>
+#include <QDir>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTranslator>
 #include "../app/sketch_bspline_properties_dialog.hpp"
 #include <QApplication>
 #include <zima/sketcher/sketch.hpp>
@@ -14,6 +19,14 @@
 #include <QCheckBox>
 #include <iostream>
 #include <stdexcept>
+class ImportCatalog final:public QTranslator {
+public:
+ QJsonObject messages;
+ QString translate(const char*,const char* source,const char*,int) const override {
+  return messages.value(QString::fromUtf8(source)).toString();
+ }
+ bool isEmpty() const override{return messages.isEmpty();}
+};
 int main(int argc,char** argv){QApplication app(argc,argv);try{
  QWidget owner;owner.resize(1000,800);
  const std::vector<std::array<double,2>> original{{0.1234567890123,0.0000000123},{0.1234567890123,0.0000000123},{1.1234567890123,0.0000000123}};
@@ -63,6 +76,8 @@ int main(int argc,char** argv){QApplication app(argc,argv);try{
  if(!source.open(QIODevice::WriteOnly))throw std::runtime_error("Cannot create metadata fixture");
  source.write("ISO-10303-21;HEADER;FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));ENDSEC;");source.close();
  auto* settings=new zima::app::ImportOptionsDialog(source.fileName(),0.1,&owner);
+ if(settings->insert_components_directly() || settings->findChild<QCheckBox*>("importDirectComponents"))
+  throw std::runtime_error("Part import exposed Assembly insertion settings");
  if(settings->mesh_deflection()!=0.1 || settings->findChild<QLabel*>("importFileName")->text()!="sample.stp" ||
     settings->findChild<QLabel*>("importSchema")->text()!="AUTOMOTIVE_DESIGN")throw std::runtime_error("Import metadata/default missing");
  owner.show();settings->show();app.processEvents();
@@ -75,6 +90,33 @@ int main(int argc,char** argv){QApplication app(argc,argv);try{
  bool imported=false;QObject::connect(canceled,&QDialog::accepted,[&]{imported=true;});
  canceled->buttons()->button(QDialogButtonBox::Cancel)->click();
  if(imported)throw std::runtime_error("Cancel accepted import settings");
+ for(bool confirm:{false,true}) {
+  auto* assembly_settings=new zima::app::ImportOptionsDialog(source.fileName(),0.1,&owner,true);
+  auto* direct=assembly_settings->findChild<QCheckBox*>("importDirectComponents");
+  if(!direct || direct->isChecked() || assembly_settings->insert_components_directly())
+   throw std::runtime_error("Direct Assembly insertion must default to unchecked");
+  direct->setChecked(true);bool insertion_accepted=false;
+  QObject::connect(assembly_settings,&QDialog::accepted,[&]{insertion_accepted=true;});
+  assembly_settings->buttons()->button(confirm?QDialogButtonBox::Ok:QDialogButtonBox::Cancel)->click();
+  if(insertion_accepted!=confirm || !assembly_settings->insert_components_directly())
+   throw std::runtime_error("Direct Assembly insertion lost its setting or committed on Cancel");
+ }
+ for(const auto* language:{"cs","en","de","fr","ru"}) {
+  QFile catalog(QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath()).filePath(
+   QString("../../config/localization/%1.qt.json").arg(language)));
+  if(!catalog.open(QIODevice::ReadOnly))throw std::runtime_error("Missing import UI catalog");
+  ImportCatalog translator;translator.messages=QJsonDocument::fromJson(catalog.readAll()).object();
+  app.installTranslator(&translator);
+  auto* localized=new zima::app::ImportOptionsDialog(source.fileName(),0.1,&owner,true);
+  auto* direct=localized->findChild<QCheckBox*>("importDirectComponents");
+  if(!direct || direct->text()!=translator.messages.value("Vložit komponenty přímo do sestavy").toString() ||
+     direct->toolTip()!=translator.messages.value("Přeskočí nadřazenou importovanou sestavu. Vnitřní hierarchie podsestav zůstane zachovaná.").toString() ||
+     direct->text().isEmpty() || direct->toolTip().isEmpty())throw std::runtime_error("Import option is not localized");
+  localized->show();app.processEvents();
+  if(!localized->grab().save(QString("import-direct-%1.png").arg(language)))throw std::runtime_error("Cannot capture localized import options");
+  localized->buttons()->button(QDialogButtonBox::Cancel)->click();
+  app.removeTranslator(&translator);
+ }
  auto* exported=new zima::app::ExportOptionsDialog(temp.path()+"/assembly.step",&owner);
  if(exported->include_skeletons() ||
     exported->findChild<QLabel*>("exportFileName")->text()!="assembly.step" ||

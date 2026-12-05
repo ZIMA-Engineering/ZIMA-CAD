@@ -7,13 +7,54 @@
 #include "../parameter_value_labels.hpp"
 #include "../retire_reference_geometry.hpp"
 #include "../assembly_scene_reference.hpp"
+#include "../construction_constraint_inputs.hpp"
 #include <zima/assembly/scene_reference_geometry.hpp>
+#include <zima/kernel/exact_surface.hpp>
 #include <QElapsedTimer>
 #include <cstdio>
 
 namespace zima::app {
 using namespace workspace_detail;
 
+struct ConstructionReferencePrefix {
+    std::array<std::size_t,6> counts{};
+    std::array<const void*,6> storage{};
+    kernel::Vec3 origin,rotation;
+    static auto sizes(const kernel::ViewerReferenceGeometry& g) {
+        return std::array<std::size_t,6>{g.vertices.size(),g.triangles.size(),g.triangle_references.size(),g.edges.size(),g.points.size(),g.axes.size()};
+    }
+    static auto data(const kernel::ViewerReferenceGeometry& g) {
+        return std::array<const void*,6>{g.vertices.data(),g.triangles.data(),g.triangle_references.data(),g.edges.data(),g.points.data(),g.axes.data()};
+    }
+    bool matches(const kernel::ViewerReferenceGeometry& g) const {
+        if(storage!=data(g))return false;
+        const auto current=sizes(g);
+        for(std::size_t i=0;i<counts.size();++i)if(current[i]<counts[i])return false;
+        return true;
+    }
+    void truncate(kernel::ViewerReferenceGeometry& g) const {
+        g.vertices.resize(counts[0]);g.triangles.resize(counts[1]);g.triangle_references.resize(counts[2]);
+        g.edges.resize(counts[3]);g.points.resize(counts[4]);g.axes.resize(counts[5]);
+    }
+};
+struct CurvePointReferenceCache {
+    kernel::ViewerReferenceGeometry geometry;
+    std::optional<ConstructionReferencePrefix> prefix;
+    std::function<bool()> current;
+    ~CurvePointReferenceCache() { retire_reference_geometry(std::move(geometry)); }
+};
+}
+Q_DECLARE_METATYPE(std::shared_ptr<zima::app::CurvePointReferenceCache>)
+namespace zima::app {
+namespace {
+kernel::ViewerReferenceGeometry construction_draft_inputs(
+        const document::ConstructionObject& object,const kernel::ViewerReferenceGeometry& geometry) {
+    std::vector<document::ConstructionReference> references;
+    append_construction_constraint_references(references,object);
+    if(references.empty())return {};
+    return document::PlacementReferenceGeometryIndex(geometry,references).select(references);
+}
+}
 
 void AssemblyWorkspaceWindow::show_construction_properties(
     zima::document::ConstructionKind kind, const std::string& object_id) {
@@ -31,21 +72,17 @@ void AssemblyWorkspaceWindow::show_construction_properties(
     if (!object_id.empty() && (edited == nullptr || edited->kind != kind)) return;
     const bool edit_mode = edited != nullptr;
     std::function<bool()> retain_creation_scene;
-    if (assembly && (kind == document::ConstructionKind::Point ||
-            (!edit_mode && kind == document::ConstructionKind::Curve3D)) &&
-            (!edit_mode || (edited->parent_construction_id.empty()&&!edited->suppressed&&
+    const bool complete_input=assembly
+        ? assembly->session.document().effective_history_cursor()==assembly->session.document().complete_history_order().size()
+        : part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
+            std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;});
+    if ((!edit_mode || (assembly&&kind==document::ConstructionKind::Point&&
+                edited->parent_construction_id.empty()&&!edited->suppressed&&
                 current_assembly_reference_scene(workspace_,*viewer_,workspace_.active_document_id()))) &&
-            workspace_.active_document_id() == workspace_.displayed_document_id() &&
-            workspace_.active_occurrence_path().empty() && active_sketch_id_.empty() &&
+            complete_input && active_sketch_id_.empty() && visible_local_origin_ids_.empty() &&
             viewer_->mesh().dimensions.empty() && !assembly_cut_rollback_ && !part_rollback_ &&
-            assembly->session.document().effective_history_cursor() == assembly->session.document().complete_history_order().size()) {
-        retain_creation_scene = [this, id=workspace_.active_document_id(), identity=assembly->runtime_identity,
-                generation=assembly->session.data_generation(), publication=viewer_->base_mesh_revision()] {
-            const auto* source=workspace_.open_assembly(id);
-            return source && source->runtime_identity==identity && source->session.data_generation()==generation &&
-                workspace_.active_document_id()==id && workspace_.displayed_document_id()==id &&
-                active_sketch_id_.empty() && viewer_->base_mesh_revision()==publication;
-        };
+            !construction_parameter_preview_) {
+        retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
     }
     auto initial = edit_mode ? *edited
         : zima::document::PartDocument::create_construction(kind);
@@ -178,7 +215,7 @@ void AssemblyWorkspaceWindow::show_construction_properties(
     }
     dialog->set_preview_callback(
         [this, document_id, edit_mode, initial, dialog, axis_selection, retain_creation_scene,
-                point_references_ready=false](zima::document::ConstructionObject preview) mutable {
+                point_references_ready=false,parent_prefix=std::optional<ConstructionReferencePrefix>{}](zima::document::ConstructionObject preview) mutable {
             QElapsedTimer preview_timer;preview_timer.start();
             const std::set<std::string> preview_owners{
                 preview.entity_id, preview.container_origin.id};
@@ -196,18 +233,22 @@ void AssemblyWorkspaceWindow::show_construction_properties(
             // Any edit uses the established full preview path, including its
             // dependent references and downstream construction resolution.
             const bool unchanged_point=!edit_mode||preview==initial;
-            // An empty new Curve has only its placement to resolve. Its
-            // authored child Points continue through the complete existing
-            // construction resolver as soon as the first one is added.
-            const bool empty_new_curve=!edit_mode && preview.kind==document::ConstructionKind::Curve3D &&
-                preview.curve_points.empty();
-            const bool reusable_reference_draft=preview.kind==document::ConstructionKind::Point || empty_new_curve;
+            // Curve children require the complete construction resolver. A
+            // new Curve can consume the already resolved upstream packet, but
+            // must reacquire it after a child editor used the shared local
+            // reference field for that child's coordinate system.
+            const bool new_curve=!edit_mode&&preview.kind==document::ConstructionKind::Curve3D;
+            const bool reusable_reference_draft=preview.kind!=document::ConstructionKind::Curve3D;
             const bool reuse_point_references=point_references_ready &&
                 unchanged_point && retain_creation_scene && retain_creation_scene() &&
                 reusable_reference_draft && preview.parent_construction_id.empty();
-            const bool reuse_published_references=!point_references_ready &&
+            const auto* published_references=(!point_references_ready||new_curve) &&
                 unchanged_point && retain_creation_scene && retain_creation_scene() &&
-                current_assembly_reference_scene(workspace_,*viewer_,document_id);
+                workspace_.open_assembly(document_id)
+                ? prepared_active_assembly_references(workspace_,*viewer_,document_id):nullptr;
+            const bool reuse_published_references=published_references!=nullptr;
+            const bool retain_parent_references=new_curve&&reuse_published_references&&parent_prefix&&
+                parent_prefix->matches(construction_reference_geometry_);
             std::optional<kernel::ViewerReferenceGeometry> placement_geometry;
             if(reuse_point_references) {
                 // This draft has no authored child geometry to resolve. All
@@ -216,16 +257,31 @@ void AssemblyWorkspaceWindow::show_construction_properties(
                 else placement_geometry=document::PlacementReferenceGeometryIndex(
                     construction_reference_geometry_,preview.references).select(preview.references);
             }
+            if(new_curve&&reuse_published_references)
+                placement_geometry=construction_draft_inputs(preview,*published_references);
             if (reuse_point_references || reuse_published_references) {
                 // This new Point is after every stored input. Its own edits
                 // cannot change the already resolved, private upstream packet.
                 // Use the ordinary single-object solver; no placement math or
                 // reference selection rules are specialized here.
-                if(reuse_published_references)
-                    reference_geometry=assembly::scene_reference_geometry(
-                        workspace_.open_assembly(document_id)->session.document(),viewer_->mesh().original_references);
-                static_cast<void>(document::resolve_construction(preview,
-                    reuse_published_references?reference_geometry:*placement_geometry));
+                if(reuse_published_references&&!retain_parent_references)
+                    reference_geometry=*published_references;
+                if(new_curve&&reuse_published_references) {
+                    document::PartDocument carrier;
+                    carrier.document_id=document_id;carrier.constructions.push_back(preview);
+                    carrier.resolve_constructions(*placement_geometry);
+                    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CURVE_DRAFT_ORACLE")) {
+                        auto complete=workspace_.open_assembly(document_id)->session.document();
+                        complete.constructions.push_back(preview);complete.resolve_constructions();
+                        if(*complete.find_construction(preview.id)!=carrier.constructions.front()) {
+                            viewer_->setProperty("curveDraftOracleFailure",true);
+                            throw std::runtime_error("Retained Curve inputs differ from complete Assembly resolution");
+                        }
+                        viewer_->setProperty("curveDraftOracleComparisonCount",viewer_->property("curveDraftOracleComparisonCount").toULongLong()+1);
+                    }
+                    preview=std::move(carrier.constructions.front());
+                }else static_cast<void>(document::resolve_construction(preview,
+                    reuse_published_references?*published_references:*placement_geometry));
                 resolved_origin=preview.origin;resolved_entity_origin=preview.entity_origin;
                 resolved_direction=preview.direction;resolved_rotation=preview.rotation_base;
                 resolved_final_rotation=preview.rotation;resolved_reference_valid=preview.reference_valid;
@@ -301,7 +357,8 @@ void AssemblyWorkspaceWindow::show_construction_properties(
             }
             if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
                 "Construction preview resolve and references: %.3f ms\n",preview_timer.nsecsElapsed()/1e6);
-            if (!reuse_point_references) {
+            preview_timer.restart();
+            if (!reuse_point_references&&!retain_parent_references) {
                 point_references_ready=retain_creation_scene && retain_creation_scene() &&
                     reusable_reference_draft && preview.parent_construction_id.empty();
                 if(point_references_ready && !reuse_published_references) {
@@ -316,6 +373,11 @@ void AssemblyWorkspaceWindow::show_construction_properties(
                 }
                 construction_reference_geometry_ = std::move(reference_geometry);
             }
+            if(new_curve&&reuse_published_references)parent_prefix=ConstructionReferencePrefix{
+                ConstructionReferencePrefix::sizes(construction_reference_geometry_),ConstructionReferencePrefix::data(construction_reference_geometry_)};
+            else parent_prefix.reset();
+            const ScopedConstructionConstraintInputs widget_inputs(dialog,
+                new_curve&&reuse_published_references&&placement_geometry?&*placement_geometry:nullptr);
             if (construction_reference_dialog_ != nullptr) {
                 const auto& constraint_geometry=placement_geometry?*placement_geometry:construction_reference_geometry_;
                 const auto constraint_state =
@@ -354,7 +416,10 @@ void AssemblyWorkspaceWindow::show_construction_properties(
                 construction_reference_dialog_->set_orientation_inherited_from_reference(
                     resolved_orientation_inherited);
             }
-            const bool overlay = unchanged_point && reusable_reference_draft && retain_creation_scene && retain_creation_scene() &&
+            if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+                "Construction preview constraint widgets: %.3f ms\n",preview_timer.nsecsElapsed()/1e6);
+            preview_timer.restart();
+            const bool overlay = unchanged_point && retain_creation_scene && retain_creation_scene() &&
                 construction_parameter_preview_ && construction_parameter_preview_->parent_construction_id.empty();
             if (overlay) {
                 // Only this new reference object belongs to the draft. Existing construction
@@ -362,7 +427,13 @@ void AssemblyWorkspaceWindow::show_construction_properties(
                 document::PartDocument carrier;
                 carrier.document_id=document_id;
                 carrier.constructions.push_back(*construction_parameter_preview_);
-                mesh=carrier.construction_viewer_mesh();
+                mesh=carrier.construction_viewer_mesh(preview.id);
+                if(const auto* part=workspace_.open_part(document_id)) {
+                    const auto& document=part->session.document();
+                    const auto* body=document.body_owner_for_object(preview.id);
+                    const auto body_id=body?body->scope.id:document.body_history.active_body_id();
+                    if(!body_id.empty())mesh=document.place_body_mesh(std::move(mesh),body_id);
+                }
                 if(edit_mode) {
                     // Its unchanged marker already belongs to the retained base.
                     // Preview ownership supplies the same highlight there.
@@ -387,6 +458,11 @@ void AssemblyWorkspaceWindow::show_construction_properties(
                 localize_parameter_value_labels(dimensions,[this](const char* label){return tr(label);});
                 viewer_->set_transient_dimensions(std::move(dimensions));
                 viewer_->set_transient_context_mesh(std::move(context));
+                if(preview.kind==document::ConstructionKind::Curve3D&&
+                        !viewer_->set_command_reference_mesh(*construction_preview_mesh_,workspace_.active_occurrence_path())) {
+                    construction_preview_in_overlay_=false;
+                    viewer_->set_transient_context_mesh({});refresh_scene();
+                }
             }
             if (dialog->active_axis_target()) axis_selection();
             else if (!pending_construction_reference_index_) {
@@ -398,6 +474,8 @@ void AssemblyWorkspaceWindow::show_construction_properties(
                     "plane_offset", {}, resolved_entity_origin,
                     resolved_direction, 0.0, true, true});
             }
+            if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+                "Construction preview presentation: %.3f ms\n",preview_timer.nsecsElapsed()/1e6);
         });
     viewer_->set_editing_origin_visible(true);
     properties_dialog_ = dialog;
@@ -609,6 +687,11 @@ void AssemblyWorkspaceWindow::show_curve_point_properties(
     auto* assembly = workspace_.open_assembly(workspace_.active_document_id());
     if (part == nullptr && assembly == nullptr) return;
 
+    // A child Point edits the same private Curve draft. Its full native
+    // resolver still owns reference frames; only the unchanged material
+    // presentation can be retained across the nested dialog.
+    const auto retain_curve_scene=construction_preview_in_overlay_&&!general_surface_curve_preview_
+        ?retain_active_assembly_input(workspace_,*viewer_):std::function<bool()>{};
     const auto curve_value = curve_dialog->pending_value();
     const auto* existing = point_index
         ? curve_dialog->curve_point(*point_index) : nullptr;
@@ -656,9 +739,37 @@ void AssemblyWorkspaceWindow::show_curve_point_properties(
             viewer_->set_constraint_reference_highlights(
                 {}, highlighted_reference_edge_keys(*point_dialog));
         });
+    // The parent and child own different frames of the same upstream packet.
+    // Move the parent's packet aside while the child is active and restore it
+    // before resuming the parent, without copying that immutable input again.
+    const auto parent_references=assembly&&retain_curve_scene&&retain_curve_scene()&&
+            !assembly->session.document().find_construction(curve_value.id)
+        ?std::make_shared<kernel::ViewerReferenceGeometry>(std::exchange(construction_reference_geometry_,{}))
+        :std::shared_ptr<kernel::ViewerReferenceGeometry>{};
+    // Successive children share the same parent frame and immutable upstream
+    // publication. Keep the converted prefix with the parent dialog, including
+    // through Cancel; each preview replaces the private child/history suffix.
+    std::shared_ptr<CurvePointReferenceCache> child_references;
+    if(parent_references) {
+        child_references=curve_dialog->property("curvePointReferenceCache")
+            .value<std::shared_ptr<CurvePointReferenceCache>>();
+        if(!child_references) {
+            child_references=std::make_shared<CurvePointReferenceCache>();
+            curve_dialog->setProperty("curvePointReferenceCache",QVariant::fromValue(child_references));
+        }
+        if(child_references->current&&child_references->current()&&child_references->prefix&&
+                child_references->prefix->matches(child_references->geometry))
+            construction_reference_geometry_=std::move(child_references->geometry);
+        else {
+            retire_reference_geometry(std::exchange(child_references->geometry,{}));
+            child_references->prefix.reset();
+        }
+        child_references->current=retain_curve_scene;
+    }
     point_dialog->set_preview_callback(
-        [this, document_id, parent_guard, slot, new_point = existing == nullptr](
-                zima::document::ConstructionObject preview) {
+        [this, document_id, parent_guard, slot, retain_curve_scene, child_references, new_point = existing == nullptr,
+                reference_prefix=child_references?child_references->prefix:std::optional<ConstructionReferencePrefix>{}](
+                zima::document::ConstructionObject preview) mutable {
             if (parent_guard == nullptr) return;
             auto* source_part = workspace_.open_part(document_id);
             auto* source_assembly = workspace_.open_assembly(document_id);
@@ -676,19 +787,31 @@ void AssemblyWorkspaceWindow::show_curve_point_properties(
 
             zima::document::PartDocument next;
             zima::kernel::ViewerReferenceGeometry reference_geometry;
+            const kernel::ViewerReferenceGeometry* retained_source_references=nullptr;
+            bool retained_curve_references=false;
             const bool part_document = source_part != nullptr;
             if (part_document) {
                 next = source_part->session.document();
                 reference_geometry = construction_reference_source_geometry(
                     source_part->session.calculated_boundaries());
             } else {
-                auto source = source_assembly->session.document();
+                const auto& source = source_assembly->session.document();
                 next.document_id = source.document_id;
                 next.name = source.name;
                 next.constructions = source.constructions;
-                source.constructions.clear();
-                reference_geometry =
-                    source.build_drawing_scene().original_references;
+                if(const auto* prepared=retain_curve_scene&&retain_curve_scene()&&!source.find_construction(curve_preview.id)
+                        ?prepared_active_assembly_references(workspace_,*viewer_,document_id):nullptr)
+                {
+                    retained_source_references=prepared;retained_curve_references=true;
+                    // This is a new private Curve after all stored inputs.
+                    // Their current geometry is already in the validated
+                    // packet; resolve only the pending Curve and its children.
+                    next.constructions.clear();
+                }
+                else {
+                    auto input=source;input.constructions.clear();
+                    reference_geometry=input.build_drawing_scene().original_references;
+                }
             }
             std::optional<zima::document::HistoryContainer> surface;
             if(general_surface_curve_preview_) {
@@ -716,7 +839,24 @@ void AssemblyWorkspaceWindow::show_curve_point_properties(
                 const auto views=zima::document::solid_state_reference_views(next,calculated,reference_geometry);
                 next.resolve_constructions(reference_geometry,views);
                 reference_geometry=zima::document::solid_state_editor_reference_geometry(next,calculated,surface->id,std::move(reference_geometry));
-            }else next.resolve_constructions(reference_geometry);
+            }else {
+                std::optional<document::PartDocument> oracle;
+                if(retained_curve_references&&qEnvironmentVariableIsSet("ZIMA_VERIFY_CURVE_DRAFT_ORACLE")) {
+                    oracle=next;oracle->constructions=source_assembly->session.document().constructions;
+                    oracle->constructions.push_back(curve_preview);
+                }
+                next.resolve_constructions(retained_curve_references
+                    ?construction_draft_inputs(curve_preview,*retained_source_references):reference_geometry);
+                if(oracle) {
+                    auto input=source_assembly->session.document();input.constructions.clear();
+                    oracle->resolve_constructions(input.build_drawing_scene().original_references);
+                    if(*oracle->find_construction(curve_preview.id)!=*next.find_construction(curve_preview.id)) {
+                        viewer_->setProperty("curveDraftOracleFailure",true);
+                        throw std::runtime_error("Retained Curve point inputs differ from complete Assembly resolution");
+                    }
+                    viewer_->setProperty("curveDraftOracleComparisonCount",viewer_->property("curveDraftOracleComparisonCount").toULongLong()+1);
+                }
+            }
             // The path carrier is presentation data, not a second container
             // inserted into the persisted Body ownership graph.
             std::optional<zima::document::PartDocument> sweep_carrier;
@@ -782,6 +922,10 @@ void AssemblyWorkspaceWindow::show_curve_point_properties(
             }
             if (!sweep_body.empty())
                 construction_preview_mesh_=next.place_body_mesh(std::move(*construction_preview_mesh_),sweep_body);
+            const auto* reference_parent=point_document.find_construction(curve_preview.id);
+            const bool reuse_reference_prefix=retained_curve_references&&!sweep_carrier&&reference_parent&&reference_prefix&&
+                reference_prefix->origin==reference_parent->origin&&reference_prefix->rotation==reference_parent->rotation&&
+                reference_prefix->matches(construction_reference_geometry_);
             if (part_document) {
                 append_reference_geometry(reference_geometry,
                     next.origin_viewer_mesh().original_references);
@@ -792,14 +936,64 @@ void AssemblyWorkspaceWindow::show_curve_point_properties(
                 next.sketch_placement_reference_geometry(preview.id));
             append_reference_geometry(reference_geometry,
                 next.construction_viewer_mesh().original_references);
+            if(retained_curve_references&&!reuse_reference_prefix) {
+                // Allocate the complete upstream-plus-draft packet once. A
+                // copy followed by a tiny append otherwise relocates every
+                // large vector immediately before its native frame conversion.
+                auto suffix=std::exchange(reference_geometry,{});
+                const auto reserve=[](auto& target,const auto& source,const auto& tail) {
+                    target.reserve(source.size()+tail.size());
+                };
+                const auto& source=*retained_source_references;
+                reserve(reference_geometry.vertices,source.vertices,suffix.vertices);
+                reserve(reference_geometry.triangles,source.triangles,suffix.triangles);
+                reserve(reference_geometry.triangle_references,source.triangle_references,suffix.triangle_references);
+                reserve(reference_geometry.edges,source.edges,suffix.edges);
+                reserve(reference_geometry.points,source.points,suffix.points);
+                reserve(reference_geometry.axes,source.axes,suffix.axes);
+                reference_geometry=source;
+                append_reference_geometry(reference_geometry,std::move(suffix));
+            }
             if (sweep_carrier) {
                 if (!sweep_body.empty()) reference_geometry=next.construction_reference_geometry_for(
                     sweep_body,std::move(reference_geometry));
                 construction_reference_geometry_=sweep_carrier->construction_reference_geometry_for(
                     preview.id,std::move(reference_geometry));
             } else {
-                construction_reference_geometry_=next.construction_reference_geometry_for(
-                    preview.id,std::move(reference_geometry));
+                auto local=next.construction_reference_geometry_for(preview.id,std::move(reference_geometry));
+                if(reuse_reference_prefix) {
+                    reference_prefix->truncate(construction_reference_geometry_);
+                    append_reference_geometry(construction_reference_geometry_,local);
+                    viewer_->setProperty("curvePointReferenceReuseCount",viewer_->property("curvePointReferenceReuseCount").toULongLong()+1);
+                }else construction_reference_geometry_=std::move(local);
+            }
+            if(retained_curve_references&&!sweep_carrier&&reference_parent)reference_prefix=ConstructionReferencePrefix{
+                ConstructionReferencePrefix::sizes(*retained_source_references),ConstructionReferencePrefix::data(construction_reference_geometry_),
+                reference_parent->origin,reference_parent->rotation};
+            else reference_prefix.reset();
+            if(child_references)child_references->prefix=reference_prefix;
+            if(retained_curve_references&&!sweep_carrier&&qEnvironmentVariableIsSet("ZIMA_VERIFY_CURVE_DRAFT_ORACLE")) {
+                auto expected=*retained_source_references;
+                append_reference_geometry(expected,next.history_origin_reference_geometry_before(""));
+                append_reference_geometry(expected,next.sketch_placement_reference_geometry(preview.id));
+                append_reference_geometry(expected,next.construction_viewer_mesh().original_references);
+                expected=next.construction_reference_geometry_for(preview.id,std::move(expected));
+                const auto& actual=construction_reference_geometry_;
+                const auto surface=[](const auto& a,const auto& b){return bool(a)==bool(b)&&(!a||*a==*b);};
+                const auto face=[&](const auto& a,const auto& b){return a==b&&surface(a.surface,b.surface)&&
+                    surface(a.contour_surface,b.contour_surface)&&kernel::same_exact_surface(a.exact_surface,b.exact_surface);};
+                const auto edge=[&](const auto& a,const auto& b){return a.reference==b.reference&&a.points==b.points&&a.exact_spline==b.exact_spline&&
+                    a.edge_treatment_side_directions==b.edge_treatment_side_directions&&a.edge_treatment_endpoint_references==b.edge_treatment_endpoint_references&&
+                    std::ranges::equal(a.edge_treatment_side_references,b.edge_treatment_side_references,face);};
+                if(actual.vertices!=expected.vertices||actual.triangles!=expected.triangles||
+                        !std::ranges::equal(actual.triangle_references,expected.triangle_references,face)||
+                        !std::ranges::equal(actual.edges,expected.edges,edge)||
+                        !std::ranges::equal(actual.points,expected.points,[](const auto& a,const auto& b){return a.position==b.position&&a.reference==b.reference;})||
+                        !std::ranges::equal(actual.axes,expected.axes,[](const auto& a,const auto& b){return a.point==b.point&&a.direction==b.direction&&a.display_length==b.display_length&&a.reference==b.reference;})) {
+                    viewer_->setProperty("curveDraftOracleFailure",true);
+                    throw std::runtime_error("Retained Curve Point prefix differs from complete exact frame conversion");
+                }
+                viewer_->setProperty("curveDraftOracleComparisonCount",viewer_->property("curveDraftOracleComparisonCount").toULongLong()+1);
             }
 
             const auto constraint_state =
@@ -844,7 +1038,16 @@ void AssemblyWorkspaceWindow::show_curve_point_properties(
             viewer_->set_transient_edges({});
             preserve_view_on_refresh_ = true;
             if(general_surface_curve_preview_&&construction_reference_dialog_&&!construction_reference_dialog_->isVisible())return;
-            refresh_scene();
+            construction_preview_in_overlay_=retain_curve_scene&&retain_curve_scene();
+            refresh_scene({},true,construction_preview_in_overlay_?retain_curve_scene:std::function<bool()>{});
+            if(construction_preview_in_overlay_&&retain_curve_scene()) {
+                viewer_->set_transient_context_mesh(*construction_preview_mesh_);
+                viewer_->set_transient_dimensions(construction_preview_mesh_->dimensions);
+                if(!viewer_->set_command_reference_mesh(*construction_preview_mesh_,workspace_.active_occurrence_path())) {
+                    construction_preview_in_overlay_=false;
+                    viewer_->set_transient_context_mesh({});refresh_scene();
+                }
+            }
             if (!pending_construction_reference_index_) {
                 tree_->setProperty("commandSelectionActive", false);
                 set_construction_properties_dimension_selection();
@@ -852,7 +1055,7 @@ void AssemblyWorkspaceWindow::show_curve_point_properties(
         });
 
     connect(point_dialog, &QObject::destroyed, this,
-        [this, parent_guard, committed] {
+        [this, parent_guard, committed, parent_references, child_references] {
             curve_point_reference_from_document_={};
             pending_construction_reference_index_.reset();
             construction_reference_auto_advance_ = false;
@@ -873,6 +1076,11 @@ void AssemblyWorkspaceWindow::show_curve_point_properties(
             }
             properties_dialog_ = parent_guard;
             construction_reference_dialog_ = parent_guard;
+            if(parent_references) {
+                auto child=std::exchange(construction_reference_geometry_,std::move(*parent_references));
+                if(child_references)child_references->geometry=std::move(child);
+                else retire_reference_geometry(std::move(child));
+            }
             parent_guard->show();
             parent_guard->raise();
             parent_guard->activateWindow();

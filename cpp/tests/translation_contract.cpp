@@ -678,11 +678,32 @@ int verify_translations(QApplication& application, QWidget& parent) {
         }
         {
             assembly::PartOccurrence occurrence;occurrence.name="Source";
+            occurrence.placement={12.25,-3.5,7.125,15.,-20.,35.};
             app::ComponentPropertiesDialog dialog(occurrence,[](auto){},&parent);
             dialog.setAttribute(Qt::WA_DeleteOnClose,false);
             auto* option=dialog.findChild<QCheckBox*>("componentBomIgnoreVariant");
             check(option&&option->text()==settings.qt_translations.value("V kusovníku ignorovat variantu"),"Component BOM option is untranslated");
             check(option->toolTip()==settings.qt_translations.value("Použít název zdrojového souboru a sloučit jeho označené varianty do jedné položky kusovníku. Strom a geometrie se nemění."),"Component BOM tooltip is untranslated");
+            auto* toggle=dialog.findChild<QPushButton*>("numericPlacementToggle");
+            auto* panel=dialog.findChild<QWidget*>("componentPlacementNumericPanel");
+            check(toggle&&panel&&toggle->text()==settings.qt_translations.value("Číselné umístění")&&
+                toggle->toolTip()==settings.qt_translations.value("Zobrazit nebo skrýt číselné nastavení umístění"),
+                "Numeric placement disclosure is untranslated");
+            int previews{};dialog.set_preview_callback([&](const auto&){++previews;});
+            // Installing the callback publishes the required initial preview.
+            // Disclosure must not publish another one.
+            previews=0;
+            const auto before=dialog.pending_value().placement;
+            dialog.show();for(int i=0;i<8;++i)application.processEvents();
+            const int collapsed_height=dialog.height();
+            check(panel->isHidden()&&!toggle->isChecked(),"Component coordinates did not start collapsed");
+            toggle->click();for(int i=0;i<8;++i)application.processEvents();
+            check(panel->isVisible(),"Component coordinates did not expand");
+            toggle->click();for(int i=0;i<8;++i)application.processEvents();
+            check(panel->isHidden()&&dialog.pending_value().placement==before&&previews==0,
+                "Disclosure changed the authored placement or recalculated its preview");
+            check(dialog.height()==collapsed_height,"Component coordinates left empty height after collapsing");
+            dialog.hide();
         }
         {
             document::FamilyTable model;model.instances={{"Base",{},"stable-row",false,{{"en","English label"},{"cs","Cesky popisek"}}}};

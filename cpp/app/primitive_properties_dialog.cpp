@@ -1,5 +1,6 @@
 #include <zima/assembly/assembly_document.hpp>
 #include "feature_parameter_panel.hpp"
+#include "resource_icon.hpp"
 #include "mech_keyway_parameter_panel.hpp"
 #include "mech_groove_parameter_panel.hpp"
 #include "mech_spline_parameter_panel.hpp"
@@ -14,6 +15,7 @@
 #include <zima/ui/numeric_value_lock.hpp>
 #include "feature_operation_buttons.hpp"
 #include "primitive_properties_dialog.hpp"
+#include <zima/ui/numeric_placement_toggle.hpp>
 #include <zima/kernel/sheet_attachment_reference.hpp>
 #include "feature_limit_diagnostic.hpp"
 #include <zima/document/profile_status.hpp>
@@ -275,7 +277,8 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         placement_->install_dof_label(content_layout());
     }
 
-    if (treatment || is_sheet_form()) {
+    if (treatment || is_sheet_form() ||
+            initial.feature_kind==zima::document::FeatureKind::DrillPoint) {
         // These body operations have no Origin input. Also prevent the
         // workspace's generic dialog binding from adding the action later.
         setProperty("originSelectionBound", true);
@@ -333,9 +336,9 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         form->addRow(tr("Průměr předvrtání"), thread_profile_diameter_);
         hole_thread_end_ = new QComboBox(this);
         hole_thread_end_->setObjectName("threadEnd");
-        hole_thread_end_->addItem(tr("Délka"), "length");
-        hole_thread_end_->addItem(tr("Až k"), "up_to");
-        hole_thread_end_->addItem(tr("Skrz vše"), "through_all");
+        hole_thread_end_->addItem(resource_foreground_icon("extent-length"),tr("Délka"), "length");
+        hole_thread_end_->addItem(resource_foreground_icon("extent-up-to"),tr("Až k"), "up_to");
+        hole_thread_end_->addItem(resource_foreground_icon("extent-through-all"),tr("Skrz vše"), "through_all");
         hole_thread_end_->setCurrentIndex(hole_thread_end_->findData(
             initial.thread.end_condition_forward == zima::document::EndCondition::UpTo
                 ? "up_to" : initial.thread.end_condition_forward == zima::document::EndCondition::ThroughAll
@@ -376,8 +379,8 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         form->addRow(tr("Délka závitu"), hole_thread_length_);
         reverse_end_condition_ = new QComboBox(this);
         reverse_end_condition_->setObjectName("threadLengthEnd");
-        reverse_end_condition_->addItem(tr("Délka"),"length");
-        reverse_end_condition_->addItem(tr("Až k"),"up_to");
+        reverse_end_condition_->addItem(resource_foreground_icon("extent-length"),tr("Délka"),"length");
+        reverse_end_condition_->addItem(resource_foreground_icon("extent-up-to"),tr("Až k"),"up_to");
         reverse_end_condition_->setCurrentIndex(initial.thread.length_end_condition ==
             zima::document::EndCondition::UpTo ? 1 : 0);
         form->addRow(tr("Zakončení závitu"),reverse_end_condition_);
@@ -419,8 +422,9 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         form->addRow(hole_drill_point_);
         form->addRow(tr("Vrcholový úhel špičky"), hole_drill_angle_);
         thread_direction_ = new QComboBox(this);
-        thread_direction_->addItem(tr("Dopředu"), "forward");
-        thread_direction_->addItem(tr("Obrátit"), "reverse");
+        thread_direction_->setObjectName("threadDirection");
+        thread_direction_->addItem(resource_foreground_icon("web-forward"),tr("Dopředu"), "forward");
+        thread_direction_->addItem(resource_foreground_icon("web-back"),tr("Obrátit"), "reverse");
         thread_direction_->setCurrentIndex(initial.thread.direction == zima::document::ExtrusionDirection::Reverse ? 1 : 0);
         form->addRow(tr("Směr"), thread_direction_);
         thread_runout_factor_ = dimension(std::max(0.001, initial.thread.runout_pitch_factor), "threadRunoutPitchFactor",zima::ui::InputQuantity::Scalar);
@@ -608,9 +612,9 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         form->addRow(tr("Průměr"), hole_diameter_);
         hole_bore_end_ = new QComboBox(this);
         hole_bore_end_->setObjectName("holeBoreEnd");
-        hole_bore_end_->addItem(tr("Délka"), "length");
-        hole_bore_end_->addItem(tr("Až k"), "up_to");
-        hole_bore_end_->addItem(tr("Skrz vše"), "through_all");
+        hole_bore_end_->addItem(resource_foreground_icon("extent-length"),tr("Délka"), "length");
+        hole_bore_end_->addItem(resource_foreground_icon("extent-up-to"),tr("Až k"), "up_to");
+        hole_bore_end_->addItem(resource_foreground_icon("extent-through-all"),tr("Skrz vše"), "through_all");
         hole_bore_end_->setCurrentIndex(hole_bore_end_->findData(
             initial.hole.bore_end_condition == zima::document::EndCondition::UpTo
                 ? "up_to" : initial.hole.bore_end_condition ==
@@ -671,9 +675,9 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         hole_thread_pitch_ = dimension(initial.hole.thread_pitch, "holeThreadPitch");
         hole_thread_end_ = new QComboBox(this);
         hole_thread_end_->setObjectName("holeThreadEnd");
-        hole_thread_end_->addItem(tr("Délka"), "length");
-        hole_thread_end_->addItem(tr("Až k"), "up_to");
-        hole_thread_end_->addItem(tr("Skrz válcovou část"), "through_all");
+        hole_thread_end_->addItem(resource_foreground_icon("extent-length"),tr("Délka"), "length");
+        hole_thread_end_->addItem(resource_foreground_icon("extent-up-to"),tr("Až k"), "up_to");
+        hole_thread_end_->addItem(resource_foreground_icon("extent-through-all"),tr("Skrz válcovou část"), "through_all");
         hole_thread_end_->setCurrentIndex(hole_thread_end_->findData(
             initial.hole.thread_end_condition == zima::document::EndCondition::UpTo
                 ? "up_to" : initial.hole.thread_end_condition ==
@@ -861,6 +865,9 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         };
         connect(feature_panel_->type_control(),&QComboBox::currentIndexChanged,this,
             [this,fit_feature_controls]{QTimer::singleShot(0,this,fit_feature_controls);});
+        if(auto* numeric=findChild<QPushButton*>("numericPlacementToggle"))
+            connect(numeric,&QPushButton::toggled,this,
+                [this,fit_feature_controls]{QTimer::singleShot(0,this,fit_feature_controls);});
         // Side operation changes add/remove rows (notably Extrusion draft).
         // Refit the same natural-height layout used by Feature type changes;
         // otherwise its cached viewport height can clip the Up To eye.
@@ -948,7 +955,10 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
                 finish_extrusion_target_entry();if(extrusion_target_cancel_)extrusion_target_cancel_();
             }
         });
-        feature_panel_->on_change([this]{notify_preview();});
+        // Assembly installs its combined visibility/preview callback after
+        // creating the target list. Register once: a second on_change replaces
+        // the embedded Projection/Wrap callbacks and duplicates other signals.
+        if(!assembly_cut_mode)feature_panel_->on_change([this]{notify_preview();});
         placement_->set_axis_extent_callback([this](double length) {
             if(feature_panel_->parameters().type!=zima::document::FeatureType::Axis || length<=0)return;
             for(std::size_t side=0;side<2;++side) {
@@ -1672,7 +1682,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
                 const bool active=!feature_panel_->parameters().sketch_only()&&!zima::assembly::is_reference_curve_feature(pending_value());
                 target_label->setVisible(active);assembly_targets_->setVisible(active);
             };
-            feature_panel_->on_change(show_targets);show_targets();
+            feature_panel_->on_change([this,show_targets]{show_targets();notify_preview();});show_targets();
         }
     }
 
@@ -1715,14 +1725,9 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
                     notify_preview();
                 });
     }
-    for (auto* input : translation_) {
-        if (input != nullptr) connect(input, &QDoubleSpinBox::valueChanged,
-            this, [this] { notify_preview(); });
-    }
-    for (auto* input : rotation_) {
-        if (input != nullptr) connect(input, &QDoubleSpinBox::valueChanged,
-            this, [this] { notify_preview(); });
-    }
+    // These fields belong to ContainerPlacementSection. Its changed callback
+    // above already publishes the pending preview, after updating placement
+    // state. Connecting the same fields here evaluates every edit twice.
     // Compare edits against the values represented by the fully constructed
     // controls, rather than against the raw persisted object. Some widgets
     // normalize equivalent values while loading (for example a placement or
@@ -3712,7 +3717,7 @@ bool PrimitivePropertiesDialog::set_inline_parameter_value(
     if(mech_gear_panel_&&(key=="side0_length"||key=="side1_length"))
         return std::isfinite(value)&&value>=0&&mech_gear_panel_->set_width(std::string(key),value);
     const auto set_field = [value](QDoubleSpinBox* field) {
-        if (field == nullptr || !field->isEnabled() || field->isReadOnly() || !field->isVisible())
+        if (field == nullptr || !field->isEnabled() || field->isReadOnly() || !ui::is_visible_or_collapsed_numeric_editor(field))
             return false;
         field->setValue(value);
         return true;

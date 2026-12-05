@@ -258,6 +258,19 @@ int main(int argc,char** argv) {
             }
             std::cout<<"Complete native packets match after fresh calculation\n";return 0;
         }
+        if(argc==4&&std::string_view(argv[1])=="--native-save-performance") {
+            const auto output=std::filesystem::u8path(argv[3]);
+            require(!std::filesystem::exists(output),"Native performance output already exists");
+            const auto started=std::chrono::steady_clock::now();
+            std::vector<kernel::BodyResult> calculated;
+            const auto native=document::PartDocument::load(std::filesystem::u8path(argv[2]),&calculated);
+            std::cout<<"Native performance load ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count()<<" boundaries="<<calculated.size()<<std::endl;
+            require(!calculated.empty(),"Native performance source has no calculated geometry");
+            const auto saved=std::chrono::steady_clock::now();
+            native.save(output,calculated);
+            std::cout<<"Native performance save ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-saved).count()<<" bytes="<<std::filesystem::file_size(output)<<std::endl;
+            return 0;
+        }
         if(argc==4&&std::string_view(argv[1])=="--import-native-performance") {
             const auto started=std::chrono::steady_clock::now();
             auto imported=interchange::import_step_part(document::PartDocument::create_default(),{},std::filesystem::absolute(std::filesystem::u8path(argv[2])));

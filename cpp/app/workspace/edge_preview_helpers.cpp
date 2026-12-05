@@ -2045,8 +2045,8 @@ EdgeTreatmentPreviewGeometry edge_treatment_preview_wire(
             double traversed{};
             const auto rolling=fillet&&!linear_fillet&&input_mesh?
                 rolling_preview_path(path,*input_mesh,parameters):std::vector<RollingPreviewMember>{};
-            const auto chamfer=!fillet&&!open&&input_mesh&&!group.empty()?
-                support_chamfer_preview::prepare(path,*input_mesh,group.front(),parameters.flip):
+            const auto chamfer=!fillet&&input_mesh&&!group.empty()?
+                support_chamfer_preview::prepare(path,*input_mesh,group.front(),parameters.flip,!open):
                 std::optional<support_chamfer_preview::Atlas>{};
             const auto section_at=[&](const auto& edge,
                     std::size_t point_index,double section_radius,

@@ -85,9 +85,25 @@ template<class RenderFrame> void verify_existing_assembly_properties(QApplicatio
         .at("occurrence").get<std::string>();flush();
     const auto point=run("construction.create",{{"kind","point"},{"name","Properties timing Point"}})
         .at("construction").get<std::string>();flush();
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FEATURE_WORK_PLANE_ORACLE")) {
+        const auto inserted_path=assembly::InstancePath{}.child(occurrence).encoded();
+        const auto& points=view.mesh().original_references.points;
+        const auto support=std::ranges::find_if(points,[&](const auto& value) {
+            return value.reference.instance_path==inserted_path&&!value.reference.semantic_key.starts_with("origin:");
+        });
+        check(support!=points.end(),"Work-plane oracle fixture has no native source point");
+        const auto reference=support->reference;
+        const auto assigned=run("construction.reference.set",{{"construction",point},{"index",0},
+            {"reference",{{"owner",reference.owner_id},{"key",reference.semantic_key},{"instance_path",reference.instance_path}}}});
+        check(assigned.at("reference_count")==1,"Work-plane oracle did not attach the preceding construction");flush();
+    }
     auto* point_feature_action=window.findChild<QAction*>("featureShortcut0Action");
     check(point_feature_action&&point_feature_action->isEnabled(),"Point Feature fixture action unavailable");
-    point_feature_action->trigger();flush();
+    QElapsedTimer feature_open;feature_open.start();point_feature_action->trigger();flush();
+    std::cout<<"Assembly Properties fixture Point Feature open ms="<<feature_open.nsecsElapsed()/1e6<<std::endl;
+    check(!view.property("featureWorkPlaneOracleFailure").toBool(),"Feature work-plane comparison failed during preview");
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FEATURE_WORK_PLANE_ORACLE"))
+        check(view.property("featureWorkPlaneOracleComparisons").toULongLong()>0,"Feature work-plane oracle did not run");
     QPointer<PrimitivePropertiesDialog> feature_editor;
     for(auto* candidate:window.findChildren<QDialog*>())
         if(candidate->isVisible())if(auto* primitive=dynamic_cast<PrimitivePropertiesDialog*>(candidate))feature_editor=primitive;

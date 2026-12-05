@@ -1,4 +1,5 @@
 #include <zima/document/placement_drag.hpp>
+#include <zima/ui/numeric_placement_toggle.hpp>
 #include <zima/document/placement_reference_geometry.hpp>
 #include <zima/ui/numeric_value_lock.hpp>
 #include <zima/document/placement_reference_assignment.hpp>
@@ -88,12 +89,16 @@ ContainerPlacementSection::ContainerPlacementSection(
     auto heading_font = placement_heading->font();
     heading_font.setBold(true);
     placement_heading->setFont(heading_font);
-    layout->addWidget(placement_heading);
+    auto* placement_heading_row=new QHBoxLayout;
+    placement_heading_row->addWidget(placement_heading);
+    placement_heading_row->addStretch(1);
+    layout->addLayout(placement_heading_row);
 
     reference_table_ = new QTableWidget(0, with_orientation_ ? 6 : 5, parent_widget_);
     reference_table_->setObjectName("containerPlacementReferenceTable");
     reference_table_->setHorizontalHeaderLabels(
         {QString(), tr("Reference"), tr("Typ"), tr("Odsazení"), QString()});
+    QHBoxLayout* orientation_controls{};
     if (with_orientation_) {
         reference_table_->setHorizontalHeaderItem(5, new QTableWidgetItem(tr("Orientace")));
         reference_table_->horizontalHeader()->setSectionResizeMode(5, QHeaderView::ResizeToContents);
@@ -187,7 +192,7 @@ ContainerPlacementSection::ContainerPlacementSection(
         // deliberately independent of reference offsets: FRONT/BACK changes
         // only the normal direction and the quarter turn rotates the in-plane
         // axes without relocating the container origin.
-        auto* orientation_controls = new QHBoxLayout;
+        orientation_controls = new QHBoxLayout;
         orientation_flip_button_ = new QPushButton(parent_widget_);
         orientation_flip_button_->setObjectName("containerOrientationFlipButton");
         orientation_rotate_button_ = new QPushButton(parent_widget_);
@@ -250,6 +255,9 @@ ContainerPlacementSection::ContainerPlacementSection(
         coordinates->addWidget(new QLabel(index==0?tr("X"):index==1?tr("Y"):tr("Z"),numeric_panel),index+1,0);
         coordinates->addWidget(translation_[index],index+1,1);
     }
+    auto* numeric_toggle=create_numeric_placement_toggle(numeric_panel);
+    if(orientation_controls)orientation_controls->insertWidget(2,numeric_toggle);
+    else placement_heading_row->addWidget(numeric_toggle);
     layout->addWidget(numeric_panel);
 
     if (with_orientation_) {

@@ -183,6 +183,15 @@ protected:
     bool acceptNavigationRequest(const QUrl& url, NavigationType type, bool main_frame) override {
         if(main_frame&&type==NavigationTypeLinkClicked&&url.isLocalFile()&&
            follow_local_link&&follow_local_link(url))return false;
+        if(main_frame&&(type==NavigationTypeRedirect||type==NavigationTypeLinkClicked)&&
+           this->url().isLocalFile()&&(url.scheme()=="https"||url.scheme()=="http")) {
+            // A local catalog redirect inherits Qt's local-origin network
+            // restriction. Start the website as an ordinary top-level load;
+            // keep local pages' remote subresource access disabled.
+            const auto source=this->url();
+            QTimer::singleShot(0,this,[this,url,source]{if(this->url()==source)setUrl(url);});
+            return false;
+        }
         return QWebEnginePage::acceptNavigationRequest(url,type,main_frame);
     }
 };
@@ -933,7 +942,7 @@ void FileManagerTab::build_ui(){
     auto* navigation=new QHBoxLayout;
     const auto nav_button=[&](const char* name,const QString& tooltip,const QString& icon){auto* button=new QToolButton(this);button->setObjectName(name);button->setIcon(resource_icon(icon));button->setToolTip(tooltip);navigation->addWidget(button);return button;};
     auto* home=nav_button("fileManagerHome",tr("Domů"),"web-home");back_=nav_button("fileManagerBack",tr("Zpět"),"web-back");
-    forward_=nav_button("fileManagerForward",tr("Vpřed"),"web-forward");up_=nav_button("fileManagerUp",tr("Nahoru"),"select-parent");
+    forward_=nav_button("fileManagerForward",tr("Vpřed"),"web-forward");up_=nav_button("fileManagerUp",tr("Nahoru"),"web-up");
     auto* working_label=new QLabel(tr("Pracovní adresář")+QLatin1Char(':'),this);working_label->setObjectName("fileManagerWorkingDirectoryLabel");navigation->addWidget(working_label);
     path_=new QLineEdit(this);path_->setObjectName("fileManagerPath");path_->setReadOnly(true);working_label->setBuddy(path_);navigation->addWidget(path_,1);choose_working_directory_=nav_button("fileManagerChooseWorkingDirectory",tr("Nastavit pracovní adresář"),"working-directory");root->addLayout(navigation);
     connect(home,&QToolButton::clicked,this,[this]{navigate(working_directory_);});connect(back_,&QToolButton::clicked,this,[this]{if(history_index_>0){--history_index_;navigate(history_.at(history_index_),false);}});
@@ -1051,7 +1060,8 @@ void FileManagerTab::navigate(const QString& requested,bool track_history){
     for(auto parent=index.parent();parent.isValid()&&parent!=page.tree->rootIndex();parent=parent.parent())page.tree->expand(parent);
     path_->setText(QDir::toNativeSeparators(working_directory_));path_->setToolTip(QDir::toNativeSeparators(working_directory_));
     if(track_history){while(history_.size()>history_index_+1)history_.removeLast();if(history_.isEmpty()||history_.last()!=target){history_.push_back(target);history_index_=history_.size()-1;}}
-    back_->setEnabled(history_index_>0);forward_->setEnabled(history_index_+1<history_.size());up_->setEnabled(target!=clean_path(page.source.resolved_path));
+    back_->setEnabled(history_index_>0);forward_->setEnabled(history_index_+1<history_.size());
+    QDir parent(target);up_->setEnabled(parent.cdUp()&&source_index_for(parent.absolutePath())>=0);
     refresh_directory();
 }
 

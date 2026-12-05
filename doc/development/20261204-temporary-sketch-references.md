@@ -1,5 +1,19 @@
 # Temporary Part Sketch references
 
+## Superseded policy (2026-12-05)
+
+The user has now authorized persistent references between ordinary Parts,
+including Sketcher, with exact occurrence identity and acyclic dependencies.
+The historical implementation and verification below describe the previous
+policy; automatic retirement and the direct-command prohibition no longer
+apply. Explicit reference detachment remains available. The current change
+removes the automatic finalizer from GUI, standalone and owned Sketch batches,
+reuses the existing atomic Part/Assembly dependency transaction, and changes no
+native fields or templates. See the
+[current interaction audit](../performance/20261204-assembly-interaction-audit.md)
+for verification and outstanding coverage. Historical test results below do not
+constitute verification of the new policy.
+
 ## Scope and lifecycle
 
 New references from a Part Sketch to another ordinary Part are temporary

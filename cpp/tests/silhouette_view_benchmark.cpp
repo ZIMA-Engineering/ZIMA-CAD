@@ -119,9 +119,14 @@ void connectivity_probe(QApplication& app) {
         const auto reused=view.property("gpuAdjacencyReuseCount").toULongLong();
         const auto built=view.property("gpuAdjacencyBuildCount").toULongLong();
         const auto restored=view.property("gpuAdjacencyCachedRestoreCount").toULongLong();
+        const auto prefix=view.property("gpuAdjacencyPrefixReuseCount").toULongLong();
         view.set_mesh(mesh,false);const auto cached=upload();
-        if(expected_reuse>0)require(view.property("gpuAdjacencyReuseCount").toULongLong()>reused,
+        if(expected_reuse==1||expected_reuse==2)require(view.property("gpuAdjacencyReuseCount").toULongLong()>reused,
             "Unchanged connectivity was not reused");
+        if(expected_reuse==3)require(view.property("gpuAdjacencyPrefixReuseCount").toULongLong()>prefix,
+            "Disconnected unchanged prefix adjacency was rebuilt");
+        if(expected_reuse==0)require(view.property("gpuAdjacencyPrefixReuseCount").toULongLong()==prefix,
+            "Changed prefix adjacency was incorrectly reused");
         if(expected_reuse==0)require(view.property("gpuAdjacencyBuildCount").toULongLong()>built,
             "Changed connectivity retained stale adjacency");
         if(expected_reuse==2)require(view.property("gpuAdjacencyCachedRestoreCount").toULongLong()>restored&&
@@ -174,6 +179,64 @@ void connectivity_probe(QApplication& app) {
     check("invalid-degenerate-triangles",changed,0);
     changed.triangle_references.resize(1);check("missing-face-references",changed,0);
     check("cleared",{},0);check("restored",base,0);
+    const auto append_disconnected=[&](kernel::ViewerMesh mesh) {
+        const auto offset=static_cast<std::uint32_t>(mesh.vertices.size());
+        for(auto point:base.vertices){point.x+=20;mesh.vertices.push_back(point);}
+        for(auto index:base.triangles)mesh.triangles.push_back(index+offset);
+        // Sort before the existing face to exercise global candidate ordering.
+        mesh.triangle_references.insert(mesh.triangle_references.end(),2,{"added","face"});
+        return mesh;
+    };
+    for(const auto mode:{viewer::DisplayMode::ShadedWithEdges,viewer::DisplayMode::Shaded,
+            viewer::DisplayMode::Wire,viewer::DisplayMode::HiddenEdges,viewer::DisplayMode::NoHiddenEdges}) {
+        view.set_display_mode(mode);check("prefix-base",base,-1);
+        auto appended=append_disconnected(base);check("prefix-disconnected",appended,3);
+        check("prefix-base",base,-1);
+        auto moved_prefix=base;for(auto& point:moved_prefix.vertices)point.z+=7;
+        auto moved_append=append_disconnected(moved_prefix);
+        moved_append.triangle_references[2].owner_id="moved-added";
+        moved_append.triangle_references[3].owner_id="moved-added";
+        check("prefix-new-coordinates",moved_append,3);
+    }
+    view.set_display_mode(viewer::DisplayMode::ShadedWithEdges);
+    check("prefix-base",base,-1);
+    auto appended=append_disconnected(base);
+    kernel::ViewerEdge exclusion;exclusion.reference={"body","new-topological-edge"};
+    exclusion.points={base.vertices[0],base.vertices[2]};appended.edges.push_back(exclusion);
+    check("prefix-new-topological-exclusion",appended,3);
+    auto excluded_base=base;excluded_base.edges.push_back(exclusion);
+    check("prefix-excluded-base",excluded_base,-1);
+    check("prefix-removed-topological-exclusion",append_disconnected(base),3);
+    check("prefix-base",base,-1);
+    appended=append_disconnected(base);appended.triangle_references.back()=base.triangle_references.front();
+    std::copy(base.triangles.begin()+3,base.triangles.end(),appended.triangles.end()-3);
+    check("prefix-face-overlap",appended,0);
+    check("prefix-base",base,-1);
+    appended=append_disconnected(base);
+    appended.triangle_references[2]=appended.triangle_references[3]=base.triangle_references.front();
+    check("prefix-repeated-source",appended,3);
+    auto rollback=base;rollback.edges.push_back(exclusion);
+    check("prefix-remove-repeated-source",rollback,3);
+    check("prefix-base",base,-1);
+    appended=append_disconnected(base);
+    appended.triangle_references[2]=appended.triangle_references[3]=base.triangle_references.front();
+    // Sharing just one rounded vertex is conservatively rejected too; a
+    // partially removed non-manifold group must never retain old incidence.
+    appended.vertices[5]=base.vertices[0];appended.vertices[9]=base.vertices[0];
+    check("prefix-repeated-shared-vertex",appended,0);
+    rollback=base;rollback.edges.push_back(exclusion);
+    check("prefix-remove-shared-vertex",rollback,0);
+    check("prefix-base",base,-1);
+    appended=append_disconnected(base);appended.vertices[4].x+=.6e-7;
+    check("prefix-rounded-class-change",appended,0);
+    check("prefix-base",base,-1);
+    appended=append_disconnected(base);std::swap(appended.triangles[0],appended.triangles[1]);
+    check("prefix-changed-triangle",appended,0);
+    check("prefix-base",base,-1);
+    require(view.retain_scene_on_replacement("prefix-insertion"),"Cannot retain prefix input");
+    check("prefix-retained-input",append_disconnected(base),3);
+    require(view.restore_retained_scene("prefix-insertion"),"Cannot restore prefix input");
+    check("prefix-restored-input",base,1);
     // Interleaved repeated faces exercise exact key reuse beyond adjacent runs.
     // Long identities and delimiter/Unicode content retain ordinary equality.
     auto interleaved=base;
@@ -185,6 +248,31 @@ void connectivity_probe(QApplication& app) {
     check("interleaved-long-face-keys",interleaved,0);
     require(view.property("gpuSilhouetteAdjacencyCandidateCount").toULongLong()==2,
         "Interleaved face identity lost or joined an adjacency pair");
+    kernel::ViewerEdge long_owner_edge;
+    long_owner_edge.reference={first_face.owner_id,"long-owner-edge"};
+    long_owner_edge.points={interleaved.vertices[0],interleaved.vertices[2]};
+    interleaved.edges={long_owner_edge};
+    check("topology-long-owner-first",interleaved,0);
+    require(view.property("gpuSilhouetteAdjacencyCandidateCount").toULongLong()==1,
+        "Exact long owner did not exclude its own topological edge");
+    interleaved.edges.front().reference.owner_id=second_face.owner_id;
+    check("topology-long-owner-wrong-position",interleaved,0);
+    require(view.property("gpuSilhouetteAdjacencyCandidateCount").toULongLong()==2,
+        "Distinct long owner excluded another owner's candidate");
+    interleaved.edges.front().points={interleaved.vertices[5],interleaved.vertices[7]};
+    check("topology-long-owner-second",interleaved,0);
+    require(view.property("gpuSilhouetteAdjacencyCandidateCount").toULongLong()==1,
+        "Exact second long owner did not exclude its own candidate");
+    auto reversed_edge=interleaved.edges.front();
+    std::ranges::reverse(reversed_edge.points);interleaved.edges.push_back(std::move(reversed_edge));
+    check("topology-long-owner-reversed-duplicate",interleaved,1);
+    require(view.property("gpuSilhouetteAdjacencyCandidateCount").toULongLong()==1,
+        "Reversed duplicate changed exact topology exclusion");
+    for(auto& topology:interleaved.edges)topology.reference.owner_id.clear();
+    check("topology-empty-owner-distinction",interleaved,0);
+    require(view.property("gpuSilhouetteAdjacencyCandidateCount").toULongLong()==2,
+        "Empty topology owner matched an unrelated valid owner");
+    interleaved.edges.clear();
     std::swap(interleaved.triangle_references[0],interleaved.triangle_references[1]);
     check("interleaved-changed-face-keys",interleaved,0);
     require(view.property("gpuSilhouetteAdjacencyCandidateCount").toULongLong()==0,

@@ -268,6 +268,13 @@ drawing_annotation_sources(const Workspace *workspace,
         if(kernel::sheet_material::is_form_centroid_axis(axis.reference))continue;
         const auto* owner=part.find_container(axis.reference.owner_id);
         if(axis.reference.semantic_key=="axis:primary"&&owner&&owner->revolution.sheet_metal)continue;
+        // A Bend's original rotation axis remains an exact reference in its
+        // authored folded frame. It is not a development boundary centerline.
+        // The current calculated packet below supplies the folded axis or the
+        // single mid-bend development line, including selective sheet states.
+        const auto& key=axis.reference.semantic_key;
+        if((key.starts_with("bend:")&&key.find(":axis:from:")!=std::string::npos)||
+            key=="line-bend:axis")continue;
         mesh.axes.push_back(axis);
       }
       mesh.axes.insert(mesh.axes.end(), calculated.axes.begin(),

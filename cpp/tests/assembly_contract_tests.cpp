@@ -5,8 +5,11 @@
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <zima/kernel/exact_surface.hpp>
+#include <zima/kernel/edge_midpoint_reference.hpp>
 #include <zima/assembly/scene_reference_geometry.hpp>
+#include <zima/assembly/scene_composition.hpp>
 #include <zima/document/viewer_packet_json.hpp>
+#include <zima/document/component_source.hpp>
 #include <nlohmann/json.hpp>
 #include <zima/viewer/picking.hpp>
 
@@ -41,6 +44,9 @@ zima::assembly::AssemblyDocument::SourceResolver fixture_sources(const zima::ass
     };
 }
 #include "assembly_surface_frame_tests.inc"
+#include "assembly_sketch_input_tests.inc"
+#include "assembly_deferred_scene_tests.inc"
+#include "assembly_mate_input_tests.inc"
 }
 
 #include "assembly_transform_contract.inc"
@@ -67,6 +73,9 @@ int main() {
         const auto fixture_body=kernel.evaluate_history({
             {"fixture-source",zima::test::ProfilePrism{4,5,6},zima::kernel::BooleanOperation::Add}}).back();
         verify_repeated_assembly_surface_frames(fixture_body);
+        verify_assembly_sketch_inputs(fixture_body);
+        verify_assembly_deferred_scene(fixture_body);
+        verify_assembly_mate_input_preparation(fixture_body);
         {
             using namespace zima::assembly;
             auto exact=AssemblyDocument::create_default();

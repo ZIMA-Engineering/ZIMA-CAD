@@ -12,6 +12,7 @@
 #include "sketch_button_style.hpp"
 #include "feature_parameter_panel.hpp"
 #include "sketch_properties_dialog.hpp"
+#include <zima/ui/numeric_placement_toggle.hpp>
 
 #include <QComboBox>
 #include <QCheckBox>
@@ -388,6 +389,8 @@ void SketchPropertiesDialog::set_sheet_profile_mode(
         QTimer::singleShot(0,this,fit_profile_controls);
     };
     sheet_profile_fit_=schedule_fit;
+    if(auto* numeric=findChild<QPushButton*>("numericPlacementToggle"))
+        connect(numeric,&QPushButton::toggled,this,schedule_fit);
     for(std::size_t side=0;side<2;++side) {
         auto* limits=sheet_profile_width_panel_->limit_table(side);
         limits->on_pick([this,side]{request_sheet_profile_target(side);});
@@ -1504,7 +1507,7 @@ void SketchPropertiesDialog::set_resolved_rotation(
 bool SketchPropertiesDialog::set_inline_parameter_value(
     std::string_view key, double value) {
     const auto set_field = [value](QDoubleSpinBox* field) {
-        if (field == nullptr || !field->isEnabled() || field->isReadOnly() || !field->isVisible())
+        if (field == nullptr || !field->isEnabled() || field->isReadOnly() || !ui::is_visible_or_collapsed_numeric_editor(field))
             return false;
         field->setValue(value);
         return true;

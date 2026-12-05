@@ -3,6 +3,8 @@
 #include "workspace_internal.hpp"
 #include "../file_manager_tab.hpp"
 #include "../document_view_transition.hpp"
+#include "../assembly_scene_reference.hpp"
+#include "../assembly_annotation_scene.hpp"
 #include "new_document_options.hpp"
 #include <zima/workspace/template_operations.hpp>
 #include <zima/workspace/symbol_operations.hpp>
@@ -479,13 +481,33 @@ void AssemblyWorkspaceWindow::refresh_document_display() {
         const auto* assembly=workspace_.open_assembly(id);
         const auto retained=*retained_assembly_scene_;
         retained_assembly_scene_.reset();
+        const auto references=property("retainedAssemblyReferences").value<std::shared_ptr<const AssemblyReferenceSnapshot>>();
+        const auto annotations=property("retainedAssemblyAnnotations").value<std::shared_ptr<const AssemblyAnnotationScene>>();
+        const auto previous_occurrence=property("retainedAssemblyActiveOccurrence").toString();
+        setProperty("retainedAssemblyReferences",QVariant{});
+        setProperty("retainedAssemblyAnnotations",QVariant{});
+        setProperty("retainedAssemblyActiveOccurrence",QVariant{});
+        const auto restore_annotations=[&] {
+            if(annotations&&annotations->publication==retained.publication) {
+                auto restored=std::make_shared<AssemblyAnnotationScene>(*annotations);
+                restored->publication=viewer_->base_mesh_revision();
+                viewer_->setProperty("assemblyAnnotationScene",QVariant::fromValue(std::shared_ptr<const AssemblyAnnotationScene>{std::move(restored)}));
+            }
+        };
         if(assembly&&assembly->runtime_identity==retained.runtime_identity&&
                 assembly->session.data_generation()==retained.generation) {
             // Closing a background tab never replaced this live Assembly.
             if(viewer_->base_mesh_revision()==retained.publication) {
-                viewer_->discard_retained_scene(id);return true;
+                viewer_->discard_retained_scene(id);restore_annotations();
+                return previous_occurrence.isEmpty();
             }
-            if(viewer_->restore_retained_scene(id))return true;
+            if(viewer_->restore_retained_scene(id)) {
+                restore_assembly_reference_snapshot(workspace_,*viewer_,references,retained.publication);
+                restore_annotations();
+                // Returning to the root changes edit context. Recompose only
+                // its small annotation layer over the restored native material.
+                return previous_occurrence.isEmpty();
+            }
         }
         viewer_->discard_retained_scene(id);
         return false;

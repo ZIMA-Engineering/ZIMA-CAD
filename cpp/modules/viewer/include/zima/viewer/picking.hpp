@@ -42,7 +42,8 @@ public:
         std::size_t dynamic_triangle_begin=std::numeric_limits<std::size_t>::max(),
         const PickingIndex* previous=nullptr);
     // Reuse is limited to identical broad-phase boxes at identical packet
-    // indices. Current face identities and uncullable tails are always rebuilt;
+    // indices (face-region indices for triangles). Region membership, triangle
+    // boxes, current face identities and uncullable tails are always rebuilt;
     // exact intersection tests continue to read the current geometry.
     // A shortened dense prefix may retain the prior tree, excluding all old
     // suffix indices from queries (including nonfinite-ray fallback).
@@ -52,6 +53,12 @@ public:
     [[nodiscard]] std::vector<std::size_t> edges(const kernel::Vec3& origin,
         const kernel::Vec3& direction, double tolerance) const;
     [[nodiscard]] const std::vector<kernel::FaceReference>& faces() const;
+    // The caller owns an unchanged indexed publication: all triangles, face
+    // identities and existing edges must remain identical. Append wire-only
+    // annotations without rescanning that prefix. New edges are uncullable;
+    // exact intersection still reads their current coordinates and identity.
+    // Use the ordinary constructor whenever the indexed publication changes.
+    [[nodiscard]] PickingIndex with_appended_edges(std::size_t count) const;
 private:
     struct Impl;
     std::shared_ptr<const Impl> impl_;
@@ -106,6 +113,9 @@ struct ViewerCandidate {
 
     bool operator==(const ViewerCandidate&) const = default;
 };
+
+// Shared whole-to-detail priority when independent picking layers are merged.
+[[nodiscard]] int viewer_candidate_priority(const ViewerCandidate& candidate);
 
 // Membership/ancestry metadata shared by picks of the same display/reference
 // packets. Owns its identity storage; camera changes and rescaling helper

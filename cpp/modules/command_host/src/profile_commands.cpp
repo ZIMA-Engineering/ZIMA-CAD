@@ -378,7 +378,6 @@ void Host::register_profile_commands() {
                     if(!result.ok){result.data={{"operation_index",i}};return result;}
                     results.push_back(std::move(result.data));
                 }
-                const auto retired=workspace::retire_temporary_sketch_references(workspace_,id,previous,draft);
                 const bool changed=before!=draft.serialized();
                 if(changed) {
                     if(part) workspace::commit_profile(workspace_,kernel_,id,std::move(value),workspace::ProfileEditMode::Replace,draft);
@@ -390,7 +389,6 @@ void Host::register_profile_commands() {
                 }
                 auto result=details(workspace_,id,profile(workspace_,id,container,kind));
                 result["changed"]=changed;result["body_calculated"]=changed;result["results"]=std::move(results);
-                result["temporary_references_removed"]=retired;
                 return Result::success(std::move(result));
             } catch(const Error& error){return Result::failure(error.code,tr(error.what()));}
               catch(const workspace::SketchOperationError& error){return Result::failure(error.code,tr(error.what()));}

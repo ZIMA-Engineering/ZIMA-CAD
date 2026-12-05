@@ -109,8 +109,7 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
     std::shared_ptr<workspace::DerivedCopyEdit> edit;
     try {edit=std::make_shared<workspace::DerivedCopyEdit>(workspace::prepare_derived_copy_edit(workspace_,document_id,id,pattern,
         [this,document_id]() -> const kernel::ViewerReferenceGeometry* {
-            return current_assembly_reference_scene(workspace_,*viewer_,document_id)
-                ?&viewer_->mesh().original_references:nullptr;
+            return prepared_active_assembly_references(workspace_,*viewer_,document_id);
         }));}
     catch(const std::exception& error){state_->setText(tr(error.what()));return;}
     profile_phase("input preparation");
@@ -120,17 +119,14 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
             [retain_pattern_input_key]{return *retain_pattern_input_key;})
         :std::function<bool()>{};
     std::function<bool()> retain_creation_scene;
-    if(assembly && assembly->session.data_generation()==input_generation && id.empty() && workspace_.active_document_id()==workspace_.displayed_document_id() &&
-            workspace_.active_occurrence_path().empty() && active_sketch_id_.empty() &&
+    const bool complete_input=assembly
+        ? assembly->session.data_generation()==input_generation&&assembly->session.document().effective_history_cursor()==assembly->session.document().complete_history_order().size()
+        : part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
+            std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;});
+    if(id.empty() && complete_input && active_sketch_id_.empty() && visible_local_origin_ids_.empty() &&
             viewer_->mesh().dimensions.empty() && !assembly_cut_rollback_ && !part_rollback_ &&
-            assembly->session.document().effective_history_cursor()==assembly->session.document().complete_history_order().size()) {
-        retain_creation_scene=[this,document_id,identity=assembly->runtime_identity,
-                generation=assembly->session.data_generation(),publication=viewer_->base_mesh_revision()] {
-            const auto* source=workspace_.open_assembly(document_id);
-            return source && source->runtime_identity==identity && source->session.data_generation()==generation &&
-                workspace_.active_document_id()==document_id && workspace_.displayed_document_id()==document_id &&
-                active_sketch_id_.empty() && viewer_->base_mesh_revision()==publication;
-        };
+            !construction_parameter_preview_) {
+        retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
     }
     // Existing Pattern parameters change only its transient copy preview.
     // Publish the real rollback input once, then retain it within this dialog
@@ -591,7 +587,7 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
         const bool overlay=(retain_creation_scene && retain_creation_scene()) || pattern_overlay;
         primitive_origin_preview_in_overlay_=overlay;
         if(!overlay)viewer_->set_transient_context_mesh({});
-        if(!prefix.empty()&&workspace_.open_part(document_id))refresh_scene(nested_scene);
+        if(!overlay&&!prefix.empty()&&workspace_.open_part(document_id))refresh_scene(nested_scene);
         else {
             const auto retain_input=[this,retained_pattern_input,reused_pattern_input,current_pattern_input,document_id] {
                 if(*retained_pattern_input&&(*retained_pattern_input)())return true;

@@ -3,6 +3,7 @@
 #include <zima/workspace/component_source_operations.hpp>
 #include <zima/workspace/native_documents.hpp>
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/workspace/sketch_properties.hpp>
 #include <zima/assembly/physical_properties.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <chrono>
@@ -97,6 +98,30 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     live.refresh_source_geometry();
     const auto unchanged_generation=live.open_assembly(top)->session.data_generation();
     const auto unchanged_source=live.open_assembly(top)->session.document().components.front().calculated_source;
+    {
+        // A standalone annotation must not replace the exact calculated Body
+        // snapshots. This identity is stronger than equal tessellation counts.
+        auto probe=live;
+        auto* part=probe.open_part(part_id);
+        const auto previous=part->session.calculated_boundaries().back().body_outputs;
+        auto owner=document::PartDocument::create_sketch_container();
+        auto sketch=sketcher::Sketch::create_default();sketch.owner_container_id=owner.id;
+        static_cast<void>(sketch.add_segment(2,3,7,11));
+        require(workspace::commit_part_sketch_properties(probe,kernel,part_id,sketch,{},owner),
+            "Standalone source Sketch did not commit");
+        const auto& current=part->session.calculated_boundaries().back().body_outputs;
+        require(!previous.empty()&&previous.size()==current.size(),"Source Sketch changed the calculated Body set");
+        for(const auto& [id,body]:previous)
+            require(current.at(id).shares_with(body),"Source Sketch replaced unchanged immutable Body material");
+        require(part->session.undo(),"Source Sketch Undo failed");
+        for(const auto& [id,body]:previous)
+            require(part->session.calculated_boundaries().back().body_outputs.at(id).shares_with(body),
+                "Source Sketch Undo lost its original immutable Body material");
+        require(part->session.redo(),"Source Sketch Redo failed");
+        for(const auto& [id,body]:previous)
+            require(part->session.calculated_boundaries().back().body_outputs.at(id).shares_with(body),
+                "Source Sketch Redo lost its shared immutable Body material");
+    }
     const auto part_source=*live.open_part(part_id)->source_geometry;
     for(int repeat=0;repeat<3;++repeat) {
         run(host,"close",{{"document",part_id}});

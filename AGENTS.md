@@ -1082,6 +1082,24 @@ change. Tree Insert here markers use red. Semantic icon colors remain explicit.
   language variant's embedded image intact.
 - This requirement was reaffirmed by the user on 2026-10-12.
 
+## English default names in authored library Parts (mandatory)
+
+- When creating repository-owned library Parts, including engineering-table
+  models, use English default names for Bodies, history features, owned Sketches
+  and other authored objects displayed in the Part Tree. Use descriptive English
+  names where appropriate and preserve standard designations and identifiers.
+- Apply the same rule to library authoring scripts and their source templates so
+  that regeneration does not restore localized default object names. This is an
+  authoring convention for persisted library content, not a change to the user's
+  selected UI language or ordinary document naming behavior.
+- Audit existing factory library Parts and correct non-English authored Tree
+  names. Preserve object IDs, reference identities, geometry, dimensions,
+  Relations, history order and native filenames. Do not rename user-authored
+  documents or independently inserted library copies.
+- Keep application controls and library browsing pages localized in all five
+  supported languages; authored English model names are not translation keys.
+- This requirement was requested by the user on 2026-12-05.
+
 ## Fastener library filenames (mandatory)
 
 - Name authored native fastener library files in English using

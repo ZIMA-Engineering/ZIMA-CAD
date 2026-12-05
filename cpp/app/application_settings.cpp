@@ -273,6 +273,8 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
         QStringLiteral("lib/01-SHEETMETAL"), QDir(factory_directory).absoluteFilePath("lib/01-SHEETMETAL"));
     add_factory_source("native", QStringLiteral("Nativní knihovna ZIMA-CAD"),
         QStringLiteral("lib/02-NATIVE"), QDir(factory_directory).absoluteFilePath("lib/02-NATIVE"));
+    add_factory_source("manufacturers", QStringLiteral("Manufacturer libraries"),
+        QStringLiteral("lib/04-MANUFACTURERS"), QDir(factory_directory).absoluteFilePath("lib/04-MANUFACTURERS"));
     add_factory_source("engineering_tables", QStringLiteral("Strojírenské tabulky"),
         QStringLiteral("lib/03-ENGINEERING-TABLES"), QDir(factory_directory).absoluteFilePath("lib/03-ENGINEERING-TABLES"));
     add_factory_source("documentation", QStringLiteral("Guides"),

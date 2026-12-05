@@ -160,10 +160,18 @@ void coincident_transparent_surface() {
   std::cout<<"Coincident stock/target: opaque pixels retained in top/isometric views and both mesh orders; nearer stock blends\n";
 }
 #include "editing_sketch_layer_ui.inc"
+#include "command_reference_layer_ui.inc"
+#include "scene_annotation_layer_ui.inc"
 #include "retained_scene_exchange_ui.inc"
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
   try {
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SCENE_ANNOTATION_LAYER_ONLY")) {
+        scene_annotation_layer(app);return 0;
+    }
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMMAND_REFERENCE_LAYER_ONLY")) {
+        command_reference_layer(app);return 0;
+    }
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_EDITING_SKETCH_LAYER_ONLY")) {
         editing_sketch_layer(app);return 0;
     }

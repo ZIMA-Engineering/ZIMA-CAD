@@ -13,6 +13,10 @@
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <zima/kernel/tangent_edge_route.hpp>
 #include <BRepClass3d_SolidClassifier.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBndLib.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -1301,6 +1305,8 @@ void verify_saved_treatment(const kernel::OcctKernel& kernel,const fs::path& pat
             if(!native&&std::getenv("ZIMA_VERIFY_SAVED_BLEND_OCCT_ONLY"))continue;
             if(native&&std::getenv("ZIMA_VERIFY_SAVED_BLEND_ZIMA_ONLY"))break;
             auto candidate=feature;
+            if(const auto* radius=std::getenv("ZIMA_VERIFY_SAVED_BLEND_RADIUS"))
+                candidate.edge_treatment.primary_size=std::stod(radius);
             if(const auto* mode=std::getenv("ZIMA_VERIFY_SAVED_BLEND_CHAMFER")) {
                 candidate.feature_kind=document::FeatureKind::Chamfer;
                 candidate.edge_treatment.primary_size=2.;
@@ -1328,6 +1334,8 @@ void verify_saved_treatment(const kernel::OcctKernel& kernel,const fs::path& pat
                 require(body.calculation_errors.empty(),"Blend calculation retained an error");
                 const auto shape=kernel::read_calculated_body_shape(body);
                 require(!shape.IsNull()&&BRepCheck_Analyzer(shape).IsValid(),"Blend produced invalid native topology");
+                if(candidate.feature_kind==document::FeatureKind::Fillet)
+                    require(BRepCheck_Analyzer(shape,true,false,true).IsValid(),"Blend has inaccurate native edge/face curves");
                 auto brep_path=target;brep_path.replace_extension(".brep");
                 BRepTools::Write(shape,brep_path.string().c_str());
                 std::cout<<"BLEND native="<<native<<" R="<<candidate.edge_treatment.primary_size<<" volume="<<std::setprecision(15)<<body.volume<<std::endl;
@@ -1383,6 +1391,23 @@ void verify_saved_treatment(const kernel::OcctKernel& kernel,const fs::path& pat
                     TopoDS_Shape face;std::istringstream locator(binding.locator);archive.Read(face,locator);rounded.Add(face);
                 }
                 std::cout<<"BLEND owned_faces="<<rounded.Extent()<<std::endl;
+                if(std::getenv("ZIMA_VERIFY_SAVED_BLEND_FACE_DIAGNOSTICS")) {
+                    BRepAlgoAPI_Cut outside(solid,kernel::read_calculated_body_shape(*input));
+                    require(outside.IsDone(),"Blend material-difference diagnostic failed");
+                    GProp_GProps added;BRepGProp::VolumeProperties(outside.Shape(),added,1.e-10);
+                    std::cout<<"BLEND material outside input="<<added.Mass()<<std::endl;
+                    std::size_t index{};
+                    for(TopExp_Explorer item(solid,TopAbs_FACE);item.More();item.Next()) {
+                        const auto face=TopoDS::Face(item.Current());++index;
+                        GProp_GProps props;BRepGProp::SurfaceProperties(face,props,1.e-10);
+                        if(props.Mass()>2.)continue;
+                        Bnd_Box bounds;BRepBndLib::AddOptimal(face,bounds,false,false);
+                        double x0,y0,z0,x1,y1,z1;bounds.Get(x0,y0,z0,x1,y1,z1);
+                        std::cout<<"BLEND small_face="<<index<<" owned="<<rounded.Contains(face)
+                            <<" type="<<int(BRepAdaptor_Surface(face).GetType())<<" area="<<props.Mass()
+                            <<" min="<<x0<<','<<y0<<','<<z0<<" max="<<x1<<','<<y1<<','<<z1<<std::endl;
+                    }
+                }
                 NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> adjacent;
                 TopExp::MapShapesAndAncestors(solid,TopAbs_EDGE,TopAbs_FACE,adjacent);
                 std::size_t seams{};double maximum{};
@@ -1409,6 +1434,9 @@ void verify_saved_treatment(const kernel::OcctKernel& kernel,const fs::path& pat
                     std::cout<<"  seam="<<seams<<" types="<<int(BRepAdaptor_Surface(first).GetType())<<"/"<<int(BRepAdaptor_Surface(second).GetType())<<" angle="<<angle*180./std::numbers::pi<<std::endl;
                 }
                 std::cout<<"BLEND seams="<<seams<<" max_angle="<<maximum*180./std::numbers::pi<<std::endl;
+                if(const auto* limit=std::getenv("ZIMA_VERIFY_SAVED_BLEND_MAX_SEAM_DEGREES"))
+                    require(seams>0&&maximum*180./std::numbers::pi<=std::stod(limit),
+                        "Blend retained a non-tangent material flap");
             }catch(const std::exception& failure) {
                 std::cout<<"BLEND native="<<native<<" failure="<<failure.what()<<std::endl;
                 if(!native)throw;

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img" aria-labelledby="title">
+  <title id="title">Length extent</title>
+  <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 5v14M20 5v14"/>
+    <path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4" stroke="#00D1FF"/>
+  </g>
+</svg>

@@ -11919,7 +11919,9 @@ int verify_component_references(QApplication& application, const std::filesystem
         app::ComponentPropertiesDialog* editor{};
         for(auto* candidate:changing.findChildren<QDialog*>())
             if(auto* value=dynamic_cast<app::ComponentPropertiesDialog*>(candidate);value&&value->isVisible())editor=value;
-        if(!editor||changing_view->base_mesh_revision()!=publications+2||
+        // Publish the refreshed source once. The unchanged initial Properties
+        // preview reuses that current material and adds only its dimensions.
+        if(!editor||changing_view->base_mesh_revision()!=publications+1||
                 bounds(changing_view->mesh())!=expected_bounds||kernel::body_calculation_count.load()!=calculations) {
             std::cerr<<"Component source invalidation: dialog="<<(editor!=nullptr)
                 <<" publications="<<(changing_view->base_mesh_revision()-publications)
@@ -11928,7 +11930,7 @@ int verify_component_references(QApplication& application, const std::filesystem
             std::cerr<<" expected=";for(const auto value:expected_bounds)std::cerr<<value<<',';
             std::cerr<<'\n';
         }
-        if(!verify(editor&&changing_view->base_mesh_revision()==publications+2&&
+        if(!verify(editor&&changing_view->base_mesh_revision()==publications+1&&
             bounds(changing_view->mesh())==expected_bounds&&kernel::body_calculation_count.load()==calculations,
             "Changed source did not invalidate retained input or its current preview calculated material"))return 1;
         editor->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
@@ -12742,7 +12744,7 @@ int verify_startup_contract(
                     if(color.alpha()<100)continue;
                     if(color==(dark?QColor("#FFFFFF"):QColor("#071729")))
                         ++neutral;
-                    if(color==(dark?QColor("#08C8EE"):QColor("#009BC1")))
+                    if(color==(dark?QColor("#00C8EE"):QColor("#009BC1")))
                         ++cyan;
                 }
             if(!verify(neutral>20&&cyan>20&&

@@ -110,10 +110,27 @@ public:
     explicit MeshView(QWidget* parent = nullptr);
     ~MeshView() override;
     void set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view = true);
+    // Continue a rigid translation of an independent material occurrence in a
+    // prepared scene. Coordinates and exact reference identities stay current;
+    // unchanged shading and silhouette connectivity are reused. Unsupported
+    // presentations return false without changing the scene.
+    // Optional source-owned vertex tails include unused samples that have
+    // no triangle tag. The caller must prove this occurrence was appended last.
+    bool translate_prepared_occurrence(const std::string& path, kernel::Vec3 delta,
+        std::array<std::size_t,2> occurrence_vertex_tail = {});
     // Replace a private Sketch wire suffix over an unchanged published base.
+    // Explicit private context owners retain their own wire/point/axis identity
+    // in the same occurrence. They cannot replace an existing base owner.
     // Unsupported packets return false without altering either presentation.
-    bool set_editing_sketch_mesh(const std::string& owner, zima::kernel::ViewerMesh mesh);
+    bool set_editing_sketch_mesh(const std::string& owner, zima::kernel::ViewerMesh mesh,
+        const std::string& instance_path = {}, std::vector<std::string> context_owners = {});
+    // Exact, frame-dependent face generators used only by Sketch reference
+    // entry. They do not replace or reindex the immutable material packet.
+    void set_sketch_reference_edges(std::vector<zima::kernel::ViewerEdge> edges);
     void clear_editing_sketch_mesh();
+    // Replace app-owned annotation wires and exact datum references over an
+    // unchanged material publication. Reject unsupported packets unchanged.
+    [[nodiscard]] bool set_scene_annotation_mesh(zima::kernel::ViewerMesh mesh);
     // Keep one outgoing ordinary scene, including its picking indices and GPU
     // buffers. The caller owns validation of the document/source generations.
     // Arming retention does not change the live scene; replacement parks it.
@@ -176,7 +193,10 @@ public:
     // Workspace side-panel width changes crop the view without recentering it.
     void set_preserve_screen_position_on_resize(bool enabled);
     // Frame an editing subject while retaining the complete passive scene.
-    void fit_points(const std::vector<zima::kernel::Vec3>& points);
+    // A transient command can retain the base navigation frame so restoring
+    // camera_state also restores the view after Cancel or a retained scene swap.
+    void fit_points(const std::vector<zima::kernel::Vec3>& points,
+        bool preserve_navigation_frame = false);
     void set_display_mode(DisplayMode mode);
     // FEM mesh visibility is independent of the ordinary CAD shading preference.
     void set_analysis_mesh_edges(bool visible);
@@ -190,7 +210,8 @@ public:
     void set_standard_view(StandardView view);
     void set_document_origin(const std::string& owner_id);
     void set_view_direction(const zima::kernel::Vec3& direction);
-    void set_view_direction(const zima::kernel::Vec3& direction, float roll_degrees, bool preserve_pan = false);
+    void set_view_direction(const zima::kernel::Vec3& direction, float roll_degrees,
+        bool preserve_pan = false, int duration_ms = 850);
     void set_dimension_visibility_filter(std::function<bool(const zima::kernel::ViewerDimension&)> filter);
     // A transparent QWidget overlay, excluded from the GL framebuffer and native exports.
     void set_dimension_relations(std::map<std::pair<std::string,std::string>,std::string>);
@@ -215,7 +236,7 @@ public:
     [[nodiscard]] std::string sketch_hv_label(std::string label,
         const std::string& owner_id, const std::string& instance_path = {}) const;
     void set_sketch_hv_changed_callback(std::function<void()> callback);
-    void set_active_sketch_owner(std::string owner_id);
+    void set_active_sketch_owner(std::string owner_id, bool reference_entry = false);
     void set_geometry_editing_presentation(bool editing,
         const std::string& curve_owner = {}, const std::string& instance_path = {});
     void set_candidate_filter(
@@ -313,10 +334,19 @@ public:
     // scene and their explicit selection contracts.
     void set_transient_context_mesh(zima::kernel::ViewerMesh mesh);
     [[nodiscard]] const zima::kernel::ViewerMesh& transient_context_mesh() const;
+    // Explicit, command-owned Curve references: exact native routes and Point
+    // Origins only. Uses the current transient frame and exact occurrence.
+    // Cleared by the next context/base publication. Unsupported packets return
+    // false so the caller can use ordinary scene publication.
+    [[nodiscard]] bool set_command_reference_mesh(zima::kernel::ViewerMesh mesh,
+        const std::string& instance_path);
     // Read-only profile guides in scene coordinates. Independent of live Sketch
     // drawing/drag overlays; never added to the picker or model GPU packet.
     void set_read_only_profile_context(zima::kernel::ViewerMesh mesh);
     [[nodiscard]] const zima::kernel::ViewerMesh& read_only_profile_context() const;
+    // Already indexed document/Body origins in scene coordinates. Activation
+    // changes their presentation without replacing material or reference data.
+    void set_document_origin_context(zima::kernel::ViewerMesh mesh);
     // Live feature dimensions are a lightweight overlay. Updating them must
     // not invalidate or upload the (potentially very large) base body mesh.
     void set_transient_dimensions(
@@ -481,12 +511,13 @@ private:
     std::size_t pending_scene_revision_{};
     bool retained_upload_borrowed_{};
     void park_retained_scene();
+    void apply_prepared_occurrence_translation(kernel::Vec3 displacement);
     void retire_scene(std::unique_ptr<Impl> scene);
     std::function<std::optional<bool>(const zima::kernel::EdgeReference&)> dimension_lock_query_;
     void upload_mesh();
     void update_candidates(const QPointF& position);
     void notify_confirmation();
-    void animate_orientation_to(const QQuaternion& target, bool preserve_pan = false);
+    void animate_orientation_to(const QQuaternion& target, bool preserve_pan = false, int duration_ms = 850);
     // Animates a full camera-state restore (orientation, pan, zoom),
     // matching Python's animate_camera_state used to restore custom saved
     // "Pohled kolmo" views (as opposed to animate_orientation_to, which only

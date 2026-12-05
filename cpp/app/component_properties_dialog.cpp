@@ -1,4 +1,5 @@
 #include <zima/ui/numeric_value_lock.hpp>
+#include <zima/ui/numeric_placement_toggle.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include "component_properties_dialog.hpp"
 #include "resource_icon.hpp"
@@ -238,14 +239,10 @@ ComponentPropertiesDialog::ComponentPropertiesDialog(
     auto heading_font = heading->font();
     heading_font.setBold(true);
     heading->setFont(heading_font);
-    auto* placement_heading = new QHBoxLayout;
-    placement_heading->addWidget(heading);
-    placement_heading->addStretch();
+    content_layout()->addWidget(heading);
     auto* default_origin = new QPushButton(resource_icon("origin-document"), tr("Default Origin"), this);
     default_origin->setObjectName("componentDefaultOriginButton");
     default_origin->setIconSize(QSize(18,18));
-    placement_heading->addWidget(default_origin);
-    content_layout()->addLayout(placement_heading);
     connect(default_origin, &QPushButton::clicked, this, [this] {
         if (default_origin_request_) default_origin_request_();
     });
@@ -295,7 +292,10 @@ ComponentPropertiesDialog::ComponentPropertiesDialog(
             }
         });
 
-    auto* coordinates = new QHBoxLayout;
+    auto* numeric_panel=new QWidget(this);
+    numeric_panel->setObjectName("componentPlacementNumericPanel");
+    auto* coordinates = new QHBoxLayout(numeric_panel);
+    coordinates->setContentsMargins(0,0,0,0);
     auto* position_column = new QVBoxLayout;
     auto* position_heading = new QLabel(tr("Poloha"), this);
     position_heading->setFont(heading_font);
@@ -321,7 +321,12 @@ ComponentPropertiesDialog::ComponentPropertiesDialog(
     orientation_form->addRow(tr("RZ"), rotation_[2]);
     orientation_column->addLayout(orientation_form);
     coordinates->addLayout(orientation_column, 1);
-    content_layout()->addLayout(coordinates);
+    auto* placement_controls=new QHBoxLayout;
+    placement_controls->addWidget(ui::create_numeric_placement_toggle(numeric_panel));
+    placement_controls->addStretch();
+    placement_controls->addWidget(default_origin);
+    content_layout()->addLayout(placement_controls);
+    content_layout()->addWidget(numeric_panel);
     freedom_ = new QLabel(this);
     freedom_->setObjectName("componentDegreesOfFreedom");
     content_layout()->addWidget(freedom_);

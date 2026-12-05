@@ -185,8 +185,12 @@ std::optional<std::string> AssemblyWorkspaceWindow::resolve_active_occurrence(
             const auto address = workspace_.resolve_occurrence(
                 workspace_.displayed_document_id(),
                 zima::assembly::InstancePath::decode(workspace_.active_occurrence_path()));
+            // Reference commands also belong to an active subassembly. Its
+            // exact activation path is authoritative, just as a Part's path.
+            // Searching material triangles cannot discover an Assembly node.
             if (address && address->source_document_id == part_document_id &&
-                address->source_kind == zima::assembly::ComponentSourceKind::Part) {
+                (address->source_kind == zima::assembly::ComponentSourceKind::Part ||
+                 address->source_kind == zima::assembly::ComponentSourceKind::Assembly)) {
                 return workspace_.active_occurrence_path();
             }
         } catch (const std::invalid_argument&) {

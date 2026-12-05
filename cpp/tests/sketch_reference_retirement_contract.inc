@@ -1,20 +1,18 @@
-void temporary_reference_policy(const fs::path& dir) {
+void explicit_reference_detachment(const fs::path& dir) {
     kernel::OcctKernel kernel;test_support::ContextReferenceFixture fixture(kernel,dir);
     workspace::Workspace live;fixture.load(live);
     auto* target=live.open_part(fixture.target.document_id);
     const auto original=target->session.document().sketches.front();
     auto pending=original;
-    require(workspace::retire_temporary_sketch_references(live,fixture.target.document_id,original,pending)==0&&
-        pending.serialized()==original.serialized(),"Finishing a Sketch removed an existing external binding");
-    auto empty=sketcher::Sketch::create_default();empty.id=original.id;
-    const auto count=original.external_references.size();
+    std::vector<std::string> detached;
+    for(const auto& reference:original.external_references)detached.push_back(reference.id);
     const auto offset=pending.add_offset(fixture.curve_id,.1,false);
     const auto pieces=pending.retain_curve_intervals(offset,{{.15,.85}});
     require(pieces.size()==1,"Retirement fixture did not retain one offset interval");
     const auto native_points=pending.points;const auto native_splines=pending.bsplines;
     const auto exact_before=pending.supporting_curve(pieces.front());
-    require(workspace::retire_temporary_sketch_references(live,fixture.target.document_id,empty,pending)==count&&
-        pending.external_references.empty(),"New non-Skeleton Part references did not retire");
+    pending.retire_external_references(detached);
+    require(pending.external_references.empty(),"Explicit detachment retained external bindings");
     pending.refresh_curve_dependencies();pending.validate();
     require(pending.points==native_points&&pending.bsplines==native_splines&&
         pending.supporting_curve(pieces.front())==exact_before,"Retirement moved a projected, offset or trimmed curve");
@@ -40,33 +38,19 @@ void temporary_reference_policy(const fs::path& dir) {
     require(live.open_part(fixture.source.document_id)->session.document().serialized()==source_before,
         "Retirement modified the read-only source Part");
 
-    auto assembly_owned=original;
-    require(workspace::retire_temporary_sketch_references(live,fixture.inner.document_id,empty,assembly_owned)==0&&
-        assembly_owned.serialized()==original.serialized(),"Part policy removed Assembly-owned references");
-    auto invalid=original;invalid.external_references.back().source_instance_path="missing";
-    const auto invalid_before=invalid.serialized();bool rejected{};
-    try{static_cast<void>(workspace::retire_temporary_sketch_references(live,fixture.target.document_id,empty,invalid));}
+    auto invalid=target->session.document();invalid.sketches.front()=original;
+    invalid.sketches.front().external_references.back().source_instance_path="missing";
+    const auto invalid_before=target->session.document().serialized();
+    const auto revision=target->session.revision();bool rejected{};
+    try{workspace::commit_part_document(live,fixture.target.document_id,std::move(invalid),{});}
     catch(const std::exception&){rejected=true;}
-    require(rejected&&invalid.serialized()==invalid_before,"Unresolvable helper retirement partially changed the Sketch");
-
-    // Classification follows the exact nested occurrence, including the native
-    // Skeleton marker and the exclusion of derived copies; no scene is built.
-    auto top=live.open_assembly(fixture.top.document_id)->session.document();
-    auto& snapshot=top.components.front().nested_snapshot.front();
-    snapshot.name="layout_skeleton.prtz";
-    const auto address=workspace::resolve_document_occurrence(top,fixture.source_path);
-    require(address&&address->skeleton,"Nested Skeleton occurrence was not classified");
-    live.open_assembly(fixture.top.document_id)->session.commit(top);
-    auto skeleton=original;
-    require(workspace::retire_temporary_sketch_references(live,fixture.target.document_id,empty,skeleton)==0&&
-        skeleton.serialized()==original.serialized(),"New Skeleton references were retired");
-    snapshot.derived_source_id="derived-copy";
-    const auto derived=workspace::resolve_document_occurrence(top,fixture.source_path);
-    require(derived&&!derived->skeleton,"A derived copy was classified as a Skeleton");
-    std::cout<<"Temporary Sketch references: exact projected/offset/trimmed geometry, existing bindings, Skeleton/Assembly ownership, atomic failure, native persistence and Undo/Redo passed\n";
+    require(rejected&&target->session.document().serialized()==invalid_before&&target->session.revision()==revision&&
+        live.open_assembly(fixture.inner.document_id)->session.document().dependencies.empty(),
+        "An invalid new occurrence reference partially changed the Part or dependency summary");
+    std::cout<<"Explicit Sketch detachment: exact projected/offset/trimmed geometry, atomic invalid-source rejection, native persistence and Undo/Redo passed\n";
 }
 
-void temporary_reference_batch(const fs::path& dir) {
+void persistent_reference_batch(const fs::path& dir) {
     for(bool skeleton:{false,true}) {
         kernel::OcctKernel kernel;test_support::ContextReferenceFixture fixture(kernel,dir,skeleton);
         const auto projected=fixture.target.sketches.front();
@@ -76,29 +60,24 @@ void temporary_reference_batch(const fs::path& dir) {
         run(host,"component.activate",{{"instance_path",fixture.target_path.encoded()}});
         const Json reference={{"command","sketch.reference.create"},{"arguments",{{"kind","edge"},{"owner",fixture.edge.reference.owner_id},
             {"key",fixture.edge.reference.semantic_key},{"instance_path",fixture.source_path.encoded()},{"profile",true}}}};
-        const auto before=live.open_part(fixture.target.document_id)->session.revision();
-        if(!skeleton) {
-            auto arguments=reference.at("arguments");arguments["sketch"]=empty.id;
-            const auto bare=host.execute({{"command","sketch.reference.create"},{"arguments",arguments}});
-            require(!bare.ok&&bare.code=="temporary_reference_requires_batch"&&
-                live.open_part(fixture.target.document_id)->session.revision()==before&&
-                workspace::document_sketch(live,fixture.target.document_id,empty.id).serialized()==empty.serialized(),
-                "A standalone command persisted a new non-Skeleton Part binding");
-            auto helper=reference;helper["arguments"]["profile"]=false;
-            const auto unused=run(host,"sketch.edit",{{"sketch",empty.id},{"operations",Json::array({helper})}}).data;
-            require(unused.at("changed")==false&&unused.at("temporary_references_removed")==3&&
-                live.open_part(fixture.target.document_id)->session.revision()==before&&
-                workspace::document_sketch(live,fixture.target.document_id,empty.id).serialized()==empty.serialized(),
-                "An unused temporary helper created a document transaction");
-        }
+        auto arguments=reference.at("arguments");arguments["sketch"]=empty.id;
+        const auto source_before=live.open_part(fixture.source.document_id)->session.document().serialized();
+        const auto bare=run(host,"sketch.reference.create",arguments);
+        const auto first_revision=live.open_part(fixture.target.document_id)->session.revision();
+        require(workspace::document_sketch(live,fixture.target.document_id,empty.id).external_references.size()==3&&
+            live.open_assembly(fixture.inner.document_id)->session.document().dependencies.size()==1,
+            "A direct reference command did not persist its ordinary/Skeleton binding and dependency");
+        run(host,"undo");
+        require(workspace::document_sketch(live,fixture.target.document_id,empty.id).serialized()==empty.serialized()&&
+            live.open_assembly(fixture.inner.document_id)->session.document().dependencies.empty(),
+            "Direct reference Undo retained a binding or dependency");
         const auto created=run(host,"sketch.edit",{{"sketch",empty.id},{"operations",Json::array({reference,
             Json{{"command","sketch.point.create"},{"arguments",{{"position",{80,90}}}}}})}}).data;
         const auto current=[&]{return workspace::document_sketch(live,fixture.target.document_id,empty.id);};
         const auto result=current();
         require(created.at("changed")==true&&created.at("body_calculated")==false&&
-            created.at("temporary_references_removed")== (skeleton?0:3)&&
-            live.open_part(fixture.target.document_id)->session.revision()==before+1,"Sketch batch did not produce exactly one reference finalization transaction");
-        require(skeleton?!result.external_references.empty():result.external_references.empty(),"Sketch batch retained a temporary source or removed its Skeleton");
+            live.open_part(fixture.target.document_id)->session.revision()==first_revision+1,"Sketch batch did not produce exactly one reference finalization transaction");
+        require(result.external_references.size()==3,"Sketch batch lost its source reference or endpoints");
         const auto actual=result.supporting_curve(created.at("results").at(0).at("geometry").get<std::string>());
         const auto expected=projected.supporting_curve(fixture.curve_id);
         require(actual.degree==expected.degree&&actual.knots==expected.knots&&actual.weights.size()==expected.weights.size()&&actual.poles.size()==expected.poles.size(),
@@ -117,7 +96,7 @@ void temporary_reference_batch(const fs::path& dir) {
         }
         std::cout<<"Atomic Sketch independent errors: poles="<<error<<" mm, weights="<<weight_error<<", circle="<<equation_error<<" mm\n";
         require(error<1e-10&&weight_error<1e-14&&equation_error<1e-10,"Atomic Sketch batch changed the exact projected rational curve");
-        require(live.open_assembly(fixture.inner.document_id)->session.document().dependencies.size()==(skeleton?1u:0u),"Atomic Sketch batch published an incorrect dependency");
+        require(live.open_assembly(fixture.inner.document_id)->session.document().dependencies.size()==1u,"Atomic Sketch batch published an incorrect dependency");
         const auto committed=result.serialized();run(host,"undo");require(current().serialized()==empty.serialized(),"Batch Undo retained partial geometry");
         run(host,"redo");require(current().serialized()==committed,"Batch Redo changed finalized geometry");
         auto invalid=reference;invalid["arguments"]["key"]="unavailable-native-edge";
@@ -133,23 +112,36 @@ void temporary_reference_batch(const fs::path& dir) {
             live.open_part(fixture.target.document_id)->session.revision()==revision,"Unchanged Sketch batch created a transaction");
         run(host,"save");require(document::PartDocument::load(dir/"context-target.prtz").sketches.front().serialized()==committed,
             "Native save/reopen changed the finalized Sketch batch");
-        if(!skeleton) {
-            // Previously authored bindings remain repairable, but replacing one
-            // with a new non-Skeleton binding requires a private editing batch.
-            const auto old=projected.external_references.front();
-            static_cast<void>(workspace::mutate_document_sketch(live,fixture.target.document_id,empty.id,[&](auto& sketch){sketch.add_external_reference(old);}));
-            const auto stored=current().serialized();const auto point_source=projected.external_references[1];
-            const auto revision_before=live.open_part(fixture.target.document_id)->session.revision();
-            const auto replace=host.execute({{"command","sketch.reference.replace"},{"arguments",{{"sketch",empty.id},{"reference",old.id},
-                {"kind","point"},{"owner",point_source.source_owner_id},{"key",point_source.source_semantic_key},{"instance_path",point_source.source_instance_path}}}});
-            require(!replace.ok&&replace.code=="temporary_reference_requires_batch"&&current().serialized()==stored&&
-                live.open_part(fixture.target.document_id)->session.revision()==revision_before,"Rejected reference replacement modified an existing binding");
-        }
+        const auto point_source=projected.external_references[1];
+        const auto added_point=run(host,"sketch.reference.create",{{"sketch",empty.id},{"kind","point"},
+            {"owner",point_source.source_owner_id},{"key",point_source.source_semantic_key},
+            {"instance_path",point_source.source_instance_path}}).data;
+        const auto old_id=added_point.at("reference").get<std::string>();
+        const auto& points=fixture.calculated.back().mesh.original_references.points;
+        const auto replacement=std::ranges::find_if(points,[&](const auto& candidate) {
+            return candidate.reference.owner_id!=point_source.source_owner_id||candidate.reference.semantic_key!=point_source.source_semantic_key;
+        });
+        require(replacement!=points.end(),"Reference replacement fixture has no second exact point");
+        const auto stored=current().serialized();
+        const auto revision_before=live.open_part(fixture.target.document_id)->session.revision();
+        run(host,"sketch.reference.replace",{{"sketch",empty.id},{"reference",old_id},
+            {"kind","point"},{"owner",replacement->reference.owner_id},{"key",replacement->reference.semantic_key},
+            {"instance_path",point_source.source_instance_path}});
+        const auto replaced=current();
+        const auto found=std::ranges::find(replaced.external_references,old_id,&sketcher::SketchExternalReference::id);
+        require(found!=replaced.external_references.end()&&found->kind==sketcher::ExternalReferenceKind::Point&&
+            found->source_owner_id==replacement->reference.owner_id&&found->source_semantic_key==replacement->reference.semantic_key&&
+            found->source_document_id==fixture.source.document_id&&found->source_instance_path==fixture.source_path.encoded()&&
+            live.open_part(fixture.target.document_id)->session.revision()==revision_before+1,
+            "Reference replacement lost its identity or exact source occurrence");
+        run(host,"undo");require(current().serialized()==stored,"Reference replacement Undo lost the preceding geometry");
+        require(live.open_part(fixture.source.document_id)->session.document().serialized()==source_before,
+            "Reference creation, replacement or Undo edited the read-only source");
     }
     std::cout<<"Atomic Sketch reference batches: ordinary/Skeleton sources, exact rational geometry, dependencies, unchanged/failing operations, save/reopen and Undo/Redo passed\n";
 }
 
-void temporary_owned_reference_batches(const fs::path& dir) {
+void persistent_owned_reference_batches(const fs::path& dir) {
     for(bool skeleton:{false,true}) {
         kernel::OcctKernel kernel;test_support::ContextReferenceFixture fixture(kernel,dir,skeleton);
         auto empty=sketcher::Sketch::create_default();empty.id=fixture.sketch_id;
@@ -179,22 +171,15 @@ void temporary_owned_reference_batches(const fs::path& dir) {
             {"owner",fixture.edge.reference.owner_id},{"key",fixture.edge.reference.semantic_key},
             {"instance_path",fixture.source_path.encoded()}}}};
         const auto revision=live.open_part(fixture.target.document_id)->session.revision();
-        const auto generation=live.open_part(fixture.target.document_id)->session.data_generation();
-        if(!skeleton) {
-            const auto unused=run(host,command,{{argument,owner},{"operations",Json::array({helper})}}).data;
-            require(!unused.at("changed").get<bool>()&&unused.at("temporary_references_removed")==3&&
-                live.open_part(fixture.target.document_id)->session.revision()==revision&&
-                live.open_part(fixture.target.document_id)->session.data_generation()==generation&&
-                current().serialized()==original.serialized(),"Unused owned temporary helper calculated or changed its owner");
-        }
         const auto move=[&](double x){return Json{{"command","sketch.point.move"},
             {"arguments",{{"point",point.id},{"position",{x,point.y}}}}};};
         const auto first=run(host,command,{{argument,owner},{"operations",Json::array({helper,move(point.x-1)})}}).data;
-        require(first.at("changed")==true&&first.at("temporary_references_removed")== (skeleton?0:3)&&
+        require(first.at("changed")==true&&
             live.open_part(fixture.target.document_id)->session.revision()==revision+1,
             "Owned reference batch did not finalize in one transaction");
-        require(skeleton?!current().external_references.empty():current().external_references.empty(),
-            "Owned batch lost a Skeleton binding or retained an ordinary Part binding");
+        require(current().external_references.size()==3&&
+            live.open_assembly(fixture.inner.document_id)->session.document().dependencies.size()==1,
+            "Owned batch lost an ordinary/Skeleton binding or its dependency");
         for(unsigned step=1;step<=3;++step) {
             if(step>1)run(host,command,{{argument,owner},{"operations",Json::array({move(point.x-step)})}});
             const auto edited=current();const auto* p=edited.find_point(point.id);
@@ -203,7 +188,7 @@ void temporary_owned_reference_batches(const fs::path& dir) {
             // A 2 by 2 rectangle becomes a trapezoid when its first
             // corner moves left; its area is 4 + step, extrusion is 4.
             const auto volume=test::measured_volume(kernel,live.open_part(fixture.target.document_id)->session.calculated_boundaries().back());
-            require(std::abs(volume-4*(4+step))<1e-8,"Owned profile retirement changed the independent solid-volume equation");
+            require(std::abs(volume-4*(4+step))<1e-8,"Owned profile references changed the independent solid-volume equation");
         }
         const auto committed=current().serialized();run(host,"undo");
         require(std::abs(current().find_point(point.id)->x-(point.x-2))<1e-10,"Owned batch Undo lost point identity");
@@ -213,5 +198,5 @@ void temporary_owned_reference_batches(const fs::path& dir) {
         require(saved.serialized()==committed&&live.open_part(fixture.source.document_id)->session.document().serialized()==source_before,
             "Owned batch save/reopen changed the Sketch or edited its read-only source");
     }
-    std::cout<<"Owned profile reference batches: ordinary/Skeleton helpers, no-op generations, three edits, independent volume, save/reopen and Undo/Redo passed; activated-Part Section creation rejected atomically\n";
+    std::cout<<"Owned profile reference batches: ordinary/Skeleton bindings, three edits, independent volume, save/reopen and Undo/Redo passed; activated-Part Section creation rejected atomically\n";
 }

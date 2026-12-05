@@ -7,6 +7,7 @@
 #include "table_entry.hpp"
 #include "sketch_button_style.hpp"
 #include "construction_properties_dialog.hpp"
+#include <zima/ui/numeric_placement_toggle.hpp>
 #include "profile_operation_button.hpp"
 #include "feature_type_control.hpp"
 #include "resource_icon.hpp"
@@ -1298,7 +1299,7 @@ void ConstructionPropertiesDialog::filter_parameter_dimensions(
         }
         // Only offer the live editable value, including the correction
         // rather than the read-only absolute angle when a reference owns it.
-        return !field || !field->isEnabled() || !field->isVisible() ||
+        return !field || !field->isEnabled() || !ui::is_visible_or_collapsed_numeric_editor(field) ||
             std::abs(dimension.value - field->value()) >
                 0.5 * zima::ui::numeric_display_quantum(field) + 1e-9;
     });
@@ -1310,7 +1311,7 @@ bool ConstructionPropertiesDialog::set_inline_parameter_value(
     if (key.starts_with(placement_prefix)) key.remove_prefix(
         placement_prefix.size());
     const auto set_field = [value](QDoubleSpinBox* field) {
-        if (field == nullptr || !field->isEnabled() || field->isReadOnly() || !field->isVisible())
+        if (field == nullptr || !field->isEnabled() || field->isReadOnly() || !ui::is_visible_or_collapsed_numeric_editor(field))
             return false;
         field->setValue(value);
         return true;

@@ -29,7 +29,12 @@ class Native:
         self.log = (evidence / 'commands.jsonl').open('w', encoding='utf-8')
         self.errors = (evidence / 'stderr.log').open('w', encoding='utf-8')
         settings = evidence / 'authoring.ini'
-        settings.write_text('[DocumentNames]\nUppercase=false\nRemoveDiacritics=false\nReplaceSpaces=false\n'+settings_extra, encoding='utf-8')
+        # Library-authored names are English persisted content. Resolve the
+        # catalogue explicitly: the isolated authoring directory has no config.
+        settings.write_text('[Application]\nLanguage=en\n[Paths]\nLocalization='
+            +(ROOT/'config/localization').as_posix()
+            +'\n[DocumentNames]\nUppercase=false\nRemoveDiacritics=false\nReplaceSpaces=false\n'
+            +settings_extra, encoding='utf-8')
         self.process = subprocess.Popen([str(executable), '--config', str(settings.resolve()),
             '--working-directory', str(evidence.resolve()), '--stdin',
             *(['--keep-going'] if keep_going else [])], stdin=subprocess.PIPE,
@@ -113,7 +118,7 @@ def author(native, variant, output, template):
     native.run('fillet.set', container=FILLET, radius_mm=variant['underhead_radius_mm'])
     native.run('history.suppress', object=FILLET, suppressed=False)
     if variant.get('locking_hole_diameter_mm'):
-        sketch = native.run('sketch.create', name='Pojistný otvor', plane='XZ')['sketch']
+        sketch = native.run('sketch.create', name='Locking hole', plane='XZ')['sketch']
         # The established XZ frame has its local Y direction along world -Z.
         hole = native.run('sketch.circle.create', sketch=sketch, center=[0, variant['head_height_mm']/2],
             radius_mm=variant['locking_hole_diameter_mm']/2)['geometry']

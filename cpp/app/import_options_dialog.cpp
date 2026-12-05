@@ -1,5 +1,6 @@
 #include "import_options_dialog.hpp"
 #include <QDoubleSpinBox>
+#include <QCheckBox>
 #include <QFile>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -10,7 +11,7 @@
 #include <cmath>
 #include <stdexcept>
 namespace zima::app {
-ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_deflection,QWidget* parent)
+ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_deflection,QWidget* parent,bool assembly_context)
     : PropertiesSubWindow(tr("Nastavení importu"),parent) {
     if (!std::isfinite(default_deflection) || default_deflection<=0)
         throw std::invalid_argument("Invalid default import mesh deflection");
@@ -47,9 +48,17 @@ ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_defl
     deflection_->setValue(default_deflection);deflection_->setSingleStep(0.05);deflection_->setSuffix(tr(" mm"));
     form->addRow(tr("Jemnost zobrazení — odchylka"),deflection_);
     content_layout()->addLayout(form);
+    if(assembly_context) {
+        direct_components_=new QCheckBox(tr("Vložit komponenty přímo do sestavy"),this);
+        direct_components_->setObjectName("importDirectComponents");
+        direct_components_->setChecked(false);
+        direct_components_->setToolTip(tr("Přeskočí nadřazenou importovanou sestavu. Vnitřní hierarchie podsestav zůstane zachovaná."));
+        content_layout()->addWidget(direct_components_);
+    }
     auto* help=new QLabel(tr("Menší odchylka vytváří jemnější síť a více dat. Přesná geometrie zůstává zachovaná. Volba platí pro tento import."),this);
     help->setWordWrap(true);content_layout()->addWidget(help);
 }
 double ImportOptionsDialog::mesh_deflection() const { return deflection_->value(); }
+bool ImportOptionsDialog::insert_components_directly() const { return direct_components_&&direct_components_->isChecked(); }
 bool ImportOptionsDialog::submit() { return std::isfinite(mesh_deflection()) && mesh_deflection()>0; }
 }

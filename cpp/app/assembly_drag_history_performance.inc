@@ -1,5 +1,6 @@
 void verify_assembly_drag_history(QApplication& application,AssemblyWorkspaceWindow& window,
-        viewer::MeshView& view,const std::function<std::size_t()>& render_frame) {
+        viewer::MeshView& view,const std::function<std::size_t()>& render_frame,
+        const std::function<void()>& publish_complete_scene) {
     const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
     const auto run=[&](const char* command,commands::Json arguments=commands::Json::object()) {
         const auto result=window.execute_console_command(QString::fromStdString(
@@ -9,7 +10,8 @@ void verify_assembly_drag_history(QApplication& application,AssemblyWorkspaceWin
     };
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);};
     const auto items=run("component.list").at("items");check(!items.empty(),"Assembly drag fixture is empty");
-    const auto path=items.front().at("instance_path").get<std::string>();
+    const auto fixture_kind=qEnvironmentVariable("ZIMA_VERIFY_DRAG_FIXTURE_KIND");
+    const auto path=(fixture_kind.isEmpty()?items.front():items.back()).at("instance_path").get<std::string>();
     run("component.set",{{"instance_path",path},{"grounded",false}});flush();
     auto* tree=window.findChild<QTreeWidget*>("documentTree");check(tree,"Assembly drag Tree missing");
     const auto select_origin=[&] {
@@ -40,11 +42,21 @@ void verify_assembly_drag_history(QApplication& application,AssemblyWorkspaceWin
     const auto before=run("component.get",{{"instance_path",path}});
     const auto vertices=view.mesh().vertices;const auto triangles=view.mesh().triangles;
     const auto calculations=kernel::body_calculation_count.load();
+    const auto rigid_uploads=view.property("rigidTranslationUploadCount").toULongLong();
     QElapsedTimer timer;timer.start();
-    for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseMove,QEvent::MouseButtonRelease}) {
-        mouse(type,type==QEvent::MouseButtonPress?hit:hit+QPointF(31,23));
-    }
-    render_frame();std::cout<<"Assembly purple-handle drag ms="<<timer.nsecsElapsed()/1e6<<std::endl;
+    const auto sample=[&](QEvent::Type type,QPointF point,const char* label) {
+        QElapsedTimer event_timer;event_timer.start();mouse(type,point);render_frame();
+        std::cout<<"Assembly purple-handle "<<label<<" ready ms="<<event_timer.nsecsElapsed()/1e6<<std::endl;
+    };
+    sample(QEvent::MouseButtonPress,hit,"press");
+    sample(QEvent::MouseMove,hit+QPointF(31,23),"move-1");
+    sample(QEvent::MouseMove,hit+QPointF(48,-11),"move-2");
+    sample(QEvent::MouseMove,hit+QPointF(31,23),"move-return");
+    sample(QEvent::MouseButtonRelease,hit+QPointF(31,23),"release");
+    std::cout<<"Assembly purple-handle drag ms="<<timer.nsecsElapsed()/1e6<<std::endl;
+    std::cout<<"Assembly rigid translation uploads="<<view.property("rigidTranslationUploadCount").toULongLong()<<std::endl;
+    if(!fixture_kind.isEmpty())check(view.property("rigidTranslationUploadCount").toULongLong()-rigid_uploads==
+        (fixture_kind=="independent"?3:0),"Mixed occurrence translation did not follow its ownership guard");
     const auto moved=run("component.get",{{"instance_path",path}});
     check(moved.at("placement")!=before.at("placement"),"Purple handle drag did not move the component");
     const auto moved_vertices=view.mesh().vertices;
@@ -79,6 +91,62 @@ void verify_assembly_drag_history(QApplication& application,AssemblyWorkspaceWin
             view.reference_mesh_build_count()==reference_builds,"Unchanged drag history rebuilt its prepared scene");
     }
     std::cout<<"Assembly purple-handle drag and Undo/Redo: exact placement, references and geometry, zero Body calculations passed\n";
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAG_SCENE_ORACLE")) {
+        window.findChild<QAction*>("redoAction")->trigger();flush();render_frame();
+        const auto retained=view.mesh();
+        publish_complete_scene();flush();render_frame();
+        const auto& ordinary=view.mesh();
+        const auto near=[](kernel::Vec3 a,kernel::Vec3 b){return std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)<=1e-8;};
+        const auto compare=[&](const auto& a,const auto& b) {
+            check(a.vertices.size()==b.vertices.size()&&a.triangles==b.triangles&&a.triangle_references==b.triangle_references,
+                "Drag scene oracle changed material topology or exact face identity");
+            if(!std::equal(a.vertices.begin(),a.vertices.end(),b.vertices.begin(),near)) {
+                std::vector<bool> used(a.vertices.size());for(auto i:a.triangles)used[i]=true;
+                std::size_t changed=0,used_changed=0;double maximum=0;
+                for(std::size_t i=0;i<a.vertices.size();++i)if(!near(a.vertices[i],b.vertices[i])) {
+                    ++changed;used_changed+=used[i];const auto& p=a.vertices[i];const auto& q=b.vertices[i];
+                    maximum=std::max(maximum,std::hypot(p.x-q.x,p.y-q.y,p.z-q.z));
+                    if(changed<=2)std::cerr<<"Drag vertex "<<i<<" used="<<used[i]<<" retained="<<p.x<<','<<p.y<<','<<p.z<<" ordinary="<<q.x<<','<<q.y<<','<<q.z<<std::endl;
+                }
+                std::cerr<<"Drag vertex differences="<<changed<<" used="<<used_changed<<" max_mm="<<maximum<<std::endl;
+                throw std::runtime_error("Drag scene oracle changed material coordinates");
+            }
+            std::cout<<"Drag scene oracle edges="<<a.edges.size()<<'/'<<b.edges.size()<<" points="<<a.points.size()<<'/'<<b.points.size()
+                <<" axes="<<a.axes.size()<<'/'<<b.axes.size()<<std::endl;
+            check(a.edges.size()==b.edges.size()&&a.points.size()==b.points.size()&&a.axes.size()==b.axes.size(),
+                "Drag scene oracle lost display or reference annotations");
+            const auto key=[](const auto& r){return std::tuple(r.owner_id,r.semantic_key,r.instance_path.get());};
+            std::multimap<std::tuple<std::string,std::string,std::string>,std::size_t> edges,points,axes;
+            for(std::size_t i=0;i<b.edges.size();++i)edges.emplace(key(b.edges[i].reference),i);
+            for(std::size_t i=0;i<b.points.size();++i)points.emplace(key(b.points[i].reference),i);
+            for(std::size_t i=0;i<b.axes.size();++i)axes.emplace(key(b.axes[i].reference),i);
+            for(const auto& edge:a.edges) {
+                const auto [first,last]=edges.equal_range(key(edge.reference));
+                const auto found=std::find_if(first,last,[&](const auto& item) {
+                    const auto& other=b.edges[item.second];
+                    return edge.points.size()==other.points.size()&&std::equal(edge.points.begin(),edge.points.end(),other.points.begin(),near)&&
+                        edge.construction==other.construction&&edge.overlay==other.overlay&&edge.infinite==other.infinite&&
+                        edge.parameter_seam==other.parameter_seam&&edge.display_owner_id==other.display_owner_id;
+                });
+                check(found!=last,"Drag scene oracle changed edge shape, identity or presentation");edges.erase(found);
+            }
+            for(const auto& point:a.points) {
+                const auto [first,last]=points.equal_range(key(point.reference));
+                const auto found=std::find_if(first,last,[&](const auto& item){return near(point.position,b.points[item.second].position);});
+                check(found!=last,"Drag scene oracle changed point coordinates or identity");points.erase(found);
+            }
+            for(const auto& axis:a.axes) {
+                const auto [first,last]=axes.equal_range(key(axis.reference));
+                const auto found=std::find_if(first,last,[&](const auto& item){const auto& other=b.axes[item.second];return near(axis.point,other.point)&&near(axis.direction,other.direction);});
+                check(found!=last,"Drag scene oracle changed axis coordinates or identity");axes.erase(found);
+            }
+        };
+        compare(retained,ordinary);compare(retained.original_references,ordinary.original_references);
+        check(retained.dimensions==ordinary.dimensions&&retained.images.size()==ordinary.images.size(),"Drag scene oracle changed dimensions or images");
+        check(kernel::body_calculation_count.load()==calculations,"Drag scene oracle calculated material");
+        std::cout<<"Assembly drag complete ordinary-scene oracle passed (1e-8 mm coordinate tolerance, exact identities)\n";
+        return;
+    }
     const auto guard_case=qEnvironmentVariable("ZIMA_VERIFY_HISTORY_GUARD_CASE");
     if(!guard_case.isEmpty()) {
         const auto revisions=run("documents");

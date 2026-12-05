@@ -1,0 +1,66 @@
+#pragma once
+#include "assembly_scene_reference.hpp"
+#include "assembly_descendant_annotations.hpp"
+
+namespace zima::app {
+// Activation changes edit ownership, not the current material. Only reuse a
+// known ordinary root packet; previews and changed sources fail this stamp.
+inline std::function<bool()> retain_activation_material(workspace::Workspace& live,
+        viewer::MeshView& view) {
+    const auto id=live.displayed_document_id();
+    const auto* top=live.open_assembly(id);
+    using Snapshot=std::shared_ptr<const AssemblyReferenceSnapshot>;
+    const auto prepared=view.property("preparedAssemblyReferences").value<Snapshot>();
+    if(!top||!prepared||prepared->document_id!=id||prepared->source_identity!=top->runtime_identity||
+            prepared->generation!=top->session.data_generation()||prepared->publication!=view.base_mesh_revision())return {};
+    return [&live,&view,id,identity=top->runtime_identity,generation=top->session.data_generation(),publication=view.base_mesh_revision()] {
+        const auto* current=live.open_assembly(id);
+        return current&&current->runtime_identity==identity&&current->session.data_generation()==generation&&
+            live.displayed_document_id()==id&&view.base_mesh_revision()==publication;
+    };
+}
+
+// The ordinary override path is still required for edited material, hidden
+// Bodies and app-owned geometry absent from the source packet. Inspect native
+// definitions without opening intermediate documents or calculating geometry.
+inline bool activation_uses_published_material(const workspace::Workspace& live,
+        const assembly::InstancePath& path,bool sketch_annotations=false) {
+    const auto* root=live.open_assembly(live.displayed_document_id());
+    if(!root)return false;
+    const auto* parent=&root->session.document();auto parent_file=root->path;
+    for(std::size_t depth=0;depth<path.occurrence_ids.size();++depth) {
+        const auto* component=parent->find_occurrence(path.occurrence_ids[depth]);
+        if(!component||!component->visible||parent->effectively_suppressed_occurrences().contains(component->occurrence_id)||
+                parent->owns_component_result(component->occurrence_id))return false;
+        auto file=component->source_path;
+        if(file.is_relative())file=parent_file.parent_path()/file;
+        if(component->source_kind==assembly::ComponentSourceKind::Part) {
+            if(depth+1!=path.occurrence_ids.size())return false;
+            const auto* source=live.open_part(component->source_document_id);
+            if(!source)return false;
+            const auto& document=source->session.document();
+            const auto& bodies=document.body_history.bodies();
+            return bodies.size()==1&&bodies.front().visible&&!bodies.front().suppressed&&
+                bodies.front().cursor==bodies.front().entries.size()&&
+                (!sketch_annotations?document.sketches.empty():
+                    std::ranges::all_of(document.history,[](const auto& feature) {
+                        return feature.feature_kind==document::FeatureKind::ImportedStep||
+                            feature.feature_kind==document::FeatureKind::Sketch;
+                    }))&&document.constructions.empty();
+        }
+        if(component->source_kind!=assembly::ComponentSourceKind::Assembly)return false;
+        const auto* opened=live.open_assembly(component->source_document_id);
+        parent=opened?&opened->session.document():live.cached_assembly_source_document(file,component->source_document_id);
+        if(!parent)return false;
+        parent_file=std::move(file);
+        if(depth+1==path.occurrence_ids.size()) {
+            // The replaceable annotation suffix already carries these native
+            // datums. Their presence does not change the component material.
+            if(sketch_annotations)return supports_assembly_sketch_layer(*parent);
+            return parent->sketches.empty()&&parent->constructions.empty()&&parent->cuts.empty()&&
+                parent->effective_history_cursor()==parent->complete_history_order().size();
+        }
+    }
+    return true;
+}
+}

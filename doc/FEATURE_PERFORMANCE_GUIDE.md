@@ -25,6 +25,14 @@ and editing.
   full-result scene that will immediately be replaced and never consumed.
 - Overlay-only actions should update their overlay when the base inputs remain
   unchanged. Keep Tree state, command filters and reference inspection correct.
+- A material command retaining an Assembly input still needs its current
+  parameter dimensions. `refresh_scene` can explicitly publish those through
+  the transient dimension channel using the ordinary construction/parameter
+  generator. Opt in at the command-owned refresh; do not omit dimensions or
+  duplicate placement equations in a faster renderer. Preserve the command's
+  existing Body/occurrence frames and invalidate retained input on source or
+  base-publication changes. Creation reuse does not authorize displaying the
+  final body while editing an earlier history boundary.
 - A synchronous callback may inspect geometry, choose a semantic route endpoint
   or initialize reference entry. Trace those effects before deferring or removing
   it. Similar-looking refreshes are not automatically redundant.
@@ -41,6 +49,12 @@ to the restored interactive scene. Merely showing a window before doing the
 same blocking work does not meet this target. Include Point, Feature, Pattern,
 and opening a component source in another tab in representative lifecycle
 measurements. This is a target, not a claim that current commands meet it.
+For Sketch entry, also measure the settled drawing plane after the requested
+camera animation finishes naturally. Keep first-presented-frame and fully
+settled timings distinct; forcing an animation to its end is fixture setup,
+not evidence of complete interaction latency. Let the command explicitly own
+its transition duration rather than infer it from View state that a deferred
+dialog teardown may not have published yet.
 On 2026-12-03 the user explicitly identified the current large ZE0064 Assembly
 as a typical working assembly, not an exceptional stress case. Keep it as a
 representative acceptance fixture for complete interactive operations; success
@@ -49,6 +63,11 @@ Later on 2026-12-03 the user accepted an approximately 1.1-second command openin
 as usable and prioritized remaining multi-second delays and initial Assembly
 loading. Keep the one-second optimization goal, but do not delay larger useful
 improvements solely to remove the last tenth of a second.
+On 2026-12-05 the user accepted approximately two seconds for Wrap, given its
+more demanding preview, when further improvement is not reasonable. Ordinary
+command opening, reference entry and activation retain the one-second target;
+prioritize remaining multi-second delays. Measure a completed usable preview,
+not only dialog visibility, and preserve the same exact geometry contracts.
 
 Tab switching has two separately measured milestones, clarified by the user on
 2026-12-02: immediately present the destination tab and its last completed View,
@@ -92,6 +111,29 @@ must not wait for precise vector hidden-line preparation intended for export.
   increase cache hits.
 - Retain precision, supported cases and model properties. A smaller result caused
   by dropped geometry or skipped required validation is not an optimization.
+
+For wire-only Assembly annotations, reuse `MeshView::set_scene_annotation_mesh`
+when its supported geometry and immutable base-publication conditions hold.
+That layer owns the unchanged material prefix and can append uncullable wire
+indices without reconstructing its spatial boxes. Do not apply
+`PickingIndex::with_appended_edges` to changed triangles, identities or prefix
+edges; those require normal index construction. Exact intersections still read
+the current authored geometry. Native Assembly source metadata permits recursive
+reference lookup only with `BodySnapshot::composed_scene` evidence: arbitrary
+or replaced complete results can retain stale child metadata. Keep their complete
+packet authoritative. See the [Assembly interaction audit](performance/20261204-assembly-interaction-audit.md)
+for measured scope, native/GUI comparisons and remaining coverage gaps.
+
+For a private Sketch over a validated unchanged input, reuse
+`MeshView::set_editing_sketch_mesh`. Keep the edited Sketch's native overlays
+and explicitly declare any other private context owners in the exact occurrence.
+Parent-owned axes, endpoints and ordinary model wires keep their own identities;
+the small model-wire buffer uses the ordinary depth and selection passes. Do not
+rename those owners or mark their wires as overlays merely to enter the fast
+path. Existing base owners, material changes and unsupported packets require the
+normal publication path. Preserve the command's Tree/selection initialization and
+validate the base again on return to Properties. A successful empty-profile
+benchmark does not establish performance for authored guide/profile geometry.
 
 ## Verify both the cost and the result
 

@@ -1481,8 +1481,7 @@ AssemblyWorkspaceWindow::inferred_sketch_segment_end(
     };
     std::vector<SketchSegmentInference> variants;
     const auto* current_sketch = active_sketch();
-    if(current_sketch&&!sketch_polyline_arc_mode_&&zima::viewer::matches_selection_filter(
-        {zima::viewer::CandidateKind::SketchExternalReference,0,0,active_sketch_id_,"external_point:contact"},viewer_->selection_filter())) {
+    if(current_sketch&&!sketch_polyline_arc_mode_) {
         for(const auto& contact:infer_external_point_contacts(*current_sketch,*pending_segment_start_,position,tolerance,sketch_inference_settings_)) {
             SketchSegmentInference candidate{contact.end,std::nullopt,{}};
             candidate.external_point_reference_id=contact.reference_id;candidate.external_point_midpoint=contact.midpoint;

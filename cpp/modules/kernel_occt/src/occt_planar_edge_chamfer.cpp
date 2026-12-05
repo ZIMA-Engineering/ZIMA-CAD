@@ -1126,7 +1126,7 @@ std::optional<ContinuousRoute> find_continuous_route(
     return {};
 }
 
-std::optional<ContinuousRoute> find_closed_support_route(
+std::optional<ContinuousRoute> find_support_route(
         std::span<const OcctPlanarEdgeChamferSelection> selections,
         const std::vector<SelectedNode>& nodes,
         const std::vector<std::array<TopoDS_Face,2>>& faces,
@@ -1139,7 +1139,9 @@ std::optional<ContinuousRoute> find_closed_support_route(
             if(type!=GeomAbs_Plane&&type!=GeomAbs_Cylinder)return {};
         }
     }
+    std::vector<const SelectedNode*> terminals;
     for(const auto& node:nodes) {
+        if(node.tools.size()==1) {terminals.push_back(&node);continue;}
         if(node.tools.size()!=2)return {};
         const auto first=outgoing_tangent(selections[node.tools[0]].edge,
             node.vertex,tolerance);
@@ -1147,9 +1149,21 @@ std::optional<ContinuousRoute> find_closed_support_route(
             node.vertex,tolerance);
         if(first.Dot(second)>-1.+1.e-7)return {};
     }
+    if(!terminals.empty()&&terminals.size()!=2)return {};
+    // Keep existing line/circle sweep and straight-edge behavior. The general
+    // strip may also be open when its terminal sections lie on two planes;
+    // those rails reuse the established exact terminal extension and clipping.
+    for(const auto* terminal:terminals) {
+        const auto index=terminal->tools.front();
+        if(BRepAdaptor_Curve(selections[index].edge).GetType()!=GeomAbs_Line||
+                std::ranges::any_of(faces[index],[](const auto& face) {
+                    return BRepAdaptor_Surface(face).GetType()!=GeomAbs_Plane;
+                }))return {};
+    }
     ContinuousRoute route;
     TopoDS_Vertex unused;
-    TopExp::Vertices(selections.front().edge,route.start_vertex,unused,true);
+    if(terminals.empty())TopExp::Vertices(selections.front().edge,route.start_vertex,unused,true);
+    else route.start_vertex=terminals.front()->vertex;
     if(route.start_vertex.IsNull())return {};
     auto current=route.start_vertex;
     std::vector<bool> visited(selections.size());
@@ -1158,8 +1172,8 @@ std::optional<ContinuousRoute> find_closed_support_route(
             return value.vertex.IsSame(current);
         });
         if(node==nodes.end())return {};
-        auto index=count==0?std::size_t(0):selections.size();
-        if(count)for(const auto candidate:node->tools)
+        auto index=count==0&&terminals.empty()?std::size_t(0):selections.size();
+        if(count||!terminals.empty())for(const auto candidate:node->tools)
             if(!visited[candidate])index=candidate;
         if(index==selections.size())return {};
         auto edge=selections[index].edge;
@@ -1171,7 +1185,8 @@ std::optional<ContinuousRoute> find_closed_support_route(
         visited[index]=true;
         route.selections.push_back(index);route.edges.push_back(edge);
     }
-    if(!current.IsSame(route.start_vertex))return {};
+    if(terminals.empty()?!current.IsSame(route.start_vertex):
+            !current.IsSame(terminals.back()->vertex))return {};
     route.finish_vertex=current;route.support_driven=true;
     return route;
 }
@@ -1649,6 +1664,175 @@ std::optional<Tool> make_collapsed_round_route_tool(
     return fuse_route_tools(std::move(ordered),tolerance);
 }
 
+Tool trim_continuous_route_tool(Tool tool,const ContinuousRoute& route,
+        std::span<const OcctPlanarEdgeChamferSelection> selections,
+        const std::vector<std::array<TopoDS_Face,2>>& selection_faces,
+        double distance,double second_distance,double tolerance,
+        std::span<const OcctPlanarEdgeEndFaces> end_faces,
+        OcctPlanarEdgeEndMode end_mode,
+        OcctPlanarEdgeChamferMode mode,double secondary) {
+    const auto material=tool.material;
+    const auto first_face=tool.first_support;
+    const auto second_face=tool.second_support;
+    const bool adds=tool.adds_material;
+    struct RouteEnd {
+        TopoDS_Face choice;
+        std::vector<TopoDS_Face> faces;
+        bool automatic{};
+    };
+    const auto terminal_faces=[&](std::size_t selection_index,
+            const TopoDS_Vertex& vertex) {
+        RouteEnd result;
+        if(end_mode!=OcctPlanarEdgeEndMode::AutomaticBodyEnvelope)return result;
+        TopoDS_Vertex original_first,original_last;
+        TopExp::Vertices(selections[selection_index].edge,
+            original_first,original_last,false);
+        const auto authored=end_faces.empty()?OcctPlanarEdgeEndFaces{}:
+            end_faces[selection_index];
+        bool automatic{};
+        TopoDS_Face explicit_face;
+        if(!original_first.IsNull()&&original_first.IsSame(vertex)) {
+            automatic=authored.automatic_first;
+            explicit_face=authored.first;
+        } else if(!original_last.IsNull()&&original_last.IsSame(vertex)) {
+            automatic=authored.automatic_last;
+            explicit_face=authored.last;
+        } else {
+            throw std::invalid_argument(
+                "ZIMA Chamfer route endpoint is absent from its terminal member");
+        }
+        const auto endpoint=BRep_Tool::Pnt(vertex);
+        const auto& supports=selection_faces[selection_index];
+        if(!explicit_face.IsNull()) {
+            const gp_Dir outward(-gp_Vec(outgoing_tangent(
+                selections[selection_index].edge,vertex,tolerance)));
+            result.choice=explicit_face;
+            result.faces=selected_terminal_faces(material,supports[0],supports[1],
+                endpoint,outward,explicit_face,tolerance);
+        }
+        if(automatic&&explicit_face.IsNull())
+            result.faces=edge_treatment_terminals::local_terminal_faces(material,
+                supports[0],supports[1],endpoint,tolerance,false);
+        result.automatic=automatic&&explicit_face.IsNull();
+        return result;
+    };
+    const auto trim_terminal=[&](std::size_t index,const TopoDS_Vertex& vertex) {
+        const auto terminal=terminal_faces(index,vertex);
+        if(terminal.faces.empty()&&!terminal.automatic)return;
+        const auto& member=selections[index].edge;
+        const auto& supports=selection_faces[index];
+        const BRepAdaptor_Curve path(member);
+        const bool planar_rail=path.GetType()==GeomAbs_Line&&
+            std::ranges::all_of(supports,[](const auto& face) {
+                return BRepAdaptor_Surface(face,true).GetType()==GeomAbs_Plane;
+            });
+        if(planar_rail) {
+            const auto endpoint=BRep_Tool::Pnt(vertex);
+            const bool first_end=endpoint.Distance(path.Value(
+                path.FirstParameter()))<=endpoint.Distance(path.Value(
+                    path.LastParameter()));
+            OcctPlanarEdgeEndFaces local;
+            local.automatic_first=false;
+            local.automatic_last=false;
+            (first_end?local.first:local.last)=terminal.choice;
+            (first_end?local.automatic_first:local.automatic_last)=terminal.automatic;
+            const auto untrimmed=make_tool(member,supports[0],supports[1],
+                mode,distance,secondary,
+                tolerance,material,{},OcctPlanarEdgeEndMode::Perpendicular,
+                {false,false},{});
+            const auto trimmed=make_tool(member,supports[0],supports[1],
+                mode,distance,secondary,
+                tolerance,material,local,
+                OcctPlanarEdgeEndMode::AutomaticBodyEnvelope,
+                {first_end,!first_end},{});
+            // Apply only the terminal change of the planar rail. Replacing
+            // its complete prism would also replace the support-driven blend
+            // at its other, internal join (notably for A + angle with FLIP).
+            // The symmetric difference isolates the exact extension/removal
+            // while preserving that join and distant members of the route.
+            const auto difference=[&](BRepAlgoAPI_Cut& cut,const TopoDS_Shape& first,
+                    const TopoDS_Shape& second) {
+                cut.SetArguments({first});cut.SetTools({second});
+                cut.SetNonDestructive(true);cut.SetRunParallel(false);
+                cut.SetToFillHistory(true);cut.SetFuzzyValue(tolerance);
+                cut.Build();
+                if(!cut.IsDone()||cut.Shape().IsNull())
+                    throw std::runtime_error(
+                        "ZIMA Chamfer could not trim its selected end face");
+            };
+            BRepAlgoAPI_Cut removed,added;
+            difference(removed,untrimmed.solid,trimmed.solid);
+            difference(added,trimmed.solid,untrimmed.solid);
+            const bool has_removed=TopExp_Explorer(removed.Shape(),TopAbs_SOLID).More();
+            const bool has_added=TopExp_Explorer(added.Shape(),TopAbs_SOLID).More();
+            if(!has_removed&&!has_added)return;
+            if(has_removed) {
+                BRepAlgoAPI_Cut remainder;
+                remainder.SetArguments({tool.solid});
+                remainder.SetTools({removed.Shape()});
+                remainder.SetNonDestructive(true);
+                remainder.SetRunParallel(false);
+                remainder.SetToFillHistory(true);
+                remainder.SetFuzzyValue(tolerance);
+                remainder.Build();
+                if(!remainder.IsDone()||remainder.Shape().IsNull())
+                    throw std::runtime_error(
+                        "ZIMA Chamfer could not trim its selected end face");
+                auto remaining_faces=mapped_treatment_faces(
+                    remainder,tool.treatment_faces);
+                if(remaining_faces.empty())
+                    throw std::runtime_error(
+                        "ZIMA Chamfer trim lost its treatment face");
+                tool.solid=remainder.Shape();
+                tool.treatment_faces=std::move(remaining_faces);
+            }
+            if(!has_added)return;
+            auto added_faces=mapped_treatment_faces(added,trimmed.treatment_faces);
+            if(added_faces.empty())
+                throw std::runtime_error("ZIMA Chamfer trim lost its treatment face");
+            auto combined=fuse_route_tools({std::move(tool),
+                Tool{added.Shape(),std::move(added_faces),adds,material,first_face,second_face}},tolerance);
+            combined.second_support=second_face;
+            tool=std::move(combined);
+            return;
+        }
+        if(terminal.automatic&&terminal.faces.empty())
+            throw std::invalid_argument(
+                "ZIMA Chamfer Cut found no valid terminal boundary");
+        // Use the interior of this terminal member. A previously trimmed
+        // start section may no longer exist when processing the finish.
+        const auto endpoint=BRep_Tool::Pnt(vertex);
+        const double low=path.FirstParameter(),high=path.LastParameter();
+        const double end_parameter=endpoint.Distance(path.Value(low))<=
+                endpoint.Distance(path.Value(high))?low:high;
+        gp_Pnt on_route;
+        gp_Vec derivative;
+        path.D1(end_parameter,on_route,derivative);
+        const gp_Dir tangent_at_end(derivative);
+        const gp_Dir a=support_direction_at_point(member,supports[0],
+            tangent_at_end,on_route,tolerance);
+        const gp_Dir b=support_direction_at_point(member,supports[1],
+            tangent_at_end,on_route,tolerance);
+        gp_Pnt retained_side=on_route.Translated(
+            (distance/3.)*gp_Vec(a)+(second_distance/3.)*gp_Vec(b));
+        const double middle_parameter=.5*(low+high);
+        if(path.GetType()==GeomAbs_Circle) {
+            gp_Trsf rotation;
+            rotation.SetRotation(path.Circle().Axis(),
+                middle_parameter-end_parameter);
+            retained_side.Transform(rotation);
+        } else {
+            retained_side.Translate(gp_Vec(on_route,path.Value(middle_parameter)));
+        }
+        for(const auto& face:terminal.faces)
+            clip_chamfer_tool(tool.solid,tool.treatment_faces,face,
+                retained_side,tolerance);
+    };
+    trim_terminal(route.selections.front(),route.start_vertex);
+    trim_terminal(route.selections.back(),route.finish_vertex);
+    return tool;
+}
+
 Tool make_swept_continuous_route_tool(const ContinuousRoute& route,
         std::span<const OcctPlanarEdgeChamferSelection> selections,
         const std::vector<std::array<TopoDS_Face,2>>& selection_faces,
@@ -1753,138 +1937,9 @@ Tool make_swept_continuous_route_tool(const ContinuousRoute& route,
     Tool tool{sweep.Shape(),std::move(treatment_faces),adds,material,
         first_face,second_face};
 
-    struct RouteEnd {
-        TopoDS_Face choice;
-        std::vector<TopoDS_Face> faces;
-        bool automatic{};
-    };
-    const auto terminal_faces=[&](std::size_t selection_index,
-            const TopoDS_Vertex& vertex) {
-        RouteEnd result;
-        if(end_mode!=OcctPlanarEdgeEndMode::AutomaticBodyEnvelope)return result;
-        TopoDS_Vertex original_first,original_last;
-        TopExp::Vertices(selections[selection_index].edge,
-            original_first,original_last,false);
-        const auto authored=end_faces.empty()?OcctPlanarEdgeEndFaces{}:
-            end_faces[selection_index];
-        bool automatic{};
-        TopoDS_Face explicit_face;
-        if(!original_first.IsNull()&&original_first.IsSame(vertex)) {
-            automatic=authored.automatic_first;
-            explicit_face=authored.first;
-        } else if(!original_last.IsNull()&&original_last.IsSame(vertex)) {
-            automatic=authored.automatic_last;
-            explicit_face=authored.last;
-        } else {
-            throw std::invalid_argument(
-                "ZIMA Chamfer route endpoint is absent from its terminal member");
-        }
-        const auto endpoint=BRep_Tool::Pnt(vertex);
-        const auto& supports=selection_faces[selection_index];
-        if(!explicit_face.IsNull()) {
-            const gp_Dir outward(-gp_Vec(outgoing_tangent(
-                selections[selection_index].edge,vertex,tolerance)));
-            result.choice=explicit_face;
-            result.faces=selected_terminal_faces(material,supports[0],supports[1],
-                endpoint,outward,explicit_face,tolerance);
-        }
-        if(automatic&&explicit_face.IsNull())
-            result.faces=edge_treatment_terminals::local_terminal_faces(material,
-                supports[0],supports[1],endpoint,tolerance,false);
-        result.automatic=automatic&&explicit_face.IsNull();
-        return result;
-    };
-    const auto trim_terminal=[&](std::size_t index,const TopoDS_Vertex& vertex) {
-        const auto terminal=terminal_faces(index,vertex);
-        if(terminal.faces.empty()&&!terminal.automatic)return;
-        const auto& member=selections[index].edge;
-        const auto& supports=selection_faces[index];
-        const BRepAdaptor_Curve path(member);
-        const bool planar_rail=path.GetType()==GeomAbs_Line&&
-            std::ranges::all_of(supports,[](const auto& face) {
-                return BRepAdaptor_Surface(face,true).GetType()==GeomAbs_Plane;
-            });
-        if(planar_rail) {
-            const auto endpoint=BRep_Tool::Pnt(vertex);
-            const bool first_end=endpoint.Distance(path.Value(
-                path.FirstParameter()))<=endpoint.Distance(path.Value(
-                    path.LastParameter()));
-            OcctPlanarEdgeEndFaces local;
-            local.automatic_first=false;
-            local.automatic_last=false;
-            (first_end?local.first:local.last)=terminal.choice;
-            (first_end?local.automatic_first:local.automatic_last)=terminal.automatic;
-            const auto untrimmed=make_tool(member,supports[0],supports[1],
-                mode,distance,secondary,
-                tolerance,material,{},OcctPlanarEdgeEndMode::Perpendicular,
-                {false,false},{});
-            const auto trimmed=make_tool(member,supports[0],supports[1],
-                mode,distance,secondary,
-                tolerance,material,local,
-                OcctPlanarEdgeEndMode::AutomaticBodyEnvelope,
-                {first_end,!first_end},{});
-            // Both automatic and selected cuts use the single-rail builder:
-            // clipping the base sweep alone cannot add the missing extension
-            // up to an oblique terminal. Replace only this rail so a terminal
-            // plane cannot clip a distant member of a returning route.
-            BRepAlgoAPI_Cut remainder;
-            remainder.SetArguments({tool.solid});
-            remainder.SetTools({untrimmed.solid});
-            remainder.SetNonDestructive(true);
-            remainder.SetRunParallel(false);
-            remainder.SetToFillHistory(true);
-            remainder.SetFuzzyValue(tolerance);
-            remainder.Build();
-            if(!remainder.IsDone()||remainder.Shape().IsNull())
-                throw std::runtime_error(
-                    "ZIMA Chamfer could not trim its selected end face");
-            auto remaining_faces=mapped_treatment_faces(
-                remainder,tool.treatment_faces);
-            if(remaining_faces.empty())
-                throw std::runtime_error(
-                    "ZIMA Chamfer trim lost its treatment face");
-            auto combined=fuse_route_tools({Tool{remainder.Shape(),
-                std::move(remaining_faces),adds,material,first_face,second_face},
-                trimmed},tolerance);
-            combined.second_support=second_face;
-            tool=std::move(combined);
-            return;
-        }
-        if(terminal.automatic&&terminal.faces.empty())
-            throw std::invalid_argument(
-                "ZIMA Chamfer Cut found no valid terminal boundary");
-        // Use the interior of this terminal member. A previously trimmed
-        // start section may no longer exist when processing the finish.
-        const auto endpoint=BRep_Tool::Pnt(vertex);
-        const double low=path.FirstParameter(),high=path.LastParameter();
-        const double end_parameter=endpoint.Distance(path.Value(low))<=
-                endpoint.Distance(path.Value(high))?low:high;
-        gp_Pnt on_route;
-        gp_Vec derivative;
-        path.D1(end_parameter,on_route,derivative);
-        const gp_Dir tangent_at_end(derivative);
-        const gp_Dir a=support_direction_at_point(member,supports[0],
-            tangent_at_end,on_route,tolerance);
-        const gp_Dir b=support_direction_at_point(member,supports[1],
-            tangent_at_end,on_route,tolerance);
-        gp_Pnt retained_side=on_route.Translated(
-            (distance/3.)*gp_Vec(a)+(second_distance/3.)*gp_Vec(b));
-        const double middle_parameter=.5*(low+high);
-        if(path.GetType()==GeomAbs_Circle) {
-            gp_Trsf rotation;
-            rotation.SetRotation(path.Circle().Axis(),
-                middle_parameter-end_parameter);
-            retained_side.Transform(rotation);
-        } else {
-            retained_side.Translate(gp_Vec(on_route,path.Value(middle_parameter)));
-        }
-        for(const auto& face:terminal.faces)
-            clip_chamfer_tool(tool.solid,tool.treatment_faces,face,
-                retained_side,tolerance);
-    };
-    trim_terminal(route.selections.front(),route.start_vertex);
-    trim_terminal(route.selections.back(),route.finish_vertex);
-    return tool;
+    return trim_continuous_route_tool(std::move(tool),route,selections,
+        selection_faces,distance,second_distance,tolerance,end_faces,
+        end_mode,mode,secondary);
 }
 
 Tool make_continuous_route_tool(const ContinuousRoute& route,
@@ -1904,7 +1959,8 @@ Tool make_continuous_route_tool(const ContinuousRoute& route,
             const auto result=support_driven_chamfer::build(route.edges,faces,
                 distance,mode==OcctPlanarEdgeChamferMode::TwoDistances?secondary:distance,
                 mode==OcctPlanarEdgeChamferMode::DistanceAngle
-                    ?std::optional<double>(secondary):std::nullopt);
+                    ?std::optional<double>(secondary):std::nullopt,
+                route.start_vertex.IsSame(route.finish_vertex));
             const auto material=materials[route.selections.front()];
             std::optional<bool> adds;
             const double probe=std::min(distance*.01,std::max(100.*tolerance,1.e-4));
@@ -1921,7 +1977,13 @@ Tool make_continuous_route_tool(const ContinuousRoute& route,
                     throw std::runtime_error("Support-strip route changes material sense");
                 adds=local_adds;
             }
-            return {result.solid,result.faces,*adds,material,faces.front()[0],faces.front()[1]};
+            Tool tool{result.solid,result.faces,*adds,material,faces.front()[0],faces.front()[1]};
+            if(!route.start_vertex.IsSame(route.finish_vertex))
+                tool=trim_continuous_route_tool(std::move(tool),route,selections,
+                    selection_faces,distance,
+                    mode==OcctPlanarEdgeChamferMode::TwoDistances?secondary:distance,
+                    tolerance,end_faces,end_mode,mode,secondary);
+            return tool;
         } catch(const std::exception& error) {
             if(std::getenv("ZIMA_CPP_CHAMFER_ROUTE_PROFILE"))
                 std::fprintf(stderr,"Chamfer support strip: %s\n",error.what());
@@ -2130,7 +2192,7 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
     auto continuous_route=find_continuous_route(selections,
         selected_nodes,selection_faces,selection_materials,
         end_mode,tolerance);
-    if(!continuous_route)continuous_route=find_closed_support_route(selections,
+    if(!continuous_route)continuous_route=find_support_route(selections,
         selected_nodes,selection_faces,selection_materials,tolerance);
     if(std::getenv("ZIMA_CPP_CHAMFER_ROUTE_PROFILE")) {
         std::fprintf(stderr,

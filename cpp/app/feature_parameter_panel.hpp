@@ -81,6 +81,9 @@ public:
         auto* profile=new QFormLayout(result_group);
         auto* result=new QComboBox(this);result->setObjectName("featureResult");
         result->addItems({tr("Těleso"),tr("Plocha"),tr("Tenkostěnný prvek")});
+        result->setItemIcon(0,resource_foreground_icon("result-body"));
+        result->setItemIcon(1,resource_foreground_icon("surface"));
+        result->setItemIcon(2,resource_foreground_icon("shell"));
         profile->addRow(tr("Výsledek"),result);
         operations_=new QWidget(this);auto* operation_layout=new QHBoxLayout(operations_);operation_layout->setContentsMargins(0,0,0,0);
         auto* operation_group=new QButtonGroup(operations_);operation_group_=operation_group;operation_group->setExclusive(false);
@@ -153,6 +156,7 @@ public:
         });
         options->addStretch();
         swap_=new QPushButton(tr("Prohodit strany"),this);
+        swap_->setIcon(resource_icon("swap-sides"));
         swap_->setObjectName("featureSwapSides");options->addWidget(swap_);
         connect(swap_,&QPushButton::clicked,this,[this]{if(swap_requested_)swap_requested_();});
         content_->addWidget(options_row_);
@@ -166,7 +170,11 @@ public:
             auto* rows=new QFormLayout(s.box);s.rows=rows;
             s.mode=new QComboBox(s.box);s.mode->setObjectName(QString("featureSideMode%1").arg(i));
             s.mode->addItems({tr("Bez operace"),tr("Tažení"),tr("Rotace")});rows->addRow(tr("Typ"),s.mode);
+            s.mode->setItemIcon(0,resource_foreground_icon("media-stop"));
+            s.mode->setItemIcon(1,resource_foreground_icon("protrusion"));
+            s.mode->setItemIcon(2,resource_foreground_icon("revolve"));
             if(i==0)s.mode->addItem(tr("Krut"));
+            if(i==0)s.mode->setItemIcon(3,resource_foreground_icon("sheet-twist"));
             s.draft=number(i==0?"featureSideDraft0":"featureSideDraft1",true);
             s.draft->setRange(-89.999,89.999);s.draft->setValue(s.pending.draft_angle_degrees);
             s.displayed_draft=s.draft->value();rows->addRow(tr("Úhel úkosu"),s.draft);
@@ -628,6 +636,10 @@ private:
         if(mode==2)s.end->addItems({tr("Úhel"),tr("Plná rotace"),tr("Až k")});
         else if(extent_only_)s.end->addItems({tr("Délka"),tr("Až k")});
         else s.end->addItems({tr("Délka"),tr("Až k"),s.displayed_axis?tr("Nevytvářet"):tr("Skrz vše")});
+        s.end->setItemIcon(0,resource_foreground_icon(mode==2?"extent-angle":"extent-length"));
+        s.end->setItemIcon(1,resource_foreground_icon(mode==2?"revolve":"extent-up-to"));
+        if(s.end->count()>2)s.end->setItemIcon(2,resource_foreground_icon(
+            mode==2?"extent-up-to":s.displayed_axis?"media-stop":"extent-through-all"));
         s.end->setCurrentIndex(s.displayed_axis?(!s.pending.axis_enabled?2:s.pending.extrusion_extent==document::EndCondition::UpTo?1:0):mode==2?static_cast<int>(s.pending.rotation_extent):static_cast<int>(s.pending.extrusion_extent));
         s.displayed_end=s.end->currentIndex();
         s.end->setEnabled(mode!=0);s.value->setEnabled(mode!=0&&s.end->currentIndex()==0);

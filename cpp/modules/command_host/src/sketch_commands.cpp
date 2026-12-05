@@ -11,23 +11,15 @@ namespace zima::command_host {
 using namespace sketch_commands;
 void Host::add_sketch_command(commands::Command command,std::function<Json(Sketch&,const Json&)> operation) {
     sketch_edit_commands_.emplace(command.name,SketchEditCommand{command,operation});
-    const bool reference_command=command.name.starts_with("sketch.reference.");
     command.arguments.insert(command.arguments.begin(),{"sketch",true});command.arguments.push_back({"document",false});command.changes_state=true;
-    dispatcher_.add(std::move(command),[this,reference_command,operation=std::move(operation)](const Json& args) {
+    dispatcher_.add(std::move(command),[this,operation=std::move(operation)](const Json& args) {
         const auto check=target(args);if(!check.ok)return check;
         if(interaction().template_document)return Result::failure("unsupported_document",tr("Sketch commands require an ordinary Part or Assembly."));
         try {
             const auto doc=workspace_.active_document_id();Json result;
             const bool changed=workspace::mutate_document_sketch(workspace_,doc,args["sketch"].get<std::string>(),
                 [&](Sketch& sketch){
-                    // A standalone reference command has no private editing
-                    // lifetime. Temporary helpers must stay inside a batch.
-                    std::vector<sketcher::SketchExternalReference> previous;
-                    if(reference_command&&workspace_.open_part(doc))previous=sketch.external_references;
                     result=operation(sketch,args);
-                    if(reference_command&&!workspace::new_temporary_sketch_reference_ids(workspace_,doc,previous,sketch).empty())
-                        throw workspace::SketchOperationError("temporary_reference_requires_batch",
-                            "Use a Sketch edit batch for temporary references to another Part.");
                 });
             result["document"]=doc;result["sketch"]=args["sketch"];result["changed"]=changed;
             if(const auto* part=workspace_.open_part(doc))result["revision"]=part->session.revision();
@@ -55,7 +47,7 @@ commands::Dispatcher Host::sketch_draft_dispatcher(Sketch& sketch) const {
     return batch;
 }
 void Host::register_sketch_commands() {
-    dispatcher_.add({"sketch.edit",tr("Edit a standalone Sketch in one atomic batch and finish temporary references."),
+    dispatcher_.add({"sketch.edit",tr("Edit a standalone Sketch in one atomic batch."),
         {{"sketch",true},{"operations",true,Type::Array},{"document",false}},true},[this](const Json& args) {
         const auto checked=target(args);if(!checked.ok)return checked;
         if(interaction().template_document)return Result::failure("unsupported_document",tr("Sketch commands require an ordinary Part or Assembly."));
@@ -75,14 +67,13 @@ void Host::register_sketch_commands() {
                 auto result=batch.execute(operations[i]);if(!result.ok){result.data={{"operation_index",i}};return result;}
                 results.push_back(std::move(result.data));
             }
-            const auto retired=workspace::retire_temporary_sketch_references(workspace_,doc,before,draft);
             const bool changed=before.serialized()!=draft.serialized();
             if(changed) {
                 static_cast<void>(workspace::mutate_document_sketch(workspace_,doc,id,[&](auto& sketch){sketch=draft;}));
                 change_=Change{ChangeKind::Model,doc,true};
             }
             auto result=metadata(draft);result["document"]=doc;result["changed"]=changed;result["body_calculated"]=false;
-            result["temporary_references_removed"]=retired;result["results"]=std::move(results);
+            result["results"]=std::move(results);
             if(const auto* part=workspace_.open_part(doc))result["revision"]=part->session.revision();
             else result["revision"]=workspace_.open_assembly(doc)->session.revision();
             return Result::success(std::move(result));

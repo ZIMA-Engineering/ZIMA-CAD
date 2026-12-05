@@ -9,6 +9,7 @@
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
+#include <zima/document/viewer_packet_json.hpp>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <TopExp_Explorer.hxx>
@@ -58,8 +59,35 @@ void verify_analytic_projection_preview() {
         }
         require(points>0&&part.serialized()==before&&kernel::body_calculation_count.load()==calculations,
             "Analytic projection preview is empty or calculated/modified the model");
+        // Starting these commands without a target must not need a material
+        // packet. Compare the native generator, including its incomplete state,
+        // for empty and authored profiles before allowing the GUI to omit it.
+        for(const bool authored:{true,false}) {
+            if(!authored) {auto empty=sketcher::Sketch::create_default();empty.id=sketch.id;part.sketches={empty};}
+            const auto draft_before=part.serialized();
+            for(const auto type:{document::FeatureType::Projection,document::FeatureType::Wrapping})
+                for(const bool reverse:{false,true}) {
+                    auto pending=feature;pending.feature.type=type;
+                    pending.feature.projection.targets.clear();pending.feature.projection.reverse=reverse;
+                    pending.feature.wrapping.target.reset();
+                    kernel::BodyResult complete,omitted;bool complete_incomplete=false,omitted_incomplete=false;
+                    if(type==document::FeatureType::Projection) {
+                        complete.mesh=part.projection_preview_mesh(pending,input,nullptr,&complete_incomplete);
+                        omitted.mesh=part.projection_preview_mesh(pending,{},nullptr,&omitted_incomplete);
+                    } else {
+                        complete.mesh=part.wrapping_preview_mesh(pending,input,nullptr,true);
+                        omitted.mesh=part.wrapping_preview_mesh(pending,{},nullptr,true);
+                    }
+                    require(complete_incomplete==omitted_incomplete&&
+                        document::serialize_body_result(complete)==document::serialize_body_result(omitted),
+                        "Targetless Projection/Wrap changed when omitting unused material");
+                    require(part.serialized()==draft_before&&kernel::body_calculation_count.load()==calculations,
+                        "Targetless preview modified or calculated the document");
+                }
+        }
     }
     std::cout<<"PASS partial plane/cylinder/cone/sphere preview equations and nearest branch\n";
+    std::cout<<"PASS targetless Projection/Wrap full-input equivalence, empty/authored profiles and both directions\n";
 }
 int main(){try {
     if(std::getenv("ZIMA_VERIFY_RELIEF_JUNCTION")) {verify_relief_cylinder_junction();return 0;}

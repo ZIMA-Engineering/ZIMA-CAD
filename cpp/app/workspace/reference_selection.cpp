@@ -2,6 +2,7 @@
 #include "../fem_condition_dialog.hpp"
 #include "../confirmed_face_hit.hpp"
 #include "../work_plane_selection.hpp"
+#include "../construction_constraint_inputs.hpp"
 #include "../derived_copy_dialog.hpp"
 #include <zima/document/placement_surface.hpp>
 #include <zima/document/placement_exact_surface.hpp>
@@ -14,6 +15,16 @@ namespace zima::app {
 using namespace workspace_detail;
 
 namespace {
+bool placement_reference_path_allowed(const assembly::InstancePath& path,
+        const assembly::InstancePath& active,bool part) {
+    // Reference entry consumes geometry without positioning its owner. An
+    // Assembly may therefore reference any descendant while retaining its
+    // complete occurrence path. Part-local entry stays within that exact Part;
+    // explicit external-reference entry owns its separate dependency rules.
+    return part ? path==active : path.occurrence_ids.size()>=active.occurrence_ids.size() &&
+        std::equal(active.occurrence_ids.begin(),active.occurrence_ids.end(),path.occurrence_ids.begin());
+}
+
 void order_whole_origin_rows(PlacementReferenceDialog* reference_dialog) {
     if(auto* dialog=dynamic_cast<QWidget*>(reference_dialog))
         for(auto* child:dialog->findChildren<QObject*>())
@@ -578,6 +589,8 @@ void AssemblyWorkspaceWindow::bind_local_origin_selection(QDialog* dialog) {
     for (auto* object : dialog->findChildren<QObject*>()) {
         if (auto* section = dynamic_cast<zima::ui::ContainerPlacementSection*>(object)) {
             section->set_branch_geometry_resolver([this,dialog]() -> const kernel::ViewerReferenceGeometry& {
+                if(const auto inputs=dialog->property("constructionConstraintInputs")
+                        .value<std::shared_ptr<const ConstructionConstraintInputs>>())return inputs->geometry;
                 return dialog==dynamic_cast<QDialog*>(construction_reference_dialog_)
                     ? construction_reference_geometry_:primitive_placement_geometry();
             });
@@ -648,9 +661,12 @@ void AssemblyWorkspaceWindow::bind_local_origin_selection(QDialog* dialog) {
                         ? construction_reference_geometry_:primitive_reference_geometry_);
             });
             section->set_reference_label_resolver([this, dialog](const auto& reference) {
-                return reference_display_label(reference,
+                ReferencePickProfile profile;
+                auto result=reference_display_label(reference,
                     dialog == dynamic_cast<QDialog*>(construction_reference_dialog_)
                         ? construction_reference_geometry_ : primitive_reference_geometry_);
+                profile.phase("reference display label");
+                return result;
             });
         }
     }
@@ -937,15 +953,18 @@ void AssemblyWorkspaceWindow::start_construction_reference_selection(
     const bool orientation_reference = index >= 3;
     const auto baseline_references =
         construction_reference_dialog_->references_without(index);
+    const auto geometry_index=std::make_shared<document::PlacementReferenceGeometryIndex>(construction_reference_geometry_);
+    const auto geometry_revision=std::make_shared<std::size_t>(viewer_->base_mesh_revision());
+    const auto baseline_geometry=geometry_index->select(baseline_references);
     const zima::kernel::Vec3 orientation_origin =
         construction_parameter_preview_
             ? construction_parameter_preview_->origin : zima::kernel::Vec3{};
     const int baseline_translation_dof =
         zima::document::point_constraint_remaining_dof(
-            baseline_references, construction_reference_geometry_, orientation_origin);
+            baseline_references, baseline_geometry, orientation_origin);
     const int baseline_rotation_dof =
         zima::document::orientation_constraint_remaining_dof(
-            baseline_references, construction_reference_geometry_, true,
+            baseline_references, baseline_geometry, true,
             orientation_origin);
     const bool direction_reference = !orientation_reference && index < 3 &&
         baseline_translation_dof == 0 && baseline_rotation_dof > 0;
@@ -976,7 +995,7 @@ void AssemblyWorkspaceWindow::start_construction_reference_selection(
     const bool shortcut_satisfied = !orientation_reference &&
         construction_shortcut_satisfied(
             construction_reference_dialog_->construction_kind(),
-            baseline_references, construction_reference_geometry_);
+            baseline_references, baseline_geometry);
     const bool axis_extent_row = !orientation_reference && index < 3 &&
         construction_reference_dialog_->construction_kind() ==
             zima::document::ConstructionKind::Axis &&
@@ -1025,7 +1044,7 @@ void AssemblyWorkspaceWindow::start_construction_reference_selection(
     viewer_->set_candidate_filter([this, prefix, active_part, index,
             orientation_reference, direction_reference, orientation_origin,
             baseline_references, baseline_dof, axis_extent_row,
-            unavailable_construction_owners, auto_advance](const auto& offered) {
+            unavailable_construction_owners, auto_advance,geometry_index,geometry_revision](const auto& offered) {
         const auto candidate=placement_reference_source_candidate(offered);
         if (construction_reference_dialog_ == nullptr ||
             !placement_origin_allowed(candidate.owner_id)) return false;
@@ -1047,10 +1066,7 @@ void AssemblyWorkspaceWindow::start_construction_reference_selection(
         try {
             auto path = zima::assembly::InstancePath::decode(
                 candidate.instance_path);
-            const bool allowed_path = active_part ? path == prefix : path == prefix ||
-                (path.occurrence_ids.size() == prefix.occurrence_ids.size() + 1 &&
-                 std::equal(prefix.occurrence_ids.begin(), prefix.occurrence_ids.end(),
-                     path.occurrence_ids.begin()));
+            const bool allowed_path=placement_reference_path_allowed(path,prefix,active_part);
             if (!allowed_path) return false;
             if (!prefix.occurrence_ids.empty()) {
                 path.occurrence_ids.erase(path.occurrence_ids.begin(),
@@ -1061,7 +1077,11 @@ void AssemblyWorkspaceWindow::start_construction_reference_selection(
         } catch (const std::invalid_argument&) {
             return false;
         }
-        if (!placement_reference_exists(candidate,construction_reference_geometry_,local_path)) return false;
+        if(*geometry_revision!=viewer_->base_mesh_revision()) {
+            *geometry_index=document::PlacementReferenceGeometryIndex(construction_reference_geometry_);
+            *geometry_revision=viewer_->base_mesh_revision();
+        }
+        if (!geometry_index->contains(document::ConstructionReference{local_path,candidate.owner_id,candidate.semantic_key})) return false;
         auto candidate_reference = zima::document::ConstructionReference{
             std::move(local_path), candidate.owner_id, candidate.semantic_key, 0.0,
             candidate_supports_offset(candidate)};
@@ -1081,16 +1101,19 @@ void AssemblyWorkspaceWindow::start_construction_reference_selection(
             candidate_reference.orientation_only = true;
             if (direction_reference) candidate_reference.supports_offset = false;
         }
-        candidate_reference=prepare_placement_pick(construction_reference_dialog_,index,
-            std::move(candidate_reference),construction_reference_geometry_,orientation_origin);
         auto proposed = baseline_references;
         proposed.push_back(std::move(candidate_reference));
+        // The shared solvers need only the exact supports of these rows, not
+        // another scan of every face and edge in the displayed Assembly.
+        const auto proposed_geometry=geometry_index->select(proposed);
+        proposed.back()=prepare_placement_pick(construction_reference_dialog_,index,
+            std::move(proposed.back()),proposed_geometry,orientation_origin);
         const int proposed_dof = orientation_reference || direction_reference
             ? zima::document::orientation_constraint_remaining_dof(
-                proposed, construction_reference_geometry_, true,
+                proposed, proposed_geometry, true,
                 orientation_origin)
             : zima::document::point_constraint_remaining_dof(
-                proposed, construction_reference_geometry_, orientation_origin);
+                proposed, proposed_geometry, orientation_origin);
         // The generic point DOF rank sees the first point as fully fixing
         // translation, but classic construction shortcuts deliberately use
         // subsequent points for orientation: 2 points define an Axis and 3
@@ -1118,6 +1141,7 @@ void AssemblyWorkspaceWindow::start_construction_reference_selection(
 
 void AssemblyWorkspaceWindow::accept_construction_reference(
     const zima::viewer::ViewerCandidate& offered, bool from_view) {
+    ReferencePickProfile profile;
     const auto candidate=placement_reference_source_candidate(offered);
     if (!placement_origin_allowed(candidate.owner_id)) return;
     if (construction_reference_dialog_ == nullptr ||
@@ -1153,6 +1177,9 @@ void AssemblyWorkspaceWindow::accept_construction_reference(
             construction_reference_geometry_,requested).select(requested);
     }
     const auto& confirmation_geometry=selected_geometry?*selected_geometry:construction_reference_geometry_;
+    const ScopedConstructionConstraintInputs widget_inputs(
+        dynamic_cast<QWidget*>(construction_reference_dialog_),selected_geometry?&*selected_geometry:nullptr);
+    profile.phase("construction confirmation input");
     const int selection_translation_dof =
         zima::document::point_constraint_remaining_dof(
             selection_baseline, confirmation_geometry);
@@ -1358,12 +1385,14 @@ void AssemblyWorkspaceWindow::accept_construction_reference(
         }
     }
     const bool auto_advance = construction_reference_auto_advance_;
+    profile.phase("construction confirmation solve and label");
     if (!construction_reference_dialog_->set_reference(
         selected_index, committed_reference, reference_label, definition)) {
         state_->setText(tr("Stejná reference už je pro tento objekt zadaná."));
         viewer_->clear_selection();
         return;
     }
+    profile.phase("construction dialog set_reference");
     viewer_->remember_reference_face(offered);
     if (auto_advance)
         construction_reference_dialog_->set_reference_inspected(
@@ -1385,6 +1414,7 @@ void AssemblyWorkspaceWindow::accept_construction_reference(
     tree_->setProperty("commandSelectionActive", false);
     set_construction_properties_dimension_selection();
     viewer_->clear_selection();
+    profile.phase("construction confirmation selection restore");
 }
 
 void AssemblyWorkspaceWindow::start_primitive_reference_selection(
@@ -1487,10 +1517,7 @@ void AssemblyWorkspaceWindow::start_primitive_reference_selection(
         try {
             auto path = zima::assembly::InstancePath::decode(
                 candidate.instance_path);
-            const bool allowed_path = active_part ? path == prefix : path == prefix ||
-                (path.occurrence_ids.size() == prefix.occurrence_ids.size() + 1 &&
-                 std::equal(prefix.occurrence_ids.begin(), prefix.occurrence_ids.end(),
-                     path.occurrence_ids.begin()));
+            const bool allowed_path=placement_reference_path_allowed(path,prefix,active_part);
             if (!allowed_path) return false;
             if (!prefix.occurrence_ids.empty()) {
                 path.occurrence_ids.erase(path.occurrence_ids.begin(),
@@ -1799,7 +1826,8 @@ void AssemblyWorkspaceWindow::accept_primitive_reference(
             (form_dialog && form_dialog->feature_kind()==document::FeatureKind::Feature &&
             (form_dialog->pending_value().feature.type==document::FeatureType::Point ||
              form_dialog->pending_value().feature.type==document::FeatureType::Axis ||
-             form_dialog->pending_value().feature.type==document::FeatureType::Plane))) {
+             form_dialog->pending_value().feature.type==document::FeatureType::Plane ||
+             form_dialog->pending_value().feature.type==document::FeatureType::Sketch))) {
         // Replacement may measure an angle against the old row before the
         // shared assignment removes it. Include that support as well.
         auto requested=primitive_reference_dialog_->references_without(std::numeric_limits<std::size_t>::max());
@@ -2369,11 +2397,7 @@ bool AssemblyWorkspaceWindow::accept_construction_tree_reference(
             : zima::assembly::InstancePath::decode(workspace_.active_occurrence_path());
         const bool active_part =
             workspace_.open_part(workspace_.active_document_id()) != nullptr;
-        const bool in_scope = active_part ? path == prefix
-            : path == prefix ||
-                (path.occurrence_ids.size() == prefix.occurrence_ids.size() + 1 &&
-                 std::equal(prefix.occurrence_ids.begin(), prefix.occurrence_ids.end(),
-                     path.occurrence_ids.begin()));
+        const bool in_scope=placement_reference_path_allowed(path,prefix,active_part);
         if (!in_scope) return false;
     } catch (const std::invalid_argument&) {
         return false;
@@ -2445,11 +2469,7 @@ bool AssemblyWorkspaceWindow::accept_origin_reference_value(
             : zima::assembly::InstancePath::decode(workspace_.active_occurrence_path());
         const bool active_part =
             workspace_.open_part(workspace_.active_document_id()) != nullptr;
-        const bool in_scope = active_part ? path == prefix
-            : path == prefix ||
-                (path.occurrence_ids.size() == prefix.occurrence_ids.size() + 1 &&
-                 std::equal(prefix.occurrence_ids.begin(), prefix.occurrence_ids.end(),
-                     path.occurrence_ids.begin()));
+        const bool in_scope=placement_reference_path_allowed(path,prefix,active_part);
         if (!in_scope) return false;
     } catch (const std::invalid_argument&) {
         return false;

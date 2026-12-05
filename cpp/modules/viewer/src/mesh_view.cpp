@@ -1,4 +1,5 @@
 #include <zima/kernel/placement_route.hpp>
+#include <span>
 #include <zima/kernel/edge_midpoint_reference.hpp>
 #include <zima/kernel/appearance_resolution.hpp>
 #include <zima/viewer/sweep_axis_route.hpp>
@@ -28,6 +29,7 @@
 #include <zima/kernel/surface_results.hpp>
 #include <zima/viewer/embedded_image.hpp>
 #include <zima/viewer/picking.hpp>
+#include "command_reference_layer.hpp"
 #include <zima/viewer/feature_ownership.hpp>
 #include <zima/viewer/shading.hpp>
 #include <zima/viewer/silhouette.hpp>
@@ -221,6 +223,14 @@ struct MeshView::Impl {
     // when the scene changes instead of copying all persisted geometry for
     // every hover sample.
     zima::kernel::ViewerMesh persisted_reference_mesh;
+    std::optional<CommandReferenceLayer> command_references;
+    void clear_command_references() {
+        if(!command_references)return;
+        rigid_translation_preview.reset();
+        command_references->truncate(mesh.original_references);command_references.reset();
+        candidates.clear();has_candidates_position=false;confirmed_candidate.reset();
+        face_boundaries.clear();++picker_overlay_revision;
+    }
     struct ScaledReferenceHelper {
         std::size_t source_edge,target;
         kernel::Vec3 center;
@@ -318,6 +328,10 @@ struct MeshView::Impl {
             key.starts_with("hole:cosmetic-thread:")||key.starts_with("thread:wire:");
     }
     GLsizei line_vertex_count{};
+    // Private command context uses the ordinary model-wire GL pass, but its
+    // small buffer never replaces the immutable material edge publication.
+    QOpenGLBuffer editing_sketch_lines{QOpenGLBuffer::VertexBuffer};
+    std::size_t editing_sketch_wire_generation{},uploaded_editing_sketch_wire_generation{};
     // Candidate internal triangulation edges eligible to become silhouettes
     // (shared by exactly two triangles of the same owning face, not already
     // a real topological edge). Rebuilt only when the mesh changes; the
@@ -348,10 +362,61 @@ struct MeshView::Impl {
         std::vector<std::pair<std::size_t,std::string>> face_runs;
         std::map<std::string,std::vector<std::pair<std::size_t,std::size_t>>,std::less<>> topology;
         std::vector<std::string> face_keys;
+        // All exactly paired triangle sides, including those currently hidden
+        // by a topological edge. Recheck that exclusion against each upload.
         std::vector<SilhouetteSource> sources;
     };
     std::optional<SilhouetteConnectivity> silhouette_connectivity;
     std::optional<SilhouetteConnectivity> previous_silhouette_connectivity;
+    struct RigidTranslationPreview {
+        struct TopologySeparation {
+            using Point=std::array<double,3>;
+            using Segment=std::pair<Point,Point>;
+            struct Hash {
+                std::size_t operator()(const Segment& segment) const {
+                    std::size_t hash=0;
+                    for(const auto& point:{segment.first,segment.second})for(const double value:point)
+                        hash^=std::hash<double>{}(value)+0x9e3779b9+(hash<<6)+(hash>>2);
+                    return hash;
+                }
+            };
+            std::unordered_set<Segment,Hash> stationary;
+            std::vector<std::pair<kernel::Vec3,kernel::Vec3>> moving;
+            static Segment key(kernel::Vec3 first,kernel::Vec3 second) {
+                // Exactly the ordinary silhouette topology's rounding/order.
+                const auto rounded=[](kernel::Vec3 p)->Point {
+                    return {std::round(p.x*1e7)/1e7,std::round(p.y*1e7)/1e7,std::round(p.z*1e7)/1e7};
+                };
+                auto a=rounded(first),b=rounded(second);if(b<a)std::swap(a,b);
+                return {a,b};
+            }
+            bool separated(kernel::Vec3 displacement) const {
+                const auto shift=[&](kernel::Vec3 p) {
+                    if(displacement.x==0&&displacement.y==0&&displacement.z==0)return p;
+                    return kernel::Vec3{p.x+displacement.x,p.y+displacement.y,p.z+displacement.z};
+                };
+                return std::ranges::none_of(moving,[&](const auto& segment) {
+                    return stationary.contains(key(shift(segment.first),shift(segment.second)));
+                });
+            }
+        };
+        std::string path;
+        std::size_t serial{},publication{};
+        std::array<std::size_t,2> vertex_tail{};
+        kernel::Vec3 displacement;
+        std::vector<std::pair<kernel::Vec3*,kernel::Vec3>> points;
+        std::vector<std::pair<QVector3D,QVector3D>> silhouette_points;
+        std::vector<float> triangles,lines;
+        std::vector<std::size_t> moving_lines;
+        std::vector<std::pair<std::size_t,std::size_t>> triangle_ranges,line_ranges;
+        std::vector<TopologySeparation> topology_separations;
+    };
+    std::optional<RigidTranslationPreview> rigid_translation_preview;
+    std::size_t rigid_translation_sequence{};
+    // A rigid translation can restore its exact initial coordinates from the
+    // prepared point records. This token owns no second mesh or GL allocation.
+    std::size_t retained_translation_serial{};
+    kernel::Vec3 retained_translation_displacement;
     std::set<std::pair<std::string,std::string>> curve3d_point_owners;
     // Profile-centroid labels are presentation owned by the Feature's Text
     // switch.  The calculated axis/path stays unchanged; these two indices
@@ -367,6 +432,7 @@ struct MeshView::Impl {
     std::vector<std::pair<GLint,GLsizei>> silhouette_highlight_ranges;
     std::vector<CandidateKind> allowed_kinds{CandidateKind::Container};
     SelectionFilter selection_filter{SelectionFilter::All};
+    bool sketch_reference_entry{};
     std::function<bool(const ViewerCandidate&)> candidate_filter;
     bool offer_result_faces{};
     bool offer_original_faces{};
@@ -438,6 +504,7 @@ struct MeshView::Impl {
     std::optional<QVector3D> middle_orbit_pivot;
     std::vector<zima::kernel::ViewerEdge> transient_edges;
     zima::kernel::ViewerMesh transient_context_mesh;
+    zima::kernel::ViewerMesh document_origin_context;
     zima::kernel::ViewerMesh read_only_profile_context;
     std::vector<zima::kernel::ViewerDimension> transient_dimensions;
     std::vector<zima::kernel::ViewerPoint> command_snap_points;
@@ -747,19 +814,33 @@ struct MeshView::Impl {
     bool has_curve3d_edges{};
 
     struct EditingSketchLayer {
-        std::string owner;
+        std::string owner,instance_path;
         std::array<std::size_t,6> counts;
         std::optional<PickingIndex> base_index;
         kernel::ModelEnvelope bounds;
         std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope> object_bounds;
+        std::function<void()> restore_presentation;
+        std::optional<bool> covers_annotations;
+        std::vector<std::string> context_owners;
+        std::vector<float> wire_data;
+        std::vector<std::pair<GLint,GLsizei>> wire_ranges;
+        std::vector<std::size_t> wire_edge_indices;
+        std::size_t wire_generation{};
     };
     std::optional<EditingSketchLayer> editing_sketch_layer;
+    struct SceneAnnotationLayer {
+        EditingSketchLayer display;
+        CommandReferenceLayer references;
+    };
+    std::optional<SceneAnnotationLayer> scene_annotation_layer;
+    std::optional<std::size_t> sketch_reference_edge_begin;
+    kernel::ViewerMesh sketch_reference_curves;
 
     // Only packet-derived state travels between document tabs. Interaction,
     // callbacks, camera, application visibility and the OpenGL context remain
     // owned by this View. Swapping owning containers preserves index storage.
     auto scene_fields() {
-        return std::tie(mesh,editing_sketch_layer,surface_source_mesh,persisted_reference_mesh,
+        return std::tie(mesh,editing_sketch_layer,scene_annotation_layer,sketch_reference_edge_begin,sketch_reference_curves,document_origin_context,surface_source_mesh,persisted_reference_mesh,
             scaled_reference_edges,scaled_reference_faces,scaled_reference_axes,
             reference_helper_scale,reference_has_local_display_faces,sheet_container_pick_mesh,display_picking_index,
             reference_picking_index,picking_metadata,sheet_container_picking_index,
@@ -796,11 +877,21 @@ struct MeshView::Impl {
             silhouette_highlight_ranges,gpu_dirty);
     }
 
-    void rebuild_edge_presentation() {
+    auto presentation_fields() {
+        return std::tie(presentation_curve_edges,has_curve3d_edges,presentation_plane_edges,
+            presentation_annotation_edges,presentation_sketch_edges,presentation_text_edges,
+            presentation_result_wires,presentation_section_edges,curve3d_point_owners,
+            profile_text_owners,presentation_origin_points,presentation_external_points,
+            has_point_containers,has_always_visible_points,profile_centroid_text_axes,marker_parents);
+    }
+
+    void rebuild_edge_presentation(std::size_t begin=0) {
+    if(begin==0) {
     presentation_curve_edges.clear();has_curve3d_edges=false;
     presentation_plane_edges.clear();presentation_annotation_edges.clear();presentation_sketch_edges.clear();
     presentation_text_edges.clear();presentation_result_wires.clear();presentation_section_edges.clear();
-    for(std::size_t index=0;index<mesh.edges.size();++index) {
+    }
+    for(std::size_t index=begin;index<mesh.edges.size();++index) {
         const auto& edge=mesh.edges[index];
         const auto& key=edge.reference.semantic_key;
         if(key=="border"||key=="plane:end"||key.starts_with("origin:plane:"))presentation_plane_edges.push_back(index);
@@ -817,14 +908,16 @@ struct MeshView::Impl {
     }
     }
 
-    void rebuild_point_presentation() {
-    curve3d_point_owners.clear();
-    for(const auto& edge:mesh.edges)if(is_curve3d_edge(edge.reference.semantic_key))
+    void rebuild_point_presentation(const std::array<std::size_t,6>* tail=nullptr) {
+    if(!tail)curve3d_point_owners.clear();
+    for(const auto& edge:std::span(mesh.edges).subspan(tail?(*tail)[0]:0))if(is_curve3d_edge(edge.reference.semantic_key))
         curve3d_point_owners.emplace(edge.display_owner_id,edge.reference.instance_path);
+    if(!tail) {
     profile_text_owners.clear();
     presentation_origin_points.clear();presentation_external_points.clear();
     has_point_containers=false;has_always_visible_points=false;
-    for(std::size_t index=0;index<mesh.points.size();++index) {
+    }
+    for(std::size_t index=tail?(*tail)[1]:0;index<mesh.points.size();++index) {
         const auto& point=mesh.points[index];
         const auto& key=point.reference.semantic_key;
         if(key=="origin:point")presentation_origin_points.push_back(index);
@@ -839,8 +932,8 @@ struct MeshView::Impl {
             ? point.reference.owner_id : point.display_owner_id;
         profile_text_owners.emplace(owner,point.reference.instance_path);
     }
-    profile_centroid_text_axes.clear();
-    for(const auto& point:mesh.points) {
+    if(!tail)profile_centroid_text_axes.clear();
+    for(const auto& point:std::span(mesh.points).subspan(tail?(*tail)[1]:0)) {
         const auto parent=kernel::axis_endpoint_parent_key(
             point.reference.semantic_key);
         if(parent.empty())continue;
@@ -854,7 +947,7 @@ struct MeshView::Impl {
             profile_centroid_text_axes.insert({
                 point.reference.owner_id,parent,point.reference.instance_path});
     }
-    marker_parents.clear();
+    if(!tail)marker_parents.clear();
     const auto marker_parent=[&](const auto& reference,ReferenceVisibility category){
         const EdgeKey key{reference.owner_id,reference.semantic_key,reference.instance_path};
         marker_parents[{reference.owner_id,reference.instance_path}]={category,key};
@@ -863,12 +956,12 @@ struct MeshView::Impl {
             marker_parents[{origin,reference.instance_path}]={category,key};
         }
     };
-    for(const auto& axis:mesh.axes)if(!axis.reference.semantic_key.starts_with("origin:"))marker_parent(axis.reference,ReferenceVisibility::Axes);
+    for(const auto& axis:std::span(mesh.axes).subspan(tail?(*tail)[2]:0))if(!axis.reference.semantic_key.starts_with("origin:"))marker_parent(axis.reference,ReferenceVisibility::Axes);
     // Assembly presentation can omit a hidden datum's line while retaining
     // its real points. Its original reference packet still defines ownership.
-    for(const auto& axis:mesh.original_references.axes)if(!axis.reference.semantic_key.starts_with("origin:"))marker_parent(axis.reference,ReferenceVisibility::Axes);
-    for(const auto& edge:mesh.edges)if(edge.reference.semantic_key=="plane")marker_parent(edge.reference,ReferenceVisibility::Planes);
-    for(const auto& face:mesh.original_references.triangle_references)if(face.semantic_key=="plane")marker_parent(face,ReferenceVisibility::Planes);
+    if(!tail)for(const auto& axis:mesh.original_references.axes)if(!axis.reference.semantic_key.starts_with("origin:"))marker_parent(axis.reference,ReferenceVisibility::Axes);
+    for(const auto& edge:std::span(mesh.edges).subspan(tail?(*tail)[0]:0))if(edge.reference.semantic_key=="plane")marker_parent(edge.reference,ReferenceVisibility::Planes);
+    if(!tail)for(const auto& face:mesh.original_references.triangle_references)if(face.semantic_key=="plane")marker_parent(face,ReferenceVisibility::Planes);
     }
 
     void rebuild_sketch_interaction_mesh() {
@@ -880,6 +973,8 @@ struct MeshView::Impl {
         sketch_dimension_indices.clear();
         sketch_constraint_indices.clear();
         if (active_sketch_owner_id.empty()) return;
+        auto* layer=editing_sketch_layer&&editing_sketch_layer->owner==active_sketch_owner_id&&
+            editing_sketch_layer->instance_path==editing_curve_path?&*editing_sketch_layer:nullptr;
         const auto nonlocal_annotation=[&](const auto& edge) {
             const auto& key=edge.reference.semantic_key;
             return (key.starts_with("symbol:")||key.starts_with("repeat_region:")||key.starts_with("template_image:"))&&
@@ -887,33 +982,35 @@ struct MeshView::Impl {
         };
         // These items use ordinary edge candidates too. Keep the general path
         // when it can offer a passive annotation outside the edited Sketch.
-        sketch_interaction_covers_annotations=
+        sketch_interaction_covers_annotations=layer&&layer->covers_annotations?*layer->covers_annotations:
             std::ranges::none_of(mesh.edges,nonlocal_annotation)&&
             std::ranges::none_of(persisted_reference_mesh.edges,nonlocal_annotation);
+        if(layer)layer->covers_annotations=sketch_interaction_covers_annotations;
         const auto owned = [&](const auto& value) {
-            return value.reference.owner_id == active_sketch_owner_id;
+            return value.reference.owner_id == active_sketch_owner_id &&
+                value.reference.instance_path == editing_curve_path;
         };
-        for (std::size_t index = 0; index < mesh.edges.size(); ++index) {
+        for (std::size_t index = layer?layer->counts[0]:0; index < mesh.edges.size(); ++index) {
             if (!owned(mesh.edges[index])) continue;
             sketch_edge_indices.push_back(index);
             sketch_interaction_mesh.edges.push_back(mesh.edges[index]);
         }
-        for (std::size_t index = 0; index < mesh.points.size(); ++index) {
+        for (std::size_t index = layer?layer->counts[1]:0; index < mesh.points.size(); ++index) {
             if (!owned(mesh.points[index])) continue;
             sketch_point_indices.push_back(index);
             sketch_interaction_mesh.points.push_back(mesh.points[index]);
         }
-        for (std::size_t index = 0; index < mesh.axes.size(); ++index) {
+        for (std::size_t index = layer?layer->counts[2]:0; index < mesh.axes.size(); ++index) {
             if (!owned(mesh.axes[index])) continue;
             sketch_axis_indices.push_back(index);
             sketch_interaction_mesh.axes.push_back(mesh.axes[index]);
         }
-        for (std::size_t index = 0; index < mesh.dimensions.size(); ++index) {
+        for (std::size_t index = layer?layer->counts[3]:0; index < mesh.dimensions.size(); ++index) {
             if (!owned(mesh.dimensions[index])) continue;
             sketch_dimension_indices.push_back(index);
             sketch_interaction_mesh.dimensions.push_back(mesh.dimensions[index]);
         }
-        for (std::size_t index = 0;
+        for (std::size_t index = layer?layer->counts[4]:0;
              index < mesh.constraint_markers.size(); ++index) {
             if (!owned(mesh.constraint_markers[index])) continue;
             sketch_constraint_indices.push_back(index);
@@ -1008,6 +1105,7 @@ struct MeshView::Impl {
     }
 
     void rebuild_persisted_reference_mesh(const PickingIndex* previous_index=nullptr) {
+        rigid_translation_preview.reset();
         const bool profile=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
         QElapsedTimer timer;if(profile)timer.start();
         const auto phase=[&](const char* name) {
@@ -1032,9 +1130,16 @@ struct MeshView::Impl {
         // displayed rectangle plus a much larger invisible rectangle).
         // Include the screen-sized helper tail before copying the static
         // references. Appending a few borders must not relocate every edge.
-        target.edges.reserve(mesh.original_references.edges.size()+presentation_plane_edges.size());
+        // Sketch-generated analytical supports have their own small query
+        // layer. Never absorb that transient suffix into the reusable index:
+        // leaving reference entry removes it without rebuilding the scene.
+        const auto source_edge_count=scene_annotation_layer?scene_annotation_layer->references.prefix[3]:command_references?command_references->prefix[3]:
+            sketch_reference_edge_begin.value_or(mesh.original_references.edges.size());
+        const auto source_face_count=scene_annotation_layer?scene_annotation_layer->references.prefix[2]:command_references?command_references->prefix[2]:
+            mesh.original_references.triangle_references.size();
+        target.edges.reserve(source_edge_count+presentation_plane_edges.size());
         std::copy_if(mesh.original_references.edges.begin(),
-            mesh.original_references.edges.end(),
+            mesh.original_references.edges.begin()+source_edge_count,
             std::back_inserter(target.edges), [](const auto& edge) {
                 return !is_screen_constant_plane(edge.reference.semantic_key);
             });
@@ -1044,7 +1149,7 @@ struct MeshView::Impl {
             CandidateGeometry::OriginalReference};
         std::vector<std::size_t>* container_edges=nullptr;
         for (std::size_t index = 0;
-             index < mesh.original_references.edges.size(); ++index) {
+             index < source_edge_count; ++index) {
             const auto& edge = mesh.original_references.edges[index];
             // Consecutive edges commonly share an exact owner/occurrence.
             // Reuse only its lookup and strings; test every edge's eligibility.
@@ -1068,8 +1173,10 @@ struct MeshView::Impl {
                     {owner_id, edge.reference.instance_path}].push_back(index);
             }
         }
-        target.points = mesh.original_references.points;
-        target.axes = mesh.original_references.axes;
+        target.points.assign(mesh.original_references.points.begin(),mesh.original_references.points.begin()+
+            (scene_annotation_layer?scene_annotation_layer->references.prefix[4]:command_references?command_references->prefix[4]:mesh.original_references.points.size()));
+        target.axes.assign(mesh.original_references.axes.begin(),mesh.original_references.axes.begin()+
+            (scene_annotation_layer?scene_annotation_layer->references.prefix[5]:command_references?command_references->prefix[5]:mesh.original_references.axes.size()));
         phase("owner maps and markers");
         reference_has_local_display_faces = std::any_of(
             mesh.triangle_references.begin(), mesh.triangle_references.end(),
@@ -1090,6 +1197,7 @@ struct MeshView::Impl {
         // same fixed apparent LCD size. The picker consumes this exact scaled
         // rectangle too, so hover and confirmation cannot drift from it.
         for (const auto index:presentation_plane_edges) {
+            if(scene_annotation_layer&&index>=scene_annotation_layer->display.counts[0])continue;
             const auto& edge=mesh.edges[index];
             if (edge.reference.semantic_key != "border" && edge.reference.semantic_key != "plane:end" &&
                 !edge.reference.semantic_key.starts_with("origin:plane:")) continue;
@@ -1126,7 +1234,7 @@ struct MeshView::Impl {
                 triangle*3+2<mesh.original_references.triangles.size();
         };
         std::size_t reference_triangle_count=0;
-        for(std::size_t triangle=0;triangle<mesh.original_references.triangle_references.size();++triangle)
+        for(std::size_t triangle=0;triangle<source_face_count;++triangle)
             reference_triangle_count+=include_triangle(triangle);
         const auto helper_face_count=static_cast<std::size_t>(std::ranges::count_if(
             presentation_plane_edges,[&](const auto index) {
@@ -1137,7 +1245,7 @@ struct MeshView::Impl {
         target.triangles.reserve(reference_triangle_count*3+helper_face_count*6);
         target.triangle_references.reserve(reference_triangle_count+helper_face_count*2);
         for (std::size_t triangle = 0;
-             triangle < mesh.original_references.triangle_references.size();
+             triangle < source_face_count;
              ++triangle) {
             const auto& reference =
                 mesh.original_references.triangle_references[triangle];
@@ -1153,6 +1261,7 @@ struct MeshView::Impl {
         const auto dynamic_triangle_begin=target.triangle_references.size();
         phase("solid triangles");
         for (const auto index:presentation_plane_edges) {
+            if(scene_annotation_layer&&index>=scene_annotation_layer->display.counts[0])continue;
             const auto& edge=mesh.edges[index];
             if (!is_screen_constant_plane(edge.reference.semantic_key) ||
                 edge.points.size() < 4) continue;
@@ -1192,9 +1301,9 @@ struct MeshView::Impl {
         picking_metadata.reset();
     }
 
-    void rescale_reference_helpers() {
+    void rescale_reference_helpers(bool force=false) {
         const double scale=view_scale/std::max(reference_view_scale,1.0e-6F);
-        if(reference_helper_scale==scale)return;
+        if(!force&&reference_helper_scale==scale)return;
         reference_helper_scale=scale;
         auto& target=persisted_reference_mesh;
         for(const auto index:scaled_reference_axes)
@@ -1347,6 +1456,7 @@ MeshView::~MeshView() {
         impl_->scalar_colors.destroy();
         impl_->result_vectors.destroy();impl_->result_wire.destroy();
         impl_->lines.destroy();
+        impl_->editing_sketch_lines.destroy();
         impl_->selected_source_lines.destroy();
         impl_->silhouette.destroy();
         doneCurrent();
@@ -1401,6 +1511,10 @@ void MeshView::retire_scene(std::unique_ptr<Impl> scene) {
 }
 
 void MeshView::park_retained_scene() {
+    if(retained_scene_&&retained_scene_->retained_translation_serial&&
+            !has_retained_scene(retained_scene_key_)) {
+        retire_scene(std::move(retained_scene_));retained_scene_key_.clear();
+    }
     if(pending_scene_key_.empty())return;
     if(pending_scene_revision_==impl_->base_mesh_revision) {
         // A newly retained scene takes ownership of the currently displayed
@@ -1422,11 +1536,15 @@ void MeshView::park_retained_scene() {
 }
 
 bool MeshView::has_retained_scene(const std::string& key) const {
-    return retained_scene_ && retained_scene_key_==key;
+    if(!retained_scene_||retained_scene_key_!=key)return false;
+    return !retained_scene_->retained_translation_serial||
+        (impl_->rigid_translation_preview&&
+         impl_->rigid_translation_preview->serial==retained_scene_->retained_translation_serial&&
+         impl_->rigid_translation_preview->publication==impl_->base_mesh_revision);
 }
 
 bool MeshView::restore_retained_scene(const std::string& key, const std::string& retain_replaced_key) {
-    if(!retained_scene_||key!=retained_scene_key_||
+    if(!has_retained_scene(key)||
             impl_->show_surfaces!=retained_scene_->show_surfaces||
             impl_->offer_original_faces!=retained_scene_->offer_original_faces||
             impl_->offer_original_containers!=retained_scene_->offer_original_containers)return false;
@@ -1440,19 +1558,31 @@ bool MeshView::restore_retained_scene(const std::string& key, const std::string&
         !impl_->gpu_dirty&&impl_->active_sketch_owner_id.empty()&&
         impl_->mesh.dimensions.empty()&&impl_->mesh.images.empty()&&
         impl_->scalar_values.empty()&&impl_->result_displacements.empty();
+    const bool translated=retained_scene_->retained_translation_serial!=0;
+    if(translated&&(!same_styles||!isValid()||retained_upload_borrowed_||impl_->gpu_dirty||
+            !impl_->active_sketch_owner_id.empty()||impl_->editing_sketch_layer||impl_->command_references||
+            impl_->surface_source_mesh||!impl_->mesh.dimensions.empty()||!impl_->mesh.images.empty()||
+            !impl_->scalar_values.empty()||!impl_->result_displacements.empty()))return false;
     pending_scene_.reset();pending_scene_key_.clear();
-    if(retained_upload_borrowed_) {
-        auto current=impl_->upload_fields();auto parked=retained_scene_->upload_fields();
-        current.swap(parked);retained_upload_borrowed_=false;
+    if(translated) {
+        const auto previous=impl_->rigid_translation_preview->displacement;
+        apply_prepared_occurrence_translation(retained_scene_->retained_translation_displacement);
+        retained_scene_->retained_translation_displacement=previous;
+    } else {
+        impl_->rigid_translation_preview.reset();
+        if(retained_upload_borrowed_) {
+            auto current=impl_->upload_fields();auto parked=retained_scene_->upload_fields();
+            current.swap(parked);retained_upload_borrowed_=false;
+        }
+        auto current=impl_->scene_fields();auto parked=retained_scene_->scene_fields();
+        current.swap(parked);
+        // Keep the existing one-previous-connectivity cache across a prepared
+        // restore too. The next rollback upload validates its complete inputs;
+        // discarding this cache here made repeated Pattern opening slower.
+        if(!keep_replaced&&retained_scene_->silhouette_connectivity)
+            impl_->previous_silhouette_connectivity=std::move(retained_scene_->silhouette_connectivity);
+        if(!same_styles)impl_->surface_batches_dirty=true;
     }
-    auto current=impl_->scene_fields();auto parked=retained_scene_->scene_fields();
-    current.swap(parked);
-    // Keep the existing one-previous-connectivity cache across a prepared
-    // restore too. The next rollback upload validates its complete inputs;
-    // discarding this cache here made repeated Pattern opening slower.
-    if(!keep_replaced&&retained_scene_->silhouette_connectivity)
-        impl_->previous_silhouette_connectivity=std::move(retained_scene_->silhouette_connectivity);
-    if(!same_styles)impl_->surface_batches_dirty=true;
     if(keep_replaced) {
         retained_scene_key_=retain_replaced_key;
         retained_scene_->show_surfaces=impl_->show_surfaces;
@@ -1473,7 +1603,7 @@ bool MeshView::restore_retained_scene(const std::string& key, const std::string&
     impl_->candidates.clear();impl_->has_candidates_position=false;
     impl_->confirmed_candidate.reset();impl_->component_candidate.reset();
     impl_->feature_hover_edge_indices.clear();impl_->feature_selected_edge_indices.clear();
-    ++impl_->base_mesh_revision;++impl_->picker_overlay_revision;
+    if(!translated){++impl_->base_mesh_revision;++impl_->picker_overlay_revision;}
     setProperty("preparedSceneRestoreCount",property("preparedSceneRestoreCount").toULongLong()+1);
     update();return true;
 }
@@ -1486,10 +1616,17 @@ void MeshView::discard_retained_scene(const std::string& key) {
     }
 }
 
+#include "mesh_view_translation_preview.inc"
+
 void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view) {
+    impl_->rigid_translation_preview.reset();
+    impl_->clear_command_references();
     const bool parked=!pending_scene_key_.empty()&&pending_scene_revision_==impl_->base_mesh_revision;
     park_retained_scene();
     impl_->editing_sketch_layer.reset();
+    impl_->scene_annotation_layer.reset();
+    impl_->sketch_reference_edge_begin.reset();impl_->sketch_reference_curves={};
+    impl_->document_origin_context={};
     impl_->decals_dirty=true;
     set_triangle_scalar_field({});
     set_result_displacements({});
@@ -1714,29 +1851,46 @@ void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view) {
 
 // Only the appended wire changes. The solid packet, exact reference packet,
 // triangle BVHs and GPU buffers remain owned by their original publication.
-bool MeshView::set_editing_sketch_mesh(const std::string& owner,kernel::ViewerMesh mesh) {
+bool MeshView::set_editing_sketch_mesh(const std::string& owner,kernel::ViewerMesh mesh,
+        const std::string& instance_path,std::vector<std::string> context_owners) {
+    impl_->rigid_translation_preview.reset();
+    if(std::ranges::any_of(context_owners,[&](const auto& value){return value.empty()||value==owner;}))return false;
+    std::ranges::sort(context_owners);
+    context_owners.erase(std::unique(context_owners.begin(),context_owners.end()),context_owners.end());
+    const auto context=[&](const auto& reference) {
+        return reference.instance_path==instance_path&&std::ranges::binary_search(context_owners,reference.owner_id);
+    };
     const auto& refs=mesh.original_references;
     if(owner.empty() || !mesh.vertices.empty() || !mesh.triangles.empty() ||
             !mesh.triangle_references.empty() || !mesh.annotation_frames.empty() ||
             !refs.vertices.empty() || !refs.triangles.empty() || !refs.triangle_references.empty() ||
             !refs.edges.empty() || !refs.points.empty() || !refs.axes.empty() ||
-            std::ranges::any_of(mesh.edges,[](const auto& edge){return !edge.overlay;}))return false;
-    const auto owned=[&](const auto& item){return item.reference.owner_id==owner && item.reference.instance_path.empty();};
+            std::ranges::any_of(mesh.edges,[&](const auto& edge){return !edge.overlay&&
+                (!context(edge.reference)||edge.annotation||Impl::is_display_helper_line(edge));}))return false;
+    const auto owned=[&](const auto& item){return item.reference.instance_path==instance_path&&
+        (item.reference.owner_id==owner||context(item.reference));};
     if(!std::ranges::all_of(mesh.edges,owned) || !std::ranges::all_of(mesh.points,owned) ||
             !std::ranges::all_of(mesh.axes,owned) || !std::ranges::all_of(mesh.dimensions,owned) ||
             !std::ranges::all_of(mesh.constraint_markers,owned) || !std::ranges::all_of(mesh.images,owned))return false;
-    if(impl_->editing_sketch_layer && impl_->editing_sketch_layer->owner!=owner)return false;
+    if(impl_->editing_sketch_layer && (impl_->editing_sketch_layer->owner!=owner||
+        impl_->editing_sketch_layer->instance_path!=instance_path||
+        impl_->editing_sketch_layer->context_owners!=context_owners))return false;
     if(!impl_->editing_sketch_layer) {
         // This API introduces a new private layer, never replaces an existing
         // authored prefix or a rollback boundary implicitly.
         if(std::ranges::any_of(impl_->mesh.edges,owned) || std::ranges::any_of(impl_->mesh.points,owned) ||
-                std::ranges::any_of(impl_->mesh.axes,owned))return false;
-        impl_->editing_sketch_layer=Impl::EditingSketchLayer{owner,
+                std::ranges::any_of(impl_->mesh.axes,owned) || std::ranges::any_of(impl_->mesh.dimensions,owned) ||
+                std::ranges::any_of(impl_->mesh.constraint_markers,owned) || std::ranges::any_of(impl_->mesh.images,owned)||
+                (!context_owners.empty()&&std::ranges::any_of(impl_->mesh.triangle_references,context)))return false;
+        auto presentation=std::apply([](const auto&... values){return std::tuple{values...};},impl_->presentation_fields());
+        impl_->editing_sketch_layer=Impl::EditingSketchLayer{owner,instance_path,
             {impl_->mesh.edges.size(),impl_->mesh.points.size(),impl_->mesh.axes.size(),
              impl_->mesh.dimensions.size(),impl_->mesh.constraint_markers.size(),impl_->mesh.images.size()},
-            impl_->display_picking_index,impl_->dimension_bounds,impl_->object_bounds};
+            impl_->display_picking_index,impl_->dimension_bounds,impl_->object_bounds,
+            [state=impl_.get(),presentation=std::move(presentation)]{state->presentation_fields()=presentation;},{},context_owners};
     }
-    const auto& layer=*impl_->editing_sketch_layer;
+    if(!context_owners.empty())impl_->editing_sketch_layer->covers_annotations.reset();
+    auto& layer=*impl_->editing_sketch_layer;
     const auto previous=impl_->confirmed_candidate;
     impl_->dimension_bounds=layer.bounds;
     const auto extra_bounds=kernel::model_envelope(mesh);
@@ -1758,8 +1912,30 @@ bool MeshView::set_editing_sketch_mesh(const std::string& owner,kernel::ViewerMe
     replace(impl_->mesh.dimensions,mesh.dimensions,layer.counts[3]);
     replace(impl_->mesh.constraint_markers,mesh.constraint_markers,layer.counts[4]);
     replace(impl_->mesh.images,mesh.images,layer.counts[5]);
-    impl_->display_picking_index.reset();impl_->picking_metadata.reset();
-    impl_->rebuild_edge_presentation();impl_->rebuild_point_presentation();
+    std::vector<float> wire_data;
+    layer.wire_ranges.clear();layer.wire_edge_indices.clear();
+    for(std::size_t i=layer.counts[0];i<impl_->mesh.edges.size();++i) {
+        const auto& edge=impl_->mesh.edges[i];
+        if(edge.overlay||is_screen_constant_plane(edge.reference.semantic_key)||edge.points.size()<2)continue;
+        layer.wire_ranges.emplace_back(static_cast<GLint>(wire_data.size()/6),static_cast<GLsizei>((edge.points.size()-1)*2));
+        layer.wire_edge_indices.push_back(i);
+        for(std::size_t j=1;j<edge.points.size();++j)for(const auto& point:{edge.points[j-1],edge.points[j]})
+            wire_data.insert(wire_data.end(),{static_cast<float>(point.x),static_cast<float>(point.y),
+                static_cast<float>(point.z),0.F,0.F,1.F});
+    }
+    if(wire_data!=layer.wire_data) {
+        layer.wire_data=std::move(wire_data);
+        layer.wire_generation=++impl_->editing_sketch_wire_generation;
+    }
+    // Explicit reference entry cannot reference its own private Sketch. Its
+    // unchanged source prefix already has the complete material/edge index.
+    if(impl_->sketch_reference_entry)impl_->display_picking_index=layer.base_index;
+    else impl_->display_picking_index.reset();
+    impl_->picking_metadata.reset();
+    // The immutable prefix already owns its presentation metadata. Restore
+    // that small state and inspect only the private suffix on each draft/drag.
+    layer.restore_presentation();
+    impl_->rebuild_edge_presentation(layer.counts[0]);impl_->rebuild_point_presentation(&layer.counts);
     impl_->rebuild_sketch_interaction_mesh();
     impl_->candidates.clear();impl_->has_candidates_position=false;impl_->confirmed_candidate.reset();
     impl_->feature_hover_edge_indices.clear();impl_->feature_selected_edge_indices.clear();
@@ -1768,8 +1944,26 @@ bool MeshView::set_editing_sketch_mesh(const std::string& owner,kernel::ViewerMe
     update();return true;
 }
 
+void MeshView::set_sketch_reference_edges(std::vector<kernel::ViewerEdge> edges) {
+    if(!impl_->sketch_reference_edge_begin&&edges.empty())return;
+    impl_->rigid_translation_preview.reset();
+    if(!impl_->sketch_reference_edge_begin)impl_->sketch_reference_edge_begin=impl_->mesh.original_references.edges.size();
+    auto& references=impl_->mesh.original_references.edges;
+    references.resize(*impl_->sketch_reference_edge_begin);
+    references.insert(references.end(),edges.begin(),edges.end());
+    impl_->sketch_reference_curves.edges=std::move(edges);
+    if(impl_->sketch_reference_curves.edges.empty())impl_->sketch_reference_edge_begin.reset();
+    // Base picking metadata contains face membership and authored topology.
+    // The small analytical suffix is queried separately and maps directly to
+    // the same exact OriginalReference identities used by confirmation.
+    impl_->candidates.clear();impl_->has_candidates_position=false;
+    impl_->confirmed_candidate.reset();++impl_->picker_overlay_revision;update();
+}
+
 void MeshView::clear_editing_sketch_mesh() {
+    set_sketch_reference_edges({});
     if(!impl_->editing_sketch_layer)return;
+    impl_->rigid_translation_preview.reset();
     auto layer=std::move(*impl_->editing_sketch_layer);impl_->editing_sketch_layer.reset();
     impl_->mesh.edges.resize(layer.counts[0]);impl_->mesh.points.resize(layer.counts[1]);
     impl_->mesh.axes.resize(layer.counts[2]);impl_->mesh.dimensions.resize(layer.counts[3]);
@@ -1777,10 +1971,114 @@ void MeshView::clear_editing_sketch_mesh() {
     impl_->source_dimensions.resize(layer.counts[3]);
     impl_->dimension_bounds=layer.bounds;impl_->object_bounds=std::move(layer.object_bounds);
     impl_->display_picking_index=std::move(layer.base_index);impl_->picking_metadata.reset();
-    impl_->rebuild_edge_presentation();impl_->rebuild_point_presentation();impl_->rebuild_sketch_interaction_mesh();
+    layer.restore_presentation();impl_->rebuild_sketch_interaction_mesh();
     impl_->candidates.clear();impl_->has_candidates_position=false;impl_->confirmed_candidate.reset();
     impl_->feature_hover_edge_indices.clear();impl_->feature_selected_edge_indices.clear();
     impl_->decals_dirty=true;++impl_->picker_overlay_revision;update();
+}
+
+bool MeshView::set_scene_annotation_mesh(kernel::ViewerMesh mesh) {
+    impl_->rigid_translation_preview.reset();
+    const bool profile=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
+    QElapsedTimer timer;if(profile)timer.start();
+    const auto phase=[&](const char* name) {
+        if(profile){std::fprintf(stderr,"Viewer scene annotations %s: %.3f ms\n",name,timer.nsecsElapsed()/1e6);timer.restart();}
+    };
+    const auto& refs=mesh.original_references;
+    if(impl_->editing_sketch_layer||impl_->command_references||impl_->sketch_reference_edge_begin||
+            !mesh.vertices.empty()||!mesh.triangles.empty()||!mesh.triangle_references.empty()||
+            !mesh.annotation_frames.empty()||
+            std::ranges::any_of(mesh.edges,[](const auto& edge){return !edge.overlay;})||
+            std::ranges::any_of(refs.triangle_references,[](const auto& face) {
+                return !face.semantic_key.starts_with("origin:plane:")||face.exact_surface;
+            }))return false;
+    if(!impl_->scene_annotation_layer) {
+        // Prepare a bounded annotation tail with the material publication.
+        // The first Sketch must not relocate every component edge/face just
+        // to append a few wires and Origin references. This is spare capacity,
+        // never a limit on the authored annotation count.
+        impl_->mesh.edges.reserve(impl_->mesh.edges.size()+256);
+        impl_->mesh.points.reserve(impl_->mesh.points.size()+256);
+        impl_->mesh.axes.reserve(impl_->mesh.axes.size()+128);
+        auto& refs=impl_->mesh.original_references;
+        refs.vertices.reserve(refs.vertices.size()+256);refs.triangles.reserve(refs.triangles.size()+768);
+        refs.triangle_references.reserve(refs.triangle_references.size()+256);
+        refs.edges.reserve(refs.edges.size()+256);refs.points.reserve(refs.points.size()+256);refs.axes.reserve(refs.axes.size()+128);
+        auto presentation=std::apply([](const auto&... values){return std::tuple{values...};},impl_->presentation_fields());
+        Impl::SceneAnnotationLayer layer;
+        layer.display={ {},{},
+            {impl_->mesh.edges.size(),impl_->mesh.points.size(),impl_->mesh.axes.size(),
+             impl_->mesh.dimensions.size(),impl_->mesh.constraint_markers.size(),impl_->mesh.images.size()},
+            impl_->display_picking_index,impl_->dimension_bounds,impl_->object_bounds,
+            [state=impl_.get(),presentation=std::move(presentation)]{state->presentation_fields()=presentation;},{}};
+        const auto& r=impl_->mesh.original_references;
+        layer.references.prefix={r.vertices.size(),r.triangles.size(),r.triangle_references.size(),r.edges.size(),r.points.size(),r.axes.size()};
+        impl_->scene_annotation_layer=std::move(layer);
+    }
+    auto& layer=*impl_->scene_annotation_layer;
+    phase("baseline");
+    layer.references.truncate(impl_->mesh.original_references);
+    auto& reference=mesh.original_references;
+    layer.references.reference_only=true;
+    layer.references.visible_plane_borders.clear();
+    for(const auto& edge:mesh.edges)if(edge.reference.semantic_key.starts_with("origin:plane:"))
+        layer.references.visible_plane_borders.insert(edge_key(edge.reference));
+    for(const auto& edge:mesh.edges)if(edge.reference.semantic_key.starts_with("origin:plane:")&&
+            std::ranges::none_of(reference.edges,[&](const auto& item){return item.reference==edge.reference;}))
+        reference.edges.push_back(edge);
+    kernel::append_edge_midpoints(reference);
+    layer.references.source={};
+    layer.references.source.vertices=std::move(reference.vertices);
+    layer.references.source.triangles=std::move(reference.triangles);
+    layer.references.source.triangle_references=std::move(reference.triangle_references);
+    layer.references.source.edges=std::move(reference.edges);
+    layer.references.source.points=std::move(reference.points);
+    layer.references.source.axes=std::move(reference.axes);
+    layer.references.scale=std::numeric_limits<double>::quiet_NaN();
+    layer.references.rescale(impl_->view_scale/std::max(impl_->reference_view_scale,1.0e-6F));
+    layer.references.append(impl_->mesh.original_references);
+    phase("references");
+    impl_->dimension_bounds=layer.display.bounds;
+    const auto extra_bounds=kernel::model_envelope(mesh);
+    if(extra_bounds.valid)for(const auto& p:extra_bounds.corners())impl_->dimension_bounds.include(p);
+    impl_->object_bounds=layer.display.object_bounds;
+    const auto frames=impl_->object_frame_provider?impl_->object_frame_provider(mesh):std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope>{};
+    for(auto& [key,bounds]:kernel::object_envelopes(mesh,frames))if(!key.first.empty())impl_->object_bounds[key]=std::move(bounds);
+    phase("bounds");
+    impl_->source_dimensions.resize(layer.display.counts[3]);
+    impl_->source_dimensions.insert(impl_->source_dimensions.end(),mesh.dimensions.begin(),mesh.dimensions.end());
+    if(impl_->dimension_layout_resolver)for(auto& d:mesh.dimensions)
+        if(!d.rotation_handle)if(auto layout=impl_->dimension_layout_resolver(d.reference))
+            d=kernel::layout_dimension(d,impl_->object_bounds.contains({d.reference.owner_id,d.reference.instance_path})&&impl_->object_bounds.at({d.reference.owner_id,d.reference.instance_path}).valid?impl_->object_bounds.at({d.reference.owner_id,d.reference.instance_path}):impl_->dimension_bounds,*layout);
+    const auto replace=[](auto& target,auto& suffix,std::size_t count) {
+        target.resize(count);target.insert(target.end(),std::make_move_iterator(suffix.begin()),std::make_move_iterator(suffix.end()));
+    };
+    replace(impl_->mesh.edges,mesh.edges,layer.display.counts[0]);
+    replace(impl_->mesh.points,mesh.points,layer.display.counts[1]);
+    replace(impl_->mesh.axes,mesh.axes,layer.display.counts[2]);
+    replace(impl_->mesh.dimensions,mesh.dimensions,layer.display.counts[3]);
+    replace(impl_->mesh.constraint_markers,mesh.constraint_markers,layer.display.counts[4]);
+    replace(impl_->mesh.images,mesh.images,layer.display.counts[5]);
+    phase("display suffix");
+    // Reuse the material broad phase. The small wire suffix is tested without
+    // spatial culling, so edits never rebuild a tree over component triangles.
+    if(layer.display.base_index)
+        impl_->display_picking_index=layer.display.base_index->with_appended_edges(
+            impl_->mesh.edges.size()-layer.display.counts[0]);
+    else impl_->display_picking_index.emplace(impl_->mesh,layer.display.counts[0]);
+    impl_->picking_metadata.reset();
+    layer.display.restore_presentation();
+    phase("index and presentation restore");
+    impl_->rebuild_edge_presentation(layer.display.counts[0]);
+    phase("edge presentation");
+    impl_->rebuild_point_presentation(&layer.display.counts);
+    phase("point presentation");
+    impl_->rebuild_sketch_interaction_mesh();
+    phase("Sketch interaction");
+    impl_->reference_faces_dirty=true;impl_->face_boundaries.clear();
+    impl_->candidates.clear();impl_->has_candidates_position=false;impl_->confirmed_candidate.reset();
+    impl_->feature_hover_edge_indices.clear();impl_->feature_selected_edge_indices.clear();
+    impl_->decals_dirty=true;++impl_->picker_overlay_revision;update();return true;
 }
 
 void MeshView::set_dimension_layout_editable(bool editable,
@@ -2021,6 +2319,7 @@ std::function<bool(const ViewerCandidate&)> MeshView::candidate_filter() const {
 void MeshView::set_selection_filter(SelectionFilter filter) {
     if (impl_->selection_filter == filter) return;
     impl_->selection_filter = filter;
+    if(!impl_->active_sketch_owner_id.empty()&&!impl_->sketch_reference_entry)return;
     clear_selection();
     if (impl_->empty_confirmation_callback) impl_->empty_confirmation_callback();
 }
@@ -2056,7 +2355,13 @@ void MeshView::set_geometry_editing_presentation(bool editing,
        impl_->editing_curve_owner==curve_owner && impl_->editing_curve_path==instance_path)return;
     impl_->geometry_editing_presentation=editing;
     impl_->editing_curve_owner=editing?curve_owner:std::string{};
+    const auto previous_path=impl_->editing_curve_path;
     impl_->editing_curve_path=editing?instance_path:std::string{};
+    if(previous_path!=impl_->editing_curve_path&&!impl_->active_sketch_owner_id.empty()) {
+        impl_->rebuild_sketch_interaction_mesh();
+        impl_->candidates.clear();impl_->has_candidates_position=false;
+        impl_->confirmed_candidate.reset();
+    }
     update();
 }
 bool MeshView::sketch_hv_swapped(const std::string& owner,const std::string& path) const {
@@ -2090,9 +2395,11 @@ void MeshView::set_sketch_hv_changed_callback(std::function<void()> callback) {
     impl_->sketch_hv_changed=std::move(callback);
 }
 
-void MeshView::set_active_sketch_owner(std::string owner_id) {
-    if (impl_->active_sketch_owner_id == owner_id) return;
+void MeshView::set_active_sketch_owner(std::string owner_id,bool reference_entry) {
+    if(owner_id.empty()||!reference_entry)set_sketch_reference_edges({});
+    if (impl_->active_sketch_owner_id == owner_id&&impl_->sketch_reference_entry==reference_entry) return;
     impl_->active_sketch_owner_id = std::move(owner_id);
+    impl_->sketch_reference_entry=reference_entry;
     impl_->rebuild_sketch_interaction_mesh();
     impl_->candidates.clear();
     impl_->active_candidate = 0;
@@ -2220,6 +2527,33 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at(
             impl_->reference_picking_index?&*impl_->reference_picking_index:nullptr,
             [this](const auto& edge){return !impl_->passive_sketch_axis(edge)||impl_->sketch_axis_visible(edge);},
             &*impl_->picking_metadata);
+    if(!sketch_only&&impl_->sketch_reference_edge_begin) {
+        const auto hits=ordered_edge_candidates(impl_->sketch_reference_curves,ray_origin,ray_direction,world_tolerance);
+        for(const auto& hit:hits) {
+            ViewerCandidate candidate{CandidateKind::Edge,hit.distance,*impl_->sketch_reference_edge_begin+hit.edge,
+                hit.reference.owner_id,hit.reference.semantic_key,hit.reference.instance_path,CandidateGeometry::OriginalReference};
+            const auto position=std::find_if(candidates.begin(),candidates.end(),[&](const auto& other) {
+                return other.kind==CandidateKind::Face||other.kind==CandidateKind::Plane||
+                    other.kind==CandidateKind::Container||other.kind==CandidateKind::Occurrence||
+                    (other.kind==CandidateKind::Edge&&other.distance>candidate.distance);
+            });
+            candidates.insert(position,std::move(candidate));
+        }
+    }
+    const auto append_reference_layer=[&](CommandReferenceLayer& layer) {
+        layer.rescale(impl_->view_scale/std::max(impl_->reference_view_scale,1.0e-6F));
+        for(auto& candidate:layer.candidates(ray_origin,ray_direction,world_tolerance)) {
+            const auto position=std::find_if(candidates.begin(),candidates.end(),[&](const auto& other) {
+                if(other.kind==CandidateKind::Container&&other.semantic_key=="point")return false;
+                if(candidate.kind==CandidateKind::Container&&candidate.semantic_key=="point")return true;
+                const auto priority=viewer_candidate_priority(candidate),other_priority=viewer_candidate_priority(other);
+                return other_priority>priority||(other_priority==priority&&other.distance>candidate.distance+1e-9);
+            });
+            candidates.insert(position,std::move(candidate));
+        }
+    };
+    if(!sketch_only&&impl_->scene_annotation_layer)append_reference_layer(impl_->scene_annotation_layer->references);
+    if(!sketch_only&&impl_->command_references)append_reference_layer(*impl_->command_references);
     if(!sketch_only&&impl_->sheet_container_picking_index&&
             std::ranges::find(impl_->allowed_kinds,CandidateKind::Container)!=impl_->allowed_kinds.end()) {
         const auto visible=ordered_ray_candidates(impl_->mesh,ray_origin,ray_direction,true,
@@ -2434,7 +2768,8 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at(
                  candidate.kind == CandidateKind::SketchSegment ||
                  candidate.kind == CandidateKind::SketchCurve);
             return sketch_owned_kind(candidate.kind) &&
-                candidate.owner_id != impl_->active_sketch_owner_id &&
+                (candidate.owner_id != impl_->active_sketch_owner_id ||
+                 candidate.instance_path != impl_->editing_curve_path) &&
                 !external_source;
         });
     }
@@ -2443,13 +2778,15 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at(
     });
     std::erase_if(candidates,[&](const auto& candidate){
         if(candidate.kind==CandidateKind::Container&&candidate.marker_derived) {
-            const auto& points=candidate.geometry==CandidateGeometry::OriginalReference?impl_->persisted_reference_mesh.points:impl_->mesh.points;
+            const auto& points=candidate.geometry==CandidateGeometry::OriginalReference?
+                (candidate.geometry_index<impl_->persisted_reference_mesh.points.size()?impl_->persisted_reference_mesh.points:impl_->mesh.original_references.points):impl_->mesh.points;
             if(candidate.geometry_index<points.size())return !impl_->helper_point_visible(points[candidate.geometry_index]);
         }
         if(candidate.kind!=CandidateKind::Vertex&&candidate.kind!=CandidateKind::SketchPoint&&
             !(candidate.kind==CandidateKind::Container&&(candidate.semantic_key=="point"||
                 !kernel::axis_endpoint_parent_key(candidate.semantic_key).empty()||candidate.semantic_key.starts_with("point:from:"))))return false;
-        const auto& points=candidate.geometry==CandidateGeometry::OriginalReference?impl_->persisted_reference_mesh.points:impl_->mesh.points;
+        const auto& points=candidate.geometry==CandidateGeometry::OriginalReference?
+            (candidate.geometry_index<impl_->persisted_reference_mesh.points.size()?impl_->persisted_reference_mesh.points:impl_->mesh.original_references.points):impl_->mesh.points;
         return candidate.geometry_index<points.size()&&!impl_->helper_point_visible(points[candidate.geometry_index],true);
     });
     const bool origin_geometry_requested = impl_->component_origin_handle || impl_->editing_origin_visible ||
@@ -2545,10 +2882,11 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at(
     // BOM regions stay above text/dimension hit boxes and Sketch drag priorities.
     // Apply this once to the final shared list used by hover, LMB and RMB.
     std::stable_partition(filtered.begin(),filtered.end(),[](const auto& candidate){return candidate.kind==CandidateKind::TemplateRegion;});
-    // Final user gate also covers command-injected origin handles. Commands
-    // may replace their own contract/filter, never this independent policy.
+    // Sketcher owns its native editing/inference contract. The model filter
+    // applies inside Sketcher only while explicitly acquiring references.
     std::erase_if(filtered, [&](const auto& candidate) {
-        return !matches_selection_filter(candidate, impl_->selection_filter);
+        return (impl_->active_sketch_owner_id.empty()||impl_->sketch_reference_entry)&&
+            !matches_selection_filter(candidate, impl_->selection_filter);
     });
     if(impl_->offer_placement_routes) {
         // Command priorities distinguish axes from edges. Group only after
@@ -3248,6 +3586,7 @@ const std::vector<zima::kernel::ViewerEdge>& MeshView::transient_edges() const {
 }
 
 void MeshView::set_transient_context_mesh(zima::kernel::ViewerMesh mesh) {
+    impl_->clear_command_references();
     // Dimensions have their own editable transient channel. Keeping them out
     // of this visual-only carrier preserves the existing candidate indices.
     mesh.dimensions.clear();
@@ -3287,10 +3626,71 @@ void MeshView::set_transient_context_mesh(zima::kernel::ViewerMesh mesh) {
     update();
 }
 
+bool MeshView::set_command_reference_mesh(kernel::ViewerMesh mesh,const std::string& path) {
+    impl_->rigid_translation_preview.reset();
+    impl_->clear_command_references();
+    // This small path accepts only native Curve/Point reference packets, not
+    // material, rollback replacements or arbitrary calculated surfaces.
+    if(impl_->editing_sketch_layer||impl_->sketch_reference_edge_begin||
+            !mesh.vertices.empty()||!mesh.triangles.empty()||!mesh.triangle_references.empty()||
+            std::ranges::any_of(mesh.original_references.triangle_references,[](const auto& face) {
+                return !face.semantic_key.starts_with("origin:plane:")||face.exact_surface;
+            }))return false;
+    auto& refs=mesh.original_references;
+    for(const auto& edge:mesh.edges)if(edge.reference.semantic_key.starts_with("origin:plane:")&&
+            std::ranges::none_of(refs.edges,[&](const auto& reference){return reference.reference==edge.reference;}))
+        refs.edges.push_back(edge);
+    const auto point=[&](kernel::Vec3 p){return impl_->transient_point_transform?impl_->transient_point_transform(p):p;};
+    const auto zero=point({});
+    const auto direction=[&](kernel::Vec3 v){v=point(v);return kernel::Vec3{v.x-zero.x,v.y-zero.y,v.z-zero.z};};
+    for(auto& p:refs.vertices)p=point(p);
+    for(auto& face:refs.triangle_references) {
+        face.instance_path=path;
+        for(auto* support:{&face.surface,&face.contour_surface})if(*support) {
+            auto transformed=std::make_shared<kernel::SurfaceGeometry>(**support);
+            transformed->origin=point(transformed->origin);transformed->axis=direction(transformed->axis);
+            transformed->radial=direction(transformed->radial);*support=std::move(transformed);
+        }
+    }
+    for(auto& edge:refs.edges) {
+        edge.reference.instance_path=path;
+        for(auto& p:edge.points)p=point(p);
+        if(edge.exact_spline)for(auto& p:edge.exact_spline->poles)p=point(p);
+        if(edge.annotation)kernel::transform_annotation(*edge.annotation,point);
+    }
+    for(auto& p:refs.points){p.reference.instance_path=path;p.position=point(p.position);}
+    for(auto& axis:refs.axes){axis.reference.instance_path=path;axis.point=point(axis.point);axis.direction=direction(axis.direction);}
+    kernel::append_edge_midpoints(refs);
+    CommandReferenceLayer layer;
+    layer.source.vertices=std::move(refs.vertices);layer.source.triangles=std::move(refs.triangles);
+    layer.source.triangle_references=std::move(refs.triangle_references);layer.source.edges=std::move(refs.edges);
+    layer.source.points=std::move(refs.points);layer.source.axes=std::move(refs.axes);
+    layer.rescale(impl_->view_scale/std::max(impl_->reference_view_scale,1.0e-6F));
+    layer.append(impl_->mesh.original_references);
+    impl_->command_references=std::move(layer);
+    // The corresponding visual carrier is already transformed. Its identity
+    // must use the same exact occurrence for hover/confirmation feedback.
+    for(auto& edge:impl_->transient_context_mesh.edges)edge.reference.instance_path=path;
+    for(auto& p:impl_->transient_context_mesh.points)p.reference.instance_path=path;
+    for(auto& axis:impl_->transient_context_mesh.axes)axis.reference.instance_path=path;
+    impl_->candidates.clear();impl_->has_candidates_position=false;impl_->confirmed_candidate.reset();
+    ++impl_->picker_overlay_revision;update();return true;
+}
+
 void MeshView::set_read_only_profile_context(zima::kernel::ViewerMesh mesh) {
     impl_->read_only_profile_context={};
     impl_->read_only_profile_context.edges=std::move(mesh.edges);
     impl_->read_only_profile_context.points=std::move(mesh.points);
+    update();
+}
+
+void MeshView::set_document_origin_context(zima::kernel::ViewerMesh mesh) {
+    // The corresponding exact references are already in the immutable base.
+    // Keep this carrier visual-only and independent of command draft feedback.
+    kernel::ViewerMesh origins;
+    origins.edges=std::move(mesh.edges);origins.points=std::move(mesh.points);
+    origins.axes=std::move(mesh.axes);
+    impl_->document_origin_context=std::move(origins);
     update();
 }
 
@@ -3840,7 +4240,7 @@ void MeshView::notify_confirmation() {
     }
 }
 
-void MeshView::fit_points(const std::vector<zima::kernel::Vec3>& points) {
+void MeshView::fit_points(const std::vector<zima::kernel::Vec3>& points,bool preserve_navigation_frame) {
     if(points.empty())return;
     auto minimum=points.front(),maximum=minimum;
     for(const auto& p:points) {
@@ -3849,13 +4249,15 @@ void MeshView::fit_points(const std::vector<zima::kernel::Vec3>& points) {
         maximum={std::max(maximum.x,p.x),std::max(maximum.y,p.y),std::max(maximum.z,p.z)};
     }
     impl_->resize_shift_pixels={};
-    impl_->center=QVector3D((minimum.x+maximum.x)/2,(minimum.y+maximum.y)/2,(minimum.z+maximum.z)/2);
-    impl_->orbit_center_offset={};
+    const QVector3D frame_center((minimum.x+maximum.x)/2,(minimum.y+maximum.y)/2,(minimum.z+maximum.z)/2);
+    if(preserve_navigation_frame)impl_->orbit_center_offset=frame_center-impl_->center;
+    else {impl_->center=frame_center;impl_->orbit_center_offset={};}
     const double radius=std::hypot(maximum.x-minimum.x,maximum.y-minimum.y,maximum.z-minimum.z)/2;
     const double dpi=physicalDpiY()>=50&&physicalDpiY()<=400?physicalDpiY():96.;
     const double aspect=static_cast<double>(std::max(width(),1))/std::max(height(),1);
-    impl_->radius=static_cast<float>(radius>1e-9?radius:std::max(height(),1)*25.4/(2*dpi));
-    impl_->view_scale=radius>1e-9?static_cast<float>(radius*1.2/std::min(aspect,1.)):impl_->radius;
+    const auto frame_radius=static_cast<float>(radius>1e-9?radius:std::max(height(),1)*25.4/(2*dpi));
+    if(!preserve_navigation_frame)impl_->radius=frame_radius;
+    impl_->view_scale=radius>1e-9?static_cast<float>(radius*1.2/std::min(aspect,1.)):frame_radius;
     impl_->pan_pixels={};
     if(impl_->fly_navigation_enabled)impl_->place_fly_camera_at_orbit_position();
     impl_->candidates.clear();
@@ -4151,7 +4553,7 @@ namespace {
 constexpr int kAnimationDurationMs = 850;
 }  // namespace
 
-void MeshView::animate_orientation_to(const QQuaternion& target, bool preserve_pan) {
+void MeshView::animate_orientation_to(const QQuaternion& target, bool preserve_pan,int duration_ms) {
     if (impl_->camera_animation != nullptr) {
         impl_->camera_animation->stop();
         impl_->camera_animation = nullptr;
@@ -4162,7 +4564,7 @@ void MeshView::animate_orientation_to(const QQuaternion& target, bool preserve_p
     auto* animation = new QVariantAnimation(this);
     animation->setStartValue(0.0);
     animation->setEndValue(1.0);
-    animation->setDuration(kAnimationDurationMs);
+    animation->setDuration(std::max(0,duration_ms));
     animation->setEasingCurve(QEasingCurve::InOutCubic);
     connect(animation, &QVariantAnimation::valueChanged, this,
         [this, start_orientation, target, start_pan, start_center_offset, preserve_pan](const QVariant& raw) {
@@ -4271,7 +4673,7 @@ void MeshView::set_view_direction(const zima::kernel::Vec3& direction) {
 }
 
 void MeshView::set_view_direction(
-    const zima::kernel::Vec3& direction, float roll_degrees, bool preserve_pan) {
+    const zima::kernel::Vec3& direction, float roll_degrees, bool preserve_pan,int duration_ms) {
     const double length = std::sqrt(direction.x * direction.x +
         direction.y * direction.y + direction.z * direction.z);
     if (!std::isfinite(length) || length <= 1.0e-12) {
@@ -4290,7 +4692,7 @@ void MeshView::set_view_direction(
         QQuaternion::fromAxisAndAngle(1.0F, 0.0F, 0.0F, pitch) *
         QQuaternion::fromAxisAndAngle(0.0F, 0.0F, 1.0F, yaw);
     impl_->candidates.clear();
-    animate_orientation_to(target,preserve_pan);
+    animate_orientation_to(target,preserve_pan,duration_ms);
 }
 
 void MeshView::set_dimension_visibility_filter(std::function<bool(const zima::kernel::ViewerDimension&)> filter) {
@@ -4467,6 +4869,7 @@ void main(){
     impl_->scalar_colors.create();impl_->scalar_colors_dirty=true;
     impl_->result_vectors.create();impl_->result_wire.create();impl_->result_dirty=true;
     impl_->lines.create();
+    impl_->editing_sketch_lines.create();impl_->uploaded_editing_sketch_wire_generation=0;
     impl_->selected_source_lines.create();
     impl_->selected_source_key.reset();impl_->selected_source_data.clear();
     impl_->selected_sheet_state_key.reset();
@@ -4494,6 +4897,7 @@ void MeshView::resizeGL(int, int) {
 
 void MeshView::upload_mesh() {
     if (!isValid() || !impl_->gpu_dirty) return;
+    impl_->rigid_translation_preview.reset();
     // A parked scene owns its existing buffers. A replacement allocates new
     // buffers once; restoring that scene reuses the original uploaded data.
     impl_->vertices.create();impl_->lines.create();impl_->silhouette.create();
@@ -4521,8 +4925,13 @@ void MeshView::upload_mesh() {
     impl_->container_color_key.reset();impl_->wire_has_individual_colors=false;
     impl_->line_mesh_edge_indices.clear();
     impl_->display_helper_line_indices.clear();
+    // A first paint or GL rebuild can happen while the private editor is
+    // already open. Its model wires still belong only to the small buffer;
+    // including them here would leave ghost edges after the layer is removed.
+    const auto material_edge_count=impl_->editing_sketch_layer
+        ?impl_->editing_sketch_layer->counts[0]:impl_->mesh.edges.size();
     for (std::size_t mesh_edge_index = 0;
-         mesh_edge_index < impl_->mesh.edges.size(); ++mesh_edge_index) {
+         mesh_edge_index < material_edge_count; ++mesh_edge_index) {
         const auto& edge = impl_->mesh.edges[mesh_edge_index];
         // Datum/work-plane rectangles are rendered later by QPainter after
         // applying the screen-constant reference scale. Uploading their raw
@@ -4567,6 +4976,15 @@ void MeshView::upload_mesh() {
     // the actual mesh. The visible subset is re-selected every frame from
     // the current camera direction in paintGL.
     {
+        const bool profile_adjacency=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
+        QElapsedTimer adjacency_timer;
+        if(profile_adjacency)adjacency_timer.start();
+        const auto adjacency_phase=[&](const char* name) {
+            if(profile_adjacency) {
+                std::fprintf(stderr,"Viewer adjacency %s: %.3f ms\n",name,adjacency_timer.nsecsElapsed()/1e6);
+                adjacency_timer.restart();
+            }
+        };
         using RoundedPoint=std::array<double,3>;
         struct PointHash {
             std::size_t operator()(const RoundedPoint& point) const {
@@ -4587,7 +5005,7 @@ void MeshView::upload_mesh() {
         };
         std::unordered_set<SharedKey,SharedHash> topology_segments;
         std::size_t segment_count=0;
-        for(const auto& edge:impl_->mesh.edges)if(!edge.overlay&&edge.points.size()>1)
+        for(const auto& edge:std::span(impl_->mesh.edges).first(material_edge_count))if(!edge.overlay&&edge.points.size()>1)
             segment_count+=edge.points.size()-1;
         topology_segments.reserve(segment_count);
         const auto rounded = [](const zima::kernel::Vec3& point) {
@@ -4613,11 +5031,12 @@ void MeshView::upload_mesh() {
         std::vector<std::size_t> vertex_addresses;
         vertex_addresses.reserve(impl_->mesh.vertices.size());
         for(const auto& vertex:impl_->mesh.vertices)vertex_addresses.push_back(point_address(vertex));
+        adjacency_phase("coordinate classes");
         const auto ordered_segment=[&](std::size_t first,std::size_t second) {
             if(rounded_points[second]<rounded_points[first])std::swap(first,second);
             return std::pair{first,second};
         };
-        for (const auto& edge : impl_->mesh.edges) {
+        for (const auto& edge : std::span(impl_->mesh.edges).first(material_edge_count)) {
             if (edge.overlay) continue;
             for (std::size_t index = 0; index + 1 < edge.points.size(); ++index) {
                 topology_segments.insert(
@@ -4626,6 +5045,7 @@ void MeshView::upload_mesh() {
             }
         }
         // Verify the actual combinatorial inputs before reusing adjacency.
+        adjacency_phase("topology segments");
         // Rounded coordinate classes are recomputed for every upload: a real
         // class merge/split, topology edit, triangle edit or face-key change
         // takes the full path. Coordinate values themselves are never reused.
@@ -4656,6 +5076,7 @@ void MeshView::upload_mesh() {
                 candidate->triangles==impl_->mesh.triangles && candidate->face_runs==face_runs &&
                 candidate->topology==topology_signature;
         };
+        adjacency_phase("topology and face signatures");
         // Retain one prior scene for Assembly/source-tab round trips. Validate
         // every combinatorial input just as for same-scene reuse; coordinates,
         // normals, candidate ordering and GPU data are still prepared afresh.
@@ -4666,6 +5087,52 @@ void MeshView::upload_mesh() {
         }
         const bool current_connectivity_matches=matches_connectivity(impl_->silhouette_connectivity);
         const bool reuse_connectivity=current_connectivity_matches && !property("forceAdjacencyBuild").toBool();
+        const auto matches_prefix=[&](const auto& candidate) {
+            if(!candidate||candidate->triangles.empty()||impl_->mesh.triangles.empty()||
+                    candidate->triangles.size()==impl_->mesh.triangles.size()||candidate->triangles.size()%3||
+                    impl_->mesh.triangle_references.size()<triangle_count)return false;
+            const bool shrinking=impl_->mesh.triangles.size()<candidate->triangles.size();
+            const auto& shorter_vertices=shrinking?vertex_addresses:candidate->vertex_addresses;
+            const auto& longer_vertices=shrinking?candidate->vertex_addresses:vertex_addresses;
+            const auto& shorter_triangles=shrinking?impl_->mesh.triangles:candidate->triangles;
+            const auto& longer_triangles=shrinking?candidate->triangles:impl_->mesh.triangles;
+            const auto& shorter_runs=shrinking?face_runs:candidate->face_runs;
+            const auto& longer_runs=shrinking?candidate->face_runs:face_runs;
+            if(shorter_vertices.size()>longer_vertices.size()||shorter_runs.size()>longer_runs.size()||
+                    !std::equal(shorter_vertices.begin(),shorter_vertices.end(),longer_vertices.begin())||
+                    !std::equal(shorter_triangles.begin(),shorter_triangles.end(),longer_triangles.begin()))return false;
+            std::size_t covered=0;
+            std::unordered_set<std::string_view> old_faces;
+            for(std::size_t i=0;i<shorter_runs.size();++i) {
+                const auto& [count,key]=shorter_runs[i];
+                if(key!=longer_runs[i].second||count>longer_runs[i].first||
+                        (i+1<shorter_runs.size()&&count!=longer_runs[i].first))return false;
+                covered+=count;old_faces.insert(key);
+            }
+            if(covered!=shorter_triangles.size()/3)return false;
+            const auto first_new_class=shorter_vertices.empty()?0:*std::ranges::max_element(shorter_vertices)+1;
+            // Exact face identity separates adjacency. Repeated source faces
+            // can also qualify when their suffix vertices share no rounded
+            // coordinate class with the prefix. This excludes every possible
+            // cross-boundary incident side, including non-manifold triples.
+            std::size_t offset=0;
+            for(const auto& [count,key]:longer_runs) {
+                const auto end=offset+count;
+                if(old_faces.contains(key))for(std::size_t triangle=std::max(offset,covered);triangle<end;++triangle) {
+                    const std::array indices{longer_triangles[3*triangle],longer_triangles[3*triangle+1],longer_triangles[3*triangle+2]};
+                    if(std::ranges::any_of(indices,[&](auto index){return index>=longer_vertices.size();}))continue;
+                    if(std::ranges::any_of(indices,[&](auto index){return longer_vertices[index]<first_new_class;}))return false;
+                }
+                offset=end;
+            }
+            return offset==longer_triangles.size()/3;
+        };
+        const Impl::SilhouetteConnectivity* prefix{};
+        if(!reuse_connectivity&&!property("forceAdjacencyBuild").toBool()) {
+            if(matches_prefix(impl_->silhouette_connectivity))prefix=&*impl_->silhouette_connectivity;
+            else if(matches_prefix(impl_->previous_silhouette_connectivity))prefix=&*impl_->previous_silhouette_connectivity;
+            else if(retained_scene_&&matches_prefix(retained_scene_->silhouette_connectivity))prefix=&*retained_scene_->silhouette_connectivity;
+        }
         if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND")&&impl_->silhouette_connectivity) {
             const auto& previous=*impl_->silhouette_connectivity;
             std::fprintf(stderr,"Viewer adjacency reuse=%d forced=%d vertices=%d triangles=%d faces=%d topology=%d\n",
@@ -4673,11 +5140,11 @@ void MeshView::upload_mesh() {
                 int(previous.vertex_addresses==vertex_addresses),int(previous.triangles==impl_->mesh.triangles),
                 int(previous.face_runs==face_runs),int(previous.topology==topology_signature));
         }
+        adjacency_phase("reuse validation");
         impl_->silhouette_candidates.clear();
         impl_->silhouette_view_direction.reset();
         impl_->silhouette_vertex_count=0;
-        if(reuse_connectivity) {
-            const auto& connectivity=*impl_->silhouette_connectivity;
+        const auto append_candidates=[&](const Impl::SilhouetteConnectivity& connectivity) {
             std::vector<const Impl::SilhouetteSource*> ordered;
             ordered.reserve(connectivity.sources.size());
             for(const auto& source:connectivity.sources)ordered.push_back(&source);
@@ -4688,6 +5155,7 @@ void MeshView::upload_mesh() {
                     std::tie(connectivity.face_keys[second->face_key],rounded_points[b.first],rounded_points[b.second]);
             };
             if(!std::ranges::is_sorted(ordered,less))std::ranges::sort(ordered,less);
+            adjacency_phase("candidate ordering");
             const auto triangle_points=[&](std::size_t triangle) {
                 std::array<QVector3D,3> points;
                 for(std::size_t corner=0;corner<3;++corner) {
@@ -4702,24 +5170,30 @@ void MeshView::upload_mesh() {
                 return normal;
             };
             for(const auto* source:ordered) {
+                const std::string_view key=connectivity.face_keys[source->face_key];
+                const auto separator=key.find('|');
+                const auto owner=separator==std::string_view::npos?key:key.substr(0,separator);
+                if(topology_segments.contains({owner,ordered_segment(source->first_address,source->second_address)}))continue;
                 const auto first=triangle_points(source->first_triangle);
                 const auto second=triangle_points(source->second_triangle);
                 impl_->silhouette_candidates.push_back({first[source->first_side],first[(source->first_side+1)%3],
                     triangle_normal(first),triangle_normal(second),
                     impl_->mesh.triangle_references[source->first_triangle].valid(),source->first_triangle});
             }
+        };
+        if(reuse_connectivity) {
+            append_candidates(*impl_->silhouette_connectivity);
+            adjacency_phase("candidate coordinates and normals");
             setProperty("gpuAdjacencyReuseCount",property("gpuAdjacencyReuseCount").toULongLong()+1);
         } else {
-        struct SharedRecord { QVector3D first, second, normal; };
         struct SharedRecords {
-            SharedRecord first;
-            QVector3D second_normal;
             unsigned count{};
             std::size_t first_triangle{},second_triangle{},first_side{};
         };
         // Intern each exact face key once for this upload. Set nodes keep
         // their strings stable until the adjacency map has been destroyed.
         std::set<std::string> face_keys;
+        if(prefix)face_keys.insert(prefix->face_keys.begin(),prefix->face_keys.end());
         // Set-node addresses identify exact interned strings within this one
         // upload. Hashing that address avoids hashing a long face identity for
         // every incident triangle side. Only the original text determines
@@ -4734,11 +5208,14 @@ void MeshView::upload_mesh() {
             }
         };
         std::unordered_map<FaceSegment,SharedRecords,FaceSegmentHash> shared;
-        shared.reserve(triangle_count);
+        const auto first_triangle=prefix?std::min(prefix->triangles.size()/3,triangle_count):0;
+        if(prefix&&qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+            "Viewer adjacency prefix reused triangles=%zu rebuilt=%zu\n",first_triangle,triangle_count-first_triangle);
+        shared.reserve(triangle_count-first_triangle);
         std::string_view previous_owner,previous_semantic;
         const std::string* face_key{};
         bool have_previous_face=false;
-        for (std::size_t triangle = 0; triangle < triangle_count; ++triangle) {
+        for (std::size_t triangle = first_triangle; triangle < triangle_count; ++triangle) {
             if (triangle >= impl_->mesh.triangle_references.size()) continue;
             const auto& face_reference = impl_->mesh.triangle_references[triangle];
             const std::array<std::uint32_t, 3> indices{
@@ -4748,20 +5225,6 @@ void MeshView::upload_mesh() {
             if (indices[0] >= impl_->mesh.vertices.size() ||
                 indices[1] >= impl_->mesh.vertices.size() ||
                 indices[2] >= impl_->mesh.vertices.size()) continue;
-            const std::array<zima::kernel::Vec3, 3> points{
-                impl_->mesh.vertices[indices[0]],
-                impl_->mesh.vertices[indices[1]],
-                impl_->mesh.vertices[indices[2]]};
-            const QVector3D pa(static_cast<float>(points[0].x),
-                static_cast<float>(points[0].y), static_cast<float>(points[0].z));
-            const QVector3D pb(static_cast<float>(points[1].x),
-                static_cast<float>(points[1].y), static_cast<float>(points[1].z));
-            const QVector3D pc(static_cast<float>(points[2].x),
-                static_cast<float>(points[2].y), static_cast<float>(points[2].z));
-            QVector3D normal = QVector3D::crossProduct(pb - pa, pc - pa);
-            if (normal.lengthSquared() > 1.0e-12F) normal.normalize();
-            const std::pair<QVector3D, QVector3D> triangle_edges[3]{
-                {pa, pb}, {pb, pc}, {pc, pa}};
             const std::string_view owner=face_reference.valid()
                 ? std::string_view(face_reference.owner_id) : std::string_view{};
             if(!have_previous_face||previous_owner!=owner||previous_semantic!=face_reference.semantic_key) {
@@ -4775,11 +5238,9 @@ void MeshView::upload_mesh() {
                 // Only an exact pair can become a silhouette candidate.
                 // Retain its original order; three means permanently ineligible.
                 if (records.count == 0) {
-                    records.first = {triangle_edges[side].first,
-                        triangle_edges[side].second, normal};
                     records.first_triangle=triangle;records.first_side=side;
                 } else if (records.count == 1) {
-                    records.second_normal = normal;records.second_triangle=triangle;
+                    records.second_triangle=triangle;
                 }
                 if (records.count < 3) ++records.count;
             }
@@ -4802,11 +5263,7 @@ void MeshView::upload_mesh() {
         for(const auto& entry:shared) {
             const auto& [key,records]=entry;
             if(records.count!=2)continue;
-            const std::string_view text=*key.first;
-            const auto separator=text.find('|');
-            const std::string_view owner=separator==std::string_view::npos?text:text.substr(0,separator);
-            if(!topology_segments.contains({owner,key.second}))
-                ordered.push_back({face_ranks.at(key.first),&entry});
+            ordered.push_back({face_ranks.at(key.first),&entry});
         }
         std::ranges::sort(ordered,[&](const auto& first,const auto& second){
             const auto& a=first.entry->first;const auto& b=second.entry->first;
@@ -4820,22 +5277,32 @@ void MeshView::upload_mesh() {
         connectivity.face_runs=std::move(face_runs);
         connectivity.topology=std::move(topology_signature);
         connectivity.face_keys.assign(face_keys.begin(),face_keys.end());
-        connectivity.sources.reserve(ordered.size());
+        connectivity.sources.reserve(ordered.size()+(prefix?prefix->sources.size():0));
+        if(prefix) {
+            std::vector<std::size_t> ranks; ranks.reserve(prefix->face_keys.size());
+            for(const auto& key:prefix->face_keys)
+                ranks.push_back(std::ranges::lower_bound(connectivity.face_keys,key)-connectivity.face_keys.begin());
+            for(auto source:prefix->sources) {
+                if(source.first_triangle>=first_triangle||source.second_triangle>=first_triangle)continue;
+                source.face_key=ranks[source.face_key];connectivity.sources.push_back(source);
+            }
+            setProperty("gpuAdjacencyPrefixReuseCount",property("gpuAdjacencyPrefixReuseCount").toULongLong()+1);
+        }
         for(const auto& item:ordered) {
             const auto* entry=item.entry;
             const auto& records=entry->second;
-            impl_->silhouette_candidates.push_back({records.first.first,
-                records.first.second,records.first.normal,records.second_normal,
-                impl_->mesh.triangle_references[records.first_triangle].valid(),records.first_triangle});
             connectivity.sources.push_back({records.first_triangle,records.second_triangle,records.first_side,
                 entry->first.second.first,entry->first.second.second,
                 item.face_rank});
         }
+        append_candidates(connectivity);
+        adjacency_phase("candidate coordinates and normals");
         if(!current_connectivity_matches)
             impl_->previous_silhouette_connectivity=std::move(impl_->silhouette_connectivity);
         impl_->silhouette_connectivity=std::move(connectivity);
         setProperty("gpuAdjacencyBuildCount",property("gpuAdjacencyBuildCount").toULongLong()+1);
         }
+        adjacency_phase("connectivity publication");
     }
     impl_->faceted_silhouette_indices.clear();
     for(std::size_t i=0;i<impl_->silhouette_candidates.size();++i)
@@ -4896,6 +5363,9 @@ void MeshView::paintGL() {
         if(edge.reference.semantic_key=="border" ||
            edge.reference.semantic_key=="plane:end" ||
            edge.reference.semantic_key.starts_with("origin:plane:"))
+            plane_edges.push_back(&edge);
+    for(const auto& edge:impl_->document_origin_context.edges)
+        if(edge.reference.semantic_key.starts_with("origin:plane:")&&impl_->origin_reference_visible(edge.reference))
             plane_edges.push_back(&edge);
     auto highlighted_plane = impl_->confirmed_candidate;
     if (!highlighted_plane && !impl_->candidates.empty() &&
@@ -5447,7 +5917,7 @@ if (impl_->show_origins) {
         }
         return interaction::rgba(theme.foreground);
     };
-    const auto draw_lines = [&](bool force_black_if_not_highlighted = false,
+    const auto draw_base_lines = [&](bool force_black_if_not_highlighted = false,
                                 bool highlighted_only = false) {
         impl_->program.setUniformValue("unlit", 1);
         if(!highlighted_only&&!impl_->result_displacements.empty()&&impl_->display_mode!=DisplayMode::ShadedWithEdges) {
@@ -5610,6 +6080,29 @@ if (impl_->show_origins) {
         for (const auto& batch : batches) {
             impl_->program.setUniformValue("color", batch.color);
             draw_ranges(batch.first, batch.count);
+        }
+    };
+    const auto draw_lines = [&](bool force_black_if_not_highlighted = false,bool highlighted_only = false) {
+        draw_base_lines(force_black_if_not_highlighted,highlighted_only);
+        if(!impl_->editing_sketch_layer||impl_->editing_sketch_layer->wire_data.empty())return;
+        const auto& layer=*impl_->editing_sketch_layer;
+        bind_attributes(impl_->editing_sketch_lines);
+        if(impl_->uploaded_editing_sketch_wire_generation!=layer.wire_generation) {
+            impl_->editing_sketch_lines.allocate(layer.wire_data.data(),static_cast<int>(layer.wire_data.size()*sizeof(float)));
+            impl_->uploaded_editing_sketch_wire_generation=layer.wire_generation;
+            setProperty("gpuEditingSketchWireUploadCount",property("gpuEditingSketchWireUploadCount").toULongLong()+1);
+        }
+        const bool confirmed=impl_->confirmed_candidate.has_value()||impl_->inspected_container.has_value();
+        const bool separate=impl_->geometry_editing_presentation&&exact_edge_treatment_wire(line_candidate)!=nullptr;
+        for(std::size_t i=0;i<layer.wire_ranges.size();++i) {
+            const auto index=layer.wire_edge_indices[i];const auto& edge=impl_->mesh.edges[index];
+            const bool highlighted=edge_is_highlighted(edge,index,line_candidate,separate);
+            if((highlighted_only&&!highlighted)||(force_black_if_not_highlighted&&highlighted))continue;
+            const auto base=impl_->edge_color_override?QVector4D(impl_->edge_color_override->redF(),
+                impl_->edge_color_override->greenF(),impl_->edge_color_override->blueF(),1.F):interaction::rgba(theme.foreground);
+            impl_->program.setUniformValue("color",force_black_if_not_highlighted?QVector4D(0,0,0,1):
+                highlighted?edge_display_color(edge,index,line_candidate,confirmed,separate):base);
+            const auto [first,count]=layer.wire_ranges[i];glDrawArrays(GL_LINES,first,count);
         }
     };
     const auto depth_prepass = [&] {
@@ -5969,7 +6462,7 @@ if (impl_->show_origins) {
     const bool points_visible = !impl_->transient_context_mesh.points.empty() ||
         ((impl_->show_points || points_selectable || point_containers_selectable ||
           always_visible_point_present) &&
-         !impl_->mesh.points.empty()) ||
+         (!impl_->mesh.points.empty()||!impl_->document_origin_context.points.empty())) ||
         external_points_visible || impl_->show_origins ||
         impl_->editing_origin_visible;
     const bool planes_selectable = std::find(
@@ -6198,7 +6691,7 @@ if (impl_->show_origins) {
             // Coincident document and Body axes must not cover the offered axis.
             for (const bool highlight_pass : {false, true}) {
                 for(const auto* axes:{&impl_->mesh.axes,
-                                      &impl_->transient_context_mesh.axes})
+                                      &impl_->transient_context_mesh.axes,&impl_->document_origin_context.axes})
                 for (const auto& axis : *axes) {
                 const bool transient_context=axes==&impl_->transient_context_mesh.axes;
                 if (!transient_context&&!impl_->origin_reference_visible(axis.reference)) continue;
@@ -6974,7 +7467,7 @@ if (impl_->show_origins) {
             impl_->constraint_reference_edges.empty()&&impl_->feature_preview_owner_ids.empty();
         if (points_visible) {
             for(const auto* points:{&impl_->mesh.points,
-                                    &impl_->transient_context_mesh.points})
+                                    &impl_->transient_context_mesh.points,&impl_->document_origin_context.points})
             for (const auto& point : *points) {
                 const bool transient_context=points==&impl_->transient_context_mesh.points;
                 // A hidden marker can only be revealed by the states checked
@@ -8590,8 +9083,8 @@ void MeshView::mouseReleaseEvent(QMouseEvent* event) {
                  edge_index < impl_->mesh.edges.size(); ++edge_index) {
                 const auto& edge = impl_->mesh.edges[edge_index];
                 if (!impl_->active_sketch_owner_id.empty() &&
-                    edge.reference.owner_id !=
-                        impl_->active_sketch_owner_id) continue;
+                    (edge.reference.owner_id != impl_->active_sketch_owner_id ||
+                     edge.reference.instance_path != impl_->editing_curve_path)) continue;
                 if (edge.points.empty()) continue;
                 CandidateKind kind;
                 if (edge.reference.semantic_key.starts_with("segment:"))
@@ -8641,8 +9134,8 @@ void MeshView::mouseReleaseEvent(QMouseEvent* event) {
                  point_index < impl_->mesh.points.size(); ++point_index) {
                 const auto& point = impl_->mesh.points[point_index];
                 if (!impl_->active_sketch_owner_id.empty() &&
-                    point.reference.owner_id !=
-                        impl_->active_sketch_owner_id) continue;
+                    (point.reference.owner_id != impl_->active_sketch_owner_id ||
+                     point.reference.instance_path != impl_->editing_curve_path)) continue;
                 const bool external_point =
                     point.reference.semantic_key.starts_with("external_point:");
                 if (!point.reference.semantic_key.starts_with("point:") &&
@@ -8660,7 +9153,8 @@ void MeshView::mouseReleaseEvent(QMouseEvent* event) {
         impl_->sketch_box_start.reset();
         impl_->sketch_box_end.reset();
         std::erase_if(selected, [&](const auto& candidate) {
-            return !matches_selection_filter(candidate, impl_->selection_filter);
+            return (impl_->active_sketch_owner_id.empty()||impl_->sketch_reference_entry)&&
+                !matches_selection_filter(candidate, impl_->selection_filter);
         });
         if (impl_->sketch_box_selection_callback) {
             const bool additive =

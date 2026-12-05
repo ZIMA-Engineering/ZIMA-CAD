@@ -13,6 +13,7 @@
 #include <zima/document/feature_sketches.hpp>
 #include <zima/document/object_annotation_frames.hpp>
 #include <zima/assembly/physical_properties.hpp>
+#include <zima/assembly/scene_composition.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 
 #include <algorithm>
@@ -689,12 +690,13 @@ void Workspace::refresh_source_geometry() {
             if(nested.document_id!=component.source_document_id)
                 throw std::runtime_error("Assembly source document identity mismatch");
             if(component.source_missing){component.source_missing=false;changed=true;}
-            bool same=component.calculated_source->source_fingerprint==source_stamp &&
+            const auto& previous_data=component.calculated_source.scene_independent_data();
+            bool same=previous_data.source_fingerprint==source_stamp &&
                 component.nested_snapshot==nested.occurrence_snapshot() &&
-                component.calculated_source->body_outputs.size()==nested.components.size();
+                previous_data.body_outputs.size()==nested.components.size();
             if(same)for(const auto& child:nested.components) {
-                const auto found=component.calculated_source->body_outputs.find(child.occurrence_id);
-                if(found==component.calculated_source->body_outputs.end()||
+                const auto found=previous_data.body_outputs.find(child.occurrence_id);
+                if(found==previous_data.body_outputs.end()||
                     !found->second.shares_with(child.calculated_source)) {same=false;break;}
             }
             if (component.source_name != nested.name) { component.source_name = nested.name; changed = true; }
@@ -709,7 +711,7 @@ void Workspace::refresh_source_geometry() {
                 if(!same) {
                     const auto snapshot_started=now();
                     const auto source=zima::assembly::AssemblyDocument::create_assembly_occurrence(
-                        component.name,component.source_document_id,file,nested,source_stamp);
+                        component.name,component.source_document_id,file,nested,source_stamp,true);
                     // A closed Assembly's file stamp does not change when an
                     // open descendant Part changes. This newly built snapshot
                     // derives physical-data validity from its actual children;
@@ -1269,7 +1271,7 @@ std::string Workspace::insert_open_part(
     const std::string occurrence_id = occurrence.occurrence_id;
     next.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Component,occurrence_id);
     next.components.push_back(std::move(occurrence));
-    static_cast<void>(next.build_scene());
+    zima::assembly::validate_scene_input(next);
     assembly->session.commit(std::move(next));
     return occurrence_id;
 }
@@ -1328,7 +1330,7 @@ std::string Workspace::insert_open_assembly(
     const std::string occurrence_id = occurrence.occurrence_id;
     next.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Component,occurrence_id);
     next.components.push_back(std::move(occurrence));
-    static_cast<void>(next.build_scene());
+    zima::assembly::validate_scene_input(next);
     owner->session.commit(std::move(next));
     return occurrence_id;
 }
@@ -1414,6 +1416,39 @@ void Workspace::calculate_assembly_cuts(
     zima::assembly::AssemblyDocument& document) const {
     zima::kernel::OcctKernel kernel;
     calculate_resolved_assembly_cuts(kernel,document,false,this);
+}
+
+zima::assembly::AssemblyDocument Workspace::prepare_assembly_reference_input(
+    const std::string& assembly_document_id) const {
+    if(!open_assembly(assembly_document_id))
+        throw std::invalid_argument("Cut operations require an open Assembly.");
+    Workspace sources;
+    sources.file_reservation=file_reservation;sources.family_transaction_active=family_transaction_active;
+    sources.active_document_id_=active_document_id_;sources.displayed_document_id_=displayed_document_id_;
+    sources.active_occurrence_path_=active_occurrence_path_;
+    const auto part_copy=[](const PartState& part) {
+        return PartState{part.session.current_state_copy(),part.path,part.source_geometry,part.source_generation,
+            part.runtime_identity,part.background_import_source,part.native_drawing_template,part.symbol_definition,
+            part.native_source_checkpoint};
+    };
+    sources.documents_.reserve(documents_.size());
+    // Only Part/Assembly states participate in a native 3D source graph.
+    // The existing current-state copy owns mutable document metadata while
+    // retaining const calculated publication storage. It is not a transaction
+    // workspace and must never be swapped over the live Undo sessions.
+    for(const auto& state:documents_)std::visit([&](const auto& item) {
+        using T=std::decay_t<decltype(item)>;
+        if constexpr(std::is_same_v<T,PartState>)sources.documents_.emplace_back(part_copy(item));
+        else if constexpr(std::is_same_v<T,AssemblyState>)sources.documents_.emplace_back(AssemblyState{
+            item.session.current_state_copy(),item.path,item.runtime_identity,item.background_import_source,item.native_source_checkpoint});
+    },state);
+    for(const auto& [key,cached]:native_part_cache_)
+        sources.native_part_cache_.emplace(key,NativePartCache{cached.modified,cached.source_generation,part_copy(cached.part)});
+    sources.native_assembly_cache_=native_assembly_cache_;
+    sources.refresh_source_geometry();
+    auto result=sources.open_assembly(assembly_document_id)->session.document();
+    if(!result.constructions.empty()||!result.sketch_containers.empty())result.resolve_constructions();
+    return result;
 }
 
 zima::assembly::AssemblyDocument Workspace::prepare_assembly_calculation(

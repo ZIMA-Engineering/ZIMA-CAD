@@ -1,4 +1,5 @@
 #include <zima/ui/numeric_value_lock.hpp>
+#include <zima/viewer/feature_ownership.hpp>
 #include <zima/document/trajectory_point_release.hpp>
 #include <zima/document/fem_presentation.hpp>
 #include <zima/document/sheet_from_body.hpp>
@@ -591,11 +592,32 @@ void AssemblyWorkspaceWindow::create_layout() {
             state_->setText(tr("Vybrán fixovaný bod skici."));
         } else if (candidate.kind == zima::viewer::CandidateKind::Occurrence) {
             select_occurrence(candidate.instance_path);
-        } else if (candidate.kind == zima::viewer::CandidateKind::Container) {
+        } else if (candidate.kind == zima::viewer::CandidateKind::Container ||
+                (!properties_dialog_&&active_sketch_id_.empty()&&
+                 candidate.instance_path==workspace_.active_occurrence_path()&&
+                 workspace_.open_part(workspace_.active_document_id())&&
+                 (candidate.kind==viewer::CandidateKind::Face||candidate.kind==viewer::CandidateKind::Edge||
+                  candidate.kind==viewer::CandidateKind::Vertex))) {
             // Original profile references retain their authored Sketch ID.
             // Ordinary View selection belongs to its modeling feature; direct
             // Tree-child selection and command reference entry keep that ID.
             auto owner_id=candidate.owner_id;
+            // A type filter removes the whole-container offer, not the
+            // ordinary View/Tree ownership contract. Resolve the same authored
+            // owner used by the unfiltered picker before selecting its row.
+            if(candidate.kind==viewer::CandidateKind::Face) {
+                kernel::FaceReference face{candidate.owner_id,candidate.semantic_key,candidate.instance_path};
+                if(candidate.geometry==viewer::CandidateGeometry::Display&&
+                        candidate.geometry_index<viewer_->mesh().triangle_references.size())
+                    face=viewer_->mesh().triangle_references[candidate.geometry_index];
+                owner_id=viewer::visible_face_owner(face);
+            } else if(candidate.kind==viewer::CandidateKind::Edge) {
+                if(const auto edge=viewer_->candidate_edge(candidate);edge&&!edge->display_owner_id.empty())
+                    owner_id=edge->display_owner_id;
+            } else if(candidate.kind==viewer::CandidateKind::Vertex) {
+                if(const auto point=viewer_->candidate_point(candidate);point&&!point->display_owner_id.empty())
+                    owner_id=point->display_owner_id;
+            }
             if(active_sketch_id_.empty()) {
                 if(const auto* part=workspace_.open_part(workspace_.active_document_id())) {
                     const auto& document=part->session.document();
@@ -612,7 +634,15 @@ void AssemblyWorkspaceWindow::create_layout() {
                         owner_id=cut->definition.id;
                 }
             }
-            select_container(owner_id);
+            if(candidate.kind==viewer::CandidateKind::Container)select_container(owner_id);
+            else {
+                // Synchronize the owning row without replacing an explicitly
+                // filtered face/edge/point by the whole feature. Commands may
+                // consume that exact confirmed support as their preselection.
+                const QSignalBlocker tree_signals(tree_);
+                select_container(owner_id);
+                if(tree_->currentItem())tree_->scrollToItem(tree_->currentItem());
+            }
         } else if (candidate.kind == zima::viewer::CandidateKind::SketchSegment &&
                    candidate.owner_id == active_sketch_id_ &&
                    candidate.semantic_key.starts_with("segment:")) {
@@ -2311,7 +2341,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                 const auto sketch = std::ranges::find(sketches, id, &zima::sketcher::Sketch::owner_container_id);
                 if (sketch == sketches.end()) return;
                 selected_sketch_id_ = sketch->id;
-                viewer_->confirm_container(id);
+                const auto path = item->data(0, Qt::UserRole + 1).toString().toStdString();
+                viewer_->confirm_reference(id, {}, path,
+                    zima::viewer::CandidateKind::Container);
                 return;
             }
             if (item->data(0, Qt::UserRole + 3).toString() == "general-surface-boundary" || item->data(0,Qt::UserRole+3)=="loft-sketch") {
@@ -2352,7 +2384,11 @@ void AssemblyWorkspaceWindow::create_layout() {
                 item->data(0, Qt::UserRole + 3).toString() == "assembly-sketch") {
                 selected_sketch_id_ =
                     item->data(0, Qt::UserRole).toString().toStdString();
-                viewer_->confirm_container(selected_sketch_id_);
+                std::string path;
+                for (auto* row = item; row && path.empty(); row = row->parent())
+                    path = row->data(0, Qt::UserRole + 1).toString().toStdString();
+                viewer_->confirm_reference(selected_sketch_id_, {}, path,
+                    zima::viewer::CandidateKind::Container);
                 return;
             }
             if (item->data(0, Qt::UserRole + 3).toString() == "part-construction" ||
@@ -2368,7 +2404,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if (object == nullptr) return;
                 const auto path = item->data(0, Qt::UserRole + 1)
                     .toString().toStdString();
-                viewer_->confirm_container(object->id);
+                viewer_->confirm_reference(object->id, {}, path,
+                    zima::viewer::CandidateKind::Container);
                 return;
             }
             if (item->data(0, Qt::UserRole + 3).toString() ==

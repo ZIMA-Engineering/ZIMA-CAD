@@ -2,6 +2,7 @@
 
 #include <zima/document/body_history.hpp>
 #include <zima/ui/container_placement_section.hpp>
+#include <zima/ui/numeric_placement_toggle.hpp>
 #include "placement_reference_dialog.hpp"
 #include <QTableWidget>
 #include <QLabel>
@@ -96,7 +97,7 @@ public:
     void set_resolved_rotation(const zima::kernel::Vec3& rotation,bool valid=true) override { placement_->set_resolved_rotation(rotation,valid); }
     bool set_inline_parameter_value(std::string_view key,double value) override {
         const auto set_field = [value](QDoubleSpinBox* field) {
-            if (!field || !field->isEnabled() || field->isReadOnly() || !field->isVisible()) return false;
+            if (!field || !field->isEnabled() || field->isReadOnly() || !ui::is_visible_or_collapsed_numeric_editor(field)) return false;
             field->setValue(value);
             return true;
         };

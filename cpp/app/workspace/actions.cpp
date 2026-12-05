@@ -1206,6 +1206,11 @@ void AssemblyWorkspaceWindow::create_actions() {
             preserve_view_on_refresh_=true;
             viewer_->set_selection_filter(static_cast<zima::viewer::SelectionFilter>(
                 selection_filter_combo_->currentIndex()));
+            if(!active_sketch_id_.empty()&&!sketch_external_reference_active_&&
+                    !pending_construction_reference_index_&&!pending_primitive_reference_index_) {
+                preserve_view_on_refresh_=previous_preserve_view;
+                return;
+            }
             // Clearing a feature-dimension inspection can already rebuild the
             // scene in the empty-selection callback. Do not publish it twice.
             if (viewer_->base_mesh_revision() != revision) return;

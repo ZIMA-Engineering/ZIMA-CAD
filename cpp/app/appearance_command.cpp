@@ -1,5 +1,6 @@
 #include <zima/workspace/appearance_operations.hpp>
 #include "appearance_dialog.hpp"
+#include "assembly_annotation_scene.hpp"
 #include "assembly_workspace_window.hpp"
 #include <QAction>
 #include <QDir>
@@ -194,8 +195,11 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
     std::optional<zima::kernel::ViewerMesh>* assembled_scene) {
   if (assembled_scene) assembled_scene->reset();
   std::optional<AssemblyAppearanceStamp> style_stamp;
-  if(!preview&&!cam_setup_preview_&&workspace_.active_occurrence_path().empty()&&
-      workspace_.active_document_id()==workspace_.displayed_document_id()&&
+  const auto* active_part=workspace_.open_part(workspace_.active_document_id());
+  const QStringList style_context{QString::fromStdString(workspace_.active_document_id()),
+      QString::fromStdString(workspace_.active_occurrence_path()),
+      active_part?QString::fromStdString(active_part->session.document().body_history.active_body_id()):QString{}};
+  if(!preview&&!cam_setup_preview_&&!active_cam_body()&&!active_fem_body()&&!active_render_body()&&
       workspace_.open_assembly(workspace_.displayed_document_id())) {
     style_stamp.emplace();style_stamp->displayed=workspace_.displayed_document_id();
     for(const auto& state:workspace_.documents()) {
@@ -206,8 +210,9 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
     }
     // The main View's styles are published only by this method and survive a
     // mesh publication. Opening/closing a reference command changes none of
-    // these inputs. Preview, in-place Part and CAM paths always rebuild them.
-    if(applied_assembly_appearance_==style_stamp)return;
+    // these inputs. In-place editing additionally keys the exact active
+    // document, occurrence and Body. Appearance/CAM/result previews rebuild.
+    if(applied_assembly_appearance_==style_stamp&&property("appliedAssemblyAppearanceContext").toStringList()==style_context)return;
   }
   applied_assembly_appearance_.reset();
   // Occurrence paths depend on the displayed source and its calculated data,
@@ -248,17 +253,26 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
     add(part_appearance(part->session.document()), {});
   else if (const auto* assembly = workspace_.open_assembly(displayed)) {
     const auto generation=assembly->session.data_generation();
+    if(appearance_preview_paths_&&appearance_preview_paths_->source==assembly->runtime_identity&&
+            current_assembly_annotation_material(workspace_,*viewer_))
+        appearance_preview_paths_->generation=generation;
     if (!appearance_preview_paths_ ||
         appearance_preview_paths_->source!=assembly->runtime_identity ||
         appearance_preview_paths_->generation!=generation) {
-      auto scene = workspace_.authoritative_viewer_mesh(displayed);
+      // Local Sketch edits do not change component appearance paths. The
+      // validated material packet supplies the same exact occurrence IDs
+      // without flattening every component just to enumerate those paths.
+      std::optional<kernel::ViewerMesh> rebuilt;
+      if(!current_assembly_annotation_material(workspace_,*viewer_))
+        rebuilt=workspace_.authoritative_viewer_mesh(displayed);
+      const auto& scene=rebuilt?*rebuilt:viewer_->mesh();
       AppearancePreviewPaths resolved{assembly->runtime_identity,generation,{}};
       for (const auto &f : scene.triangle_references)
         if (!f.instance_path.empty()) resolved.paths.insert(f.instance_path);
       for (const auto &edge : scene.edges)
         if (!edge.reference.instance_path.empty()) resolved.paths.insert(edge.reference.instance_path);
       appearance_preview_paths_=std::move(resolved);
-      if (assembled_scene) *assembled_scene = std::move(scene);
+      if (assembled_scene&&rebuilt) *assembled_scene = std::move(*rebuilt);
     }
     for (const auto &path : appearance_preview_paths_->paths) {
       if (const auto a = workspace_.occurrence_appearance(
@@ -276,6 +290,7 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
   viewer_->set_body_surface_styles(base, std::move(instances),
                                    std::move(owners), std::move(faces));
   applied_assembly_appearance_=std::move(style_stamp);
+  setProperty("appliedAssemblyAppearanceContext",style_context);
   viewer_->setProperty("appearanceStyleBuildCount",viewer_->property("appearanceStyleBuildCount").toULongLong()+1);
 }
 } // namespace zima::app

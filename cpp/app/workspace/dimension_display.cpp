@@ -1,4 +1,5 @@
 #include "workspace_internal.hpp"
+#include "../assembly_scene_reference.hpp"
 #include <zima/workspace/model_dimension_layout_operations.hpp>
 #include <zima/workspace/bend_operations.hpp>
 #include <QSignalBlocker>
@@ -74,7 +75,7 @@ void AssemblyWorkspaceWindow::update_assembly_dimension_visibility() {
         return path.child(key.substr(20,end-20)).encoded()==wanted;
     });
 }
-bool AssemblyWorkspaceWindow::finish_parameter_dimensions() {
+bool AssemblyWorkspaceWindow::finish_parameter_dimensions(bool refresh_presentation) {
     if (properties_dialog_ || !active_sketch_id_.empty() ||
         (construction_dimension_object_id_.empty()&&assembly_dimension_path_.empty())) return false;
     const bool geometry_changes = !construction_dimension_object_id_.empty()&&!sketch_inspection_in_overlay_;
@@ -86,7 +87,7 @@ bool AssemblyWorkspaceWindow::finish_parameter_dimensions() {
     assembly_dimension_path_.clear();update_assembly_dimension_visibility();
     opening_component_edit_ = {};
     viewer_->clear_selection();
-    if (geometry_changes) {
+    if (geometry_changes&&refresh_presentation) {
         preserve_view_on_refresh_ = true;
         refresh_scene();
     } else {
@@ -126,21 +127,14 @@ void AssemblyWorkspaceWindow::show_parameter_dimensions(
         show_parameter_dimensions(active_feature->mechanics_binding().parent_id,component);return;
     }
     std::function<bool()> retain_inspection_scene;
+    const auto* active_assembly=workspace_.open_assembly(workspace_.active_document_id());
+    const auto* sketch_container=active_part?active_feature:
+        active_assembly?active_assembly->session.document().find_sketch_container(owner_id):nullptr;
     if(component.empty()&&!properties_dialog_&&active_sketch_id_.empty()&&
-            workspace_.active_document_id()==workspace_.displayed_document_id()&&
-            workspace_.active_occurrence_path().empty()&&!part_rollback_&&!assembly_cut_rollback_&&
-            !derived_copy_assembly_preview_&&viewer_->mesh().dimensions.empty())
-        if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id()))
-            if(const auto* container=assembly->session.document().find_sketch_container(owner_id);
-                    container&&!container->suppressed&&container->feature_kind==document::FeatureKind::Sketch) {
-                retain_inspection_scene=[this,id=workspace_.active_document_id(),identity=assembly->runtime_identity,
-                        generation=assembly->session.data_generation(),publication=viewer_->base_mesh_revision()] {
-                    const auto* source=workspace_.open_assembly(id);
-                    return source&&source->runtime_identity==identity&&source->session.data_generation()==generation&&
-                        workspace_.active_document_id()==id&&workspace_.displayed_document_id()==id&&
-                        workspace_.active_occurrence_path().empty()&&viewer_->base_mesh_revision()==publication;
-                };
-            }
+            !part_rollback_&&!assembly_cut_rollback_&&!derived_copy_assembly_preview_&&
+            viewer_->mesh().dimensions.empty()&&sketch_container&&!sketch_container->suppressed&&
+            sketch_container->feature_kind==document::FeatureKind::Sketch)
+        retain_inspection_scene=retain_active_assembly_input(workspace_,*viewer_);
     construction_dimension_object_id_ = owner_id;
     opening_component_edit_={owner_id,component};
     preserve_view_on_refresh_ = true;
@@ -161,11 +155,19 @@ void AssemblyWorkspaceWindow::show_parameter_dimensions(
         select_container(owner_id);
     } else refresh_scene();
     if(retain_inspection_scene&&retain_inspection_scene()) {
-        const auto* assembly=workspace_.open_assembly(workspace_.active_document_id());
-        const auto& sketches=assembly->session.document().sketches;
+        const auto& sketches=active_part?active_part->session.document().sketches:active_assembly->session.document().sketches;
         const auto sketch=std::ranges::find(sketches,owner_id,&sketcher::Sketch::owner_container_id);
         if(sketch!=sketches.end()&&!sketch->suppressed) {
-            viewer_->set_transient_dimensions(sketch->viewer_mesh().dimensions);
+            auto dimensions=place_sketch_mesh(*sketch,sketch->viewer_mesh()).dimensions;
+            const auto path=workspace_.active_occurrence_path();
+            for(auto& dimension:dimensions)dimension.reference.instance_path=path;
+            // These dimensions already include the owning Body placement.
+            // Only the occurrence frame remains, including a nested Assembly.
+            viewer_->set_transient_point_transform(path.empty()?std::function<kernel::Vec3(const kernel::Vec3&)>{}:
+                std::function<kernel::Vec3(const kernel::Vec3&)>{[this,id=workspace_.displayed_document_id(),occurrence=assembly::InstancePath::decode(path)](const auto& p) {
+                    return workspace_.occurrence_point_to_scene(id,occurrence,p);
+                }});
+            viewer_->set_transient_dimensions(std::move(dimensions));
             sketch_inspection_in_overlay_=true;
         }
     }

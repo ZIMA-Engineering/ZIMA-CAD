@@ -91,6 +91,8 @@
 #include <zima/interchange/dxf.hpp>
 #include <zima/interchange/step_model.hpp>
 #include "component_properties_dialog.hpp"
+#include "import_options_dialog.hpp"
+#include "../tests/profile_solid_fixture.hpp"
 #include <zima/document/file_path.hpp>
 #include <QTimer>
 #include <QQuaternion>
@@ -382,6 +384,7 @@ Q_NEVER_INLINE static int verify_sketch_roles(QApplication& application, Assembl
 #include "mech_keyway_ui_verification.inc"
 #include "mech_spline_ui_verification.inc"
 #include "drawing_file_rename_ui_verification.inc"
+#include "drawing_sheet_axes_ui_verification.inc"
 
 #include "cylinder_mate_ui_verification.inc"
 #include "sphere_mate_ui_verification.inc"
@@ -488,6 +491,7 @@ Q_NEVER_INLINE static int verify_feature_prototype(QApplication& application,Ass
         const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
         const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
         window.showMaximized();flush();
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SHEET_AXES_FILE")){verify_drawing_sheet_axes_ui(application,window,directory);return 0;}
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAWING_RENAME_ONLY")){verify_drawing_file_rename_ui(application,window,directory);return 0;}
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_CONTEXT_ONLY")){verify_sketch_context_conversion(application,window,directory);return 0;}
         check(window.execute_console_command(QString::fromStdString(commands::Json{{"command","new"},{"arguments",{{"type","part"},{"name","feature-gui"}}}}.dump())).ok,"Prototype Part creation failed");flush();
@@ -818,6 +822,8 @@ int verify_command_console(QApplication& application,AssemblyWorkspaceWindow& wi
     return verify_general_command_console(application,window,directory);
 }
 
+#include "direct_import_ui_verification.inc"
+
 static int verify_general_command_console(QApplication& application,AssemblyWorkspaceWindow& window,const std::filesystem::path& directory) {
     const auto check=[](bool condition,const char* message){if(!condition)throw std::runtime_error(message);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
@@ -826,6 +832,57 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
         auto result=window.execute_console_command(command);if(!result.ok)throw std::runtime_error(command.toStdString()+": "+result.code+": "+result.message);return result;
     };
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DIRECT_IMPORT_ROUTING"))
+            return verify_direct_import_routing(application,window,directory,run,flush);
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FACTORY_TREE_NAMES")) {
+            window.showMaximized();flush();QTemporaryDir temporary;
+            check(temporary.isValid(),"Cannot isolate factory Tree verification");
+            const auto source=qEnvironmentVariable("ZIMA_VERIFY_FACTORY_TREE_NAMES");
+            const auto copy=temporary.filePath("factory-tree.prtz");
+            check(QFile::copy(source,copy),"Cannot copy factory Tree fixture");
+            for(const auto* language:{"cs","en","de","fr","ru"}) {
+                QSettings config(temporary.filePath("config.ini"),QSettings::IniFormat);
+                config.setValue("Application/Language",language);
+                config.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));config.sync();
+                const auto settings=ApplicationSettings::load(temporary.path());
+                apply_application_translations(application,settings);
+                AssemblyWorkspaceWindow localized_window(QString::fromStdWString(directory.wstring()),temporary.path());
+                localized_window.showMaximized();
+                check(localized_window.open_document_path(copy),"Cannot open factory Tree fixture");flush();
+                auto* tree=localized_window.findChild<QTreeWidget*>("documentTree");check(tree,"Factory Tree is missing");
+                tree->expandAll();flush();
+                const auto query=localized_window.execute_console_command("tree");
+                check(query.ok,"Factory Tree native query failed");const auto native=query.data;
+                check(!native.at("truncated").get<bool>(),"Factory Tree oracle is truncated");
+                std::size_t verified{};
+                for(const auto& item:native.at("items")) {
+                    const auto kind=item.at("type").get<std::string>();
+                    if(kind!="body"&&kind!="history-container"&&kind!="sketch"&&kind!="section")continue;
+                    // Sections are flat rows in the GUI. Their internal Sketch
+                    // remains part of the native name/persistence audit only.
+                    if(kind=="sketch"&&std::ranges::any_of(native.at("items"),[&](const auto& parent) {
+                        return parent.at("id")==item.at("parent_id")&&parent.at("type")=="section";
+                    }))continue;
+                    const auto id=QString::fromStdString(item.at("id").get<std::string>());
+                    const auto label=QString::fromStdString(item.at("label").get<std::string>());
+                    bool found=false;
+                    for(QTreeWidgetItemIterator it(tree);*it;++it)
+                        if((*it)->data(0,Qt::UserRole).toString()==id&&(*it)->text(0)==label){found=true;break;}
+                    if(!found) {
+                        std::cerr<<"Factory Tree mismatch kind="<<kind<<" id="<<id.toStdString()<<" expected="<<label.toStdString()<<std::endl;
+                        for(QTreeWidgetItemIterator it(tree);*it;++it)
+                            if((*it)->data(0,Qt::UserRole).toString()==id)
+                                std::cerr<<"Actual Tree label="<<(*it)->text(0).toStdString()<<" role="<<(*it)->data(0,Qt::UserRole+3).toString().toStdString()<<std::endl;
+                    }
+                    check(found,"Visible factory Tree changed an authored English name");++verified;
+                }
+                check(verified>=5,"Factory Tree fixture did not cover owned features and Sketches");
+                localized_window.grab().save(QString::fromStdString((directory/(std::string("factory-tree-")+language+".png")).string()));
+                std::cout<<"Factory Tree "<<language<<" native/visible authored names="<<verified<<std::endl;
+                check(localized_window.execute_console_command("close").ok,"Factory Tree fixture did not close");flush();
+            }
+            return 0;
+        }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_IGES_EXPORT_ONLY")) {
             window.showMaximized();flush();run("new part iges-ui-verification");
             check(test::gui_rectangular_profile(window,10,20,30).ok,"IGES stock creation failed");flush();
@@ -997,8 +1054,22 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
         }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PENDING_CURVE_POINT_ONLY")) {
             window.showMaximized();flush();
-            for(const char* kind:{"part","assembly"}) {
+            const auto prior_oracle=qgetenv("ZIMA_VERIFY_CURVE_DRAFT_ORACLE");
+            qputenv("ZIMA_VERIFY_CURVE_DRAFT_ORACLE","1");
+            const auto restore_oracle=qScopeGuard([&] {
+                if(prior_oracle.isNull())qunsetenv("ZIMA_VERIFY_CURVE_DRAFT_ORACLE");
+                else qputenv("ZIMA_VERIFY_CURVE_DRAFT_ORACLE",prior_oracle);
+            });
+            for(const bool upstream:{false,true})for(const char* kind:{"part","assembly"}) {
                 run(QString("new %1 pending-curve-%2").arg(kind,QUuid::createUuid().toString(QUuid::Id128)));flush();
+                std::string source_point;
+                if(upstream) {
+                    const auto created=run(QString::fromStdString(commands::Json{{"command","construction.create"},
+                        {"arguments",{{"kind","point"},{"name","Upstream curve support"},
+                            {"values",{{"x",3.},{"y",4.},{"z",0.}}}}}}.dump())).data;
+                    source_point=created.at("entity").get<std::string>();flush();
+                }
+                const auto before=run("construction.list").data;
                 auto* action=window.findChild<QAction*>("curve3DAction");
                 check(action&&action->isEnabled(),"Curve creation unavailable");action->trigger();flush();
                 const auto editor=[&]() -> ConstructionPropertiesDialog* {
@@ -1007,19 +1078,65 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
                     return nullptr;
                 };
                 auto* curve=editor();check(curve,"Curve editor missing");
+                const QPointer<ConstructionPropertiesDialog> curve_guard=curve;
+                const auto close_draft=qScopeGuard([&] {
+                    if(!curve_guard)return;
+                    if(auto* child=editor();child&&child!=curve_guard){child->reject();flush();}
+                    if(curve_guard){curve_guard->reject();flush();}
+                });
                 auto first=document::create_owned_point(curve->pending_value().id);first.origin={10,0,0};
                 curve->set_curve_point(std::nullopt,first);flush();
                 const auto curve_id=curve->pending_value().entity_id;
                 auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>());
-                const auto route_edges=[&] {return std::ranges::count_if(view->mesh().edges,[&](const auto& edge){return edge.reference.owner_id==curve_id;});};
+                const auto route_edges=[&] {
+                    const auto owned=[&](const auto& edge){return edge.reference.owner_id==curve_id;};
+                    return std::ranges::count_if(view->mesh().edges,owned)+
+                        std::ranges::count_if(view->transient_context_mesh().edges,owned);
+                };
                 curve->findChild<QTableWidget*>("curve3DPoints")->cellClicked(1,0);flush();
                 auto* point=editor();check(point&&point!=curve,"New point editor missing");
                 check(route_edges()==0,"New point connected before its first reference");
+                view->set_camera_frame({10,0,100},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,100,45);flush();
+                const auto preceding=view->selection_candidates_at(QPointF(view->rect().center()));
+                const auto first_point=std::ranges::find_if(preceding,[&](const auto& candidate) {
+                    return candidate.kind==viewer::CandidateKind::Vertex&&candidate.owner_id==first.container_origin.id&&
+                        candidate.semantic_key=="point"&&candidate.instance_path.empty();
+                });
+                if(first_point==preceding.end()) {
+                    std::cerr<<"Private Curve View probe: "<<kind<<" upstream="<<upstream
+                        <<" expected="<<first.container_origin.id<<" candidates="<<preceding.size()<<'\n';
+                    for(const auto& candidate:preceding)std::cerr<<static_cast<int>(candidate.kind)<<' '
+                        <<candidate.owner_id<<' '<<candidate.semantic_key<<' '<<candidate.instance_path<<'\n';
+                }
+                check(first_point!=preceding.end(),"Previously authored private Curve point is unavailable in View reference picking");
+                const auto exact_first=view->candidate_point(*first_point);
+                check(exact_first&&exact_first->position==kernel::Vec3{10,0,0},"Private Curve point picking lost exact coordinates");
+                const auto picked=*first_point;
+                const QPointF pixel(view->rect().center());
+                const auto click_point=[&](Qt::MouseButton button) {
+                    for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                        QMouseEvent event(type,pixel,QPointF(view->mapToGlobal(pixel.toPoint())),button,
+                            type==QEvent::MouseButtonRelease?Qt::NoButton:button,Qt::NoModifier);
+                        QApplication::sendEvent(view,&event);flush();
+                    }
+                };
+                QMouseEvent hover(QEvent::MouseMove,pixel,QPointF(view->mapToGlobal(pixel.toPoint())),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(view,&hover);flush();
+                for(std::size_t i=0;i<preceding.size()&&view->hovered_candidate()!=picked;++i)click_point(Qt::RightButton);
+                check(view->hovered_candidate()==picked,"Private Curve point is unavailable to the actual mouse cycle");
+                click_point(Qt::LeftButton);
+                check(std::ranges::any_of(point->pending_value().references,[&](const auto& reference) {
+                    return reference.owner_id==first.container_origin.id&&reference.semantic_key=="point"&&reference.instance_path.empty();
+                }),"View confirmation lost the private Curve Point reference");
+                point->reject();flush();
+                check(curve->pending_value().curve_points.size()==1,"Private Point reference Cancel inserted a child");
+                curve->findChild<QTableWidget*>("curve3DPoints")->cellClicked(1,0);flush();
+                point=editor();check(point&&point!=curve,"Fresh Point editor missing after reference Cancel");
                 std::string origin;
                 for(QTreeWidgetItemIterator it(window.findChild<QTreeWidget*>("documentTree"));*it;++it)
                     if((*it)->data(0,Qt::UserRole+3)=="document-origin") {origin=(*it)->data(0,Qt::UserRole).toString().toStdString();break;}
                 check(!origin.empty(),"Origin reference missing");
-                check(point->set_reference(0,{{},origin,"origin:point"},"Origin"),"Point reference rejected");flush();
+                check(point->set_reference(0,{{},upstream?source_point:origin,upstream?"point":"origin:point"},"Support"),"Point reference rejected");flush();
                 check(route_edges()>0,"Point did not connect after its first reference");
                 auto* references=point->findChild<QTableWidget*>("constructionReferenceTable");
                 auto* clear=references->cellWidget(0,0)->findChild<QPushButton*>();
@@ -1030,8 +1147,33 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
                 curve->set_curve_point(std::nullopt,second);flush();
                 curve->findChild<QTableWidget*>("curve3DPoints")->cellClicked(1,0);flush();
                 point=editor();check(point&&point!=curve&&route_edges()>0,"Existing numeric point disappeared during editing");
-                point->reject();flush();curve->reject();flush();
-                check(run("construction.list").data.at("items").empty(),"Curve Cancel changed the document");
+                point->reject();flush();
+                if(std::string_view(kind)=="assembly") {
+                    // A cached child prefix belongs to one exact parent frame.
+                    // Changing translation/rotation must take the full native
+                    // conversion before subsequent same-frame child reuse.
+                    for(const auto* field_name:{"constructionX","constructionRotationZ"}) {
+                        auto* field=curve->findChild<QDoubleSpinBox*>(field_name);
+                        check(field&&field->isEnabled(),"Curve parent frame is not editable");
+                        field->setValue(field->value()+17.);flush();
+                        for(int repeat=0;repeat<2;++repeat) {
+                            curve->findChild<QTableWidget*>("curve3DPoints")->cellClicked(1,0);flush();
+                            point=editor();check(point&&point!=curve,"Point frame reentry failed");
+                            point->reject();flush();
+                        }
+                    }
+                    // A replaced base publication invalidates the retained
+                    // source even when this test publishes equivalent geometry.
+                    view->set_mesh(view->mesh(),false);flush();
+                    curve->findChild<QTableWidget*>("curve3DPoints")->cellClicked(1,0);flush();
+                    point=editor();check(point&&point!=curve&&route_edges()>0,"Point source invalidation lost geometry");
+                    point->reject();flush();
+                }
+                curve->reject();flush();
+                check(run("construction.list").data==before,"Curve Cancel changed the document or upstream support");
+                check(!view->property("curveDraftOracleFailure").toBool(),"Private Point oracle reported a caught preview failure");
+                if(std::string_view(kind)=="assembly")
+                    check(view->property("curveDraftOracleComparisonCount").toULongLong()>0,"Private Point oracle was not exercised");
             }
             std::cout<<"Pending Curve point preview passed in Part and Assembly\n";return 0;
         }

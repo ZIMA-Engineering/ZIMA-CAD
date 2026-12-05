@@ -1,4 +1,74 @@
 void native_point_limits(const kernel::OcctKernel& kernel) {
+    unsigned boolean_cases=0;
+    for(unsigned mode=0;mode<3;++mode)for(bool reverse:{false,true}) {
+        const double sign=reverse?-1.:1.;
+        auto inputs=profile();
+        auto feature=*std::ranges::find_if(inputs,[](const auto& operation){return std::holds_alternative<kernel::ExtrusionRequest>(operation.primitive);});
+        test::ProfilePrism stock{4,4,sign*10};stock.translation={20,0,0};
+        test::ProfilePrism notch{6,2,sign*8};notch.translation={19,-1,sign*6};
+        kernel::HistoryOperation stop{"boolean-point-stock",stock,kernel::BooleanOperation::Add};stop.body=feature.body;
+        if(mode==1)stop.body.id+="-point-source";
+        kernel::HistoryOperation cut{"boolean-point-cut",notch,kernel::BooleanOperation::Subtract};cut.body=stop.body;
+        auto previous=kernel.evaluate_history({stop,cut});
+        const auto& points=previous.back().mesh.points;
+        const auto selected=std::ranges::find_if(points,[&](const auto& point) {
+            return point.reference.owner_id==cut.owner_id&&point.reference.semantic_key.starts_with("boolean:")&&
+                std::abs(point.position.z-sign*6)<1e-8;
+        });
+        check(selected!=points.end(),"Boolean intersection has no native result vertex");
+        const auto identity=selected->reference;
+        if(mode==2) {
+            test::ProfilePrism tool{1,1,sign*12};tool.translation={20.5,2,0};feature.primitive=static_cast<kernel::ExtrusionRequest>(tool);
+            feature.operation=kernel::BooleanOperation::Subtract;
+        }
+        auto& request=std::get<kernel::ExtrusionRequest>(feature.primitive);
+        request.extent=kernel::ExtrusionRequest::Extent::UpToPlane;request.target_is_point=true;
+        request.direction={0,0,sign*12};request.target_is_datum=false;
+        request.target_face={identity.owner_id,identity.semantic_key,identity.instance_path};
+        request.target_plane_origin={999,999,999};request.target_plane_normal=request.direction;
+        std::vector<kernel::HistoryOperation> operations{stop,cut,feature};
+        for(double length:{6.,7.,5.,6.}) {
+            notch.translation.z=sign*length;operations[1].primitive=static_cast<kernel::ExtrusionRequest>(notch);
+            previous=kernel.evaluate_history_incremental(operations,previous);
+            check(previous.back().calculation_errors.empty(),"Boolean result vertex cannot drive a native point limit");
+            // A reference to a new Boolean point must not retain an additional
+            // complete solid. Inspect the persisted reference layer itself,
+            // independently of the ordinary incremental body cache.
+            bool point_layer=false;
+            const auto inspect_layers=[&](const auto& self,const kernel::BodyResult& result)->void {
+                if(result.incremental_history)for(const auto& frame:result.incremental_history->frames)
+                    for(const auto& layer:frame.original_layers)
+                        if(std::ranges::any_of(layer->kernel_vertices,[&](const auto& binding) {
+                            return binding.reference.owner_id==identity.owner_id&&
+                                binding.reference.semantic_key==identity.semantic_key;
+                        })) {
+                            check(layer->kernel_faces.empty()&&layer->kernel_edges.empty()&&!layer->solid_present&&
+                                layer->body_outputs.empty()&&layer->mesh.triangles.empty(),
+                                "Boolean point reference retained an extra body instead of isolated vertices");
+                            point_layer=true;
+                        }
+                for(const auto& [id,body]:result.body_outputs)self(self,body.get());
+                for(const auto& [id,boundaries]:result.body_boundaries)
+                    for(const auto& boundary:boundaries)self(self,boundary);
+            };
+            inspect_layers(inspect_layers,previous.back());
+            check(point_layer,"Boolean point has no persisted vertex-only reference layer");
+            const double expected=120+4*length+(mode==2?-length:25*std::numbers::pi*length);
+            near(previous.back().volume,expected);
+            const auto reused=kernel.evaluate_history_incremental(operations,previous);near(reused.back().volume,expected);
+            kernel::OcctKernel cold;const auto rebuilt=cold.evaluate_history_incremental(operations,previous);
+            check(rebuilt.back().calculation_errors.empty(),"Boolean point target failed cold persisted ancestry reuse");near(rebuilt.back().volume,expected);
+            kernel::OcctKernel fresh;near(fresh.evaluate_history(operations).back().volume,expected);
+            check(request.target_face.owner_id==identity.owner_id&&request.target_face.semantic_key==identity.semantic_key,
+                "Boolean result target changed identity after a source edit");
+        }
+        auto broken=operations;
+        std::get<kernel::ExtrusionRequest>(broken.back().primitive).target_face.semantic_key="missing-boolean-vertex";
+        bool rejected=false;try {const auto failed=kernel.evaluate_history_incremental(broken,previous);rejected=!failed.back().calculation_errors.empty();}
+        catch(const std::exception&){rejected=true;}
+        check(rejected,"Missing Boolean vertex used stale display coordinates");++boolean_cases;
+    }
+    std::cout<<"Native-point Boolean intersections: "<<boolean_cases<<" same/cross-Body, add/subtract and forward/reverse cases; repeated source edits, warm/cold ancestry and missing-reference rejection passed\n";
     unsigned cases=0;
     for(bool separate_body:{false,true})for(bool reverse:{false,true})for(bool symmetric:{false,true}) {
         auto operations=profile();

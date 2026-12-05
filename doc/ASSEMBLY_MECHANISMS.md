@@ -1,4 +1,18 @@
-# Assembly mechanisms preparation
+# Assembly mechanisms: preparation and design
+
+Status: navigation preparation exists; motion is a design for the release after
+the current repair release. Updated 2026-12-05. The proposal below does not
+authorize changes to protected placement or native persistence contracts.
+
+## Retained hypoid scope (2026-12-05)
+
+The user reaffirmed that hypoid gears remain on the development list. Keep the
+native tooth/solid geometry work in [Hypoid gear research](HYPOID_GEAR_RESEARCH.md)
+separate from the future Assembly motion coupling described here. The existing
+research arithmetic is not a completed gear command. Neither this reminder nor
+the interim Windows build declares the pending solid/contact verification done.
+
+## Existing preparation
 
 The first stage adds presentation and application navigation only. An Assembly
 Tree contains Sections, Mechanisms and Assembly groups in that order. Origins,
@@ -20,12 +34,13 @@ Switching between these applications only updates commands and Tree feedback;
 it must not republish model geometry, solve mates, invoke OCCT, dirty a document
 or create an Undo step. No native format extension or required sidecar is added.
 
-The agreed later stage will own named mechanism definitions inside the native
-Assembly. Activating one will display its motion state; activating Assembly will
-restore the construction state. One state is displayed at a time. Rigid motion
-must reuse calculated source geometry and update occurrence transforms according
-to kinematic rules, without regenerating material on animation frames. That
-future persistent contract and solver are not implemented by this preparation.
+The later stage will own named mechanism definitions inside the native Assembly.
+The detailed proposal below separates application activation, control visibility
+and motion state. Returning to Assembly restores the construction state; showing
+or hiding controls alone does not move components. Rigid motion must reuse
+calculated source geometry and update occurrence transforms, without regenerating
+material on animation frames. The persistent contract and solver are not
+implemented by this preparation.
 
 The user clarified on 2026-12-04 that future mechanisms should reuse suitable
 component-placement constraints and their exact geometric references. A shared
@@ -91,3 +106,338 @@ with the unchanged published 2026112803 executable, commit
 `de735241c1553f636c561187c2648cfa4ce86803`; it is not claimed as passing. The new
 mode gate independently covers nested Assembly/Part ownership and top-level
 display retention. Native Linux execution remains unverified.
+
+## Next-release proposal: simplest coherent implementation
+
+The user requested this implementation order on 2026-12-05:
+
+1. Lever linkages and joints, including a closed four-bar linkage.
+2. Crankshaft, connecting rod and piston.
+3. Cam and follower.
+4. Gear transmissions.
+
+Mechanisms in subassemblies must be reusable in their containing Assembly.
+Finish the currently authorized repairs and their release before implementing
+this proposal. Separate accepted requirements from the recommended design below;
+the numerical implementation, persistence schema and UI are not yet approved or
+verified product functionality.
+
+### Inputs, means and outputs
+
+- Inputs: current calculated rigid Parts, exact native points/axes/curves,
+  occurrence paths, construction placements, suitable placement constraints,
+  selected moving coordinates, limits and a manual or time-dependent input.
+- Means: existing reference resolution, rigid transforms, shared controls and
+  renderer resources; a small mechanism-specific kinematics evaluator consuming
+  those inputs. Audit reusable numerical routines before introducing a dependency.
+- Outputs: valid component poses, controllable motion, clear failed/limited
+  states and repeatable playback, while construction placements and ordinary
+  drawings retain their authored state.
+
+| Candidate | Assessment |
+| --- | --- |
+| Recalculate material or use general solid contact every frame | Unnecessary for rigid linkages; too much work and does not directly express joint intent. |
+| Write a separate animation formula for every mechanism | Useful as independent test oracles, but does not scale to connected linkages or reuse. |
+| One small rigid-body constraint evaluator, with direct solutions for simple subproblems | Recommended. Joints, cam contact and gear coupling contribute equations to one motion state. |
+
+Start with planar linkage motion in a chosen plane, represented by 3D occurrence
+frames. Use revolute and prismatic joints plus a grounded link. This covers the
+first two stages without committing to arbitrary spatial mechanisms or a general
+dynamics engine. Preserve an interface that can later accept spatial joints.
+Do not force users to redraw existing rigid Parts as a second Sketch mechanism.
+A skeleton Sketch is an optional authoring/reference aid.
+
+The current placement path is not a ready-made closed-loop mechanism solver.
+It solves occurrence-owned references in authoring dependency order and rejects
+cycles. Reuse its exact reference resolver and established math where applicable;
+do not remove its cycle rejection. A mechanism loop simultaneously relates
+already calculated rigid components, without creating a source-document cycle.
+
+### Construction state, motion state and controls
+
+Keep three independent concepts:
+
+1. **Construction state:** authored placements, used by ordinary Assembly editing,
+   saving, BOM/physical analysis and Drawing sources.
+2. **Mechanism pose:** transient occurrence transforms and unwrapped joint
+   coordinates, initialized from construction state. Dragging or playback updates
+   this state. A frame never edits Part geometry or commits construction placement.
+3. **Control visibility:** purple handles and optional joint symbols. Hiding them
+   neither changes the pose nor changes the enabled constraints or drive.
+
+Activating Mechanisms switches commands and makes its handles operable. Activation
+alone does not advance time. Returning to Assembly stops playback and restores the
+construction display. Reset returns the active mechanism to its initial pose.
+Escape during a handle drag restores the pose at the start of that drag.
+The existing ordinary component drag commits placement on release; reuse its
+interaction utilities, not that commit behavior, for mechanism manipulation.
+
+Use the existing view with one moving Assembly. A translucent construction pose
+is optional, off by default, preferably restricted to selected moving components.
+It shares geometry buffers and is excluded from normal picking. It does not
+require a second document or a second full Assembly calculation. A separate
+viewport and explicitly selected mechanism poses in drawings can be later work.
+
+A rotational coordinate gets a purple lever/arc and endpoint; a translation gets
+a purple point with an axis; path motion gets a point on the path. Create handles
+for allowed motion, not one unconditional handle on every Part. Fixed components
+have no motion handle. A closed linkage can have many joints but only one
+independent input. Dragging another permitted coordinate is inverse kinematics,
+not an extra simultaneous drive. Keep any drive conflict explicit.
+
+Per-joint choices can be hidden, symbol only or symbol with a valid control.
+Show the active mechanism's useful controls by default; do not display every
+underlying placement reference. Selection and inspection remain the ordinary
+shared interaction. All eventual UI text requires cs/en/de/fr/ru and Light/Dark
+verification; this design change adds no runtime UI strings.
+
+### Reusing placement without weakening it
+
+Resolve the exact axes, points, planes, offset sides and occurrence paths already
+used by placement. Offer suggested joint interpretations for confirmation:
+
+- Coincident axes alone generally permit both axial translation and rotation.
+  An additional axial constraint is needed for a revolute joint.
+- A prismatic joint retains orientation and two transverse translations, leaving
+  one signed axial translation.
+- A spherical joint retains a common point and allows three rotations; it is
+  mathematically simple locally but does not by itself make a complete mechanism
+  well constrained. Add spatial variants after the planar gates.
+
+A fully located Part does not become movable automatically. The mechanism
+explicitly designates which placement angle/distance becomes a moving coordinate,
+and which constraints remain fixed. A mechanism-only override leaves the stored
+construction value intact. Do not silently drop constraints, infer a rotational
+joint merely from a cylindrical face, or overrule a lock without explicit intent.
+
+There must be one authoritative definition of each reused placement reference,
+with a derived mechanism view of it, not two independently editable mate copies.
+Current `ComponentPlacementReference` rows have no persistent row ID. A durable
+binding strategy must therefore be agreed before persistence work; vector row
+index or display order is not acceptable identity. Added joints, drives, limits
+and couplings belong to the mechanism. A convenient entry action from placement
+may be considered later, without changing ordinary placement semantics.
+
+### Solver, tolerances and branch continuity
+
+Let q contain the selected joint coordinates and, where required, link poses.
+Each joint and loop contributes an exact residual F(q) = 0. A drive adds
+q_k = d(t). With a grounded frame, solve only the connected affected mechanism.
+Use direct rigid-transform propagation for open chains and direct geometric
+subproblems where valid. Close loops with a scaled, rank-aware numerical solve.
+QR/SVD and damping are candidates to evaluate, not a committed library choice.
+Never accept a least-squares compromise that violates a required joint.
+
+Use the previous valid pose as the initial guess, bounded input steps and adaptive
+subdivision. Keep the chosen assembly branch, contact side and winding count.
+At a real unreachable input, retain the last valid pose and identify the reason.
+Distinguish a geometric limit, a singular input coordinate and numerical failure;
+a failure to converge alone does not prove that the mechanism is impossible.
+Do not jump to another assembly branch to make a frame appear successful.
+
+Position, orientation and dimensionless residuals need separate explicit tolerances
+and scale normalization. Validate the original unscaled geometric equations after
+each solve. Provisional development targets are 1e-8 mm for the small analytical
+fixtures and 1e-8 rad angular error, with production scale/range policy to agree
+and measure. Display tessellation is never the curve or surface definition.
+
+The loop/Jacobian approach and multiple-solution issue are supported by
+[Modern Robotics, closed chains](https://modernrobotics.northwestern.edu/nu-gm-book-resource/kinematics-of-closed-chains/).
+The project-specific recommendation is to isolate that simultaneous motion solve
+from acyclic authoring. [SolveSpace's solver description](https://solvespace.com/tech.pl)
+and [linkage tutorial](https://solvespace.com/linkage.pl) provide a useful existing
+CAD precedent for stepped constraint motion; adopting its library is not assumed.
+
+### Stage 1: levers and joints
+
+First deliver an individually driven revolute link and a prismatic slider, then
+a four-bar linkage with both assembly branches, limits, reversible dragging and
+repeatable full cycles where the geometry permits them. Multiple passive links
+must move from one input without changing their length or default placement.
+
+For a planar four-bar, grounded pivots are O = (0,0), D = (d,0). With crank length
+a and angle theta, A = (a cos(theta), a sin(theta)). The other joint B satisfies:
+
+```text
+|B - A|^2 = b^2
+|B - D|^2 = c^2
+```
+
+Circle intersection provides an independent analytical oracle, including two
+branches and the reachability test |b-c| <= |D-A| <= b+c. At tangency the branches
+meet; continuation requires an explicit policy and may have to stop for user
+choice. Do not deduce total mobility solely by subtracting a nominal number of
+constraints: dependent constraints and singular configurations need rank checks.
+
+### Stage 2: crankshaft, rod and piston
+
+Use the same revolute/prismatic primitives and loop closure. A multi-cylinder
+crankshaft is a rigid component with phase-separated crankpins, not a separate
+solver for every piston. A slider-crank oracle with crank radius r, rod length L,
+slider axis y = e and slider coordinate x is:
+
+```text
+A = (r cos(theta), r sin(theta))
+(x - r cos(theta))^2 + (e - r sin(theta))^2 = L^2
+x = r cos(theta) + branch * sqrt(L^2 - (e - r sin(theta))^2)
+```
+
+Retain `branch` from the chosen assembly. A negative radicand beyond numerical
+tolerance is unreachable, not a value to clamp into a manufactured solution.
+For the in-line example r = 25 mm and L = 100 mm, piston travel is 50 mm. At dead
+centre a crank-driven mechanism can continue normally; a piston-driven inverse
+solution can be ambiguous. Do not stop all mechanisms merely because the piston
+velocity is momentarily zero.
+
+### Stage 3: cam, path and follower
+
+The user's Sketch proposal is suitable if its exact native curve is attached to
+the cam's moving occurrence frame. A point on a curve alone leaves follower
+orientation and potentially extra freedom unresolved; add its slider or pivot.
+Keep a prescribed path distinct from physical contact with a cam flank.
+
+Start with a planar cam and a guided point follower, then a roller follower.
+For exact cam curve c(u), cam pose T_c and follower contact point p(q):
+
+```text
+Point follower:       p(q) = T_c c(u)
+Roller centre:        p(q) = T_c [c(u) + side * R * n(u)]
+```
+
+Here R is roller radius and n(u) the oriented unit curve normal. Solve the
+follower coordinate and curve parameter together, preserving the selected flank
+and curve branch. The roller centre is offset from the flank, not a point on it.
+Check curve endpoints, periodic seams, zero tangents, cusps, offset singularities,
+multiple contacts and penetration; a local normal solution alone is insufficient.
+Flat-faced followers require different contact equations and are later work.
+
+The first cam stage is ideal constrained contact with an explicitly assumed
+return mechanism. It does not establish that a real spring/gravity follower
+maintains contact at speed. Contact loss, force, impact and spring sizing require
+dynamics. Cam synthesis from a prescribed lift law is a separate later command.
+These distinctions follow the definitions in
+[CMU, Cams](https://www.cs.cmu.edu/~rapidproto/mechanisms/chpt6.html).
+
+For constant-speed path travel use arc length, not constant curve-parameter speed.
+Integrate the exact curve derivative and invert arc length within tolerance;
+a validated cache can accelerate repeated evaluations. Specify how orientation
+is held or transported along the path and how curve joins are treated.
+
+### Stage 4: gears
+
+Recommend a dedicated **mechanism coupling** between two rotational coordinates.
+Ordinary placement still locates the shafts. Choose the ratio/tooth counts,
+axis directions, external/internal mesh and initial phase explicitly. The first
+implementation does not need to regenerate or collide every modeled tooth.
+
+For positive tooth counts z1, z2 and parallel axes oriented consistently:
+
+```text
+External mesh: z1*(theta1-theta10) + z2*(theta2-theta20) = 0
+Internal mesh: z1*(theta1-theta10) - z2*(theta2-theta20) = 0
+Rack/pinion:   x-x0 = side * pitch_radius * (theta-theta0)
+```
+
+Angles remain unwrapped across full turns. For a common carrier, use angles
+relative to the carrier. A simple sun/ring/planet set has the Willis relation
+`z_s*(omega_s-omega_c) + z_r*(omega_r-omega_c) = 0`; this alone still leaves two
+independent inputs before a member is grounded or a second input is specified.
+Planetary trains follow fixed-axis external/internal pairs and compound trains.
+Do not infer a ratio from rendered tooth counts. Exact shaft geometry and chosen
+gear metadata can provide separate compatibility checks where available.
+
+An ideal ratio is not validation of involute geometry, module compatibility,
+interference, backlash, tooth strength or friction. Those are independent design
+or dynamics tasks. The pitch-circle/velocity relationship is documented in
+[CMU, Gears](https://www.cs.cmu.edu/~rapidproto/mechanisms/chpt7.html).
+
+### Reusing mechanisms from subassemblies
+
+Each Assembly owns only its immediate components' definitions. An inserted
+subassembly can expose named inputs/outputs such as shaft angle or piston stroke,
+plus their unit, direction, limits and stable ID. A containing mechanism references
+those ports through the complete occurrence path. It must not reach into the
+child and rewrite internal mates or Part placements.
+
+Start with one-way driving of an exposed input. The child evaluates its own
+mechanism, and the viewer composes parent placement with child local poses.
+Two occurrences of the same source can have distinct runtime motion states while
+sharing the same definition and rigid geometry. Allow a rigid/frozen child instance
+where internal motion is unwanted. Referencing an existing child definition does
+not copy it into a second editable definition in the parent.
+
+The user has added YASKAWA robot STEP components to the supplier library and will
+author their Assembly placements/joint references, then provide the prepared
+fixture. Use that future robot for spatial-joint and nested-reuse verification.
+Do not modify or import this private fixture as part of the current repair batch;
+its availability does not bring deferred manufacturer-content work into scope.
+
+Cross-subassembly closed loops are a later extension. They require explicit
+boundary equations and a coordinated solve, not recursive parent/child solvers
+overwriting each other. Internal variable condensation is a possible technique,
+subject to measurement and singularity handling. Document dependency cycles
+remain forbidden even when a kinematic constraint graph contains a loop.
+
+### Performance and lifecycle gates
+
+On explicit mechanism start, prepare reference geometry, joint frames, fixed
+structure and required render resources once. On drag or playback, update joint
+coordinates, the affected constraint group and occurrence transforms. Source
+geometry changes invalidate affected preparation using actual generation and
+identity. A tab switch, visibility toggle or inspection must not solve mates.
+
+The current translation optimization still copies/prepares large CPU packets and
+updates vertex coordinates; it is not already a general instance-transform motion
+renderer. Measure a limited transform-based prototype before committing to broader
+viewer work. Reuse exact native geometry for picking through inverse occurrence
+transforms, with correct world bounds, normals, silhouettes and clipping.
+
+Targets, not measured promises: fluid interaction on the representative large
+Assembly, provisionally <=33 ms p95 presented frames and <=50 ms p95 input-to-frame
+latency; record first interaction separately. Measure 100/1,000/10,000 static
+occurrences with 5/20/100 moving links, repeated sources, nested instances and the
+user's private large-Assembly copies. Record solve, preparation, copy, upload and
+presentation times, counts and memory. No material calculation per motion frame.
+
+Keep first-stage functionality to kinematics. A dynamics engine would introduce
+mass/inertia, forces, friction, contact and integration that these requested
+examples do not yet need. [MIT's multibody notes](https://underactuated.mit.edu/multibody.html)
+explain how additional force equations enter constrained dynamics. This distinction
+is the reason to defer it, not a claim that kinematics predicts real loads.
+
+One drive abstraction should serve manual control, constant speed, a tabulated
+motion program and eventual recording/playback. Start with one scalar input per
+independent degree of freedom. Playback speed scales time; it must not alter the
+mechanism dimensions. Offline video samples deterministic output times; real-time
+playback may skip presented frames while retaining valid internal solve steps.
+
+Before each stage is accepted, verify exact closure, branch/side identity,
+limits and failure behavior, repeated forward/reverse motion, manual and driven
+input, default Drawing geometry, unchanged source documents, two instances of one
+subassembly, reference loss/repair, Cancel and definition Undo/Redo. After an
+approved persistence change also verify native save/reopen, updated templates and
+all affected factory assets, with Windows/Linux coverage stated explicitly.
+The ordinary placement and large-Assembly performance gates must still pass.
+
+Persistent definitions eventually belong inside `.asmz`, not sidecars. Binding
+IDs, child ports, joint definitions, authored initial state and drives require a
+reviewed native-format plan including affected libraries and the protected
+ZE0176 production project. No file-format or protected placement change is made
+by this proposal, and none is required to finish the current repair release.
+
+### Mathematical sanity check performed on 2026-12-05
+
+Independent Python double-precision calculations sampled 0..2*pi at 7,201 angles.
+These check example equations only, not the ZIMA solver, GUI or performance:
+
+| Example | Check | Maximum absolute error |
+| --- | --- | --- |
+| Slider-crank r=25, L=100, e=12 mm, both branches | Recomputed rod length, 14,402 poses | 2.85e-14 mm |
+| Four-bar ground/crank/coupler/rocker = 80/20/70/60 mm, both circle intersections | Both closing link lengths, 14,402 poses | 3.56e-14 mm |
+| Eccentric circular cam R=30, eccentricity=7, guide offset=3 mm; point and R=5 roller | Cam radius and contact distance, 14,402 poses | 1.43e-14 mm |
+| 20:60 external/internal pairs and carrier-relative relation | 603 algebraic phase checks | 2.85e-14 rad*teeth |
+
+The four-bar fixture stays away from its branch-merging singularity. These samples
+do not validate arbitrary spline cams, a general iterative solver, singular
+continuation, contact feasibility, nested coordination or performance. Those
+remain explicit implementation gates rather than inferred success.

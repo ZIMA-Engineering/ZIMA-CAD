@@ -168,6 +168,8 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(ui::PropertiesSubWind
     feature_reference_pick_=local_pick;feature_reference_end_={};set_local_origin_selection_mode(false);
     local_origin_selection_dialog_=nullptr;primitive_reference_dialog_=dialog;
     primitive_origin_preview_mesh_.reset();parameter_dimension_preview_.reset();
+    primitive_origin_preview_in_overlay_=false;
+    viewer_->set_transient_context_mesh({});viewer_->set_transient_dimensions({});
     viewer_->set_constraint_reference_highlights({},{});viewer_->clear_selection();
     parent->hide();properties_dialog_=dialog;primitive_parameter_owner_id_=draft->sketch_feature->id;track_tree_edit(dialog);
     dialog->set_reference_request_callback([this](std::size_t i){start_primitive_reference_selection(i);});

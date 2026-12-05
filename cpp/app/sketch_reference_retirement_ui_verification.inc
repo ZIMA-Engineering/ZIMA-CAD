@@ -89,7 +89,7 @@ static int verify_sketch_reference_retirement_ui(QApplication& application,const
                 if(attempt<2)check(result.serialized()==baseline.sketches.front().serialized(),"Cancel retained temporary geometry or references");
                 else {
                     check(result.points==draft.points&&result.segments==draft.segments,"Finishing temporary references moved native geometry");
-                    check(skeleton?result.external_references==draft.external_references:result.external_references.empty(),"Skeleton persistence or temporary retirement is incorrect");
+                    check(result.external_references==draft.external_references,"Ordinary/Skeleton source references did not persist");
                     const auto committed=result.serialized();
                     window.findChild<QAction*>("undoAction")->trigger();flush();run("save");
                     check(document::PartDocument::load(target_file).sketches.front().serialized()==baseline.sketches.front().serialized(),"One Undo did not restore the pre-edit Sketch");
@@ -117,7 +117,7 @@ static int verify_sketch_reference_retirement_ui(QApplication& application,const
                         mouse(to,QEvent::MouseMove,Qt::NoButton,Qt::LeftButton);mouse(to,QEvent::MouseButtonRelease,Qt::LeftButton);
                         const auto after=*window.active_sketch_for_test()->find_point(point_id);
                         const auto moved=std::hypot(after.x-before.x,after.y-before.y);
-                        check(skeleton?moved<1e-8:moved>1e-5,"Retired profile did not become editable or Skeleton projection escaped its source");
+                        check(moved<1e-8,"Projected profile escaped its ordinary/Skeleton source");
                         window.active_sketch_for_test()->validate();
                     }
                     window.findChild<QAction*>("cancelSketchAction")->trigger();flush();
@@ -127,6 +127,6 @@ static int verify_sketch_reference_retirement_ui(QApplication& application,const
             }
             check(document::PartDocument::load(source_file).serialized()==source_before,"Reference editing modified the read-only source file");
         }
-        std::cout<<"Temporary/Skeleton Sketch references GUI: real external-profile mouse selection, Sketch/parent Cancel, OK, repeated drags, native reopen and one-step Undo/Redo passed\n";return 0;
+        std::cout<<"Persistent ordinary/Skeleton Sketch references GUI: real external-profile mouse selection, Sketch/parent Cancel, OK, repeated drags, native reopen and one-step Undo/Redo passed\n";return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

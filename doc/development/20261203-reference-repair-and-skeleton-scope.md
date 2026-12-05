@@ -1,5 +1,15 @@
 # Reference repair and Skeleton dependency scope
 
+## Updated reference policy (2026-12-05)
+
+The user subsequently authorized persistent cross-Part references, including
+Sketcher, while preserving read-only sources, exact occurrences and acyclic
+dependencies. This supersedes the earlier requirement below to automatically
+detach new ordinary-Part Sketch references. The repair-guide behavior remains
+unchanged. Current implementation and verification are recorded in the
+[interaction audit](../performance/20261204-assembly-interaction-audit.md).
+The older Up To completion gaps below are not evidence of completed support.
+
 ## Accepted user requirements, 2026-12-03
 
 The user explicitly requested a repair guide that highlights the current failing

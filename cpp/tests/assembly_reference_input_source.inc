@@ -42,6 +42,28 @@ void reference_input_source_refresh(const kernel::OcctKernel& kernel,const fs::p
         test::profile_dimension(source,source.history.front(),2)=14.;
         const auto calculated=kernel.evaluate_history(source.kernel_operations());
         part->session.commit(source,calculated);
+        {
+            // Preparing a reference command must see the unsaved current Part
+            // without cloning its immutable material or publishing a refresh
+            // into either live authoring/Undo session.
+            const auto part_revision=part->session.revision(),part_generation=part->session.data_generation();
+            const auto owner_generation=f.state().session.data_generation();
+            const auto* publication=part->session.calculated_boundaries().data();
+            const auto part_dirty=part->session.is_dirty(),part_undo=part->session.can_undo(),part_redo=part->session.can_redo();
+            const auto calls=kernel::body_calculation_count.load();
+            auto prepared=f.live.prepare_assembly_reference_input(f.owner);check(prepared,14.,true);
+            require(part->session.revision()==part_revision&&part->session.data_generation()==part_generation&&
+                part->session.calculated_boundaries().data()==publication&&part->session.is_dirty()==part_dirty&&
+                part->session.can_undo()==part_undo&&part->session.can_redo()==part_redo&&
+                f.state().session.revision()==revision&&f.state().session.data_generation()==owner_generation&&
+                f.state().session.is_dirty()==dirty&&kernel::body_calculation_count.load()==calls,
+                "Private reference preparation mutated a live publication/session or calculated material");
+            prepared.components.front().visible=false;
+            for(std::size_t i=0;i<original.components.size();++i)
+                require(f.doc().components[i].visible==original.components[i].visible&&
+                    f.doc().components[i].calculated_source.shares_with(original.components[i].calculated_source),
+                    "Private reference preparation published a live occurrence/source update");
+        }
         source.save(part->path,calculated);
         const auto calls=kernel::body_calculation_count.load();
         f.live.refresh_source_geometry();check(f.doc(),14.,true);
@@ -74,6 +96,11 @@ void reference_input_source_refresh(const kernel::OcctKernel& kernel,const fs::p
         reopened.refresh_source_geometry();
         require(reopened.open_assembly(f.owner)->session.data_generation()==cold_generation,
             "Unchanged cold source handoff changed generation");
+        const auto private_cold=reopened.prepare_assembly_reference_input(f.owner);
+        require(private_cold.find_occurrence(f.second)->calculated_source.shares_with(
+                reopened.open_assembly(f.owner)->session.document().find_occurrence(f.second)->calculated_source)&&!reopened.open_part(f.source)&&
+                reopened.open_assembly(f.owner)->session.data_generation()==cold_generation,
+            "Private reference preparation reloaded an unchanged cached Part or opened a live tab");
         if(!material_cut&&type==document::FeatureType::Point) {
             // Repeat through a closed intermediate Assembly: recursive refresh
             // must update its private native cache before promotion to a tab.

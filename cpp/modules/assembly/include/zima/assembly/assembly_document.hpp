@@ -326,7 +326,7 @@ public:
         std::string source_document_id,
         std::filesystem::path source_path,
         const AssemblyDocument& calculated_document,
-        std::string source_fingerprint = {});
+        std::string source_fingerprint = {}, bool defer_scene = false);
     [[nodiscard]] const PartOccurrence* find_occurrence(
         const std::string& occurrence_id) const;
     [[nodiscard]] PartOccurrence* find_occurrence(const std::string& occurrence_id);

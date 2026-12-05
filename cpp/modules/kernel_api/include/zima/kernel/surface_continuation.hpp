@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/kernel/curved_wrap.hpp>
 #include <functional>
+#include <string_view>
 
 namespace zima::kernel {
 // Geometric equivalence does not replace a face identity. It only permits
@@ -53,7 +54,9 @@ inline std::vector<std::size_t> surface_continuation_indices(
 
 inline std::vector<FaceReference> viewer_surface_references(const ViewerMesh& mesh,
         const std::function<bool(const FaceReference&)>& allowed={}) {
-    using Key=std::tuple<std::string,std::string,std::string>;
+    // The packet remains immutable throughout this lookup. Borrow its identity
+    // strings instead of allocating three strings for every display triangle.
+    using Key=std::tuple<std::string_view,std::string_view,std::string_view>;
     const auto key=[](const FaceReference& face){return Key{face.owner_id,face.semantic_key,face.instance_path};};
     std::map<Key,std::size_t> index;std::vector<FaceReference> faces;
     for(const auto& face:mesh.triangle_references)

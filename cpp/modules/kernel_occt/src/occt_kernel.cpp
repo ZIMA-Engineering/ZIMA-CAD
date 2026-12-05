@@ -12598,6 +12598,25 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 const std::string& fingerprint, const TopoDS_Shape& shape,
                 std::shared_ptr<const LiveCache::Topology> topology,
                 const PrimitiveData* authored_sheet_additive=nullptr) {
+            if(retain_original_edges&&topology) {
+                // Boolean intersections create native vertices that do not
+                // exist in either operand. Retain their exact identity/shape
+                // at the owning history boundary, just like authored operand
+                // vertices, so a later Up-to-point can resolve and replay them.
+                // Existing source identities keep their original ancestry.
+                std::vector<OwnedVertex> created;
+                for(const auto& vertex:topology->vertices) {
+                    if(vertex.reference.owner_id!=operations[current_operation].owner_id)continue;
+                    bool present=false;
+                    for(auto node=context.original_faces;node&&!present;node=node->previous)
+                        present=std::ranges::any_of(node->vertices,[&](const auto& source) {
+                            return same_vertex_identity(source.reference,vertex.reference);
+                        });
+                    if(!present)created.push_back(vertex);
+                }
+                if(!created.empty())context.original_faces=std::make_shared<OriginalFaces>(OriginalFaces{
+                    {},context.original_faces,{},std::move(created),{}});
+            }
             if(!fingerprint.empty())try{capture_native_frame(fingerprint,shape,*topology);}
             catch(const Standard_Failure&){native_history_enabled=false;
                 if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::cerr<<"[native history capture] archive unavailable; keep the calculated result\n";}

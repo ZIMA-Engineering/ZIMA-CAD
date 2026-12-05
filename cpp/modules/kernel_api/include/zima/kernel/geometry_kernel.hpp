@@ -19,6 +19,8 @@
 #include <variant>
 #include <optional>
 #include <memory>
+#include <functional>
+#include <mutex>
 #include <map>
 #include <set>
 #include <span>
@@ -1433,16 +1435,57 @@ struct SheetCutRegion {
 struct BodyResult;
 // An immutable calculated revision. Copying a document/occurrence shares its
 // snapshot; a calculation or source-data update publishes a replacement value.
+struct ViewerMeshTopology {
+    std::size_t triangles{}, references{}, original_triangles{}, original_references{};
+    bool indices_valid{true}, original_indices_valid{true};
+    void append(const ViewerMeshTopology& other) {
+        triangles+=other.triangles;references+=other.references;
+        original_triangles+=other.original_triangles;original_references+=other.original_references;
+        indices_valid=indices_valid&&other.indices_valid;
+        original_indices_valid=original_indices_valid&&other.original_indices_valid;
+    }
+    bool operator==(const ViewerMeshTopology&) const = default;
+};
+inline ViewerMeshTopology viewer_mesh_topology(const ViewerMesh& mesh) {
+    return {mesh.triangles.size(),mesh.triangle_references.size(),
+        mesh.original_references.triangles.size(),mesh.original_references.triangle_references.size(),
+        std::ranges::all_of(mesh.triangles,[&](auto index){return index<mesh.vertices.size();}),
+        std::ranges::all_of(mesh.original_references.triangles,
+            [&](auto index){return index<mesh.original_references.vertices.size();})};
+}
 class BodySnapshot {
 public:
     BodySnapshot();
     BodySnapshot(BodyResult value);
-    [[nodiscard]] const BodyResult& get() const { return *value_; }
-    [[nodiscard]] const BodyResult* operator->() const { return value_.get(); }
-    operator const BodyResult&() const { return *value_; }
+    // The factory owns immutable, already calculated inputs. It may compose
+    // their presentation but must never regenerate geometry or consult a live
+    // document. Ordinary readers still receive one complete immutable result.
+    [[nodiscard]] static BodySnapshot deferred_scene(
+        BodyResult metadata, std::function<ViewerMesh()> scene,
+        std::optional<ViewerMeshTopology> topology = {});
+    // Native Assembly composition only: body_outputs and the owning
+    // occurrence hierarchy are the exact immutable component inputs, with
+    // these local authored references. A modified/Boolean packet must use
+    // the ordinary constructor and cannot inherit this disposable evidence.
+    [[nodiscard]] static BodySnapshot composed_scene(BodyResult metadata,
+        std::function<ViewerMesh()> scene,ViewerMeshTopology topology,
+        ViewerReferenceGeometry local_references);
+    [[nodiscard]] const ViewerReferenceGeometry* composed_scene_local_references() const;
+    [[nodiscard]] const BodyResult& get() const;
+    [[nodiscard]] const BodyResult* operator->() const { return &get(); }
+    operator const BodyResult&() const { return get(); }
+    // Only non-mesh fields belong to this accessor's contract. This permits
+    // dependency/physical-data traversal without composing a flattened scene.
+    // Geometry, persistence and kernel consumers must use get()/operator->.
+    [[nodiscard]] const BodyResult& scene_independent_data() const { return *value_; }
+    // Composition may publish topology evidence from its exact immutable
+    // operands. Unproven packets are inspected through the complete scene.
+    [[nodiscard]] ViewerMeshTopology scene_topology() const;
     [[nodiscard]] bool shares_with(const BodySnapshot& other) const { return value_ == other.value_; }
 private:
+    struct DeferredScene;
     std::shared_ptr<const BodyResult> value_;
+    std::shared_ptr<DeferredScene> deferred_;
 };
 
 // Exact volume integrals calculated with the solid, never from display facets.
@@ -1571,6 +1614,49 @@ inline BodySnapshot::BodySnapshot() {
 }
 inline BodySnapshot::BodySnapshot(BodyResult value)
     : value_(std::make_shared<const BodyResult>(std::move(value))) {}
+
+struct BodySnapshot::DeferredScene {
+    std::once_flag once;
+    std::function<ViewerMesh()> prepare;
+    std::shared_ptr<const BodyResult> result;
+    std::optional<ViewerMeshTopology> topology;
+    std::shared_ptr<const ViewerReferenceGeometry> local_references;
+};
+inline BodySnapshot BodySnapshot::deferred_scene(
+        BodyResult metadata, std::function<ViewerMesh()> scene,
+        std::optional<ViewerMeshTopology> topology) {
+    if(!scene)throw std::invalid_argument("Deferred scene requires immutable input preparation");
+    metadata.mesh={};
+    BodySnapshot snapshot(std::move(metadata));
+    snapshot.deferred_=std::make_shared<DeferredScene>();
+    snapshot.deferred_->prepare=std::move(scene);
+    snapshot.deferred_->topology=std::move(topology);
+    return snapshot;
+}
+inline ViewerMeshTopology BodySnapshot::scene_topology() const {
+    if(deferred_&&deferred_->topology)return *deferred_->topology;
+    return viewer_mesh_topology(get().mesh);
+}
+inline BodySnapshot BodySnapshot::composed_scene(BodyResult metadata,
+        std::function<ViewerMesh()> scene,ViewerMeshTopology topology,
+        ViewerReferenceGeometry local_references) {
+    auto result=deferred_scene(std::move(metadata),std::move(scene),std::move(topology));
+    result.deferred_->local_references=std::make_shared<const ViewerReferenceGeometry>(std::move(local_references));
+    return result;
+}
+inline const ViewerReferenceGeometry* BodySnapshot::composed_scene_local_references() const {
+    return deferred_?deferred_->local_references.get():nullptr;
+}
+inline const BodyResult& BodySnapshot::get() const {
+    if(!deferred_)return *value_;
+    std::call_once(deferred_->once,[this] {
+        auto result=std::make_shared<BodyResult>(*value_);
+        result->mesh=deferred_->prepare();
+        deferred_->result=std::move(result);
+        deferred_->prepare={};
+    });
+    return *deferred_->result;
+}
 
 struct OrderedUpToSource {
     BodySnapshot body;

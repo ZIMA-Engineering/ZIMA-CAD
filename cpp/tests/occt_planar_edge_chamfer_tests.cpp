@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "closed_support_chamfer_fixture.hpp"
+#include "open_support_chamfer_fixture.hpp"
 
 namespace {
 
@@ -400,6 +401,8 @@ AngledEndFixture angled_end_fixture() {
 } // namespace
 
 int main() try {
+    zima::test::verify_open_support_chamfer();
+    if(std::getenv("ZIMA_VERIFY_OPEN_SUPPORT_CHAMFER"))return 0;
     zima::test::verify_closed_support_chamfer();
     if(std::getenv("ZIMA_VERIFY_CLOSED_SUPPORT_CHAMFER"))return 0;
     zima::test::verify_oblique_treatment_terminals(false);

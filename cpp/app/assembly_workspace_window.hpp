@@ -88,6 +88,7 @@ class AssemblyWorkspaceWindow final : public QMainWindow {
     friend int verify_fem_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_render_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_assembly_modes_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
+    friend int verify_assembly_navigation_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
 public:
     explicit AssemblyWorkspaceWindow(
         const QString& working_directory = {}, const QString& settings_directory = {});
@@ -106,7 +107,7 @@ public:
     std::optional<bool> parameter_value_locked(const std::string& owner,const std::string& key);
     void toggle_parameter_value_lock(const std::string& owner,const std::string& key);
     void edit_dimension_inline(const zima::viewer::ViewerCandidate& candidate);
-    bool finish_parameter_dimensions();
+    bool finish_parameter_dimensions(bool refresh_presentation = true);
     void show_dimension_layout_properties(const zima::viewer::ViewerCandidate&);
     void commit_dimension_layout(const zima::kernel::EdgeReference&,zima::kernel::DimensionLayout);
     void update_assembly_dimension_visibility();
@@ -543,7 +544,7 @@ private:
     ShaftThreadDialog* shaft_thread_dialog_{};
     QAction* shaft_thread_action_{};
     void show_shaft_thread_properties(const std::string& container_id = {});
-    void refresh_shaft_thread_preview();
+    void refresh_shaft_thread_preview(std::function<bool()> retain_input = {});
     void accept_shaft_thread_reference(const zima::viewer::ViewerCandidate& candidate);
     std::string properties_dialog_instance_path_;
     QDialog* rename_document_dialog_{};
@@ -915,6 +916,7 @@ private:
     // dragging commits one undoable placement on release.
     std::optional<zima::assembly::AssemblyDocument> component_drag_document_;
     std::optional<zima::assembly::AssemblyDocument> component_drag_preview_;
+    std::size_t component_drag_preview_publication_{};
     // One previously presented scene, owned by MeshView's existing bounded
     // retention slot. Only the exact direct-drag transaction may reuse it.
     struct ComponentDragHistoryScene {
@@ -981,6 +983,7 @@ private:
         const zima::sketcher::Sketch& sketch) const;
     [[nodiscard]] zima::kernel::ViewerMesh place_sketch_mesh(
         const zima::sketcher::Sketch& sketch, zima::kernel::ViewerMesh mesh) const;
+    bool publish_retained_sketch_mesh(const std::string& owner,zima::kernel::ViewerMesh mesh);
     [[nodiscard]] zima::kernel::ViewerMesh sketch_input_mesh(
         const zima::document::DocumentSession& session) const;
     void show_sketch_drag_preview(const zima::sketcher::Sketch& sketch);
@@ -1084,7 +1087,7 @@ private:
     void show_about();
     void import_file();
     void import_sketch_dxf_block();
-    void import_selected_file(const QString& path, std::optional<double> mesh_deflection = {});
+    void import_selected_file(const QString& path, std::optional<double> mesh_deflection = {}, bool insert_components_directly = false);
     void export_file();
     void export_selected_model_file(const QString& path, bool include_skeletons);
     void show_primitive_properties(
@@ -1484,7 +1487,8 @@ private:
     void refresh_scene(std::function<zima::kernel::ViewerMesh()> assembly_preview = {},
                        bool rebuild_tree = true,
                        std::function<bool()> retain_assembly_scene = {},
-                       std::function<std::optional<zima::kernel::ViewerMesh>()> prepared_assembly_input = {});
+                       std::function<std::optional<zima::kernel::ViewerMesh>()> prepared_assembly_input = {},
+                       bool retain_parameter_dimensions = false);
     [[nodiscard]] bool part_history_insertion_allowed() const;
     void track_tree_edit(QDialog* dialog);
     void add_pending_tree_item(QTreeWidgetItem* parent,
@@ -1542,7 +1546,8 @@ private:
     void select_occurrence(const std::string& instance_path);
     void select_container(const std::string& container_id);
     void show_component_properties(
-        const std::string& instance_path, bool start_reference_entry = false);
+        const std::string& instance_path, bool start_reference_entry = false,
+        std::function<bool()> restore_cancelled_insertion = {});
     void show_component_context_menu(
         const std::string& instance_path, const QPoint& global_position);
     [[nodiscard]] std::optional<std::string> resolve_active_occurrence(

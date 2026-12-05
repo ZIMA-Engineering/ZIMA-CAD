@@ -47,6 +47,9 @@ void verify_lazy_assembly_tree_index() {
     auto component=assembly::AssemblyDocument::create_part_occurrence("Tree source","tree-part",{},body);
     component.placement={17,-9,23,21,32,-14};
     document.components={component};
+    auto nested=assembly::AssemblyDocument::create_assembly_occurrence("Nested",document.document_id,{},document);
+    nested.placement={-10,27,9,-45,15,32};document.components.push_back(nested);
+    nested.occurrence_id="repeated-tree-input";nested.placement.x+=150;document.components.push_back(nested);
     auto curve=document::PartDocument::create_construction(document::ConstructionKind::Curve3D);
     curve.curve_points={document::create_owned_point(curve.id),document::create_owned_point(curve.id)};
     curve.curve_points[1].origin={10,20,30};document.constructions={curve};
@@ -60,6 +63,10 @@ void verify_lazy_assembly_tree_index() {
         const auto calculations=kernel::body_calculation_count.load();
         const auto complete=app::assembly_reference_index(current);
         app::AssemblyTreeReferenceIndex lazy(current);
+        for(const auto& [path,owner,key]:complete.keys)if(!path.empty()&&!key.starts_with(kernel::edge_midpoint_prefix)) {
+            require(lazy.contains(owner,key,path)&&!lazy.full_index_materialized(),"Component Tree identity rebuilt the complete scene");
+            require(!lazy.contains(owner+"-missing",key,path)&&!lazy.full_index_materialized(),"Missing component identity rebuilt the complete scene");
+        }
         document::Placement placement;
         require(app::placement_reference_issue(placement,lazy).empty()&&!lazy.full_index_materialized(),
             "Unreferenced Tree row built the complete Assembly scene");
@@ -95,6 +102,26 @@ void verify_lazy_assembly_tree_index() {
     require(!replaced.contains(old,"origin:point"),"Tree index retained a replaced datum identity");
     require(replaced.contains(document.constructions.front().curve_points.front().container_origin.id,"origin:point"),
         "Tree index missed a replacement datum");
+    {
+        auto changed=document;auto packet=changed.components[1].calculated_source.get();
+        const auto selected=std::ranges::find_if(packet.mesh.original_references.points,[](const auto& point) {
+            return !point.reference.instance_path.empty()&&!point.reference.owner_id.ends_with(":origin");
+        });
+        require(selected!=packet.mesh.original_references.points.end(),"Nested Tree replacement fixture has no leaf points");
+        auto& point=*selected;
+        const auto old=point.reference;point.reference.semantic_key+="-replaced";
+        const auto current=point.reference;
+        changed.components[1].calculated_source=std::move(packet);
+        auto prefix=assembly::InstancePath{}.child(changed.components[1].occurrence_id);
+        const auto suffix=assembly::InstancePath::decode(old.instance_path);
+        prefix.occurrence_ids.insert(prefix.occurrence_ids.end(),suffix.occurrence_ids.begin(),suffix.occurrence_ids.end());
+        const auto path=prefix.encoded();
+        app::AssemblyTreeReferenceIndex index(changed);
+        const auto complete=app::assembly_reference_index(changed);
+        require(index.contains(old.owner_id,old.semantic_key,path)==complete.contains(old.owner_id,old.semantic_key,path)&&
+            index.contains(current.owner_id,current.semantic_key,path)==complete.contains(current.owner_id,current.semantic_key,path),
+            "Tree descended into stale child metadata of an independently replaced source packet");
+    }
     std::cout<<"Lazy Assembly Tree index: "<<comparisons<<" exact positive/negative lookups passed\n";
 }
 int main(int argc,char** argv) {QApplication app(argc,argv);try {

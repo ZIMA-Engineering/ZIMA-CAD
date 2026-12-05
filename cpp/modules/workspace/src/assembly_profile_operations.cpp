@@ -173,12 +173,7 @@ void commit_assembly_profile(Workspace& live, const kernel::OcctKernel& kernel,
         // Re-solving every nested Assembly (including its material operations)
         // belongs to explicit Regenerate, not to creating a datum here. Keep
         // the refresh private so a rejected definition changes no live state.
-        auto sources=live;
-        sources.refresh_source_geometry();
-        auto result=sources.open_assembly(id)->session.document();
-        if(!result.constructions.empty()||!result.sketch_containers.empty())
-            result.resolve_constructions();
-        return result;
+        return live.prepare_assembly_reference_input(id);
     }();
     phase("source preparation");
     next.sketches = std::move(sketches);

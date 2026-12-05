@@ -440,6 +440,15 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
         } else {merged.push_back(ordered[i]);merged_faces.push_back(faces[i]);merged_source.push_back(false);}
     }
     ordered=merged;faces=merged_faces;
+    TopoDS_Vertex route_first,route_last,route_ignored;
+    TopExp::Vertices(ordered.front(),route_first,route_ignored,true);
+    TopExp::Vertices(ordered.back(),route_ignored,route_last,true);
+    // A perpendicular center section need not meet the authored support seam:
+    // at a plane/cylinder join it can extend the cylinder past its trimmed end.
+    // Close the route with bands following the real source vertices at joins;
+    // keep the normal sections only at genuinely open terminals.
+    const bool route_closed=route_first.IsSame(route_last);
+    std::vector<TopoDS_Face> route_bands,route_envelopes;
     const double signed_radius=adds?radius:-radius;
     std::vector<Segment> segments;
     for(std::size_t i=0;i<ordered.size();++i) {
@@ -515,6 +524,17 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
             segments.back().end=center;segments.front().start=center;
         }
     }
+    const bool common_plane=std::ranges::any_of(segments.front().supports,[&](const auto& candidate) {
+        if(BRepAdaptor_Surface(candidate.face).GetType()!=GeomAbs_Plane)return false;
+        return std::ranges::all_of(segments,[&](const auto& segment) {
+            return std::ranges::any_of(segment.supports,[&](const auto& other) {
+                return same(candidate,other,tolerance)&&
+                    normal(candidate.face,segment.start).Dot(normal(other.face,segment.start))>1.-1.e-9;
+            });
+        });
+    });
+    const bool joined_bands=common_plane&&!torus_route&&!component_tools&&segments.size()>1&&
+        std::ranges::none_of(segments,[](const auto& segment){return segment.collapsed;});
     Result result;
     for(auto& item:segments) {
         if(!item.collapsed)refine_parallel_torus_centers(item,tolerance);
@@ -714,7 +734,11 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
                         builder.UpdateEdge(edge,maximum);
                     }
                     ShapeFix_Edge fix;fix.FixAddPCurve(edge,lateral_faces.front(),false,tolerance);
-                    if(torus_route)precise_pcurve(edge,lateral_faces.front(),tolerance);
+                    // SameParameter's sampled fit can miss the maximum on a
+                    // swept spline, even for plane/cylinder supports. Preserve
+                    // the analytic 3D contact and refine its UV curve by the
+                    // measured surface metric before joining support bands.
+                    if(torus_route||joined_bands)precise_pcurve(edge,lateral_faces.front(),tolerance);
                     else fix.FixSameParameter(edge,tolerance);
                     split.Add(edge,lateral_faces.front());
                     contact_edges.push_back({edge,support_index});
@@ -894,6 +918,45 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
                         // been aligned; doing it before that can invert a patch.
                         BRepBuilderAPI_MakeFace oriented(support.surface,BRepTools::OuterWire(fixed),true);
                         selected.Add(oriented.Face());
+                        if(joined_bands) {
+                            TopoDS_Vertex source_a,source_b;TopExp::Vertices(item.source,source_a,source_b,true);
+                            const bool first_join=part==0&&(route_closed||&item!=&segments.front());
+                            const bool last_join=part+1==pieces&&(route_closed||&item!=&segments.back());
+                            const auto band_a=first_join?BRep_Tool::Pnt(source_a):corner_first;
+                            const auto band_b=last_join?BRep_Tool::Pnt(source_b):corner_last;
+                            const auto connector=[&](const gp_Pnt& from,const gp_Pnt& to,
+                                    bool terminal,const gp_Pnt& center,const gp_Vec& tangent) {
+                                if(from.Distance(to)<=tolerance)return TopoDS_Edge{};
+                                if(!terminal)return boundary(center,tangent,from,to);
+                                const BRepAdaptor_Surface surface(support.face);
+                                if(surface.GetType()==GeomAbs_Plane ||
+                                        (surface.GetType()==GeomAbs_Cylinder&&
+                                         gp_Dir(gp_Vec(from,to)).IsParallel(surface.Cylinder().Axis().Direction(),1.e-9)))
+                                    return BRepBuilderAPI_MakeEdge(from,to).Edge();
+                                for(TopExp_Explorer it(support.face,TopAbs_EDGE);it.More();it.Next()) {
+                                    double lo,hi;auto curve=BRep_Tool::Curve(TopoDS::Edge(it.Current()),lo,hi);
+                                    if(curve.IsNull())continue;
+                                    try{return between(curve,from,to);}catch(const std::runtime_error&){}
+                                }
+                                throw std::runtime_error("Contact support seam is unavailable");
+                            };
+                            BRepBuilderAPI_MakeWire band;
+                            band.Add(between(source_curve,band_a,band_b));
+                            const auto end_connector=connector(band_b,b,last_join,last,tangent_last);
+                            if(!end_connector.IsNull())band.Add(end_connector);
+                            band.Add(contact);
+                            const auto start_connector=connector(a,band_a,first_join,first,tangent_first);
+                            if(!start_connector.IsNull())band.Add(start_connector);
+                            if(!band.IsDone())throw std::runtime_error("Contact support band is disconnected");
+                            BRepBuilderAPI_MakeFace make_band(support.surface,band.Wire(),true);
+                            if(!make_band.IsDone())throw std::runtime_error("Contact support band failed");
+                            for(TopExp_Explorer it(make_band.Face(),TopAbs_EDGE);it.More();it.Next()) {
+                                ShapeFix_Edge edge_fix;edge_fix.FixAddPCurve(TopoDS::Edge(it.Current()),make_band.Face(),false,tolerance);
+                            }
+                            ShapeFix_Face band_fix(make_band.Face());band_fix.SetPrecision(tolerance);
+                            band_fix.SetMaxTolerance(10.*tolerance);band_fix.Perform();
+                            route_bands.push_back(BRepBuilderAPI_MakeFace(support.surface,BRepTools::OuterWire(band_fix.Face()),true).Face());
+                        }
                     }
                 }
                 const auto select_at=[&](const TopoDS_Shape& shape,const gp_Pnt& point,const auto& accepts) {
@@ -956,6 +1019,10 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
                     BRepBuilderAPI_MakeFace cap(wire.Wire(),true);
                     if(!cap.IsDone())throw std::runtime_error("Contact cap failed");
                     selected.Add(cap.Face());
+                    if(joined_bands&&!route_closed&&
+                            ((end==0&&part==0&& &item==&segments.front())||
+                             (end==1&&part+1==pieces&& &item==&segments.back())))
+                        route_bands.push_back(cap.Face());
                 }
                 if(!exact_boundaries)
                 for(const auto& end:std::array{std::pair{first,tangent_first},std::pair{last,tangent_last}}) {
@@ -993,6 +1060,10 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
                 }
             }
             if(component.faces.empty())throw std::runtime_error("Rolling route lost its contact surface");
+            if(joined_bands) {
+                route_envelopes.insert(route_envelopes.end(),component.faces.begin(),component.faces.end());
+                continue;
+            }
 
             if(result.solid.IsNull()){result=std::move(component);continue;}
             if(component_tools) {
@@ -1014,6 +1085,23 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
             }
             result.solid=fuse.Shape();result.faces=std::move(mapped);
         }
+    }
+    if(joined_bands) {
+        BRepBuilderAPI_Sewing sewing(10.*tolerance);
+        for(const auto& face:route_bands)sewing.Add(face);
+        for(const auto& face:route_envelopes)sewing.Add(face);
+        sewing.Perform();
+        if(std::getenv("ZIMA_CPP_FILLET_END_TRACE"))
+            std::fprintf(stderr,"Authored support bands=%zu envelopes=%zu free=%d multiple=%d\n",
+                route_bands.size(),route_envelopes.size(),sewing.NbFreeEdges(),sewing.NbMultipleEdges());
+        if(sewing.NbFreeEdges()||sewing.NbMultipleEdges()||sewing.SewedShape().ShapeType()!=TopAbs_SHELL)
+            throw std::runtime_error("Authored support shell is not closed");
+        auto solid=BRepBuilderAPI_MakeSolid(TopoDS::Shell(sewing.SewedShape())).Solid();
+        if(!BRepLib::OrientClosedSolid(solid)||!BRepCheck_Analyzer(solid).IsValid())
+            throw std::runtime_error("Authored support shell is not a solid");
+        result.solid=solid;result.faces.clear();
+        for(const auto& face:route_envelopes)
+            result.faces.push_back(sewing.IsModified(face)?TopoDS::Face(sewing.Modified(face)):face);
     }
     return result;
 }

@@ -1,6 +1,7 @@
 #include "assembly_workspace_window.hpp"
 #include "shaft_thread_dialog.hpp"
 #include "shaft_thread_preview.hpp"
+#include "assembly_scene_reference.hpp"
 #include <zima/workspace/shaft_thread_operations.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include <QAction>
@@ -13,6 +14,12 @@ void AssemblyWorkspaceWindow::show_shaft_thread_properties(const std::string& id
     if (!part || part->session.calculated_boundaries().empty()) return;
     const auto occurrence=resolve_active_occurrence(part->session.document().document_id);
     if (!occurrence) return;
+    std::function<bool()> retain_creation_scene;
+    if(id.empty()&&active_sketch_id_.empty()&&viewer_->mesh().dimensions.empty()&&!part_rollback_&&!assembly_cut_rollback_&&
+            !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
+            part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
+            std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))
+        retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
     auto initial=document::PartDocument::create_shaft_thread_container();
     initial.name=part->session.document().next_numbered_name(
         tr("Závit").toStdString(),initial.id);
@@ -67,8 +74,8 @@ void AssemblyWorkspaceWindow::show_shaft_thread_properties(const std::string& id
     construction_dimension_object_id_=initial.id;
 
     tree_->setProperty("commandSelectionActive",true);
-    dialog->changed=[this] { refresh_shaft_thread_preview(); };
-    connect(dialog,&QDialog::finished,this,[this] {
+    dialog->changed=[this,retain_creation_scene] { refresh_shaft_thread_preview(retain_creation_scene); };
+    connect(dialog,&QDialog::finished,this,[this,retain_creation_scene] {
         shaft_thread_dialog_=nullptr;properties_dialog_=nullptr;
         properties_dialog_instance_path_.clear();
         parameter_dimension_preview_.reset();primitive_parameter_owner_id_.clear();
@@ -78,16 +85,16 @@ void AssemblyWorkspaceWindow::show_shaft_thread_properties(const std::string& id
         viewer_->set_transient_edges({});viewer_->set_transient_dimensions({});
         viewer_->set_constraint_reference_highlights({},{});viewer_->set_feature_preview_owners({});
         viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();
-        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene({},true,retain_creation_scene);
     });
-    dialog->show();refresh_shaft_thread_preview();
+    dialog->show();refresh_shaft_thread_preview(retain_creation_scene);
 }
 
-void AssemblyWorkspaceWindow::refresh_shaft_thread_preview() {
+void AssemblyWorkspaceWindow::refresh_shaft_thread_preview(std::function<bool()> retain_input) {
     if (!shaft_thread_dialog_) return;
     const auto pending=shaft_thread_dialog_->pending();
     parameter_dimension_preview_=pending;
-    preserve_view_on_refresh_=true;refresh_scene();
+    preserve_view_on_refresh_=true;refresh_scene({},true,retain_input,{},true);
     try {
         auto mesh=shaft_thread_preview(pending,primitive_reference_geometry_);
         if (!properties_dialog_instance_path_.empty()) {

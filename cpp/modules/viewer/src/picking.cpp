@@ -15,6 +15,10 @@
 #include <string_view>
 #include <unordered_set>
 #include <numeric>
+#include <stdexcept>
+#include <cstdio>
+#include <cstdlib>
+#include <charconv>
 
 namespace zima::viewer {
 namespace {
@@ -86,7 +90,7 @@ struct PickingIndex::Impl {
     struct Tree {
         struct Node {Box box;std::size_t begin,end,left{},right{};};
         std::vector<Item> items;std::vector<Node> nodes;
-        bool matches(const Tree& unsorted) const {
+        bool matches(const Tree& unsorted,std::size_t offset=0) const {
             if(items.size()<unsorted.items.size())return false;
             // Clearing a scene must release its index. Rebuild a much smaller
             // prefix as well, instead of keeping a large retired tree alive.
@@ -97,12 +101,24 @@ struct PickingIndex::Impl {
             // still cull its unchanged prefix; query excludes every old tail.
             std::size_t matched=0;
             for(const auto& item:items) {
-                if(item.index>=unsorted.items.size())continue;
-                const auto& next=unsorted.items[item.index];
+                if(item.index<offset||item.index-offset>=unsorted.items.size())continue;
+                const auto& next=unsorted.items[item.index-offset];
                 if(next.index!=item.index||next.box!=item.box)return false;
                 ++matched;
             }
             return matched==unsorted.items.size();
+        }
+        bool unchanged_prefix_of(const Tree& unsorted) const {
+            // Bound the supplement by the base size. Larger changes rebuild
+            // one balanced tree, so repeated insertions cannot grow a chain.
+            if(items.empty()||items.size()>=unsorted.items.size()||
+                    unsorted.items.size()-items.size()>items.size())return false;
+            for(const auto& item:items) {
+                if(item.index>=items.size())return false;
+                const auto& next=unsorted.items[item.index];
+                if(next.index!=item.index||next.box!=item.box)return false;
+            }
+            return true;
         }
         std::size_t build(std::size_t begin,std::size_t end) {
             const auto slot=nodes.size();nodes.push_back({{},begin,end});
@@ -136,18 +152,39 @@ struct PickingIndex::Impl {
             std::sort(result.begin(),result.end());return result;
         }
     };
-    std::shared_ptr<const Tree> triangles,edges;
+    struct Trees {
+        std::shared_ptr<const Tree> base,tail;
+        std::size_t split=std::numeric_limits<std::size_t>::max();
+        std::size_t limit=std::numeric_limits<std::size_t>::max();
+        std::vector<std::size_t> query(const Vec3& origin,const Vec3& direction,double tolerance,
+                const std::vector<std::size_t>& uncullable) const {
+            auto result=base->query(origin,direction,tolerance,uncullable,std::min(split,limit));
+            if(tail) {
+                const auto extra=tail->query(origin,direction,tolerance,{},limit);
+                const auto boundary=result.size();result.insert(result.end(),extra.begin(),extra.end());
+                std::inplace_merge(result.begin(),result.begin()+boundary,result.end());
+            }
+            return result;
+        }
+    };
+    Trees triangles,edges;
+    struct TriangleGroups {
+        std::vector<Box> boxes;
+        std::vector<std::pair<std::size_t,std::size_t>> ranges;
+    };
+    std::shared_ptr<const TriangleGroups> triangle_groups;
     std::vector<std::size_t> triangle_uncullable,edge_uncullable;
     std::vector<kernel::FaceReference> faces;
     std::size_t tree_build_count{};
-    std::size_t triangle_retained_limit=std::numeric_limits<std::size_t>::max();
-    std::size_t edge_retained_limit=std::numeric_limits<std::size_t>::max();
+    std::size_t edge_count{};
+    bool occurrence_regions{};
 };
 
 PickingIndex::PickingIndex(const kernel::ViewerMesh& mesh,
         std::size_t dynamic_edge_begin,std::size_t dynamic_triangle_begin,
         const PickingIndex* previous) {
     auto data=std::make_shared<Impl>();
+    data->edge_count=mesh.edges.size();
     auto triangles=std::make_shared<Impl::Tree>(),edges=std::make_shared<Impl::Tree>();
     std::set<std::tuple<std::string,std::string,std::string>> identities;
     const kernel::FaceReference* previous_face{};
@@ -157,39 +194,109 @@ PickingIndex::PickingIndex(const kernel::ViewerMesh& mesh,
             if(identities.emplace(face.owner_id,face.semantic_key,face.instance_path).second)data->faces.push_back(face);
         previous_face=&face;
     }
-    triangles->items.reserve(mesh.triangles.size()/3);
+    auto groups=std::make_shared<Impl::TriangleGroups>();
+    groups->boxes.resize(mesh.triangles.size()/3);
+    // Small/medium scenes favor tight face regions. Large scenes amortize
+    // preparation with bounded regions inside each occurrence. Hysteresis
+    // keeps ordinary append/removal near a threshold from repartitioning the
+    // complete retained index. Exact geometry and selection are unchanged.
+    const auto triangle_count=mesh.triangles.size()/3;
+    bool occurrence_regions=triangle_count>131072;
+    if(previous&&previous->impl_)
+        occurrence_regions=previous->impl_->occurrence_regions?triangle_count>=65536:triangle_count>262144;
+    if(const auto* value=std::getenv("ZIMA_VERIFY_PICKING_OCCURRENCE_REGIONS"))
+        occurrence_regions=std::string_view(value)!="0";
+    data->occurrence_regions=occurrence_regions;
+    std::size_t triangles_per_region=occurrence_regions?256:64;
+    // Verification-only policy sweep; the ordinary application uses the
+    // measured default. All policies retain the same exact second-stage test.
+    if(const auto* value=std::getenv("ZIMA_VERIFY_PICKING_REGION_LIMIT")) {
+        std::size_t requested{};const std::string_view text{value};
+        const auto parsed=std::from_chars(text.data(),text.data()+text.size(),requested);
+        if(parsed.ec==std::errc{}&&parsed.ptr==text.data()+text.size()&&requested>0)triangles_per_region=requested;
+    }
+    const auto same_face=[&](std::size_t a,std::size_t b) {
+        if(a>=mesh.triangle_references.size()||b>=mesh.triangle_references.size())return false;
+        const auto& left=mesh.triangle_references[a];const auto& right=mesh.triangle_references[b];
+        return left.instance_path==right.instance_path&&
+            (occurrence_regions||(left.owner_id==right.owner_id&&left.semantic_key==right.semantic_key));
+    };
+    triangles->items.reserve(data->faces.size()+mesh.triangles.size()/3/triangles_per_region);
     edges->items.reserve(mesh.edges.size());
     for(std::size_t i=0;i*3+2<mesh.triangles.size();++i) {
         if(i>=dynamic_triangle_begin){data->triangle_uncullable.push_back(i);continue;}
         Impl::Box box;bool valid=true;
         for(int j=0;j<3;++j){const auto v=mesh.triangles[i*3+j];if(v>=mesh.vertices.size()){valid=false;break;}box.add(mesh.vertices[v]);}
-        if(valid&&box.finite())triangles->items.push_back({box,i});else data->triangle_uncullable.push_back(i);
+        groups->boxes[i]=box;
+        if(valid&&box.finite()) {
+            if(!groups->ranges.empty()&&groups->ranges.back().second==i&&
+                    i-groups->ranges.back().first<triangles_per_region&&same_face(groups->ranges.back().first,i)) {
+                groups->ranges.back().second=i+1;triangles->items.back().box.add(box);
+            } else {
+                triangles->items.push_back({box,groups->ranges.size()});groups->ranges.emplace_back(i,i+1);
+            }
+        } else data->triangle_uncullable.push_back(i);
     }
+    data->triangle_groups=std::move(groups);
+    if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+        "Viewer picking regions=%zu triangles=%zu policy=%s limit=%zu\n",triangles->items.size(),mesh.triangles.size()/3,
+        occurrence_regions?"occurrence":"face",triangles_per_region);
     for(std::size_t i=0;i<mesh.edges.size();++i) {
         if(i>=dynamic_edge_begin){data->edge_uncullable.push_back(i);continue;}
         Impl::Box box;for(const auto& p:mesh.edges[i].points)box.add(p);
         if(!mesh.edges[i].infinite&&box.finite())edges->items.push_back({box,i});else data->edge_uncullable.push_back(i);
     }
-    const auto prepare=[&](auto next,const std::shared_ptr<const Impl::Tree>& old,std::size_t& retained_limit)
-            ->std::shared_ptr<const Impl::Tree> {
-        if(old&&old->matches(*next)) {
-            retained_limit=next->items.size();
-            return old;
+    const auto prepare=[&](auto next,const Impl::Trees* old) ->Impl::Trees {
+        Impl::Trees result;
+        if(old&&old->base->matches(*next)) {
+            result.base=old->base;result.limit=next->items.size();return result;
+        }
+        if(old&&old->base->unchanged_prefix_of(*next)) {
+            result.base=old->base;result.split=old->base->items.size();
+            std::vector<Impl::Item> supplement(next->items.begin()+result.split,next->items.end());
+            next->items=std::move(supplement);
+            if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+                "Viewer picking tree retained items=%zu supplement=%zu\n",result.split,next->items.size());
+            if(old->tail&&old->tail->matches(*next,result.split)) {
+                result.tail=old->tail;result.limit=result.split+next->items.size();return result;
+            }
         }
         if(!next->items.empty()) {
             next->nodes.reserve(next->items.size()/4+1);
             next->build(0,next->items.size());++data->tree_build_count;
         }
-        return next;
+        if(result.base)result.tail=std::move(next);else result.base=std::move(next);
+        return result;
     };
-    data->triangles=prepare(std::move(triangles),previous&&previous->impl_?previous->impl_->triangles:nullptr,data->triangle_retained_limit);
-    data->edges=prepare(std::move(edges),previous&&previous->impl_?previous->impl_->edges:nullptr,data->edge_retained_limit);
+    data->triangles=prepare(std::move(triangles),previous&&previous->impl_?&previous->impl_->triangles:nullptr);
+    data->edges=prepare(std::move(edges),previous&&previous->impl_?&previous->impl_->edges:nullptr);
     impl_=std::move(data);
 }
-std::vector<std::size_t> PickingIndex::triangles(const Vec3& o,const Vec3& d) const {return impl_->triangles->query(o,d,0,impl_->triangle_uncullable,impl_->triangle_retained_limit);}
-std::vector<std::size_t> PickingIndex::edges(const Vec3& o,const Vec3& d,double tolerance) const {return impl_->edges->query(o,d,tolerance,impl_->edge_uncullable,impl_->edge_retained_limit);}
+std::vector<std::size_t> PickingIndex::triangles(const Vec3& o,const Vec3& d) const {
+    const bool finite=std::isfinite(o.x)&&std::isfinite(o.y)&&std::isfinite(o.z)&&
+        std::isfinite(d.x)&&std::isfinite(d.y)&&std::isfinite(d.z);
+    auto result=impl_->triangle_uncullable;
+    for(const auto region:impl_->triangles.query(o,d,0,{})) {
+        const auto [begin,end]=impl_->triangle_groups->ranges[region];
+        for(auto triangle=begin;triangle<end;++triangle)
+            if(!finite||impl_->triangle_groups->boxes[triangle].hit(o,d,0))result.push_back(triangle);
+    }
+    // Preserve native scan order, including invalid/dynamic uncullable items.
+    std::sort(result.begin(),result.end());return result;
+}
+std::vector<std::size_t> PickingIndex::edges(const Vec3& o,const Vec3& d,double tolerance) const {return impl_->edges.query(o,d,tolerance,impl_->edge_uncullable);}
 const std::vector<kernel::FaceReference>& PickingIndex::faces() const {return impl_->faces;}
 std::size_t PickingIndex::spatial_tree_build_count() const {return impl_->tree_build_count;}
+PickingIndex PickingIndex::with_appended_edges(std::size_t count) const {
+    if(count>std::numeric_limits<std::size_t>::max()-impl_->edge_count)
+        throw std::length_error("Picking annotation tail is too large");
+    auto next=std::make_shared<Impl>(*impl_);
+    next->tree_build_count=0;
+    next->edge_uncullable.reserve(next->edge_uncullable.size()+count);
+    for(std::size_t i=0;i<count;++i)next->edge_uncullable.push_back(next->edge_count+i);
+    next->edge_count+=count;
+    auto result=*this;result.impl_=std::move(next);return result;
+}
 
 std::vector<std::string> edge_treatment_boundary_owners(const kernel::ViewerEdge& edge) {
     std::set<std::string> owners(edge.edge_treatment_owner_ids.begin(),edge.edge_treatment_owner_ids.end());
@@ -270,6 +377,19 @@ std::vector<ViewerCandidate> inspected_face_candidates(
     // Avoid visiting every displayed/original triangle on ordinary tab return.
     if(references.empty())return {};
     const auto identity=[](const auto& face) {return EdgeKey{face.owner_id,face.semantic_key,face.instance_path};};
+    using IdentityView=std::tuple<std::string_view,std::string_view,std::string_view>;
+    const auto identity_view=[](const auto& face) {
+        return IdentityView{face.owner_id,face.semantic_key,face.instance_path};
+    };
+    // Borrow the few requested identities. Copying three strings for every
+    // triangle twice made an Origin-plane inspection scale with all text in
+    // a large Assembly, even when none of its material faces was requested.
+    std::map<IdentityView,const EdgeKey*> requested_faces;
+    std::set<std::string_view> requested_paths;
+    for(const auto& reference:references) {
+        requested_faces.emplace(identity_view(reference),&reference);
+        requested_paths.insert(reference.instance_path);
+    }
     const auto source_identity=[&](const auto& face) {
         auto key=identity(face);
         while(const auto parent=kernel::boolean_face_parent(key.semantic_key)) {
@@ -277,26 +397,40 @@ std::vector<ViewerCandidate> inspected_face_candidates(
         }
         return key;
     };
+    // A confirmed fragment is valid only while that exact occurrence is
+    // still displayed. Check it once, not once for every matching triangle.
+    std::map<EdgeKey,EdgeKey> confirmed_choices;
+    for(const auto& candidate:confirmed_faces)
+        if(std::ranges::any_of(mesh.triangle_references,[&](const auto& current) {
+            return identity_view(current)==identity_view(candidate);
+        }))confirmed_choices.try_emplace(source_identity(candidate),identity(candidate));
     std::vector<ViewerCandidate> result;
-    std::set<EdgeKey> found,displayed_sources;
+    std::set<EdgeKey> found;
+    std::set<const EdgeKey*> displayed_sources;
     const auto append=[&](const auto& geometry,CandidateGeometry kind) {
         for(std::size_t i=0;i<geometry.triangle_references.size();++i) {
             const auto& face=geometry.triangle_references[i];
-            const auto key=identity(face),source=source_identity(face);
             if(i*3+2>=geometry.triangles.size()||face.semantic_key=="plane"||
                 face.semantic_key.starts_with("origin:plane:"))continue;
-            const auto requested=references.contains(key)?key:source;
-            if(!references.contains(requested))continue;
+            if(!requested_paths.contains(face.instance_path))continue;
+            auto requested_entry=requested_faces.find(identity_view(face));
+            if(requested_entry==requested_faces.end()) {
+                // Native faces have no ancestry to decode. Boolean fragments
+                // retain the same ultimate authored parent lookup as before.
+                if(!face.semantic_key.starts_with("boolean:"))continue;
+                const auto source=source_identity(face);
+                requested_entry=requested_faces.find(identity_view(source));
+                if(requested_entry==requested_faces.end())continue;
+            }
+            const auto* requested=requested_entry->second;
             if(kind==CandidateGeometry::OriginalReference&&displayed_sources.contains(requested))continue;
+            const auto key=identity(face);
             if(kind==CandidateGeometry::Display) {
                 displayed_sources.insert(requested);
                 // An in-session click keeps the exact fragment. Reopening
                 // inspection uses all currently visible descendants of the source.
-                const auto choice=std::ranges::find_if(confirmed_faces,[&](const auto& candidate) {
-                    return source_identity(candidate)==requested&&std::ranges::any_of(mesh.triangle_references,
-                        [&](const auto& current){return identity(current)==identity(candidate);});
-                });
-                if(choice!=confirmed_faces.end()&&identity(*choice)!=key)continue;
+                const auto choice=confirmed_choices.find(*requested);
+                if(choice!=confirmed_choices.end()&&choice->second!=key)continue;
             }
             if(!found.insert(key).second)continue;
             result.push_back({CandidateKind::Face,0,i,face.owner_id,face.semantic_key,face.instance_path,kind});
@@ -612,6 +746,44 @@ std::vector<DimensionPickCandidate> ordered_dimension_candidates(
     }
     return result;
 }
+
+int viewer_candidate_priority(const ViewerCandidate& candidate) {
+        if (candidate.kind == CandidateKind::SketchExternalReference &&
+            (candidate.semantic_key.starts_with("external_point:") ||
+             candidate.semantic_key.starts_with("sketch_midpoint:") ||
+             candidate.semantic_key.starts_with("sketch_intersection:") ||
+             candidate.semantic_key.starts_with("sketch_curve_keypoint:"))) {
+            return 0;
+        }
+        switch (candidate.kind) {
+        case CandidateKind::TemplateRegion: return -1;
+        case CandidateKind::SketchConstraint: return 0;
+        case CandidateKind::Dimension: return 0;
+        case CandidateKind::SketchTrimPiece: return 0;
+        case CandidateKind::SketchExternalReference: return 1;
+        case CandidateKind::Symbol:
+        case CandidateKind::TemplateImage: return 3;
+        case CandidateKind::SketchText: return 2;
+        case CandidateKind::SketchCurve: return 2;
+        // A real editable Sketch point owns an ordinary LMB gesture wherever
+        // its marker overlaps annotations or reference geometry. Dimensions,
+        // constraints and axes remain in this same ordered list for RMB
+        // cycling, but may not prevent direct point dragging.
+        case CandidateKind::SketchPoint: return -1;
+        case CandidateKind::Vertex: return 0;
+        case CandidateKind::Axis: return 1;
+        // Authored Sketch geometry owns overlaps with the built-in axes.
+        // Keep the axes available in the same list for explicit RMB cycling.
+        case CandidateKind::SketchAxis: return 3;
+        case CandidateKind::SketchSegment: return 2;
+        case CandidateKind::Edge: return 2;
+        case CandidateKind::Plane: return 3;
+        case CandidateKind::Face: return 3;
+        case CandidateKind::Container: return 4;
+        case CandidateKind::Occurrence: return 5;
+        }
+        return 5;
+    }
 
 std::vector<ViewerCandidate> ordered_viewer_candidates(
     const zima::kernel::ViewerMesh& mesh,
@@ -1197,43 +1369,6 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
             }
         }
     }
-    const auto priority = [](const ViewerCandidate& candidate) {
-        if (candidate.kind == CandidateKind::SketchExternalReference &&
-            (candidate.semantic_key.starts_with("external_point:") ||
-             candidate.semantic_key.starts_with("sketch_midpoint:") ||
-             candidate.semantic_key.starts_with("sketch_intersection:") ||
-             candidate.semantic_key.starts_with("sketch_curve_keypoint:"))) {
-            return 0;
-        }
-        switch (candidate.kind) {
-        case CandidateKind::TemplateRegion: return -1;
-        case CandidateKind::SketchConstraint: return 0;
-        case CandidateKind::Dimension: return 0;
-        case CandidateKind::SketchTrimPiece: return 0;
-        case CandidateKind::SketchExternalReference: return 1;
-        case CandidateKind::Symbol:
-        case CandidateKind::TemplateImage: return 3;
-        case CandidateKind::SketchText: return 2;
-        case CandidateKind::SketchCurve: return 2;
-        // A real editable Sketch point owns an ordinary LMB gesture wherever
-        // its marker overlaps annotations or reference geometry. Dimensions,
-        // constraints and axes remain in this same ordered list for RMB
-        // cycling, but may not prevent direct point dragging.
-        case CandidateKind::SketchPoint: return -1;
-        case CandidateKind::Vertex: return 0;
-        case CandidateKind::Axis: return 1;
-        // Authored Sketch geometry owns overlaps with the built-in axes.
-        // Keep the axes available in the same list for explicit RMB cycling.
-        case CandidateKind::SketchAxis: return 3;
-        case CandidateKind::SketchSegment: return 2;
-        case CandidateKind::Edge: return 2;
-        case CandidateKind::Plane: return 3;
-        case CandidateKind::Face: return 3;
-        case CandidateKind::Container: return 4;
-        case CandidateKind::Occurrence: return 5;
-        }
-        return 5;
-    };
     std::stable_sort(result.begin(), result.end(), [&](const auto& left, const auto& right) {
         const auto point_container = [](const ViewerCandidate& candidate) {
             return candidate.kind == CandidateKind::Container &&
@@ -1244,8 +1379,8 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
         if (point_container(left) != point_container(right)) {
             return point_container(left);
         }
-        if (priority(left) != priority(right)) {
-            return priority(left) < priority(right);
+        if (viewer_candidate_priority(left) != viewer_candidate_priority(right)) {
+            return viewer_candidate_priority(left) < viewer_candidate_priority(right);
         }
         if(left.kind==CandidateKind::Container&&right.kind==CandidateKind::Container) {
             const auto result_curve=[&](const auto& candidate) {

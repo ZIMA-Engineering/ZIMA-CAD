@@ -27,6 +27,16 @@ inline bool tangent_boundary(const zima::kernel::ViewerEdge& edge) {
     }
     return true;
 }
+inline bool coplanar_sheet_attachment(const zima::kernel::ViewerEdge& edge) {
+    using namespace zima::kernel;
+    const auto& sides=edge.edge_treatment_side_references;
+    return sides.size()==2&&sheet_edge_role(edge)==SheetEdgeRole::Junction&&
+        !sides[0].sheet_owner.empty()&&!sides[1].sheet_owner.empty()&&
+        sides[0].sheet_owner!=sides[1].sheet_owner&&
+        sides[0].surface&&sides[1].surface&&
+        sides[0].surface->kind==SurfaceGeometry::Kind::Plane&&
+        sides[1].surface->kind==SurfaceGeometry::Kind::Plane&&tangent_boundary(edge);
+}
 struct ProjectionVertex { Point2 p; double z; };
 // Certify a single facing side over the whole bounded torus patch. Thin curved
 // fillets can have folded display facets even though their exact normals never
@@ -102,6 +112,9 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
     for(const auto& p:vertices)coordinate_scale=std::max({coordinate_scale,std::abs(p.p.x),std::abs(p.p.y)});
     const double roundoff=64*std::numeric_limits<double>::epsilon()*coordinate_scale;
     const auto& source_edges=mesh.edges.empty()?mesh.original_references.edges:mesh.edges;
+    std::vector<const zima::kernel::ViewerEdge*> sheet_attachments;
+    for(const auto& edge:source_edges)if(coplanar_sheet_attachment(edge)&&edge.points.size()==2)
+        sheet_attachments.push_back(&edge);
     const auto is_thread=[](const auto& ref){return ref.semantic_key.starts_with("thread:boundary:")||ref.semantic_key.starts_with("thread:wire:");};
     const auto thread_cylinder_boundary=[](const auto& ref) {
         return ref.semantic_key.starts_with("thread:boundary:root:")||
@@ -474,7 +487,7 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
         // The model shows this boundary to distinguish the two selectable
         // Feature branches. It is not a physical edge in a smooth wall and
         // must be absent from interactive views and precise print/export.
-        if(zima::kernel::opposite_feature_side_faces(edge)&&tangent_boundary(edge))continue;
+        if((zima::kernel::opposite_feature_side_faces(edge)&&tangent_boundary(edge))||coplanar_sheet_attachment(edge))continue;
         const bool thread=is_thread(edge.reference);
         if(thread&&axial_threads.contains(owner(edge.reference)))continue;
         // Display wires can be substantially coarser than their adjacent face
@@ -555,7 +568,33 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
                 reference.semantic_key.resize(reference.semantic_key.rfind(':'));
                 break;
             }
-        append(std::array{edge.a,edge.b},reference,true,false,edge.thread);
+        // The separate native branch caps can also nominate this same joint
+        // as a mesh silhouette. Remove only the authored, coplanar attachment
+        // intervals; a partially attached rim keeps both free remainders.
+        std::vector<std::pair<double,double>> hidden;
+        const auto delta=zima::kernel::dimension_sub(edge.b,edge.a);
+        const double length=std::sqrt(zima::kernel::dimension_dot(delta,delta));
+        if(length>1e-7)for(const auto* seam:sheet_attachments) {
+            if(seam->reference.instance_path!=std::get<2>(key).second)continue;
+            const auto axis=zima::kernel::dimension_scale(delta,1/length);
+            const auto a=zima::kernel::dimension_sub(seam->points.front(),edge.a);
+            const auto b=zima::kernel::dimension_sub(seam->points.back(),edge.a);
+            const auto ca=zima::kernel::dimension_cross(a,axis),cb=zima::kernel::dimension_cross(b,axis);
+            if(zima::kernel::dimension_dot(ca,ca)>1e-14||zima::kernel::dimension_dot(cb,cb)>1e-14)continue;
+            const double x=zima::kernel::dimension_dot(a,axis)/length,y=zima::kernel::dimension_dot(b,axis)/length;
+            const double low=std::max(0.,std::min(x,y)),high=std::min(1.,std::max(x,y));
+            if(high>low)hidden.emplace_back(low,high);
+        }
+        if(hidden.empty()){append(std::array{edge.a,edge.b},reference,true,false,edge.thread);continue;}
+        std::ranges::sort(hidden);
+        double cursor=0;
+        const auto fragment=[&](double first,double last) {
+            if((last-first)*length<=1e-7)return;
+            append(std::array{zima::kernel::dimension_add(edge.a,zima::kernel::dimension_scale(delta,first)),
+                zima::kernel::dimension_add(edge.a,zima::kernel::dimension_scale(delta,last))},reference,true,false,edge.thread);
+        };
+        for(const auto& [first,last]:hidden){if(first>cursor)fragment(cursor,first);cursor=std::max(cursor,last);}
+        fragment(cursor,1);
     }
     // Retain every visibility transition, but do not persist the much denser
     // depth-classification sampling as the display polyline.
