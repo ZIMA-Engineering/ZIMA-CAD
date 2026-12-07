@@ -9,26 +9,33 @@
 <div class="header-tools"><button class="theme-toggle" aria-label="Přepnout světlý/tmavý vzhled" title="Přepnout světlý/tmavý vzhled">◐</button><details class="languages"><summary aria-label="Jazyk"><span aria-hidden="true">◎</span> CS<span class="chevron"></span></summary><div><a lang="cs" hreflang="cs" href="index_cs.html" aria-current="true">Čeština</a><a lang="de" hreflang="de" href="index_de.html">Deutsch</a><a lang="en" hreflang="en" href="index_en.html">English</a><a lang="fr" hreflang="fr" href="index_fr.html">Français</a><a lang="ru" hreflang="ru" href="index_ru.html">Русский</a></div></details></div></div></header>
 <main id="content" class="guide-page"><div class="guide-heading"><nav class="guide-breadcrumbs" aria-label="Návody"><a href="../../0000-index/index_cs.html">Návody</a><span aria-hidden="true"> / </span><a href="../../0300-part/0000-index/index_cs.html">Díl</a><span aria-hidden="true"> / </span><a href="../../0300-part/08-render/0000-index/index_cs.html">Render</a></nav><h1>Render</h1><p class="language-note">Vyberte číslo v obrázku a zobrazte jeho vysvětlení.</p></div><section class="visual-guide" lang="cs"><h2>Orientace v aplikaci</h2><div class="annotated-image"><button class="image-open" aria-label="Zvětšit obrázek"><img src="../../images/cs/render.png" alt="Vlastnosti reflektoru v render tělese ZIMA-CADu s vybraným světlem ve stromu, ovládáním umístění, bílou barvou, světelným tokem 1000 lm a kuželem 45° se značkou ve scéně."></button><button class="hotspot" style="left:8.1%;top:29.3%" data-marker="1" aria-controls="marker-1" aria-label="Najděte světlo ve scéně" aria-pressed="false"><span>1</span></button><button class="hotspot" style="left:76.6%;top:48.2%" data-marker="2" aria-controls="marker-2" aria-label="Nastavte barvu a světelný tok" aria-pressed="false"><span>2</span></button><button class="hotspot" style="left:76.0%;top:53.6%" data-marker="3" aria-controls="marker-3" aria-label="Nastavte kužel reflektoru" aria-pressed="false"><span>3</span></button><button class="hotspot" style="left:51.6%;top:60.7%" data-marker="4" aria-controls="marker-4" aria-label="Propojte světlo se scénou" aria-pressed="false"><span>4</span></button></div><ol class="marker-list"><li id="marker-1"><button data-marker="1" aria-pressed="false"><span class="step-number">1</span><span><strong>Najděte světlo ve scéně</strong><span>Pod „Render těleso 1“ je vybrán „Reflektor 1“. Stejné těleso obsahuje „Kamera 1“ a „Slunce 1“; otevřené vlastnosti upravují reflektor.</span></span></button></li><li id="marker-2"><button data-marker="2" aria-pressed="false"><span class="step-number">2</span><span><strong>Nastavte barvu a světelný tok</strong><span>Barvu světla upravte v Barva (#RRGGBB) a světelný tok v poli Světelný tok. Příklad používá #ffffff a 1000 lm a má zaškrtnuté Světlo zapnuto.</span></span></button></li><li id="marker-3"><button data-marker="3" aria-pressed="false"><span class="step-number">3</span><span><strong>Nastavte kužel reflektoru</strong><span>V poli Úhel kuželu změňte úhel světelného kuželu; zde je 45°. V sousedních polích je Poloměr světla 5 mm a Měkkost okraje 0,25.</span></span></button></li><li id="marker-4"><button data-marker="4" aria-pressed="false"><span class="step-number">4</span><span><strong>Propojte světlo se scénou</strong><span>Azurový kužel v modelovém pohledu je značka reflektoru. V dialogu je zaškrtnuto Zobrazit značku v pohledu. Kliknutím na OK vpravo dole potvrďte připravované nastavení světla.</span></span></button></li></ol></section><article class="guide-copy" lang="cs"><h1 id="render">Render</h1>
 <h2 id="nez-zacnete">Než začnete</h2>
-<p>V dílu vypočítejte zdrojová objemová tělesa. Nastavte jejich barvy a vzhled
-a připravte výchozí pohled.</p>
+<p>V dílu vypočítejte zdrojová objemová tělesa, nebo otevřete sestavu s vypočtenými
+komponentami. Nastavte jejich barvy a vzhled a připravte výchozí pohled.</p>
 <h2 id="postup">Postup</h2>
 <ol>
-<li>Aktivujte kořen dílu a zvolte <strong>Vytvořit render</strong>.</li>
+<li>Aktivujte kořen dílu nebo vlastnící sestavu a zvolte <strong>Vytvořit render</strong>.</li>
 <li>Ponechte <strong>Viditelná tělesa</strong>, nebo pomocí <strong>Vybraná tělesa</strong> určete konkrétní
-   zdroje. Nastavte rozměry obrázku a kvalitu vzorkování, potom potvrďte <strong>OK</strong>.</li>
+   zdroje. V sestavě jde o volby <strong>Viditelné komponenty</strong> a <strong>Vybrané komponenty</strong>.
+   Nastavte rozměry obrázku a kvalitu vzorkování, potom potvrďte <strong>OK</strong>.</li>
 <li>Podle potřeby přidejte nebo upravte kamery a světla. Aktivní kameru vyberte
-   ve vlastnostech render tělesa.</li>
+   ve vlastnostech renderu.</li>
 <li>Zvolte <strong>Vyrenderovat obrázek</strong>. Samostatná záložka renderu zobrazuje průběh
    a výsledek; <strong>Galerie renderů</strong> tuto záložku znovu otevře.</li>
 <li>Dokončený obrázek exportujte do PNG nebo JPEG. Pokud chcete snímek uchovat
-   také uvnitř nativního dílu, použijte <strong>Uložit do dílu</strong>.</li>
+   také uvnitř nativního dílu, použijte <strong>Uložit do dílu</strong>; pro sestavu zvolte
+   <strong>Uložit do sestavy</strong>. Uložením dokumentu se galerie zapíše do <code>.prtz</code> nebo <code>.asmz</code>.</li>
 </ol>
+<p>Zadávací pole zdrojů umožňují výběr ve stromu i ve View, náhradu, nezávislé
+prohlédnutí přes oko a odebrání. Opakované i vnořené komponenty zachovávají vlastní
+polohy, barvy a textury. Render jejich konstrukční polohu nemění.</p>
+<p><img alt="Vlastnosti renderu sestavy" src="../../images/dialogs/cs/assembly-render.png" /></p>
 <h2 id="co-zkontrolovat">Co zkontrolovat</h2>
 <p>Render používá snímek již vypočtené geometrie. Úpravy zdroje nepřepisují starší
 vyrenderovaný obrázek. Zavření záložky renderu ponechá úlohu běžet; <strong>Zastavit render</strong> ji zruší a zavření vlastnícího dokumentu úlohu zastaví.</p>
 <p>Větší počet vzorků může snížit viditelný šum. Uložené obrázky zůstávají historickými
-záznamy a zvětšují dokument. Počáteční renderer podporuje scény objemových těles
-dílu; sestavy, animace, textury a lom světla ve skle jsou mimo tento rozsah.</p>
+záznamy a zvětšují dokument. Animace a lom světla ve skle zůstávají mimo tento
+rozsah. Render sestavy je doplnění vývojové verze; dostupnost uvádí odkazovaný
+záznam ověření.</p>
 <p>Viz <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/codex/sketcher-mechanisms/doc/RENDER.md">render</a>.</p></article></main>
 <footer><div><a class="footer-brand" href="../../../0000-index/index_cs.html">ZIMA-CAD</a><span>Otevřený parametrický CAD.</span></div><div class="socials"><a href="https://www.youtube.com/@zimaengineering" rel="noopener">YouTube</a><a href="https://www.facebook.com/" rel="noopener">Facebook</a><a href="https://github.com/ZIMA-Engineering/ZIMA-CAD" rel="noopener">GitHub</a></div>
 <section class="footer-developer" aria-label="Vývojář"><p><span>ZIMA-CAD vyvíjí</span> <strong>Ing. Vladimír Zima</strong> · <a href="https://www.zima-engineering.cz/">ZIMA-Engineering</a></p><dl><div><dt>Sídlo</dt><dd>Přelovice 99, 533 41 Přelovice, Česká republika</dd></div><div><dt>IČO</dt><dd><a href="https://ares.gov.cz/ekonomicke-subjekty/res/73840203">73840203</a></dd></div><div><dt>DIČ</dt><dd>CZ8012093309</dd></div></dl></section>

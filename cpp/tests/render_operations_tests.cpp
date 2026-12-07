@@ -2,6 +2,7 @@
 #include <zima/workspace/render_operations.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <iostream>
+#include <nlohmann/json.hpp>
 
 using namespace zima;
 namespace {
@@ -35,10 +36,76 @@ void verify_boolean_and_consumed_source() {
     auto measured=session.calculated_boundaries().back();kernel.ensure_body_properties(measured);
     require(std::abs(measured.volume-1000.)<1e-7,"Analyses duplicated Boolean material volume");
 }
+void verify_assembly_render() {
+    auto part=document::PartDocument::create_default();
+    auto feature=test::rectangular_feature(part,{20,10,5});part.history={feature};
+    kernel::OcctKernel kernel;auto calculated=kernel.evaluate_history(part.kernel_operations());
+    auto doc=assembly::AssemblyDocument::create_default();
+    auto a=assembly::AssemblyDocument::create_part_occurrence("First",part.document_id,{},calculated.back());
+    a.placement.x=-30;auto b=a;b.occurrence_id="second";b.name="Second";b.placement.x=30;
+    doc.components={a,b};workspace::Workspace live;live.add_part(part,calculated);live.add_assembly(doc);
+    auto& session=live.open_assembly(doc.document_id)->session;
+    const auto count=kernel::body_calculation_count.load(),revision=session.revision();
+    auto edit=workspace::prepare_render_edit(live,doc.document_id);
+    require(workspace::render_source_candidates(live,edit)==std::vector{a.occurrence_id,b.occurrence_id},"Assembly Render lost repeated sources");
+    require(session.revision()==revision,"Opening Assembly Render edited the document");
+    document::BodyHistory value;value.scope.id=edit.object_id;value.name="Assembly scene";value.render.emplace();
+    document::RenderObject camera;camera.id="camera";camera.name="Camera";camera.placement.x=100;
+    value.render->objects.push_back(camera);value.render->active_camera_id=camera.id;
+    require(workspace::commit_render(live,edit,value),"Assembly Render creation failed");
+    const auto scene_id=edit.object_id;
+    const auto mesh=workspace::assembly_render_mesh(live,doc.document_id,*value.render);
+    require(mesh.triangles.size()==2*calculated.back().mesh.triangles.size(),"Assembly Render omitted or duplicated material");
+    const auto left=assembly::InstancePath{}.child(a.occurrence_id).encoded();
+    require(std::ranges::any_of(mesh.triangle_references,[&](const auto& face){return face.instance_path==left;}),"Render lost occurrence identity");
+    edit=workspace::prepare_render_edit(live,doc.document_id,scene_id);const auto unchanged=session.revision();
+    require(!workspace::commit_render(live,edit,value)&&session.revision()==unchanged,"Unchanged Assembly Render created Undo");
+    camera.placement.references={{left,part.document_id+":origin","origin:point",0,false}};
+    require(workspace::commit_render_object(live,edit,camera),"Assembly camera placement failed");
+    const auto placed=workspace::render_definition(live,doc.document_id,scene_id)->objects.front();
+    require(placed.placement.reference_valid&&std::abs(placed.placement.x+30)<1e-8,"Assembly Render used a different occurrence frame");
+    rejects([&]{document::validate_render_object(placed);});
+    auto changed=session.document();changed.components[0].placement.x=-45;
+    changed.components[0].visible=false;changed.resolve_render_objects();
+    require(changed.renders.front().definition.objects.front().placement.x==-45,"Hidden Assembly source did not position its camera");
+    changed.components[0].source_missing=true;changed.resolve_render_objects();
+    const auto broken=changed.renders.front().definition.objects.front().placement;
+    require(!broken.reference_valid&&broken.x==-45,"Missing Assembly source moved its retained camera frame");
+    require(assembly::AssemblyDocument::from_serialized(changed.serialized()).renders.front().definition.objects.front().placement==broken,"Broken Assembly camera frame did not persist");
+    session.commit(changed);require(session.undo()&&session.redo(),"Broken Assembly camera frame Undo/Redo failed");
+    changed.components[0].source_missing=false;changed.resolve_render_objects();
+    require(changed.renders.front().definition.objects.front().placement.reference_valid,"Assembly camera reference did not repair");
+    require(session.undo(),"Assembly camera source restoration failed");
+    const auto encoded=session.document().serialized();
+    require(encoded.at("format_version")==54,"Assembly Render schema is not current");
+    require(assembly::AssemblyDocument::from_serialized(encoded).renders==session.document().renders,"Assembly Render native roundtrip lost data");
+    const auto retained=std::make_shared<const document::RenderImageData>(document::RenderImageData{"aW1hZ2U=","dGh1bWI="});
+    require(workspace::commit_render_images(live,doc.document_id,scene_id,{{"image","Snapshot","2026-12-07T12:00:00Z",64,32,retained}}),"Assembly gallery save failed");
+    require(session.undo()&&workspace::render_definition(live,doc.document_id,scene_id)->images.empty(),"Assembly gallery Undo failed");
+    require(session.redo()&&workspace::render_definition(live,doc.document_id,scene_id)->images.front().data==retained,"Assembly gallery Redo copied image data");
+    rejects([&]{static_cast<void>(workspace::commit_render(live,edit,value));});
+    value=*workspace::render_body_value(live,doc.document_id,scene_id);value.render->visible_bodies=false;value.render->source_ids={b.occurrence_id};
+    edit=workspace::prepare_render_edit(live,doc.document_id,scene_id);
+    require(workspace::commit_render(live,edit,value),"Assembly selected render failed");
+    const auto selected=workspace::assembly_render_mesh(live,doc.document_id,*value.render);
+    require(selected.triangles.size()==calculated.back().mesh.triangles.size()&&std::ranges::all_of(selected.triangles,[&](auto index){return selected.vertices[index].x>=20.;}),"Selected Assembly render used the wrong transform/source");
+    auto hidden=session.document();hidden.components[1].visible=false;session.commit(hidden);
+    require(workspace::assembly_render_mesh(live,doc.document_id,*value.render).triangles==selected.triangles,"Explicit render selection lost a hidden source");
+    value.render->visible_bodies=true;
+    require(workspace::assembly_render_mesh(live,doc.document_id,*value.render).triangles.size()==calculated.back().mesh.triangles.size(),"Visible mode rendered hidden material");
+    value.render->visible_bodies=false;hidden.components[1].suppressed=true;session.commit(hidden);
+    rejects([&]{static_cast<void>(workspace::assembly_render_mesh(live,doc.document_id,*value.render));});
+    edit=workspace::prepare_render_edit(live,doc.document_id,scene_id);
+    require(workspace::erase_assembly_render(live,edit)&&!workspace::render_definition(live,doc.document_id,scene_id),"Removing Assembly Render failed");
+    require(session.undo()&&workspace::render_definition(live,doc.document_id,scene_id),"Removing Assembly Render is not undoable");
+    require(session.document().components[0].calculated_source.shares_with(a.calculated_source)&&kernel::body_calculation_count.load()==count,"Assembly Render rebuilt CAD geometry");
+    std::cout<<"Assembly Render: metadata, repeated instances, exact camera placement, visibility, stale drafts, native persistence and gallery Undo/Redo passed\n";
+}
 }
 int main() {
     try {
         verify_boolean_and_consumed_source();
+        verify_assembly_render();
         auto part=document::PartDocument::create_default();
         auto feature=test::rectangular_feature(part,{20,10,5});part.history={feature};
         document::BodyHistoryGraph graph;const auto source=graph.create_body("Stock");

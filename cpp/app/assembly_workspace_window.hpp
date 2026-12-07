@@ -472,6 +472,11 @@ private:
         const std::map<std::string,kernel::SurfaceStyle>&, std::map<std::string,kernel::SurfaceStyle>&) const;
     QAction* create_render_action_{};
     bool active_render_body() const;
+    std::string active_render_id() const;
+    std::map<std::string,std::string> assembly_render_ids_;
+    void show_assembly_render_properties(const std::string& id);
+    void activate_assembly_render(const std::string& id);
+    void remove_assembly_render(const std::string& id);
     const document::RenderObject* active_render_object(const std::string&) const;
     void show_render_body_properties(const std::string& id = {});
     void show_render_object_properties(document::RenderObjectKind,const std::string& id = {});

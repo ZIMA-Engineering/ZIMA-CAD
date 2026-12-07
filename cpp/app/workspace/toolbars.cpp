@@ -87,6 +87,8 @@ void AssemblyWorkspaceWindow::update_document_area_visibility() {
     if(redo_action_)redo_action_->setEnabled((has_document||render)&&redo_action_->isEnabled());
     if(render)if(const auto* part=workspace_.open_part(workspace_.active_document_id())) {
         undo_action_->setEnabled(part->session.can_undo());redo_action_->setEnabled(part->session.can_redo());
+    }else if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id())) {
+        undo_action_->setEnabled(assembly->session.can_undo());redo_action_->setEnabled(assembly->session.can_redo());
     }
     if(section_action_&&(web||files||preview||render))section_action_->setEnabled(false);
     if(measure_action_&&(web||files||preview||render))measure_action_->setEnabled(false);
@@ -137,7 +139,9 @@ void AssemblyWorkspaceWindow::update_application_actions() {
             ->setEnabled(true);
         application_actions_[static_cast<std::size_t>(ApplicationMode::Mechanisms)]
             ->setEnabled(true);
-        if(active_application_!=ApplicationMode::Mechanisms)
+        const bool render=!active_render_id().empty();
+        application_actions_[static_cast<std::size_t>(ApplicationMode::Render)]->setEnabled(render);
+        if(active_application_!=ApplicationMode::Mechanisms&&!(render&&active_application_==ApplicationMode::Render))
             active_application_ = ApplicationMode::Assembly;
     }
     application_actions_[static_cast<std::size_t>(active_application_)]->setChecked(true);
@@ -169,6 +173,7 @@ void AssemblyWorkspaceWindow::update_application_actions() {
 }
 
 void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
+    const bool was_render=active_render_body();
     const auto index = static_cast<std::size_t>(mode);
     if (index >= application_actions_.size() ||
         !application_actions_[index]->isEnabled()) {
@@ -184,6 +189,9 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
     // hover/cycling list while preserving an existing View/Tree selection.
     if(viewer_&&!viewer_->confirmed_candidate())viewer_->set_candidate_filter(viewer_->candidate_filter(),
         viewer_->advances_selection_on_hover());
+    if(workspace_.open_assembly(workspace_.active_document_id())&&was_render!=active_render_body()) {
+        preserve_view_on_refresh_=true;refresh_scene();
+    }
 }
 
 void AssemblyWorkspaceWindow::activate_assembly_group(QTreeWidgetItem* item) {
@@ -424,7 +432,8 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                 connect(action,&QAction::triggered,this,[this,kind]{show_render_object_properties(kind);});add_command(action);
             }
             auto* settings=new QAction(resource_icon("properties"),tr("Render Body properties"),tools_toolbar_);settings->setObjectName("renderBodyPropertiesAction");
-            settings->setEnabled(!properties_dialog_);connect(settings,&QAction::triggered,this,[this]{const auto* part=workspace_.open_part(workspace_.active_document_id());if(part)show_render_body_properties(part->session.document().body_history.active_body_id());});add_command(settings);
+            if(workspace_.open_assembly(workspace_.active_document_id()))settings->setText(tr("Render properties"));
+            settings->setEnabled(!properties_dialog_);connect(settings,&QAction::triggered,this,[this]{show_render_body_properties(active_render_id());});add_command(settings);
             add_group_separator();
             auto* render=new QAction(resource_icon("template-image"),tr("Render image"),tools_toolbar_);render->setObjectName("renderImageAction");render->setEnabled(!properties_dialog_);
             connect(render,&QAction::triggered,this,[this]{start_render();});add_command(render);
@@ -587,9 +596,11 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                 create_cam_action_=new QAction(resource_icon("result-body"),tr("Create CAM"),this);
                 create_cam_action_->setObjectName("createCamAction");
                 connect(create_cam_action_,&QAction::triggered,this,[this]{show_cam_body_properties();});
-                create_render_action_=new QAction(resource_icon("render"),tr("Create Render"),this);
-                create_render_action_->setObjectName("createRenderAction");
-                connect(create_render_action_,&QAction::triggered,this,[this]{show_render_body_properties();});
+                if(!create_render_action_) {
+                    create_render_action_=new QAction(resource_icon("render"),tr("Create Render"),this);
+                    create_render_action_->setObjectName("createRenderAction");
+                    connect(create_render_action_,&QAction::triggered,this,[this]{show_render_body_properties();});
+                }
             }
             const auto& graph = part->session.document().body_history;
             create_body_action_->setEnabled(!properties_dialog_ && graph.active_body_id().empty());
@@ -858,6 +869,13 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     if (active_application_ == ApplicationMode::Assembly) {
         add_command(selection_action_);
         add_command(section_action_);
+        if(!create_render_action_) {
+            create_render_action_=new QAction(resource_icon("render"),tr("Create Render"),this);
+            create_render_action_->setObjectName("createRenderAction");
+            connect(create_render_action_,&QAction::triggered,this,[this]{show_render_body_properties();});
+        }
+        create_render_action_->setText(tr("Create Render"));
+        create_render_action_->setEnabled(!properties_dialog_&&active_sketch_id_.empty());add_command(create_render_action_);
         auto* create=findChild<QAction*>("createComponentAction");
         if(!create) {
             create=new QAction(resource_icon("new"),tr("Vytvořit komponentu"),this);

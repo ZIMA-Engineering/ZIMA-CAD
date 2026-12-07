@@ -9513,6 +9513,61 @@
       "sha256": "1808620df7fddbaebfc0629a783a80baa0baa04215ca0fa418fb2c78bf923224",
       "case": "tangent-sphere",
       "verification": "ZIMA_VERIFY_TANGENT_MATE_ONLY"
+    },
+    {
+      "path": "dialogs/cs/assembly-render.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "55f268342e99bf4d3ac2280c447893b50bfc2a60717aa6bafe8fc5220a20e222",
+      "case": "assembly-render",
+      "parent_size": {
+        "width": 1400,
+        "height": 950
+      }
+    },
+    {
+      "path": "dialogs/en/assembly-render.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "3a564d0b6722058459c2e9ff762d714eacf16d97af3719f4ff4dac9e00c1b581",
+      "case": "assembly-render",
+      "parent_size": {
+        "width": 1400,
+        "height": 950
+      }
+    },
+    {
+      "path": "dialogs/de/assembly-render.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "aef86dcb0cd705ea5953a49f5069d00cf35cbfcfaf5ef7efc734fa8a64075249",
+      "case": "assembly-render",
+      "parent_size": {
+        "width": 1400,
+        "height": 950
+      }
+    },
+    {
+      "path": "dialogs/fr/assembly-render.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "00aef504d7d41e9d8e128b37ef12d585cb7bd7a22126ec8b5c86954aa13771f4",
+      "case": "assembly-render",
+      "parent_size": {
+        "width": 1400,
+        "height": 950
+      }
+    },
+    {
+      "path": "dialogs/ru/assembly-render.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "c9830e3ccb14a81f62eca802551f14eea787fba6efb66ef1a5ff3fa08e91346c",
+      "case": "assembly-render",
+      "parent_size": {
+        "width": 1400,
+        "height": 950
+      }
     }
   ]
 }

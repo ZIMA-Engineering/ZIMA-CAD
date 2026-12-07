@@ -392,68 +392,68 @@
     "locales": {
       "cs": {
         "title": "Vytvořit render",
-        "intro": "Vytvoří renderovací těleso se společnou scénou pro vypočtená tělesa dílu.",
-        "prerequisites": "Na úrovni seznamu těles dílu musí být dostupné platné vypočtené materiálové zdroje před místem vložení.",
+        "intro": "Vytvoří společnou scénu pro vypočtená tělesa dílu nebo komponenty sestavy.",
+        "prerequisites": "Aktivujte kořen dílu nebo vlastnící sestavu s platnou vypočtenou geometrií. V dílu musí zdroje předcházet místu vložení.",
         "steps": [
           "Spusťte Vytvořit render.",
-          "Zvolte viditelná tělesa nebo explicitní výběr zdrojů.",
+          "Zvolte viditelná tělesa či komponenty, nebo explicitní výběr zdrojů ve stromu či ve View.",
           "Zkontrolujte aktivní kameru, velikost obrázku, počet vzorků a další nastavení.",
-          "Potvrďte OK a aktivujte renderovací těleso pro další práci."
+          "Potvrďte OK; nová scéna se aktivuje pro další práci."
         ],
         "result": "Nová scéna obsahuje počáteční kameru podle aktuálního pohledu a slunce.",
-        "note": "Tento příkaz ještě nepočítá obrázek; použijte Vyrenderovat obrázek. Zrušit nevloží nové těleso."
+        "note": "Obrázek spočítá příkaz Vyrenderovat obrázek. Zrušit nevloží novou scénu. Snímek lze uložit do dílu nebo sestavy."
       },
       "en": {
         "title": "Create Render",
-        "intro": "Creates a Render Body sharing one scene across calculated Part Bodies.",
-        "prerequisites": "At the Part's Body-list level, valid calculated material sources must be available before the insertion point.",
+        "intro": "Creates a shared scene for calculated Part Bodies or Assembly components.",
+        "prerequisites": "Activate the Part root or owning Assembly with valid calculated geometry. Part sources must precede the insertion point.",
         "steps": [
           "Start Create Render.",
-          "Choose visible Bodies or an explicit selection of sources.",
+          "Choose visible Bodies or components, or select explicit sources in the Tree or View.",
           "Review the active camera, image size, sample count and other settings.",
-          "Confirm with OK and activate the Render Body for further work."
+          "Confirm with OK; the new scene becomes active for further work."
         ],
         "result": "The new scene includes an initial camera from the current view and a sun.",
-        "note": "This command does not render an image; use Render image separately. Cancel does not insert a new Body."
+        "note": "Use Render image to calculate the image. Cancel does not insert a scene. A snapshot can be retained in the Part or Assembly."
       },
       "de": {
         "title": "Rendering erstellen",
-        "intro": "Erstellt einen Render-Körper mit gemeinsamer Szene für berechnete Körper eines Teils.",
-        "prerequisites": "Auf der Körperlistenebene des Teils müssen gültige berechnete Materialquellen vor der Einfügestelle verfügbar sein.",
+        "intro": "Erstellt eine gemeinsame Szene für berechnete Bauteilkörper oder Baugruppenkomponenten.",
+        "prerequisites": "Aktivieren Sie die Bauteilwurzel oder die zugehörige Baugruppe mit gültiger berechneter Geometrie. Im Bauteil müssen die Quellen vor der Einfügestelle liegen.",
         "steps": [
           "Starten Sie Rendering erstellen.",
-          "Wählen Sie sichtbare Körper oder eine ausdrückliche Quellauswahl.",
+          "Wählen Sie sichtbare Körper beziehungsweise Komponenten oder bestimmte Quellen im Baum oder in der Ansicht.",
           "Prüfen Sie aktive Kamera, Bildgröße, Abtastzahl und weitere Einstellungen.",
-          "Bestätigen Sie mit OK und aktivieren Sie den Render-Körper für die weitere Arbeit."
+          "Bestätigen Sie mit OK; die neue Szene wird für die weitere Arbeit aktiviert."
         ],
         "result": "Die neue Szene enthält eine Kamera aus der aktuellen Ansicht und eine Sonne.",
-        "note": "Dieser Befehl berechnet noch kein Bild; verwenden Sie anschließend Bild rendern. Abbrechen fügt keinen Körper ein."
+        "note": "Bild rendern berechnet das Bild. Abbrechen fügt keine Szene ein. Eine Momentaufnahme kann im Bauteil oder in der Baugruppe gespeichert werden."
       },
       "fr": {
         "title": "Créer un rendu",
-        "intro": "Crée un corps de rendu partageant une scène entre plusieurs corps calculés d’une pièce.",
-        "prerequisites": "Au niveau de la liste des corps, des sources matérielles calculées valides doivent précéder l’insertion.",
+        "intro": "Crée une scène commune aux corps calculés d’une pièce ou aux composants d’un assemblage.",
+        "prerequisites": "Activez la racine de la pièce ou l’assemblage propriétaire avec une géométrie calculée valide. Dans une pièce, les sources doivent précéder l’insertion.",
         "steps": [
           "Lancez Créer un rendu.",
-          "Choisissez les corps visibles ou une sélection explicite de sources.",
+          "Choisissez les corps ou composants visibles, ou sélectionnez les sources dans l’arbre ou la vue.",
           "Vérifiez la caméra active, les dimensions de l’image, les échantillons et les autres réglages.",
-          "Validez avec OK puis activez le corps de rendu."
+          "Validez avec OK ; la nouvelle scène devient active."
         ],
         "result": "La nouvelle scène contient une caméra issue de la vue actuelle et un soleil.",
-        "note": "Cette commande ne calcule pas encore l’image ; utilisez Calculer le rendu. Annuler n’insère aucun corps."
+        "note": "Calculer le rendu produit l’image. Annuler n’insère aucune scène. Un instantané peut être conservé dans la pièce ou l’assemblage."
       },
       "ru": {
         "title": "Создать визуализацию",
-        "intro": "Создаёт тело визуализации с общей сценой для рассчитанных тел детали.",
-        "prerequisites": "На уровне списка тел детали перед местом вставки должны быть доступны корректные рассчитанные материальные источники.",
+        "intro": "Создаёт общую сцену для рассчитанных тел детали или компонентов сборки.",
+        "prerequisites": "Активируйте корень детали или сборку-владельца с корректной рассчитанной геометрией. В детали источники должны предшествовать месту вставки.",
         "steps": [
           "Запустите Создать визуализацию.",
-          "Выберите видимые тела либо задайте источники явно.",
+          "Выберите видимые тела или компоненты либо укажите источники в дереве или виде.",
           "Проверьте активную камеру, размер изображения, число выборок и остальные параметры.",
-          "Нажмите OK и активируйте тело визуализации для дальнейшей работы."
+          "Нажмите OK; новая сцена станет активной."
         ],
         "result": "Новая сцена содержит начальную камеру из текущего вида и солнце.",
-        "note": "Команда ещё не рассчитывает изображение; отдельно используйте Выполнить визуализацию. Отмена не вставляет новое тело."
+        "note": "Команда Выполнить визуализацию рассчитывает изображение. Отмена не создаёт сцену. Снимок можно сохранить внутри детали или сборки."
       }
     }
   },

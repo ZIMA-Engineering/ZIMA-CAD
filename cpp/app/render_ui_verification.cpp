@@ -5,8 +5,11 @@
 #include <zima/workspace/render_operations.hpp>
 #include <zima/document/placement_orientation.hpp>
 #include <zima/document/file_path.hpp>
+#include <zima/document/appearance.hpp>
 #include <zima/render/renderer.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/kernel/stable_id.hpp>
+#include <zima/kernel/surface_texture.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include <QApplication>
 #include <QAction>
@@ -483,6 +486,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         check(window.open_document_path(QString::fromStdWString(path.wstring())),"Multiple Render document did not reopen");flush();
         check(render_group()&&render_group()->childCount()==2&&row(render_id)&&row(second_render),"Save/reopen lost the multiple Render group");
         check(window.grab().save(QString::fromStdWString((directory/"render-group.png").wstring())),"Render group screenshot failed");
+        #include "assembly_render_ui_verification.inc"
         std::cout<<"Render GUI: source selection, whole-Origin objects, Cancel/unchanged OK, Undo/Redo, private rendering, JPEG/PNG export, background snapshots, gallery Undo/Redo, save/reopen and five languages passed\n";
         return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';window.grab().save(QString::fromStdWString((directory/"render-failure.png").wstring()));return 1;}

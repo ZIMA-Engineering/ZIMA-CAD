@@ -9,21 +9,28 @@
 <div class="header-tools"><button class="theme-toggle" aria-label="Changer le thème clair/sombre" title="Changer le thème clair/sombre">◐</button><details class="languages"><summary aria-label="Langue"><span aria-hidden="true">◎</span> FR<span class="chevron"></span></summary><div><a lang="cs" hreflang="cs" href="index_cs.html">Čeština</a><a lang="de" hreflang="de" href="index_de.html">Deutsch</a><a lang="en" hreflang="en" href="index_en.html">English</a><a lang="fr" hreflang="fr" href="index_fr.html" aria-current="true">Français</a><a lang="ru" hreflang="ru" href="index_ru.html">Русский</a></div></details></div></div></header>
 <main id="content" class="guide-page"><div class="guide-heading"><nav class="guide-breadcrumbs" aria-label="Guides"><a href="../../0000-index/index_fr.html">Guides</a><span aria-hidden="true"> / </span><a href="../../0300-part/0000-index/index_fr.html">Pièce</a><span aria-hidden="true"> / </span><a href="../../0300-part/08-render/0000-index/index_fr.html">Rendu</a></nav><h1>Rendu</h1><p class="language-note">Sélectionnez un numéro dans l’image pour mettre son explication en évidence.</p></div><section class="visual-guide" lang="fr"><h2>Repères dans l’application</h2><div class="annotated-image"><button class="image-open" aria-label="Agrandir l’image"><img src="../../images/fr/render.png" alt="Propriétés d’un projecteur ZIMA-CAD dans un corps de rendu, montrant la lumière sélectionnée dans l’arbre, les commandes de placement, la couleur blanche, un flux lumineux de 1000 lm et un cône de 45 degrés avec son symbole dans la scène."></button><button class="hotspot" style="left:8.1%;top:29.3%" data-marker="1" aria-controls="marker-1" aria-label="Identifier la lumière de la scène" aria-pressed="false"><span>1</span></button><button class="hotspot" style="left:76.6%;top:48.2%" data-marker="2" aria-controls="marker-2" aria-label="Définir la couleur et le flux lumineux" aria-pressed="false"><span>2</span></button><button class="hotspot" style="left:76.0%;top:53.6%" data-marker="3" aria-controls="marker-3" aria-label="Définir le cône du projecteur" aria-pressed="false"><span>3</span></button><button class="hotspot" style="left:51.6%;top:60.7%" data-marker="4" aria-controls="marker-4" aria-label="Relier la lumière à la scène" aria-pressed="false"><span>4</span></button></div><ol class="marker-list"><li id="marker-1"><button data-marker="1" aria-pressed="false"><span class="step-number">1</span><span><strong>Identifier la lumière de la scène</strong><span>« Projecteur 1 » est sélectionné sous « Corps de rendu 1 », avec « Caméra 1 » et « Soleil 1 ». Les propriétés ouvertes modifient le projecteur.</span></span></button></li><li id="marker-2"><button data-marker="2" aria-pressed="false"><span class="step-number">2</span><span><strong>Définir la couleur et le flux lumineux</strong><span>Modifiez « Couleur (#RRGGBB) » pour la couleur de la lumière et « Flux lumineux » pour le flux lumineux. Cet exemple utilise #ffffff et 1000 lm, avec « Lumière activée » coché.</span></span></button></li><li id="marker-3"><button data-marker="3" aria-pressed="false"><span class="step-number">3</span><span><strong>Définir le cône du projecteur</strong><span>Modifiez « Angle du cône » pour changer l’angle du cône ; il indique ici 45°. « Rayon de la lumière » vaut 5 mm et « Douceur du bord » vaut 0,25 dans les champs voisins.</span></span></button></li><li id="marker-4"><button data-marker="4" aria-pressed="false"><span class="step-number">4</span><span><strong>Relier la lumière à la scène</strong><span>Le cône cyan dans la vue du modèle est le symbole du projecteur. « Afficher le repère dans la vue » est coché dans la fenêtre. Cliquez sur OK en bas à droite pour confirmer les paramètres de lumière en cours.</span></span></button></li></ol></section><article class="guide-copy" lang="fr"><h1 id="rendu">Rendu</h1>
 <h2 id="avant-de-commencer">Avant de commencer</h2>
-<p>Calculez les corps solides sources dans une pièce. Définissez leurs couleurs et
-leur apparence, puis préparez une vue initiale.</p>
+<p>Calculez les corps solides sources dans une pièce ou ouvrez un assemblage avec des
+composants calculés. Définissez leurs couleurs et leur apparence, puis préparez une vue initiale.</p>
 <h2 id="etapes">Étapes</h2>
 <ol>
-<li>Activez la racine de la pièce et choisissez <strong>Créer un rendu</strong>.</li>
+<li>Activez la racine de la pièce ou l’assemblage propriétaire et choisissez <strong>Créer un rendu</strong>.</li>
 <li>Conservez <strong>Corps visibles</strong>, ou utilisez <strong>Corps sélectionnés</strong> pour choisir
-   explicitement les sources. Définissez les dimensions de l’image et la qualité
+   explicitement les sources. Dans un assemblage, ces options sont <strong>Composants visibles</strong>
+   et <strong>Composants sélectionnés</strong>. Définissez les dimensions de l’image et la qualité
    d’échantillonnage, puis confirmez avec <strong>OK</strong>.</li>
 <li>Ajoutez ou modifiez les caméras et les lumières selon les besoins. Sélectionnez
-   la caméra active dans les propriétés du corps de rendu.</li>
+   la caméra active dans les propriétés du rendu.</li>
 <li>Choisissez <strong>Calculer le rendu</strong>. L’onglet Rendu distinct affiche la
    progression et le résultat ; <strong>Galerie de rendus</strong> rouvre cet onglet.</li>
 <li>Exportez l’image terminée en PNG ou JPEG. Utilisez <strong>Enregistrer dans la pièce</strong>
-   pour conserver également l’image dans la pièce native.</li>
+   pour conserver également l’image dans la pièce native, ou <strong>Enregistrer dans l’assemblage</strong>
+   pour un assemblage. Enregistrez le document pour conserver la galerie dans <code>.prtz</code> ou <code>.asmz</code>.</li>
 </ol>
+<p>Les champs sources permettent la sélection et le remplacement dans l’arbre ou la vue,
+l’inspection indépendante avec l’œil et le retrait de la scène. Les composants répétés
+et imbriqués conservent leurs positions, couleurs et textures propres. Le rendu ne
+modifie pas leurs positions de construction.</p>
+<p><img alt="Propriétés du rendu d’assemblage" src="../../images/dialogs/fr/assembly-render.png" /></p>
 <h2 id="points-a-verifier">Points à vérifier</h2>
 <p>Le rendu utilise un instantané de la géométrie déjà calculée. Modifier la source
 ne réécrit pas une ancienne image de rendu. Fermer l’onglet Rendu laisse la tâche
@@ -31,9 +38,9 @@ en cours ; <strong>Arrêter le rendu</strong> l’annule, et fermer le document 
 la tâche.</p>
 <p>Un plus grand nombre d’échantillons peut réduire le bruit visible. Les images
 conservées restent des enregistrements historiques et augmentent la taille du
-document. Le moteur de rendu initial prend en charge les scènes de solides de
-pièces ; les scènes d’assemblage, l’animation, les textures et la réfraction du
-verre sont hors de ce périmètre.</p>
+document. L’animation et la réfraction du verre restent hors de ce périmètre.
+Les scènes d’assemblage sont une extension de la version de développement ;
+consultez le rapport de vérification lié pour leur disponibilité.</p>
 <p>Voir le <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/codex/sketcher-mechanisms/doc/RENDER.md">rendu</a>.</p></article></main>
 <footer><div><a class="footer-brand" href="../../../0000-index/index_fr.html">ZIMA-CAD</a><span>CAO paramétrique ouverte.</span></div><div class="socials"><a href="https://www.youtube.com/@zimaengineering" rel="noopener">YouTube</a><a href="https://www.facebook.com/" rel="noopener">Facebook</a><a href="https://github.com/ZIMA-Engineering/ZIMA-CAD" rel="noopener">GitHub</a></div>
 <section class="footer-developer" aria-label="Développeur"><p><span>ZIMA-CAD est développé par</span> <strong>Ing. Vladimír Zima</strong> · <a href="https://www.zima-engineering.cz/">ZIMA-Engineering</a></p><dl><div><dt>Siège</dt><dd>Přelovice 99, 533 41 Přelovice, République tchèque</dd></div><div><dt>Identifiant d’entreprise (IČO)</dt><dd><a href="https://ares.gov.cz/ekonomicke-subjekty/res/73840203">73840203</a></dd></div><div><dt>Identifiant fiscal (DIČ)</dt><dd>CZ8012093309</dd></div></dl></section>

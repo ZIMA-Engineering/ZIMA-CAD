@@ -1659,6 +1659,9 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_convert_assembly_52 tools/convert_assembly_52.cpp)
     target_link_libraries(zima_convert_assembly_52 PRIVATE zima_assembly)
 
+    add_executable(zima_convert_assembly_53 tools/convert_assembly_53.cpp)
+    target_link_libraries(zima_convert_assembly_53 PRIVATE zima_assembly)
+
     add_executable(zima_cpp_assembly_contract_tests tests/assembly_contract_tests.cpp)
     target_link_libraries(zima_cpp_assembly_contract_tests PRIVATE
         zima_assembly zima_kernel_occt zima_viewer)

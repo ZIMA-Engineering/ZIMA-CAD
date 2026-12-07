@@ -121,9 +121,10 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
                 }
             };
             auto* root=tree->topLevelItem(0);
-            check(root&&root->childCount()>=3&&root->child(0)->data(0,Qt::UserRole+3)=="document-sections"&&
-                root->child(1)->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"&&
-                root->child(2)->data(0,Qt::UserRole+3)=="assembly-model-group","Assembly group ordering is incorrect");
+            check(root&&root->childCount()>=4&&root->child(0)->data(0,Qt::UserRole+3)=="document-sections"&&
+                root->child(1)->data(0,Qt::UserRole+3)=="document-renders"&&
+                root->child(2)->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"&&
+                root->child(3)->data(0,Qt::UserRole+3)=="assembly-model-group","Assembly group ordering is incorrect");
             check(row("assembly-mechanisms-group",{})->childCount()==0,"Empty Mechanisms group owns model objects");
             check(row("assembly-occurrence",outer_path)->parent()==row("assembly-model-group",{}),"Assembly occurrence lost grouping");
             check(row("assembly-insert-here",{})&&row("assembly-insert-here",{})->parent()==row("assembly-model-group",{}),"Assembly history cursor lost its owner");

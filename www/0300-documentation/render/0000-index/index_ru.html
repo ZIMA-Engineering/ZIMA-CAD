@@ -9,30 +9,37 @@
 <div class="header-tools"><button class="theme-toggle" aria-label="Переключить светлую/тёмную тему" title="Переключить светлую/тёмную тему">◐</button><details class="languages"><summary aria-label="Язык"><span aria-hidden="true">◎</span> RU<span class="chevron"></span></summary><div><a lang="cs" hreflang="cs" href="index_cs.html">Čeština</a><a lang="de" hreflang="de" href="index_de.html">Deutsch</a><a lang="en" hreflang="en" href="index_en.html">English</a><a lang="fr" hreflang="fr" href="index_fr.html">Français</a><a lang="ru" hreflang="ru" href="index_ru.html" aria-current="true">Русский</a></div></details></div></div></header>
 <main id="content" class="guide-page"><div class="guide-heading"><nav class="guide-breadcrumbs" aria-label="Руководства"><a href="../../0000-index/index_ru.html">Руководства</a><span aria-hidden="true"> / </span><a href="../../0300-part/0000-index/index_ru.html">Деталь</a><span aria-hidden="true"> / </span><a href="../../0300-part/08-render/0000-index/index_ru.html">Визуализация</a></nav><h1>Визуализация</h1><p class="language-note">Выберите номер на изображении, чтобы выделить соответствующее пояснение.</p></div><section class="visual-guide" lang="ru"><h2>Ориентиры в приложении</h2><div class="annotated-image"><button class="image-open" aria-label="Увеличить изображение"><img src="../../images/ru/render.png" alt="Свойства прожектора в теле визуализации ZIMA-CAD: выбранный свет в дереве, настройки размещения, белый цвет, световой поток 1000 лм, конус 45 градусов и его обозначение в сцене."></button><button class="hotspot" style="left:8.1%;top:29.3%" data-marker="1" aria-controls="marker-1" aria-label="Определите источник света в сцене" aria-pressed="false"><span>1</span></button><button class="hotspot" style="left:76.6%;top:48.2%" data-marker="2" aria-controls="marker-2" aria-label="Задайте цвет и световой поток" aria-pressed="false"><span>2</span></button><button class="hotspot" style="left:76.0%;top:53.6%" data-marker="3" aria-controls="marker-3" aria-label="Задайте конус прожектора" aria-pressed="false"><span>3</span></button><button class="hotspot" style="left:51.6%;top:60.7%" data-marker="4" aria-controls="marker-4" aria-label="Сопоставьте свет со сценой" aria-pressed="false"><span>4</span></button></div><ol class="marker-list"><li id="marker-1"><button data-marker="1" aria-pressed="false"><span class="step-number">1</span><span><strong>Определите источник света в сцене</strong><span>Внутри «Тело визуализации 1» выбран «Прожектор 1»; рядом находятся «Камера 1» и «Солнце 1». Открытые свойства редактируют прожектор.</span></span></button></li><li id="marker-2"><button data-marker="2" aria-pressed="false"><span class="step-number">2</span><span><strong>Задайте цвет и световой поток</strong><span>Измените «Цвет (#RRGGBB)» для цвета света и «Световой поток» для светового потока. В этом примере используются #ffffff и 1000 lm, а флажок «Свет включён» установлен.</span></span></button></li><li id="marker-3"><button data-marker="3" aria-pressed="false"><span class="step-number">3</span><span><strong>Задайте конус прожектора</strong><span>Измените «Угол конуса», чтобы настроить угол; здесь он равен 45°. В соседних полях «Радиус источника света» равен 5 mm, а «Мягкость края» — 0,25.</span></span></button></li><li id="marker-4"><button data-marker="4" aria-pressed="false"><span class="step-number">4</span><span><strong>Сопоставьте свет со сценой</strong><span>Голубой конус в окне модели — обозначение прожектора. В диалоге установлен флажок «Показать маркер в виде». Нажмите OK внизу справа, чтобы подтвердить неподтверждённые настройки света.</span></span></button></li></ol></section><article class="guide-copy" lang="ru"><h1 id="_1">Визуализация</h1>
 <h2 id="_2">Перед началом</h2>
-<p>Рассчитайте исходные твёрдые тела в детали. Задайте их цвета и внешний вид,
-затем настройте начальный вид.</p>
+<p>Рассчитайте исходные твёрдые тела в детали или откройте сборку с рассчитанными
+компонентами. Задайте их цвета и внешний вид, затем настройте начальный вид.</p>
 <h2 id="_3">Порядок действий</h2>
 <ol>
-<li>Активируйте корень детали и выберите <strong>Создать визуализацию</strong>.</li>
+<li>Активируйте корень детали или сборку-владельца и выберите <strong>Создать визуализацию</strong>.</li>
 <li>Оставьте <strong>Видимые тела</strong> или используйте <strong>Выбранные тела</strong> для явного выбора
-   источников. Задайте размеры изображения и качество сэмплирования,
+   источников. В сборке эти параметры называются <strong>Видимые компоненты</strong> и
+   <strong>Выбранные компоненты</strong>. Задайте размеры изображения и качество сэмплирования,
    затем нажмите <strong>OK</strong>.</li>
 <li>При необходимости добавьте или измените камеры и источники света.
-   Выберите активную камеру в свойствах тела визуализации.</li>
+   Выберите активную камеру в свойствах рендера.</li>
 <li>Выберите <strong>Выполнить визуализацию</strong>. Отдельная вкладка визуализации
    показывает ход выполнения и результат; <strong>Галерея визуализаций</strong> снова открывает её.</li>
 <li>Экспортируйте готовое изображение в PNG или JPEG. Используйте <strong>Сохранить в детали</strong>,
-   если также хотите сохранить снимок внутри детали в собственном формате.</li>
+   если также хотите сохранить снимок внутри детали, или <strong>Сохранить в сборку</strong>
+   для сборки. Сохраните документ, чтобы записать галерею в <code>.prtz</code> или <code>.asmz</code>.</li>
 </ol>
+<p>Поля источников позволяют выбирать и заменять компоненты в дереве или виде,
+независимо просматривать их кнопкой с глазом и удалять из сцены. Повторные и
+вложенные компоненты сохраняют свои положения, цвета и текстуры. Визуализация
+не изменяет их конструктивные положения.</p>
+<p><img alt="Свойства рендера сборки" src="../../images/dialogs/ru/assembly-render.png" /></p>
 <h2 id="_4">Что проверить</h2>
 <p>Визуализация использует снимок уже рассчитанной геометрии. Изменения источника
 не перезаписывают ранее визуализированное изображение. Закрытие вкладки визуализации
 не останавливает задачу; <strong>Остановить визуализацию</strong> отменяет её, а закрытие
 владеющего документа останавливает задачу.</p>
 <p>Большее число сэмплов может уменьшить видимый шум. Сохранённые изображения
-остаются историческими снимками и увеличивают размер документа. Начальная
-версия визуализатора поддерживает сцены с твёрдыми телами детали; сцены сборок,
-анимация, текстуры и преломление в стекле выходят за рамки этих возможностей.</p>
+остаются историческими снимками и увеличивают размер документа. Анимация и
+преломление в стекле пока не поддерживаются. Сцены сборок — дополнение версии
+для разработки; сведения о доступности приведены в связанном отчёте проверки.</p>
 <p>См. <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/codex/sketcher-mechanisms/doc/RENDER.md">Визуализация</a>.</p></article></main>
 <footer><div><a class="footer-brand" href="../../../0000-index/index_ru.html">ZIMA-CAD</a><span>Открытая параметрическая САПР.</span></div><div class="socials"><a href="https://www.youtube.com/@zimaengineering" rel="noopener">YouTube</a><a href="https://www.facebook.com/" rel="noopener">Facebook</a><a href="https://github.com/ZIMA-Engineering/ZIMA-CAD" rel="noopener">GitHub</a></div>
 <section class="footer-developer" aria-label="Разработчик"><p><span>ZIMA-CAD разрабатывает</span> <strong>Ing. Vladimír Zima</strong> · <a href="https://www.zima-engineering.cz/">ZIMA-Engineering</a></p><dl><div><dt>Юридический адрес</dt><dd>Přelovice 99, 533 41 Přelovice, Чешская Республика</dd></div><div><dt>Регистрационный номер (IČO)</dt><dd><a href="https://ares.gov.cz/ekonomicke-subjekty/res/73840203">73840203</a></dd></div><div><dt>Налоговый номер (DIČ)</dt><dd>CZ8012093309</dd></div></dl></section>

@@ -1,13 +1,40 @@
 # Render
 
-Render creates an image of calculated Bodies in a Part. A Render Body owns
-the scene settings, cameras and lights. It does not create or change material.
+Render creates an image of calculated geometry. A Part Render Body or an
+Assembly Render scene owns its settings, cameras, lights and retained images.
+It does not create or change material.
 Available in [Windows 2026112301](releases/2026112301.md). See the
 [design and acceptance scope](RENDER_BODY_DESIGN.md) and
 [finite verification](verification/20261123-render-and-hole-properties.md).
 The interaction refinements below are in the current development follow-up;
 their [acceptance record](verification/20261123-offset-render-straighten.md)
 tracks verification separately from release publication.
+
+## Assembly scenes (development follow-up)
+
+Activate the owning Assembly and choose **Create Render**, also available from
+the **Renders** group below Sections. Choose **Visible components** or
+**Selected components**. The latter uses the shared reference-entry fields:
+click a field to select or replace a component in the Tree or View, use the
+independent eye to inspect it, and clear to remove it from this scene.
+Selections identify immediate occurrences, including inserted subassemblies.
+Repeated occurrences retain their own placement and appearance. Explicit selection
+can include a hidden available component; suppressed or missing sources require
+repair. It does not change ordinary component visibility.
+
+The initial camera follows the current View in the owning Assembly frame.
+Cameras and lights use the existing placement controls and exact native references.
+Explicit Regenerate updates their attachments. A missing reference retains its
+last valid frame for repair. Activating a nested Assembly keeps the outer scene as
+passive context; the Render belongs to the active source Assembly.
+
+**Save to Assembly** retains the selected image in the scene. The normal document
+Save writes it inside `.asmz`; no image sidecar is required. Native Assembly schema
+54 adds Render storage. Existing schema-53 files can be converted explicitly on
+copies with `zima_convert_assembly_53`; ordinary loading has no legacy fallback.
+Both start templates are part of the change. See the
+[Assembly acceptance record](verification/20261207-assembly-render.md) for current
+verification and installation status. This is not a published-release claim.
 
 ## Create a scene
 
@@ -121,9 +148,9 @@ Undo may keep their shared buffers alive until its history is released.
 
 ## Initial limits
 
-The first implementation renders calculated solid Bodies in Parts with a shared native
-CPU ray renderer. Assembly scenes, animation, textures, depth of field, glass
-refraction and denoising are separate work. Surface opacity provides transmission
+The shared native CPU ray renderer uses calculated solid geometry and embedded
+surface textures, including their mapping and occurrence transforms. Animation,
+depth of field, glass refraction and denoising remain separate work. Surface opacity provides transmission
 without glass refraction. Low sample counts can show visible noise. Missing or
 invalid sources/placements must be repaired before rendering; the renderer does
 not regenerate CAD geometry to repair them. Native Linux execution has not yet

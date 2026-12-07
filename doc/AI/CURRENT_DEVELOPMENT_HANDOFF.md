@@ -2,6 +2,75 @@
 
 Date: 2026-12-07
 
+## Active continuation: Assembly Render and remaining mechanisms (2026-12-07)
+
+The user asked to complete the agreed list plus Assembly Render, then prepare
+the next Windows release on GitHub. This is authorization for that later release,
+subject to the existing committed-source and packaging gates, not evidence that
+the list is complete. The subsequent instruction explicitly defers the reported
+`EQWEQE.prtz` H-sweep deformation to a later release. Preserve its verified backup;
+the general closed-tangent-contour H-Curve/H-Sweep implementation remains a
+separate verified capability.
+
+Assembly Render is **installed and verified locally**, not published.
+It reuses the Part Render settings, object properties, renderer and gallery.
+Named scenes/cameras/lights/images are Assembly-owned native metadata; the
+current internal Assembly schema is 54 with a required `renders` array.
+Immediate source-occurrence selection and exact complete paths distinguish
+repeated/nested material appearances. Camera placement uses the shared solver,
+and explicit regeneration preserves the last valid frame after reference loss.
+No required sidecar or alternate placement solver was introduced.
+
+Native Render document/operation/image tests passed in
+`build/verification/assembly-render-1207-native-a/results.json` (0.162/0.170/0.876 s).
+They cover Assembly metadata, repeated instances, exact camera placement,
+hidden/missing sources, retained frames, persistence, stale edits, deletion and
+image Undo/Redo, plus existing Part/image regressions. These are small fixtures,
+not large-Assembly responsiveness measurements.
+
+Builds completed through `assembly-render-gui-build-1207-f.log`. Render GUI
+checks passed in `assembly-render-1207-gui-b` and `-gui-c`; the latter includes
+active nested ownership and gallery return. Both regenerated start templates
+passed actual New Document checks in all five languages and are now tracked
+source changes. Five-language catalogs, actual dialog captures and website
+generation/link/inventory checks passed. The root launcher and user configuration
+remain unchanged. Earlier compile errors and a test publication-timer race are
+documented in `doc/verification/20261207-assembly-render.md`.
+
+The root Assembly material-layer bypass, explicit regeneration Render commit
+condition and nested appearance freshness findings are now addressed in source.
+The GUI gate now checks selected material in View, independent inspection,
+resizing, clear/re-entry, gallery Undo/Redo, appearance invalidation and retained
+textured pixels against independently composed occurrence transforms.
+Assembly camera/light creation, whole-Origin placement, unchanged OK/Cancel,
+actual Undo/Redo, nested active ownership and retained Render-group collapse
+also passed. `assembly-render-schema54-1207/native-results.json` records exact
+copy-only conversion of both templates and the manual mechanism example, with
+current native reopen and zero OCCT calls. Do not rerun its preparation script
+over existing evidence. Originals including Toyota remain unchanged. The updated
+mechanism example is `build/verification/assembly-render-schema54-1207/mechanism-copy/linkage.asmz`.
+
+Assembly-mode/manual-control regression passed in
+`manual-mechanism-workspace-1207-assembly-render-b/results.json` (83.195 s),
+including 15 actual root/nested/limited-slider cases in five languages.
+Local delivery receipt: `build/verification/postrelease-assembly-render-delivery-20261207/receipt.json`.
+GUI SHA-256: `90bae6ccdd5b9849b40951eb4f05a8f7b740ae1d96d6d789d277bfc806ed97ca`;
+CLI: `1259b7add2c7d229f625ae0d9c83f3e81cd7fb35ded2209f9c1e3c98a87babe1`.
+Installed Render GUI smoke passed in 36.385 s; all 224 runtime DLLs matched.
+This supersedes the older local delivery hashes below. Linux, large-Assembly
+latency and the public release remain unverified/unpublished.
+
+After the Render checks, resume component-selection mechanism authoring, starting
+with the screw/nut relation and explicit mechanism-only release of adopted rows.
+Existing manual planar control is delivered; authoring screw/gear/belt/chain
+couplings, general spatial/manual robot control, the connected-curve cam and
+drive/player remain separate outstanding implementation steps. Part flexibility
+is approved future preparation with H-spring and leaf types, Body ownership,
+limits, final trimmed regions and rigid hooks; do not describe it as delivered.
+Keep the detailed ownership, equations and acceptance scope in
+`doc/ASSEMBLY_MECHANISMS.md`. No original production Assembly replacement is
+authorized by the release request.
+
 ## Manual mechanism workspace delivered locally (2026-12-07)
 
 The Mechanisms application now opens **Manual mechanism control** for existing

@@ -1,4 +1,5 @@
 #include "sketch_fillet_helpers.hpp"
+#include <zima/workspace/render_operations.hpp>
 #include "../assembly_scene_reference.hpp"
 #include "../ordinary_occurrence_pick.hpp"
 #include "../assembly_activation_scene.hpp"
@@ -2654,6 +2655,14 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         const auto& full_source=derived_copy_assembly_preview_&&derived_copy_assembly_preview_->document_id==original.document_id
             ? *derived_copy_assembly_preview_ : original;
         const bool active = workspace_.active_document_id() == full_source.document_id;
+        if(active&&active_render_body()&&(!properties_dialog_||render_object_preview_)) {
+            if(!annotations_only)return render_display_mesh();
+            kernel::ViewerMesh markers;
+            if(const auto* definition=workspace::render_definition(workspace_,full_source.document_id,active_render_id()))
+                for(const auto& object:definition->objects)
+                    if(!render_object_preview_||render_object_preview_->id!=object.id)append_mesh(markers,render_object_wire(object));
+            return markers;
+        }
         std::optional<zima::assembly::AssemblyDocument> history_display;
         if(active && assembly_cut_rollback_ && assembly_cut_rollback_->assembly_document_id==full_source.document_id &&
                 full_source.find_cut(assembly_cut_rollback_->cut_id)) {
@@ -3136,7 +3145,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             const bool ordinary=!properties_dialog_&&active_sketch_id_.empty()&&!assembly_cut_rollback_&&
                 !derived_copy_assembly_preview_&&!construction_parameter_preview_&&!primitive_origin_preview_mesh_&&
                 construction_dimension_object_id_.empty()&&visible_local_origin_ids_.empty()&&
-                !section_dialog_&&activation_uses_published_material(workspace_,path,true);
+                !section_dialog_&&!active_render_body()&&activation_uses_published_material(workspace_,path,true);
             auto annotations=ordinary?active_assembly_display(active_assembly->session.document(),true):kernel::ViewerMesh{};
             if(ordinary&&place_occurrence_annotations(workspace_,annotations,path.encoded())) {
                 // Native source refresh already published this Assembly's
@@ -3284,7 +3293,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 !properties_dialog_&&active_sketch_id_.empty()&&!derived_copy_assembly_preview_&&
                 !construction_parameter_preview_&&!primitive_origin_preview_mesh_&&
                 construction_dimension_object_id_.empty()&&visible_local_origin_ids_.empty()&&
-                !section_dialog_&&supports_assembly_sketch_layer(document);
+                !section_dialog_&&!active_render_body()&&supports_assembly_sketch_layer(document);
             bool published=false;
             if(layered) {
                 auto annotations=current_assembly_annotation_material(workspace_,*viewer_)

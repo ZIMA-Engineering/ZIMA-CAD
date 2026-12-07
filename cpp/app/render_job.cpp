@@ -9,6 +9,7 @@
 #include <zima/drawing_render/image_export.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/kernel/stable_id.hpp>
+#include <zima/kernel/surface_texture.hpp>
 #include <QBuffer>
 #include <QDateTime>
 #include <QFileInfo>
@@ -33,6 +34,52 @@
 namespace zima::app {
 using namespace workspace_detail;
 namespace {
+std::shared_ptr<const int> render_runtime(const workspace::Workspace& live,const std::string& id) {
+    if(const auto* part=live.open_part(id))return part->runtime_identity;
+    if(const auto* assembly=live.open_assembly(id))return assembly->runtime_identity;
+    return {};
+}
+std::string render_owner_name(const workspace::Workspace& live,const std::string& id) {
+    if(const auto* part=live.open_part(id))return part->session.document().name;
+    if(const auto* assembly=live.open_assembly(id))return assembly->session.document().name;
+    return {};
+}
+std::filesystem::path render_owner_path(const workspace::Workspace& live,const std::string& id) {
+    if(const auto* part=live.open_part(id))return part->path;
+    if(const auto* assembly=live.open_assembly(id))return assembly->path;
+    return {};
+}
+kernel::Appearance assembly_render_appearance(const workspace::Workspace& live,
+        const std::string& owner,const std::string& encoded) {
+        const auto path=assembly::InstancePath::decode(encoded);auto appearance=live.occurrence_appearance(owner,path);
+        if(!appearance)throw std::invalid_argument("The Render source is missing or suppressed.");
+        const auto local=[&](kernel::Vec3 p){return live.occurrence_point_from_scene(owner,path,p);};
+        const auto o=local({}),x=local({1,0,0}),y=local({0,1,0}),z=local({0,0,1});
+        const std::array<double,12> inverse{x.x-o.x,y.x-o.x,z.x-o.x,o.x,x.y-o.y,y.y-o.y,z.y-o.y,o.y,x.z-o.z,y.z-o.z,z.z-o.z,o.z};
+        const auto map=[&](auto& style){style=kernel::surface_style_in_frame(style,inverse);};
+        map(appearance->body);for(auto& [id,style]:appearance->bodies)map(style);for(auto& group:appearance->groups)map(group.style);
+        return std::move(*appearance);
+}
+std::map<std::string,kernel::Appearance> assembly_render_appearances(const workspace::Workspace& live,
+        const std::string& owner,const kernel::ViewerMesh& mesh) {
+    std::set<std::string> paths;for(const auto& face:mesh.triangle_references)if(!face.instance_path.empty())paths.insert(face.instance_path);
+    std::map<std::string,kernel::Appearance> result;
+    for(const auto& encoded:paths)result.emplace(encoded,assembly_render_appearance(live,owner,encoded));
+    return result;
+}
+bool same_assembly_render_sources(const assembly::AssemblyDocument& a,const assembly::AssemblyDocument& b) {
+    if(a.components.size()!=b.components.size()||a.history_order!=b.history_order||a.history_cursor!=b.history_cursor)return false;
+    if(a.effectively_suppressed_occurrences()!=b.effectively_suppressed_occurrences())return false;
+    for(std::size_t i=0;i<a.components.size();++i) {
+        const auto& x=a.components[i];const auto& y=b.components[i];
+        if(x.occurrence_id!=y.occurrence_id||x.placement!=y.placement||x.visible!=y.visible||x.suppressed!=y.suppressed||
+            x.source_missing!=y.source_missing||!x.calculated_source.shares_with(y.calculated_source)||
+            x.source_document_id!=y.source_document_id||x.source_kind!=y.source_kind||x.nested_snapshot!=y.nested_snapshot||
+            x.body_color!=y.body_color||x.body_color_override!=y.body_color_override||x.face_colors!=y.face_colors||
+            x.appearance!=y.appearance||x.appearance_override!=y.appearance_override)return false;
+    }
+    return true;
+}
 QString tab_id(const std::string& document,const std::string& body) {return QString::fromStdString("render:"+document+":"+body);}
 QImage decode_image(const std::string& encoded,QSize expected={}) {
     const auto decoded=QByteArray::fromBase64Encoding(QByteArray::fromStdString(encoded),QByteArray::AbortOnBase64DecodingErrors);
@@ -95,6 +142,7 @@ private:
 };
 class RenderPage final : public QWidget {
 public:
+    bool assembly{};
     std::string document_id,body_id;
     RenderCanvas* canvas;QListWidget* gallery;QProgressBar* progress;QLabel* status;
     QToolBar* toolbar;QAction *keep,*remove,*rename,*stop,*export_button;
@@ -102,7 +150,7 @@ public:
     std::string retained_id;
     std::vector<document::RenderImage> saved;
     std::function<void(std::vector<document::RenderImage>)> commit;
-    RenderPage(std::string document,std::string body,QWidget* parent):QWidget(parent),document_id(std::move(document)),body_id(std::move(body)) {
+    RenderPage(std::string document,std::string body,QWidget* parent,bool is_assembly=false):QWidget(parent),assembly(is_assembly),document_id(std::move(document)),body_id(std::move(body)) {
         setObjectName("renderGalleryPage");auto* layout=new QVBoxLayout(this);layout->setContentsMargins(8,8,8,8);layout->setSpacing(6);
         auto* content=new QHBoxLayout;content->setSpacing(8);layout->addLayout(content,1);
         auto* split=new QSplitter(this);content->addWidget(split,1);
@@ -141,9 +189,9 @@ public:
     }
     std::string selected_id()const {const auto* item=gallery->currentItem();return item?item->data(Qt::UserRole).toString().toStdString():std::string{};}
     void retranslate() {
-        keep->setText(tr("Save to Part"));rename->setText(tr("Rename"));
+        keep->setText(assembly?tr("Save to Assembly"):tr("Save to Part"));rename->setText(tr("Rename"));
         remove->setText(tr("Delete image"));stop->setText(tr("Stop rendering"));export_button->setText(tr("Exportovat"));
-        keep->setToolTip(tr("Keep this snapshot inside the Part file."));rebuild_list();
+        keep->setToolTip(assembly?tr("Keep this snapshot inside the Assembly file."):tr("Keep this snapshot inside the Part file."));rebuild_list();
         int width=146;
         for(auto* a:toolbar->actions())if(auto* button=qobject_cast<QToolButton*>(toolbar->widgetForAction(a)))
             width=std::max({width,button->sizeHint().width(),button->fontMetrics().horizontalAdvance(button->text())+button->iconSize().width()+26});
@@ -187,6 +235,7 @@ struct AssemblyWorkspaceWindow::RenderJob {
     std::string document_id,body_id,retained_id,captured_utc;
     std::weak_ptr<const int> runtime;
     render::SceneInput input;
+    std::optional<assembly::AssemblyDocument> assembly_source;
     std::atomic<bool> done{false};
     bool accepted{};
     std::mutex mutex;
@@ -202,6 +251,18 @@ struct AssemblyWorkspaceWindow::RenderJob {
 bool AssemblyWorkspaceWindow::render_inputs_current()const {
     if(!render_job_)return false;
     const auto& job=*render_job_;const auto* part=workspace_.open_part(job.document_id);
+    if(job.assembly_source) {
+        const auto* state=workspace_.open_assembly(job.document_id);
+        const auto* definition=workspace::render_definition(workspace_,job.document_id,job.body_id);
+        if(!state||state->runtime_identity!=job.runtime.lock()||!definition||
+            !document::same_render_scene(*definition,job.input.definition)||
+            !same_assembly_render_sources(state->session.document(),*job.assembly_source))return false;
+        try {
+            for(const auto& [path,appearance]:job.input.occurrence_appearances)
+                if(assembly_render_appearance(workspace_,job.document_id,path)!=appearance)return false;
+        }catch(const std::exception&){return false;}
+        return true;
+    }
     if(!part||job.runtime.lock()!=part->runtime_identity)return false;
     const auto& doc=part->session.document();const auto* body=doc.body_history.find(job.body_id);
     if(!body||body->suppressed||!body->render||!document::same_render_scene(*body->render,job.input.definition)||doc.appearance!=job.input.appearance)return false;
@@ -215,19 +276,26 @@ bool AssemblyWorkspaceWindow::render_result_current()const {return render_job_&&
 void AssemblyWorkspaceWindow::stop_render(){if(render_job_)render_job_->worker.request_stop();}
 bool AssemblyWorkspaceWindow::render_running()const{return render_job_&&!render_job_->done.load();}
 bool AssemblyWorkspaceWindow::render_gallery_available()const {
-    const auto* part=workspace_.open_part(workspace_.active_document_id());if(!part)return false;
-    const auto& doc=part->session.document();const auto* body=doc.body_history.find(doc.body_history.active_body_id());
-    return body&&body->render&&(!body->render->images.empty()||(render_job_&&render_job_->document_id==doc.document_id&&render_job_->body_id==body->scope.id));
+    const auto& owner=workspace_.active_document_id();const auto id=active_render_id();
+    const auto* definition=workspace::render_definition(workspace_,owner,id);
+    return definition&&(!definition->images.empty()||(render_job_&&render_job_->document_id==owner&&render_job_->body_id==id));
 }
 void AssemblyWorkspaceWindow::start_render() {
     if(properties_dialog_||!active_render_body())return;
     if(render_running()){state_->setText(tr("A render is already running."));return;}
-    const auto* part=workspace_.open_part(workspace_.active_document_id());const auto& doc=part->session.document();
-    auto job=std::make_shared<RenderJob>();job->document_id=doc.document_id;job->body_id=doc.body_history.active_body_id();job->runtime=part->runtime_identity;
+    auto job=std::make_shared<RenderJob>();job->document_id=workspace_.active_document_id();job->body_id=active_render_id();job->runtime=render_runtime(workspace_,job->document_id);
     job->captured_utc=QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toStdString();
     try {
-        job->input.definition=*doc.body_history.find(job->body_id)->render;job->input.definition.images.clear();job->input.appearance=doc.appearance;
-        for(auto& [id,body]:workspace::read_render_sources(part->session,job->body_id))job->input.sources.push_back({std::move(id),std::move(body)});
+        job->input.definition=*workspace::render_definition(workspace_,job->document_id,job->body_id);job->input.definition.images.clear();
+        if(const auto* part=workspace_.open_part(job->document_id)) {
+            job->input.appearance=part->session.document().appearance;
+            for(auto& [id,body]:workspace::read_render_sources(part->session,job->body_id))job->input.sources.push_back({std::move(id),std::move(body)});
+        }else {
+            job->assembly_source=workspace_.open_assembly(job->document_id)->session.document();
+            kernel::BodyResult source;source.mesh=workspace::assembly_render_mesh(workspace_,job->document_id,job->input.definition);
+            job->input.occurrence_appearances=assembly_render_appearances(workspace_,job->document_id,source.mesh);
+            job->input.sources.push_back({job->document_id,kernel::BodySnapshot(std::move(source))});
+        }
     }catch(const std::exception& e){state_->setText(tr(e.what()));return;}
     render_job_=job;
     job->worker=std::jthread([target=job.get()](std::stop_token stop) {
@@ -254,8 +322,7 @@ void AssemblyWorkspaceWindow::start_render() {
     auto* timer=new QTimer(this);timer->setInterval(250);
     connect(timer,&QTimer::timeout,this,[this,timer,job] {
         if(render_job_!=job){job->worker.request_stop();timer->stop();timer->deleteLater();return;}
-        const auto* part=workspace_.open_part(job->document_id);
-        if(!part||part->runtime_identity!=job->runtime.lock()||!part->session.document().body_history.find(job->body_id))job->worker.request_stop();
+        if(render_runtime(workspace_,job->document_id)!=job->runtime.lock()||!workspace::render_definition(workspace_,job->document_id,job->body_id))job->worker.request_stop();
         if(job->done.load()) {
             timer->stop();timer->deleteLater();job->accepted=!job->cancelled&&job->error.empty()&&job->completed==job->input.definition.settings.samples;
         }
@@ -266,14 +333,14 @@ void AssemblyWorkspaceWindow::start_render() {
 }
 void AssemblyWorkspaceWindow::refresh_render_tabs() {
     for(auto it=render_tabs_.begin();it!=render_tabs_.end();) {
-        auto* page=static_cast<RenderPage*>(it->second);const auto* part=workspace_.open_part(page->document_id);
-        const auto* body=part?part->session.document().body_history.find(page->body_id):nullptr;
+        auto* page=static_cast<RenderPage*>(it->second);
+        const auto body=workspace::render_body_value(workspace_,page->document_id,page->body_id);
         if(!body||!body->render) {
             if(render_job_&&render_job_->document_id==page->document_id&&render_job_->body_id==page->body_id)stop_render();
             if(active_render_page_==page)active_render_page_=nullptr;
             render_stack_->removeWidget(page);page->deleteLater();it=render_tabs_.erase(it);continue;
         }
-        page->setProperty("renderTitle",tr("Render — %1").arg(QString::fromStdString(part->session.document().name+" / "+body->name)));
+        page->setProperty("renderTitle",tr("Render — %1").arg(QString::fromStdString(render_owner_name(workspace_,page->document_id)+" / "+body->name)));
         if(page==active_render_page_) {
             page->set_saved(body->render->images);
             const auto job=render_job_;const bool has_job=job&&job->document_id==page->document_id&&job->body_id==page->body_id;
@@ -297,7 +364,9 @@ void AssemblyWorkspaceWindow::select_render_tab(const QString& id) {
     const auto found=render_tabs_.find(id);if(found==render_tabs_.end())return;
     if(properties_dialog_||!active_sketch_id_.empty()||section_dialog_){refresh_tabs();return;}
     auto* page=static_cast<RenderPage*>(found->second);
-    if(workspace_.displayed_document_id()!=page->document_id) {
+    // An active nested owner keeps its top-level Assembly and occurrence context
+    // while showing a gallery, just as when opening its properties.
+    if(workspace_.active_document_id()!=page->document_id) {
         remember_document_camera();
         workspace_.activate(page->document_id);workspace_.display_top_level(page->document_id);refresh_scene();
         restore_document_camera(page->document_id);
@@ -313,13 +382,12 @@ bool AssemblyWorkspaceWindow::close_render_tab(int index) {
 }
 void AssemblyWorkspaceWindow::show_render_result() {
     if(properties_dialog_||!active_sketch_id_.empty()||section_dialog_)return;
-    const auto* part=workspace_.open_part(workspace_.active_document_id());if(!part)return;
-    auto document_id=part->session.document().document_id,body_id=part->session.document().body_history.active_body_id();
-    const auto* owner=workspace_.open_part(document_id);const auto* body=owner?owner->session.document().body_history.find(body_id):nullptr;
+    auto document_id=workspace_.active_document_id(),body_id=active_render_id();
+    const auto body=workspace::render_body_value(workspace_,document_id,body_id);
     if(!body||!body->render)return;
     const auto id=tab_id(document_id,body_id);
     if(!render_tabs_.contains(id)) {
-        auto* page=new RenderPage(document_id,body_id,render_stack_);render_stack_->addWidget(page);render_tabs_[id]=page;
+        auto* page=new RenderPage(document_id,body_id,render_stack_,workspace_.open_assembly(document_id)!=nullptr);render_stack_->addWidget(page);render_tabs_[id]=page;
         page->commit=[this,page](std::vector<document::RenderImage> images){try {
             static_cast<void>(workspace::commit_render_images(workspace_,page->document_id,page->body_id,std::move(images)));refresh_tabs();
         }catch(const std::exception& e){state_->setText(tr(e.what()));refresh_render_tabs();}};
@@ -336,8 +404,8 @@ void AssemblyWorkspaceWindow::retain_render_image() {
         const auto pixels=job->latest;
         auto data=run_background_task([pixels]{auto data=std::make_shared<document::RenderImageData>();data->png_base64=encode_image(pixels);
             data->thumbnail_base64=encode_image(pixels.scaled(160,100,Qt::KeepAspectRatio,Qt::SmoothTransformation));return data;});
-        const auto* part=workspace_.open_part(job->document_id);const auto* body=part?part->session.document().body_history.find(job->body_id):nullptr;
-        if(!body||!body->render||part->runtime_identity!=job->runtime.lock())return;
+        const auto body=workspace::render_body_value(workspace_,job->document_id,job->body_id);
+        if(!body||!body->render||render_runtime(workspace_,job->document_id)!=job->runtime.lock())return;
         auto images=body->render->images;if(std::ranges::any_of(images,[&](const auto& i){return i.id==job->retained_id;}))return;
         document::RenderImage image;image.id=kernel::make_stable_id();image.name=tr("Image %1").arg(images.size()+1).toStdString();
         image.created_utc=job->captured_utc;image.width=pixels.width();image.height=pixels.height();image.data=std::move(data);
@@ -353,8 +421,9 @@ void AssemblyWorkspaceWindow::export_render_image() {
         pixels=render_job_->latest;owner=render_job_->document_id;
     }
     if(pixels.isNull()){state_->setText(tr("Render the image before exporting it."));return;}
-    const auto* part=workspace_.open_part(owner);if(!part)return;
-    auto suggested=part->path.empty()?working_directory_/"render.jpg":part->path;suggested.replace_extension(".jpg");
+    if(!render_runtime(workspace_,owner))return;
+    const auto file=render_owner_path(workspace_,owner);
+    auto suggested=file.empty()?working_directory_/"render.jpg":file;suggested.replace_extension(".jpg");
     const auto path=save_file(this,tr("Exportovat"),QString::fromStdString(document::path_to_utf8(suggested)),
         tr("JPEG (*.jpg *.jpeg);;PNG (*.png)"),"jpg",application_settings_.translations);
     if(path.isEmpty())return;

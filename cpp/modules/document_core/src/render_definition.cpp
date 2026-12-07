@@ -30,7 +30,7 @@ const char* kind_name(RenderObjectKind kind) {
 }
 }
 
-void validate_render_object(const RenderObject& value) {
+void validate_render_object(const RenderObject& value,bool assembly_references) {
     if(value.id.empty()||value.name.empty())throw std::invalid_argument("Specify a nonempty object name.");
     static_cast<void>(kind_name(value.kind));
     const auto& p=value.placement;
@@ -40,7 +40,7 @@ void validate_render_object(const RenderObject& value) {
         if(!std::isfinite(n))invalid();
     for(const auto& r:p.references)
         if(r.owner_id.empty()||r.semantic_key.empty()||
-                (r.external_source?r.instance_path!=external_placement_instance_key(*r.external_source):!r.instance_path.empty())||
+                (r.external_source?r.instance_path!=external_placement_instance_key(*r.external_source):(!assembly_references&&!r.instance_path.empty()))||
                 r.owner_id==value.id||r.owner_id==value.id+":origin"||!std::isfinite(r.offset))invalid();
     if(!range(value.field_of_view_degrees,1,175)||!range(value.orthographic_height_mm,1e-6,1e12)||
             !color(value.color)||!range(value.intensity,0,1e15)||
@@ -64,14 +64,15 @@ void validate_render_images(const std::vector<RenderImage>& images) {
             throw std::invalid_argument("Invalid retained Render image.");
     }
 }
-void validate_render_definition(const RenderDefinition& value) {
+void validate_render_definition(const RenderDefinition& value,bool assembly_references) {
     validate_render_images(value.images);
-    if(!value.visible_bodies&&value.source_ids.empty())throw std::invalid_argument("Select at least one Render source Body.");
+    if(!value.visible_bodies&&value.source_ids.empty())throw std::invalid_argument(assembly_references?
+        "Select at least one Render source component.":"Select at least one Render source Body.");
     std::set<std::string> sources;
     for(const auto& id:value.source_ids)if(id.empty()||!sources.insert(id).second)invalid();
     std::set<std::string> ids;
     for(const auto& object:value.objects) {
-        validate_render_object(object);
+        validate_render_object(object,assembly_references);
         if(!ids.insert(object.id).second)invalid();
         if(object.id==value.active_camera_id) {
             if(object.kind!=RenderObjectKind::Camera)invalid();
@@ -92,8 +93,8 @@ void validate_render_definition(const RenderDefinition& value) {
             !color(s.background_top)||!color(s.background_bottom))invalid();
 }
 
-void to_json(nlohmann::json& j,const RenderDefinition& value) {
-    validate_render_definition(value);
+static void write_definition(nlohmann::json& j,const RenderDefinition& value,bool assembly_references) {
+    validate_render_definition(value,assembly_references);
     const auto& s=value.settings;
     j={{"sources",value.source_ids},{"visible_bodies",value.visible_bodies},{"active_camera",value.active_camera_id},
         {"objects",nlohmann::json::array()},{"images",nlohmann::json::array()},
@@ -115,7 +116,7 @@ void to_json(nlohmann::json& j,const RenderDefinition& value) {
     }
 }
 
-void from_json(const nlohmann::json& j,RenderDefinition& value) {
+static void read_definition(const nlohmann::json& j,RenderDefinition& value,bool assembly_references) {
     RenderDefinition next;
     next.source_ids=j.at("sources").get<std::vector<std::string>>();next.visible_bodies=j.at("visible_bodies");next.active_camera_id=j.at("active_camera");
     const auto& s=j.at("settings");auto& v=next.settings;
@@ -151,6 +152,26 @@ void from_json(const nlohmann::json& j,RenderDefinition& value) {
         auto data=std::make_shared<RenderImageData>();data->png_base64=item.at("png_base64");
         data->thumbnail_base64=item.at("thumbnail_base64");image.data=std::move(data);next.images.push_back(std::move(image));
     }
-    validate_render_definition(next);value=std::move(next);
+    validate_render_definition(next,assembly_references);value=std::move(next);
+}
+void to_json(nlohmann::json& j,const RenderDefinition& value){write_definition(j,value,false);}
+void from_json(const nlohmann::json& j,RenderDefinition& value){read_definition(j,value,false);}
+void validate_render_scenes(const std::vector<RenderScene>& scenes) {
+    std::set<std::string> ids;
+    for(const auto& scene:scenes) {
+        if(scene.id.empty()||scene.name.empty()||!ids.insert(scene.id).second)invalid();
+        validate_render_definition(scene.definition,true);
+        for(const auto& object:scene.definition.objects)
+            if(!ids.insert(object.id).second)invalid();
+    }
+}
+void to_json(nlohmann::json& j,const RenderScene& scene) {
+    validate_render_scenes({scene});
+    nlohmann::json definition;write_definition(definition,scene.definition,true);
+    j={{"id",scene.id},{"name",scene.name},{"definition",std::move(definition)}};
+}
+void from_json(const nlohmann::json& j,RenderScene& scene) {
+    RenderScene next;next.id=j.at("id");next.name=j.at("name");read_definition(j.at("definition"),next.definition,true);
+    validate_render_scenes({next});scene=std::move(next);
 }
 } // namespace zima::document

@@ -381,6 +381,7 @@ public:
     std::string named_views{"[]"};
     zima::document::SketchViewStates sketch_views;
     std::vector<zima::document::SectionDefinition> sections;
+    std::vector<zima::document::RenderScene> renders;
     std::vector<zima::kernel::SavedMeasurement> measurements;
     std::vector<zima::symbols::Placement> symbol_annotations;
     std::vector<zima::kernel::DimensionLayoutEntry> dimension_layouts;
@@ -441,6 +442,8 @@ public:
     [[nodiscard]] zima::kernel::ViewerMesh origin_viewer_mesh(
         double reference_scene_size) const;
     void resolve_constructions();
+    [[nodiscard]] zima::kernel::ViewerReferenceGeometry render_placement_geometry() const;
+    void resolve_render_objects();
     [[nodiscard]] zima::kernel::ViewerMesh build_scene() const;
     // Transient Drawing packet: analytic surfaces share the displayed frame.
     // Ordinary scene references retain their persisted leaf-frame contract.

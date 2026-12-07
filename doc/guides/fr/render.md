@@ -2,21 +2,30 @@
 
 ## Avant de commencer
 
-Calculez les corps solides sources dans une pièce. Définissez leurs couleurs et
-leur apparence, puis préparez une vue initiale.
+Calculez les corps solides sources dans une pièce ou ouvrez un assemblage avec des
+composants calculés. Définissez leurs couleurs et leur apparence, puis préparez une vue initiale.
 
 ## Étapes
 
-1. Activez la racine de la pièce et choisissez **Créer un rendu**.
+1. Activez la racine de la pièce ou l’assemblage propriétaire et choisissez **Créer un rendu**.
 2. Conservez **Corps visibles**, ou utilisez **Corps sélectionnés** pour choisir
-   explicitement les sources. Définissez les dimensions de l’image et la qualité
+   explicitement les sources. Dans un assemblage, ces options sont **Composants visibles**
+   et **Composants sélectionnés**. Définissez les dimensions de l’image et la qualité
    d’échantillonnage, puis confirmez avec **OK**.
 3. Ajoutez ou modifiez les caméras et les lumières selon les besoins. Sélectionnez
-   la caméra active dans les propriétés du corps de rendu.
+   la caméra active dans les propriétés du rendu.
 4. Choisissez **Calculer le rendu**. L’onglet Rendu distinct affiche la
    progression et le résultat ; **Galerie de rendus** rouvre cet onglet.
 5. Exportez l’image terminée en PNG ou JPEG. Utilisez **Enregistrer dans la pièce**
-   pour conserver également l’image dans la pièce native.
+   pour conserver également l’image dans la pièce native, ou **Enregistrer dans l’assemblage**
+   pour un assemblage. Enregistrez le document pour conserver la galerie dans `.prtz` ou `.asmz`.
+
+Les champs sources permettent la sélection et le remplacement dans l’arbre ou la vue,
+l’inspection indépendante avec l’œil et le retrait de la scène. Les composants répétés
+et imbriqués conservent leurs positions, couleurs et textures propres. Le rendu ne
+modifie pas leurs positions de construction.
+
+![Propriétés du rendu d’assemblage](../images/dialogs/fr/assembly-render.png)
 
 ## Points à vérifier
 
@@ -27,8 +36,8 @@ la tâche.
 
 Un plus grand nombre d’échantillons peut réduire le bruit visible. Les images
 conservées restent des enregistrements historiques et augmentent la taille du
-document. Le moteur de rendu initial prend en charge les scènes de solides de
-pièces ; les scènes d’assemblage, l’animation, les textures et la réfraction du
-verre sont hors de ce périmètre.
+document. L’animation et la réfraction du verre restent hors de ce périmètre.
+Les scènes d’assemblage sont une extension de la version de développement ;
+consultez le rapport de vérification lié pour leur disponibilité.
 
 Voir le [rendu](../../RENDER.md).

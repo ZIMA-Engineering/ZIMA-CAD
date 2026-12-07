@@ -16,6 +16,12 @@ using namespace workspace_detail;
 
 
 void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
+    if(item&&item->data(0,Qt::UserRole+3)=="assembly-render") {
+        if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&
+            item->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path())
+            show_render_body_properties(item->data(0,Qt::UserRole).toString().toStdString());
+        return;
+    }
     if(item&&(item->data(0,Qt::UserRole+3)=="assembly-model-group"||
               item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"))return;
     if(item&&item->data(0,Qt::UserRole+3)=="cam-setup"){show_cam_body_properties(item->data(0,Qt::UserRole).toString().toStdString());return;}

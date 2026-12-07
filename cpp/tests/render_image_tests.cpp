@@ -189,7 +189,27 @@ void texture_image_contract(const render::SceneInput& fixture) {
     require(input.sources.front().body.shares_with(source)&&kernel::body_calculation_count.load()==calculations,"Texture shading rebuilt source geometry");
     std::cout<<"CPU textures: repeat, rotation, native roundtrip, deterministic workers and unchanged geometry passed\n";
 }
-int main(int argc,char** argv){try{camera_equations();const auto input=fixture();image_contracts(input);spotlight_contracts(input);texture_image_contract(input);
+void occurrence_image_contract(const render::SceneInput& fixture) {
+    auto input=fixture;const auto expected=render::Scene(input).render({}, {},1);
+    const auto calculations=kernel::body_calculation_count.load();
+    for(std::size_t i=0;i<input.sources.size();++i) {
+        const auto path="5:group5:part"+std::to_string(i);
+        kernel::BodyResult copied=input.sources[i].body.get();
+        for(auto& face:copied.mesh.triangle_references)face.instance_path=path;
+        input.sources[i].body=kernel::BodySnapshot(std::move(copied));
+        input.occurrence_appearances[path]=input.appearance;
+    }
+    input.appearance={};
+    require(render::Scene(input).render({}, {},1).rgba==expected.rgba,"Occurrence-local appearance differs from the original multi-Body render");
+    auto& appearance=input.occurrence_appearances.begin()->second;
+    for(auto& [id,style]:appearance.bodies)style.color="#FF1020";
+    const auto recolored=render::Scene(input).render({}, {},1);
+    require(recolored.rgba!=expected.rgba,"Per-occurrence appearance override is ignored");
+    require(recolored.rgba==render::Scene(input).render({}, {},4).rgba,"Occurrence appearance is not deterministic across workers");
+    require(kernel::body_calculation_count.load()==calculations,"Occurrence rendering calculated bodies");
+    std::cout<<"Render occurrence appearance: independent image equivalence, overrides and deterministic workers passed\n";
+}
+int main(int argc,char** argv){try{camera_equations();const auto input=fixture();image_contracts(input);spotlight_contracts(input);texture_image_contract(input);occurrence_image_contract(input);
     if(argc>1)write_image(input,std::filesystem::u8path(argv[1]));
     std::cout<<"Render camera, multi-Body image, lighting, deterministic workers, cancellation and private snapshots passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

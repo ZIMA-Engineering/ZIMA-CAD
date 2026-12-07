@@ -3,6 +3,7 @@
 #include "render_object_dialog.hpp"
 #include "workspace/workspace_internal.hpp"
 #include "assembly_annotation_scene.hpp"
+#include "occurrence_annotation_mesh.hpp"
 #include <zima/workspace/render_operations.hpp>
 #include <zima/workspace/calculated_body_source.hpp>
 #include <zima/document/placement_reference_geometry.hpp>
@@ -25,7 +26,32 @@ Vec3 vector(QVector3D p){return {p.x(),p.y(),p.z()};}
 bool AssemblyWorkspaceWindow::active_render_body()const {
     const auto* part=workspace_.open_part(workspace_.active_document_id());
     const auto* body=part?part->session.document().body_history.find(part->session.document().body_history.active_body_id()):nullptr;
-    return body&&body->render.has_value();
+    if(part)return body&&body->render.has_value();
+    return active_application_==ApplicationMode::Render&&!active_render_id().empty();
+}
+std::string AssemblyWorkspaceWindow::active_render_id()const {
+    const auto& owner=workspace_.active_document_id();
+    if(const auto* part=workspace_.open_part(owner))return part->session.document().body_history.active_body_id();
+    const auto found=assembly_render_ids_.find(owner);
+    return found!=assembly_render_ids_.end()&&workspace::render_definition(workspace_,owner,found->second)?found->second:std::string{};
+}
+void AssemblyWorkspaceWindow::activate_assembly_render(const std::string& id) {
+    if(properties_dialog_||!active_sketch_id_.empty()||!workspace_.open_assembly(workspace_.active_document_id())||
+        !workspace::render_definition(workspace_,workspace_.active_document_id(),id))return;
+    assembly_render_ids_[workspace_.active_document_id()]=id;
+    const bool already_render=active_render_body();
+    update_application_actions();set_active_application(ApplicationMode::Render);
+    if(already_render){preserve_view_on_refresh_=true;refresh_scene();}
+}
+void AssemblyWorkspaceWindow::remove_assembly_render(const std::string& id) {
+    if(properties_dialog_)return;
+    try {
+        const auto edit=workspace::prepare_render_edit(workspace_,workspace_.active_document_id(),id);
+        if(workspace::erase_assembly_render(workspace_,edit)) {
+            if(assembly_render_ids_[edit.document_id]==id)assembly_render_ids_.erase(edit.document_id);
+            preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+        }
+    }catch(const std::exception& e){state_->setText(tr(e.what()));}
 }
 void AssemblyWorkspaceWindow::remember_document_camera() {
     // Retire read-only inspection before switching documents or retaining a
@@ -68,8 +94,9 @@ void AssemblyWorkspaceWindow::restore_document_camera(const std::string& id) {
     perspective_camera_action_->setChecked(!camera.orthographic);
 }
 const document::RenderObject* AssemblyWorkspaceWindow::active_render_object(const std::string& id)const {
-    const auto* part=workspace_.open_part(workspace_.active_document_id());
-    return part?workspace::find_render_object(part->session.document(),part->session.document().body_history.active_body_id(),id):nullptr;
+    const auto* definition=workspace::render_definition(workspace_,workspace_.active_document_id(),active_render_id());
+    if(definition)for(const auto& object:definition->objects)if(object.id==id)return &object;
+    return nullptr;
 }
 document::RenderObject AssemblyWorkspaceWindow::render_camera_from_view()const {
     document::RenderObject camera;camera.id=kernel::make_stable_id();camera.name=tr("Camera").toStdString()+" 1";
@@ -103,6 +130,13 @@ document::RenderObject AssemblyWorkspaceWindow::render_camera_from_view()const {
         camera.field_of_view_degrees=angle*180/std::numbers::pi;
     }
     // Camera local +X is forward, +Z is up and -Y is image right.
+    if(!workspace_.active_occurrence_path().empty()) {
+        const auto path=assembly::InstancePath::decode(workspace_.active_occurrence_path());
+        const auto& root=workspace_.displayed_document_id();
+        origin=vector(workspace_.occurrence_point_from_scene(root,path,vector(origin)));
+        forward=vector(workspace_.occurrence_direction_from_scene(root,path,vector(forward)));
+        up=vector(workspace_.occurrence_direction_from_scene(root,path,vector(up)));
+    }
     const auto rotation=euler_degrees_from_frame_columns(vector(forward),vector(QVector3D::crossProduct(up,forward)),vector(up));
     camera.placement.x=origin.x();camera.placement.y=origin.y();camera.placement.z=origin.z();
     camera.placement.rotation_x=rotation.x;camera.placement.rotation_y=rotation.y;camera.placement.rotation_z=rotation.z;
@@ -137,9 +171,8 @@ kernel::ViewerMesh AssemblyWorkspaceWindow::render_object_wire(const document::R
     constexpr double size=12;
     if(object.kind==document::RenderObjectKind::Camera) {
         const double half=object.orthographic?size*.45:size*std::tan(object.field_of_view_degrees*std::numbers::pi/360);
-        const auto* part=workspace_.open_part(workspace_.active_document_id());
-        const auto* body=part?part->session.document().body_history.find(part->session.document().body_history.active_body_id()):nullptr;
-        const double aspect=body&&body->render?double(body->render->settings.width)/body->render->settings.height:16./9;
+        const auto* definition=workspace::render_definition(workspace_,workspace_.active_document_id(),active_render_id());
+        const double aspect=definition?double(definition->settings.width)/definition->settings.height:16./9;
         stroke({{size,-half*aspect,-half},{size,half*aspect,-half},{size,half*aspect,half},{size,-half*aspect,half},{size,-half*aspect,-half}});
         for(const double y:{-half*aspect,half*aspect})for(const double z:{-half,half})stroke({{0,object.orthographic?y:0,object.orthographic?z:0},{size,y,z}});
         stroke({{size,-half*.4,half},{size,0,half*1.4},{size,half*.4,half}});
@@ -162,13 +195,20 @@ kernel::ViewerMesh AssemblyWorkspaceWindow::render_object_wire(const document::R
     mesh.original_references.edges=mesh.edges;return mesh;
 }
 kernel::ViewerMesh AssemblyWorkspaceWindow::render_display_mesh()const {
-    const auto* part=workspace_.open_part(workspace_.active_document_id());if(!part)return {};
-    const auto& doc=part->session.document();const auto id=doc.body_history.active_body_id();
-    const auto* body=doc.body_history.find(id);if(!body||!body->render)return {};
+    const auto* part=workspace_.open_part(workspace_.active_document_id());
+    const auto* definition=workspace::render_definition(workspace_,workspace_.active_document_id(),active_render_id());
+    if(!definition)return {};
     kernel::ViewerMesh mesh;
-    try {for(const auto& [source,snapshot]:workspace::read_render_sources(part->session,id))append_mesh(mesh,snapshot->mesh);}
-    catch(const std::exception&){mesh=part->session.body_context_mesh();}
-    for(const auto& object:body->render->objects) {
+    if(!part) {
+        // A missing source keeps the scene editable for repair; rendering itself
+        // still rejects it rather than producing a misleading partial image.
+        try {mesh=workspace::assembly_render_mesh(workspace_,workspace_.active_document_id(),*definition);}
+        catch(const std::exception&){mesh=workspace_.open_assembly(workspace_.active_document_id())->session.document().build_scene();}
+    } else {
+        try {for(const auto& [source,snapshot]:workspace::read_render_sources(part->session,active_render_id()))append_mesh(mesh,snapshot->mesh);}
+        catch(const std::exception&){mesh=part->session.body_context_mesh();}
+    }
+    for(const auto& object:definition->objects) {
         if(render_object_preview_&&render_object_preview_->id==object.id)continue;
         append_mesh(mesh,render_object_wire(object));
         if(construction_dimension_object_id_==object.id&&!properties_dialog_)for(int axis=0;axis<3;++axis) {
@@ -178,8 +218,9 @@ kernel::ViewerMesh AssemblyWorkspaceWindow::render_display_mesh()const {
         }
     }
     if(render_object_preview_) {
-        append_mesh(mesh,doc.origin_viewer_mesh());
-        auto references=workspace::render_placement_geometry(part->session,id);
+        if(part)append_mesh(mesh,part->session.document().origin_viewer_mesh());
+        else append_mesh(mesh,workspace_.open_assembly(workspace_.active_document_id())->session.document().origin_viewer_mesh());
+        auto references=workspace::render_placement_geometry(workspace_,workspace::prepare_render_edit(workspace_,workspace_.active_document_id(),active_render_id()));
         kernel::ViewerMesh frame;frame.original_references=std::move(references);
         append_mesh(frame,local_origin_display_mesh(frame.original_references,visible_local_origin_ids_));append_mesh(mesh,std::move(frame));
     }
@@ -199,14 +240,14 @@ void AssemblyWorkspaceWindow::select_render_object(std::string id,bool inspect) 
 }
 void AssemblyWorkspaceWindow::remove_render_object(const std::string& id) {
     if(properties_dialog_||!active_render_object(id))return;
-    const auto* part=workspace_.open_part(workspace_.active_document_id());const auto& doc=part->session.document();
-    try{static_cast<void>(workspace::erase_render_object(workspace_,workspace::prepare_render_edit(doc,doc.body_history.active_body_id()),id));
+    try{static_cast<void>(workspace::erase_render_object(workspace_,workspace::prepare_render_edit(workspace_,workspace_.active_document_id(),active_render_id()),id));
         if(construction_dimension_object_id_==id)construction_dimension_object_id_.clear();preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();}
     catch(const std::exception& e){state_->setText(tr(e.what()));}
 }
 
 void AssemblyWorkspaceWindow::show_render_body_properties(const std::string& id) {
     if(properties_dialog_){properties_dialog_->raise();return;}
+    if(workspace_.open_assembly(workspace_.active_document_id())){show_assembly_render_properties(id);return;}
     const auto* part=workspace_.open_part(workspace_.active_document_id());if(!part)return;
     const auto& graph=part->session.document().body_history;
     if(id.empty()&&!graph.active_body_id().empty())return;
@@ -279,17 +320,99 @@ void AssemblyWorkspaceWindow::show_render_body_properties(const std::string& id)
         preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
     });dialog->show();dialog->changed();
 }
+void AssemblyWorkspaceWindow::show_assembly_render_properties(const std::string& id) {
+    const auto* state=workspace_.open_assembly(workspace_.active_document_id());if(!state)return;
+    workspace::RenderEdit edit;std::vector<std::string> candidates;
+    try {edit=workspace::prepare_render_edit(workspace_,workspace_.active_document_id(),id);candidates=workspace::render_source_candidates(workspace_,edit);}
+    catch(const std::exception& e){state_->setText(tr(e.what()));return;}
+    if(id.empty()&&candidates.empty()){state_->setText(tr("Render requires valid calculated Bodies. Regenerate the sources first."));return;}
+    const auto& doc=state->session.document();
+    document::BodyHistory initial;
+    if(!id.empty())initial=*workspace::render_body_value(workspace_,edit.document_id,id);
+    else {
+        initial.scope.id=edit.object_id;initial.render.emplace();
+        for(unsigned n=1;;++n){initial.name=tr("Render").toStdString()+" "+std::to_string(n);
+            if(std::ranges::none_of(doc.renders,[&](const auto& scene){return scene.name==initial.name;}))break;}
+        try {
+            auto camera=render_camera_from_view();initial.render->active_camera_id=camera.id;initial.render->objects.push_back(camera);
+            document::RenderObject sun;sun.id=kernel::make_stable_id();sun.kind=document::RenderObjectKind::Sun;sun.name=tr("Sun").toStdString()+" 1";
+            sun.placement=camera.placement;sun.placement.rotation_y+=25;sun.placement.absolute_rotation_y+=25;
+            sun.intensity=1200;sun.angular_radius_degrees=2;initial.render->objects.push_back(sun);
+        }catch(const std::exception& e){state_->setText(tr(e.what()));return;}
+        const auto theme=viewer::view_theme(viewer_->palette());
+        initial.render->settings.background_top={theme.top.redF(),theme.top.greenF(),theme.top.blueF()};
+        initial.render->settings.background_bottom={theme.bottom.redF(),theme.bottom.greenF(),theme.bottom.blueF()};
+    }
+    std::map<std::string,QString> labels;std::set<std::string> available(candidates.begin(),candidates.end());
+    for(const auto& component:doc.components)labels.emplace(component.occurrence_id,QString::fromStdString(component.name));
+    auto* dialog=new RenderBodyDialog(initial,[this,edit](auto value) {
+        static_cast<void>(workspace::commit_render(workspace_,edit,std::move(value)));
+        assembly_render_ids_[edit.document_id]=edit.object_id;
+        document_application_modes_[edit.document_id]=ApplicationMode::Render;
+    },this,true);
+    dialog->set_sources(std::move(labels),available);properties_dialog_=dialog;
+    const auto prefix=workspace_.active_occurrence_path();properties_dialog_instance_path_=prefix;
+    preserve_view_on_refresh_=true;refresh_scene();
+    document::RenderDefinition all_sources;all_sources.visible_bodies=false;all_sources.source_ids=candidates;
+    kernel::ViewerMesh inspection_mesh;
+    inspection_mesh.edges=workspace::assembly_render_mesh(workspace_,edit.document_id,all_sources).edges;
+    if(!prefix.empty()) {
+        std::vector<std::string> paths;for(const auto& edge:inspection_mesh.edges)paths.push_back(edge.reference.instance_path);
+        static_cast<void>(place_occurrence_annotations(workspace_,inspection_mesh,prefix));
+        for(std::size_t i=0;i<paths.size();++i)inspection_mesh.edges[i].reference.instance_path=prefix+paths[i];
+    }
+    const auto offered=std::make_shared<const kernel::ViewerMesh>(std::move(inspection_mesh));
+    const auto member=[prefix,available](const viewer::ViewerCandidate& c)->std::string {
+        if(c.kind!=viewer::CandidateKind::Occurrence||!c.instance_path.starts_with(prefix))return {};
+        const auto path=assembly::InstancePath::decode(c.instance_path.substr(prefix.size()));
+        if(path.occurrence_ids.empty()||!available.contains(path.occurrence_ids.front()))return {};
+        return path.occurrence_ids.front();
+    };
+    dialog->changed=[this,dialog,offered,prefix,member] {
+        const bool active=dialog->active_input();
+        viewer_->set_selection_contract(active?std::vector{viewer::CandidateKind::Occurrence}:std::vector<viewer::CandidateKind>{});
+        viewer_->set_candidate_filter([active,member](const auto& c){return active&&!member(c).empty();});
+        tree_->setProperty("commandSelectionActive",active);feature_reference_pick_={};
+        if(active)feature_reference_pick_=[this,dialog,member](const auto& c) {
+            const auto id=member(c);if(id.empty())return;
+            viewer_->clear_selection();tree_->clearSelection();feature_reference_pick_={};dialog->set_source(id);
+        };
+        std::vector<kernel::ViewerEdge> inspection;
+        for(const auto& id:dialog->inspected_sources()) {
+            const auto path=prefix+assembly::InstancePath{}.child(id).encoded();
+            for(auto edge:offered->edges)if(edge.reference.instance_path.starts_with(path)) {
+                edge.overlay=true;edge.color="#00D1FF";inspection.push_back(std::move(edge));
+            }
+        }
+        viewer_->set_transient_edges(std::move(inspection));
+        feature_reference_end_=[this,dialog]{feature_reference_pick_={};feature_reference_end_={};dialog->end_input();};
+    };
+    connect(dialog,&QDialog::finished,this,[this] {
+        properties_dialog_=nullptr;properties_dialog_instance_path_.clear();feature_reference_pick_={};feature_reference_end_={};
+        viewer_->set_transient_edges({});viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();
+        tree_->setProperty("commandSelectionActive",false);preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+    });dialog->show();dialog->changed();
+}
 bool AssemblyWorkspaceWindow::accept_render_tree_reference(QTreeWidgetItem* item) {
     auto* dialog=dynamic_cast<RenderBodyDialog*>(properties_dialog_);if(!item||!dialog||!dialog->active_input()||!feature_reference_pick_)return false;
-    const auto role=item->data(0,Qt::UserRole+3).toString();if(role!="part-body"&&role!="part-body-boolean")return false;
+    const auto role=item->data(0,Qt::UserRole+3).toString();
+    if(workspace_.open_assembly(workspace_.active_document_id())) {
+        if(!role.endsWith("-occurrence"))return false;
+        viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Occurrence;
+        candidate.instance_path=item->data(0,Qt::UserRole+1).toString().toStdString();
+        const auto pick=feature_reference_pick_;pick(candidate);return true;
+    }
+    if(role!="part-body"&&role!="part-body-boolean")return false;
     viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Container;candidate.owner_id=item->data(0,Qt::UserRole).toString().toStdString();candidate.instance_path=workspace_.active_occurrence_path();
     const auto pick=feature_reference_pick_;pick(candidate);return true;
 }
 void AssemblyWorkspaceWindow::show_render_object_properties(document::RenderObjectKind kind,const std::string& id) {
     if(properties_dialog_||!active_render_body())return;
-    const auto* part=workspace_.open_part(workspace_.active_document_id());const auto& doc=part->session.document();const auto body_id=doc.body_history.active_body_id();
-    workspace::BodyGraphEdit edit;
-    try{edit=workspace::prepare_render_edit(doc,body_id);set_primitive_reference_geometry(workspace::render_placement_geometry(part->session,body_id));}
+    const auto body_id=active_render_id();
+    const auto* definition=workspace::render_definition(workspace_,workspace_.active_document_id(),body_id);
+    if(!definition)return;
+    workspace::RenderEdit edit;
+    try{edit=workspace::prepare_render_edit(workspace_,workspace_.active_document_id(),body_id);set_primitive_reference_geometry(workspace::render_placement_geometry(workspace_,edit));}
     catch(const std::exception& e){state_->setText(tr(e.what()));return;}
     document::RenderObject initial;
     if(!id.empty()){const auto* found=active_render_object(id);if(!found)return;initial=*found;}
@@ -297,9 +420,10 @@ void AssemblyWorkspaceWindow::show_render_object_properties(document::RenderObje
         if(kind==document::RenderObjectKind::Camera){try{initial=render_camera_from_view();}catch(const std::exception& e){state_->setText(tr(e.what()));return;}}
         initial.id=kernel::make_stable_id();initial.kind=kind;
         for(unsigned n=1;;++n){initial.name=render_object_name(kind).toStdString()+" "+std::to_string(n);
-            if(std::ranges::none_of(doc.body_history.find(body_id)->render->objects,[&](const auto& o){return o.name==initial.name;}))break;}
+            if(std::ranges::none_of(definition->objects,[&](const auto& o){return o.name==initial.name;}))break;}
     }
     auto* dialog=new RenderObjectDialog(initial,[this,edit](auto value){static_cast<void>(workspace::commit_render_object(workspace_,edit,std::move(value)));},this);
+    dialog->assembly_references=workspace_.open_assembly(edit.document_id)!=nullptr;
     auto previous_view=std::make_shared<std::optional<DocumentCameraState>>();
     const auto restore_view=[this,previous_view] {
         viewer_->set_camera_output_aspect(std::nullopt);
@@ -320,6 +444,7 @@ void AssemblyWorkspaceWindow::show_render_object_properties(document::RenderObje
         }
     };
     properties_dialog_=dialog;primitive_reference_dialog_=dialog;primitive_parameter_owner_id_=initial.id;construction_dimension_object_id_=initial.id;render_object_preview_=initial;
+    properties_dialog_instance_path_=workspace_.active_occurrence_path();
     const auto highlights=[this,dialog]{viewer_->set_constraint_reference_highlights({},highlighted_reference_edge_keys(*dialog));};
     dialog->set_reference_highlights_changed_callback(highlights);
     auto updating=std::make_shared<bool>(false);
@@ -341,11 +466,18 @@ void AssemblyWorkspaceWindow::show_render_object_properties(document::RenderObje
             preview=render_object_wire(value);
             auto frame=*carrier->body_history.find(frame_id);frame.scope.placement=p;carrier->body_history.update_body(frame);append_mesh(preview,carrier->place_body_mesh(origin,frame_id));
         }
+        if(!workspace_.active_occurrence_path().empty()) {
+            // This preview contains authored wires/datums only. The command's
+            // authoritative placement packet remains in its owning document.
+            preview.vertices.clear();preview.triangles.clear();preview.triangle_references.clear();
+            preview.original_references={};preview.annotation_frames.clear();
+            static_cast<void>(place_occurrence_annotations(workspace_,preview,workspace_.active_occurrence_path()));
+            preview.original_references.edges=preview.edges;preview.original_references.points=preview.points;preview.original_references.axes=preview.axes;
+        }
         viewer_->set_transient_context_mesh(std::move(preview));highlights();
         if(dialog->follows_camera()) {
-            const auto* part=workspace_.open_part(workspace_.active_document_id());
-            const auto* body=part?part->session.document().body_history.find(part->session.document().body_history.active_body_id()):nullptr;
-            if(body&&body->render)viewer_->set_camera_output_aspect(double(body->render->settings.width)/body->render->settings.height);
+            const auto* definition=workspace::render_definition(workspace_,workspace_.active_document_id(),active_render_id());
+            if(definition)viewer_->set_camera_output_aspect(double(definition->settings.width)/definition->settings.height);
             view_from_render_camera(value);
         }
     };
@@ -353,7 +485,7 @@ void AssemblyWorkspaceWindow::show_render_object_properties(document::RenderObje
     connect(dialog,&QDialog::finished,this,[this,dialog,restore_view] {
         if(properties_dialog_!=dialog)return;
         restore_view();
-        properties_dialog_=nullptr;primitive_reference_dialog_=nullptr;set_primitive_reference_geometry({});primitive_parameter_owner_id_.clear();construction_dimension_object_id_.clear();
+        properties_dialog_=nullptr;properties_dialog_instance_path_.clear();primitive_reference_dialog_=nullptr;set_primitive_reference_geometry({});primitive_parameter_owner_id_.clear();construction_dimension_object_id_.clear();
         pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;render_object_preview_.reset();
         viewer_->set_transient_context_mesh({});viewer_->set_constraint_reference_highlights({},{});viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();
         tree_->setProperty("commandSelectionActive",false);preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();

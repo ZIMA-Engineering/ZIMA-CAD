@@ -24,8 +24,8 @@ class RenderBodyDialog final : public ui::PropertiesSubWindow {
 public:
     document::BodyHistory pending;
     std::function<void()> changed;
-    RenderBodyDialog(document::BodyHistory value,std::function<void(document::BodyHistory)> commit,QWidget* parent)
-        : PropertiesSubWindow(tr("Render Body properties"),parent),pending(std::move(value)),commit_(std::move(commit)) {
+    RenderBodyDialog(document::BodyHistory value,std::function<void(document::BodyHistory)> commit,QWidget* parent,bool assembly=false)
+        : PropertiesSubWindow(tr("Render Body properties"),parent),pending(std::move(value)),commit_(std::move(commit)),assembly_(assembly) {
         setObjectName("renderBodyDialog");setAttribute(Qt::WA_DeleteOnClose);
         auto* form=new QFormLayout;content_layout()->addLayout(form);
         auto* name=new QLineEdit(QString::fromStdString(pending.name),this);name->setObjectName("renderBodyName");
@@ -42,7 +42,7 @@ public:
         connect(table_,&QTableWidget::cellClicked,this,[this](int row,int column){if(column==2)arm(row);});
         connect(mode_,&QComboBox::currentIndexChanged,this,[this](int index){pending.render->visible_bodies=index==0;active_=-1;inspected_.clear();refresh_sources();notify();});
         auto* explanation=new QLabel(this);explanation->setWordWrap(true);content_layout()->addWidget(explanation);
-        translate_.push_back([explanation]{explanation->setText(tr("One scene shares cameras, lights, shadows and reflections across the selected Bodies. Geometry and appearance come from Modeling."));});
+        translate_.push_back([this,explanation]{explanation->setText(assembly_?tr("One scene shares cameras, lights, shadows and reflections across the selected components. Geometry and appearance come from the Assembly."):tr("One scene shares cameras, lights, shadows and reflections across the selected Bodies. Geometry and appearance come from Modeling."));});
         auto* settings=new QFormLayout;content_layout()->addLayout(settings);
         camera_=new QComboBox(this);camera_->setObjectName("renderActiveCamera");camera_->addItem({},QString{});
         for(const auto& o:pending.render->objects)if(o.kind==document::RenderObjectKind::Camera)
@@ -71,12 +71,12 @@ public:
     void set_source(const std::string& id) {
         if(!active_input()||!available_.contains(id))return;
         auto& ids=pending.render->source_ids;const auto found=std::ranges::find(ids,id);
-        if(found!=ids.end()&&std::distance(ids.begin(),found)!=active_){set_status(tr("This Body is already included in the render."));return;}
+        if(found!=ids.end()&&std::distance(ids.begin(),found)!=active_){set_status(assembly_?tr("This component is already included in the render."):tr("This Body is already included in the render."));return;}
         if(active_==int(ids.size()))ids.push_back(id);else ids[active_]=id;
         active_=-1;set_status({});refresh_sources();notify();
     }
     void arm(int row){if(pending.render->visible_bodies||row<0||row>int(pending.render->source_ids.size()))return;active_=row;refresh_sources();notify();}
-    void end_input(){active_=-1;refresh_sources();notify();}
+    void end_input(){active_=-1;inspected_.clear();refresh_sources();notify();}
     bool active_input()const{return !pending.render->visible_bodies&&active_>=0;}
     const std::set<std::string>& inspected_sources()const{return inspected_;}
     void set_status(const QString& text){status_->setText(text);}
@@ -84,12 +84,13 @@ protected:
     bool submit()override {
         try {
             if(QString::fromStdString(pending.name).trimmed().isEmpty())throw std::invalid_argument("Specify a nonempty object name.");
-            document::validate_render_definition(*pending.render);commit_(pending);return true;
+            document::validate_render_definition(*pending.render,assembly_);commit_(pending);return true;
         }catch(const std::exception& error){set_status(tr(error.what()));return false;}
     }
     void changeEvent(QEvent* event)override {PropertiesSubWindow::changeEvent(event);if(event->type()==QEvent::LanguageChange&&status_)retranslate();}
 private:
     std::function<void(document::BodyHistory)> commit_;
+    bool assembly_{};
     std::vector<std::function<void()>> translate_;
     QTableWidget* table_{};QComboBox *mode_{},*camera_{};QLabel* status_{};
     std::map<std::string,QString> labels_;std::set<std::string> available_,inspected_;int active_{-1};
@@ -103,7 +104,7 @@ private:
         auto* spin=new ui::DecimalDoubleSpinBox(this);spin->setObjectName(name);spin->setDecimals(3);spin->setRange(low,high);spin->setSuffix(suffix);spin->setValue(value);label(form,key,spin);
         connect(spin,&QDoubleSpinBox::valueChanged,this,[&value](double n){value=n;});return spin;
     }
-    void retranslate(){set_internal_title(tr("Render Body properties"));mode_->setItemText(0,tr("Visible Bodies"));mode_->setItemText(1,tr("Selected Bodies"));camera_->setItemText(0,tr("No active camera"));for(const auto& f:translate_)f();refresh_sources();}
+    void retranslate(){set_internal_title(assembly_?tr("Render properties"):tr("Render Body properties"));mode_->setItemText(0,assembly_?tr("Visible components"):tr("Visible Bodies"));mode_->setItemText(1,assembly_?tr("Selected components"):tr("Selected Bodies"));camera_->setItemText(0,tr("No active camera"));for(const auto& f:translate_)f();refresh_sources();}
     void refresh_sources() {
         table_->setVisible(!pending.render->visible_bodies);table_->setHorizontalHeaderLabels({"#",{},tr("Zdroj"),{}});
         const auto& ids=pending.render->source_ids;table_->setRowCount(0);table_->setRowCount(int(ids.size()+1));
@@ -111,10 +112,10 @@ private:
             const bool filled=row<int(ids.size());const std::string id=filled?ids[row]:std::string{};
             table_->setItem(row,0,new QTableWidgetItem(QString::number(row+1)));
             auto* indicator=ui::build_reference_row_indicator([this,row,filled]{
-                if(filled){inspected_.erase(pending.render->source_ids[row]);pending.render->source_ids.erase(pending.render->source_ids.begin()+row);active_=-1;refresh_sources();notify();}
+                if(filled){inspected_.erase(pending.render->source_ids[row]);pending.render->source_ids.erase(pending.render->source_ids.begin()+row);active_=row;refresh_sources();notify();}
                 else arm(row);
             });
-            ui::set_reference_row_populated(indicator,filled);indicator->setToolTip(filled?tr("Remove this Body from the render selection."):tr("Vyberte…"));table_->setCellWidget(row,1,indicator);
+            ui::set_reference_row_populated(indicator,filled);indicator->setToolTip(filled?(assembly_?tr("Remove this component from the render selection."):tr("Remove this Body from the render selection.")):tr("Vyberte…"));table_->setCellWidget(row,1,indicator);
             auto* field=new ui::ReferenceCellItem;table_->setItem(row,2,field);
             if(filled){field->set_reference(QString::fromStdString(id));field->setText(labels_.contains(id)?labels_.at(id):QString::fromStdString(id));field->set_missing(!available_.contains(id));}
             else {field->clear_reference();field->setText(tr("Vyberte…"));}

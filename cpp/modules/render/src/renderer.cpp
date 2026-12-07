@@ -265,7 +265,7 @@ struct Scene::Data {
 };
 
 Scene::Scene(SceneInput input,std::stop_token stop) {
-    document::validate_render_definition(input.definition);
+    document::validate_render_definition(input.definition,!input.occurrence_appearances.empty());
     auto data=std::make_shared<Data>();data->definition=std::move(input.definition);
     bool camera=false;
     for(const auto& o:data->definition.objects) {
@@ -279,14 +279,17 @@ Scene::Scene(SceneInput input,std::stop_token stop) {
     std::map<std::string,kernel::SurfaceStyle> face_styles;
     TextureCache textures;
     for(const auto& group:input.appearance.groups)for(const auto& face:group.faces)face_styles[face]=group.style;
+    std::map<std::string,std::map<std::string,kernel::SurfaceStyle>> occurrence_face_styles;
+    for(const auto& [path,appearance]:input.occurrence_appearances)
+        for(const auto& group:appearance.groups)for(const auto& face:group.faces)occurrence_face_styles[path][face]=group.style;
     for(const auto& source:input.sources) {
         const auto& mesh=source.body->mesh;
         if(mesh.triangles.size()%3)throw std::invalid_argument("Invalid Render source mesh.");
         // Average within a persisted face only. Coincident vertices on adjacent
         // sharp faces must not share a normal; exact analytic normals take priority.
-        using Key=std::tuple<double,double,double,std::string,std::string>;
+        using Key=std::tuple<double,double,double,std::string,std::string,std::string>;
         std::map<Key,V> normals;
-        const auto key=[](V p,const kernel::FaceReference& ref){return Key{p.x,p.y,p.z,ref.owner_id,ref.semantic_key};};
+        const auto key=[](V p,const kernel::FaceReference& ref){return Key{p.x,p.y,p.z,ref.owner_id,ref.semantic_key,ref.instance_path};};
         const auto base=data->triangles.size();std::vector<kernel::FaceReference> references;
         for(std::size_t i=0;i<mesh.triangles.size();i+=3) {
             if((i&1023)==0&&stop.stop_requested())throw std::runtime_error("Render cancelled.");
@@ -295,18 +298,23 @@ Scene::Scene(SceneInput input,std::stop_token stop) {
             for(const auto v:{a,b,c})if(!std::isfinite(v.x)||!std::isfinite(v.y)||!std::isfinite(v.z))throw std::invalid_argument("Invalid Render source mesh.");
             const auto cross_normal=cross(b-a,c-a);if(length(cross_normal)<1e-24)continue;
             const auto ref=i/3<mesh.triangle_references.size()?mesh.triangle_references[i/3]:kernel::FaceReference{};
-            auto style=input.appearance.body;
+            const auto occurrence=input.occurrence_appearances.find(ref.instance_path);
+            const auto& appearance=occurrence==input.occurrence_appearances.end()?input.appearance:occurrence->second;
+            const auto faces=occurrence_face_styles.find(ref.instance_path);
+            const auto& styles=occurrence==input.occurrence_appearances.end()?face_styles:
+                faces==occurrence_face_styles.end()?occurrence_face_styles[ref.instance_path]:faces->second;
+            auto style=appearance.body;
             auto body_id=source.body_id;
-            if(const auto it=input.appearance.owner_bodies.find(ref.owner_id);it!=input.appearance.owner_bodies.end())body_id=it->second;
-            if(const auto it=input.appearance.bodies.find(body_id);it!=input.appearance.bodies.end())style=it->second;
+            if(const auto it=appearance.owner_bodies.find(ref.owner_id);it!=appearance.owner_bodies.end())body_id=it->second;
+            if(const auto it=appearance.bodies.find(body_id);it!=appearance.bodies.end())style=it->second;
             if(const auto* inherited=kernel::copied_face_style(ref.owner_id,ref.semantic_key,
                     [&](const auto& owner,const auto& key)->const kernel::SurfaceStyle* {
-                        const auto found=face_styles.find(owner+"::"+key);
-                        return found==face_styles.end()?nullptr:&found->second;
+                        const auto found=styles.find(owner+"::"+key);
+                        return found==styles.end()?nullptr:&found->second;
                     },[&](const auto& owner)->const kernel::SurfaceStyle* {
-                        const auto found=input.appearance.owner_bodies.find(owner);
-                        if(found!=input.appearance.owner_bodies.end())
-                            if(const auto body=input.appearance.bodies.find(found->second);body!=input.appearance.bodies.end())return &body->second;
+                        const auto found=appearance.owner_bodies.find(owner);
+                        if(found!=appearance.owner_bodies.end())
+                            if(const auto body=appearance.bodies.find(found->second);body!=appearance.bodies.end())return &body->second;
                         return nullptr;
                     }))style=*inherited;
             if(!data->definition.settings.use_model_finish){style.roughness=data->definition.settings.roughness;style.metallic=data->definition.settings.metallic;}

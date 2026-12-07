@@ -9,31 +9,40 @@
 <div class="header-tools"><button class="theme-toggle" aria-label="Helle/dunkle Darstellung wechseln" title="Helle/dunkle Darstellung wechseln">◐</button><details class="languages"><summary aria-label="Sprache"><span aria-hidden="true">◎</span> DE<span class="chevron"></span></summary><div><a lang="cs" hreflang="cs" href="index_cs.html">Čeština</a><a lang="de" hreflang="de" href="index_de.html" aria-current="true">Deutsch</a><a lang="en" hreflang="en" href="index_en.html">English</a><a lang="fr" hreflang="fr" href="index_fr.html">Français</a><a lang="ru" hreflang="ru" href="index_ru.html">Русский</a></div></details></div></div></header>
 <main id="content" class="guide-page"><div class="guide-heading"><nav class="guide-breadcrumbs" aria-label="Anleitungen"><a href="../../0000-index/index_de.html">Anleitungen</a><span aria-hidden="true"> / </span><a href="../../0300-part/0000-index/index_de.html">Teil</a><span aria-hidden="true"> / </span><a href="../../0300-part/08-render/0000-index/index_de.html">Rendering</a></nav><h1>Rendering</h1><p class="language-note">Wählen Sie eine Nummer im Bild, um die zugehörige Erklärung hervorzuheben.</p></div><section class="visual-guide" lang="de"><h2>Orientierung in der Anwendung</h2><div class="annotated-image"><button class="image-open" aria-label="Bild vergrößern"><img src="../../images/de/render.png" alt="Die ZIMA-CAD-Eigenschaften eines Scheinwerfers in einem Render-Körper zeigen das ausgewählte Licht im Baum, Platzierungssteuerungen, die weiße Farbe, 1000 lm Lichtstrom und einen 45-Grad-Kegel mit seinem Szenensymbol."></button><button class="hotspot" style="left:8.1%;top:29.3%" data-marker="1" aria-controls="marker-1" aria-label="Szenenlicht identifizieren" aria-pressed="false"><span>1</span></button><button class="hotspot" style="left:76.6%;top:48.2%" data-marker="2" aria-controls="marker-2" aria-label="Farbe und Lichtstrom einstellen" aria-pressed="false"><span>2</span></button><button class="hotspot" style="left:76.0%;top:53.6%" data-marker="3" aria-controls="marker-3" aria-label="Scheinwerferkegel einstellen" aria-pressed="false"><span>3</span></button><button class="hotspot" style="left:51.6%;top:60.7%" data-marker="4" aria-controls="marker-4" aria-label="Licht und Szene zuordnen" aria-pressed="false"><span>4</span></button></div><ol class="marker-list"><li id="marker-1"><button data-marker="1" aria-pressed="false"><span class="step-number">1</span><span><strong>Szenenlicht identifizieren</strong><span>Unter „Render-Körper 1“ ist „Strahler 1“ neben „Kamera 1“ und „Sonne 1“ ausgewählt. Die geöffneten Eigenschaften bearbeiten den Scheinwerfer.</span></span></button></li><li id="marker-2"><button data-marker="2" aria-pressed="false"><span class="step-number">2</span><span><strong>Farbe und Lichtstrom einstellen</strong><span>Bearbeiten Sie „Farbe (#RRGGBB)“ für die Lichtfarbe und „Lichtstrom“ für den Lichtstrom. Dieses Beispiel verwendet #ffffff und 1000 lm, wobei „Licht aktiviert“ aktiviert ist.</span></span></button></li><li id="marker-3"><button data-marker="3" aria-pressed="false"><span class="step-number">3</span><span><strong>Scheinwerferkegel einstellen</strong><span>Bearbeiten Sie „Kegelwinkel“, um den Kegelwinkel zu ändern; er beträgt hier 45°. „Lichtradius“ beträgt 5 mm und „Randweichheit“ 0,25 in den benachbarten Feldern.</span></span></button></li><li id="marker-4"><button data-marker="4" aria-pressed="false"><span class="step-number">4</span><span><strong>Licht und Szene zuordnen</strong><span>Der cyanfarbene Kegel in der Modellansicht ist das Scheinwerfersymbol. „Markierung in der Ansicht anzeigen“ ist im Dialog aktiviert. Klicken Sie unten rechts auf OK, um die ausstehenden Lichteinstellungen zu bestätigen.</span></span></button></li></ol></section><article class="guide-copy" lang="de"><h1 id="rendern">Rendern</h1>
 <h2 id="bevor-sie-beginnen">Bevor Sie beginnen</h2>
-<p>Berechnen Sie die Quellvolumenkörper in einem Bauteil. Legen Sie ihre Farben und
-ihr Erscheinungsbild fest und richten Sie dann eine Ausgangsansicht ein.</p>
+<p>Berechnen Sie die Quellvolumenkörper in einem Bauteil oder öffnen Sie eine Baugruppe
+mit berechneten Komponenten. Legen Sie Farben und Erscheinungsbild fest und richten
+Sie eine Ausgangsansicht ein.</p>
 <h2 id="schritte">Schritte</h2>
 <ol>
-<li>Aktivieren Sie die Bauteilwurzel und wählen Sie <strong>Rendering erstellen</strong>.</li>
+<li>Aktivieren Sie die Bauteilwurzel oder die zugehörige Baugruppe und wählen Sie <strong>Rendering erstellen</strong>.</li>
 <li>Behalten Sie <strong>Sichtbare Körper</strong> bei oder verwenden Sie <strong>Ausgewählte Körper</strong>,
-   um Quellen ausdrücklich auszuwählen. Legen Sie Bildabmessungen und
+   um Quellen ausdrücklich auszuwählen. In einer Baugruppe heißen diese Optionen
+   <strong>Sichtbare Komponenten</strong> und <strong>Ausgewählte Komponenten</strong>. Legen Sie Bildabmessungen und
    Abtastqualität fest und bestätigen Sie mit <strong>OK</strong>.</li>
 <li>Fügen Sie bei Bedarf Kameras und Lichter hinzu oder bearbeiten Sie sie.
-   Wählen Sie die aktive Kamera in den Eigenschaften des Render-Körpers aus.</li>
+   Wählen Sie die aktive Kamera in den Rendereigenschaften aus.</li>
 <li>Wählen Sie <strong>Bild rendern</strong>. Die separate Render-Registerkarte zeigt den
    Fortschritt und das Ergebnis; <strong>Render-Galerie</strong> öffnet diese Registerkarte
    erneut.</li>
 <li>Exportieren Sie das fertige Bild als PNG oder JPEG. Verwenden Sie <strong>Im Bauteil speichern</strong>, wenn Sie die Momentaufnahme zusätzlich im nativen Bauteil
-   behalten möchten.</li>
+   behalten möchten, oder <strong>In Baugruppe speichern</strong> für eine Baugruppe.
+   Speichern Sie das Dokument, um die Galerie in <code>.prtz</code> oder <code>.asmz</code> abzulegen.</li>
 </ol>
+<p>Quellfelder ermöglichen Auswahl und Austausch im Baum oder in der Ansicht,
+unabhängige Prüfung über das Auge und Entfernen aus der Szene. Wiederholte und
+verschachtelte Komponenten behalten ihre eigenen Positionen, Farben und Texturen.
+Das Rendern verändert ihre Konstruktionspositionen nicht.</p>
+<p><img alt="Rendereigenschaften einer Baugruppe" src="../../images/dialogs/de/assembly-render.png" /></p>
 <h2 id="was-sie-prufen-sollten">Was Sie prüfen sollten</h2>
 <p>Das Rendern verwendet eine Momentaufnahme bereits berechneter Geometrie.
 Änderungen an der Quelle überschreiben kein älteres gerendertes Bild. Beim
 Schließen der Render-Registerkarte läuft der Auftrag weiter; <strong>Rendering anhalten</strong>
 bricht ihn ab, und das Schließen des zugehörigen Dokuments beendet den Auftrag.</p>
 <p>Mehr Abtastwerte können sichtbares Rauschen verringern. Gespeicherte Bilder
-bleiben historische Aufzeichnungen und vergrößern das Dokument. Der anfängliche
-Renderer unterstützt Szenen aus Bauteilvolumenkörpern; Baugruppenszenen,
-Animation, Texturen und Glasbrechung liegen außerhalb dieses Umfangs.</p>
+bleiben historische Aufzeichnungen und vergrößern das Dokument. Animation und
+Glasbrechung liegen weiterhin außerhalb dieses Umfangs. Baugruppenszenen sind
+eine Erweiterung der Entwicklungsversion; den Verfügbarkeitsstatus finden Sie
+im verlinkten Prüfbericht.</p>
 <p>Siehe <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/codex/sketcher-mechanisms/doc/RENDER.md">Rendern</a>.</p></article></main>
 <footer><div><a class="footer-brand" href="../../../0000-index/index_de.html">ZIMA-CAD</a><span>Offenes parametrisches CAD.</span></div><div class="socials"><a href="https://www.youtube.com/@zimaengineering" rel="noopener">YouTube</a><a href="https://www.facebook.com/" rel="noopener">Facebook</a><a href="https://github.com/ZIMA-Engineering/ZIMA-CAD" rel="noopener">GitHub</a></div>
 <section class="footer-developer" aria-label="Entwickler"><p><span>ZIMA-CAD wird entwickelt von</span> <strong>Ing. Vladimír Zima</strong> · <a href="https://www.zima-engineering.cz/">ZIMA-Engineering</a></p><dl><div><dt>Geschäftssitz</dt><dd>Přelovice 99, 533 41 Přelovice, Tschechien</dd></div><div><dt>Unternehmens-ID (IČO)</dt><dd><a href="https://ares.gov.cz/ekonomicke-subjekty/res/73840203">73840203</a></dd></div><div><dt>Steuer-ID (DIČ)</dt><dd>CZ8012093309</dd></div></dl></section>

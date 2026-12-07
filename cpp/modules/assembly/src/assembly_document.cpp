@@ -1473,6 +1473,23 @@ kernel::ViewerMesh placement_reference_scene(const AssemblyDocument& document,
 }
 }
 
+kernel::ViewerReferenceGeometry AssemblyDocument::render_placement_geometry() const {
+    auto source=*this;
+    const auto suppressed=source.effectively_suppressed_occurrences();
+    for(auto& component:source.components)
+        component.visible=!component.source_missing&&!suppressed.contains(component.occurrence_id);
+    return source.build_drawing_scene().original_references;
+}
+void AssemblyDocument::resolve_render_objects() {
+    if(std::ranges::none_of(renders,[](const auto& scene){return !scene.definition.objects.empty();}))return;
+    const auto geometry=render_placement_geometry();
+    const document::PlacementReferenceGeometryIndex index(geometry);
+    for(auto& scene:renders)for(auto& object:scene.definition.objects) {
+        auto resolved=object.placement;
+        if(document::resolve_placement(resolved,index.select(resolved.references)))object.placement=std::move(resolved);
+        else object.placement.reference_valid=false; // Retain the last exact frame for repair.
+    }
+}
 void AssemblyDocument::resolve_constructions() {
     if(constructions.empty()&&sketch_containers.empty())return;
     auto carrier = zima::document::PartDocument::create_default();
@@ -2639,7 +2656,7 @@ AssemblyDocument AssemblyDocument::load(const std::filesystem::path& path, const
     return document;
 }
 AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
-    if (root.value("format", "") != "zima-cad-cpp" || root.at("format_version") != 53 ||
+    if (root.value("format", "") != "zima-cad-cpp" || root.at("format_version") != 54 ||
         root.value("type", "") != "assembly") {
         throw std::runtime_error("Invalid Assembly Container data");
     }
@@ -2693,6 +2710,8 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
     document.sketch_views = zima::document::parse_sketch_views(root.value("sketch_views", std::string("{}")));
     static_cast<void>(zima::document::parse_named_views(document.named_views));
     document.sections=zima::document::parse_sections(root.value("sections",nlohmann::json::array()).dump());
+    document.renders=root.at("renders").get<std::vector<zima::document::RenderScene>>();
+    zima::document::validate_render_scenes(document.renders);
     document.measurements=zima::document::parse_measurements(root.value("measurements",nlohmann::json::array()).dump());
     document.symbol_annotations=symbols::placements_from_json(root.value("symbol_annotations",nlohmann::json::array()));
     document.dimension_layouts=zima::document::dimension_layouts_from_json(root.value("dimension_layouts",nlohmann::json::array()));
@@ -2896,6 +2915,7 @@ void AssemblyDocument::synchronize_dimension_identifiers() {
 
 nlohmann::json AssemblyDocument::serialized(
     const zima::document::DocumentCopyIdentity& copy) const {
+    document::validate_render_scenes(renders);
     if (std::ranges::count_if(components, [](const auto& value) { return is_skeleton(value); }) > 1)
         throw std::runtime_error("An Assembly can contain only one Skeleton.");
     nlohmann::json operation_geometries=nlohmann::json::object();
@@ -3030,7 +3050,8 @@ nlohmann::json AssemblyDocument::serialized(
         history_json.push_back({{"kind",kind},{"id",entry.id}});
     }
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 53},
+        {"format", "zima-cad-cpp"}, {"format_version", 54},
+        {"renders",renders},
         {"mechanisms",detail::mechanisms_json(mechanisms)},
         {"history_order",std::move(history_json)},{"history_cursor",effective_history_cursor()},
         {"type", "assembly"}, {"document_id", document_id}, {"name", name},

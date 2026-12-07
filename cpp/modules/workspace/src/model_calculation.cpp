@@ -1684,6 +1684,8 @@ void calculate_resolved_assembly_cuts(
         for(auto& section:document.sections)refresh_intersection(section.sketch);
     }
     assembly_phase("sections");
+    document.resolve_render_objects();
+    assembly_phase("render placements");
 }
 
 PartRegenerationResult regenerate_part(Workspace& workspace,
@@ -2259,7 +2261,8 @@ static void regenerate_assembly_impl(Workspace& workspace, const kernel::OcctKer
         const auto before_intersections=intersection_sketches(next);
         calculate_resolved_assembly_cuts(kernel,next,false,&workspace,true);
         const bool intersections_changed=before_intersections!=intersection_sketches(next);
-        if (references_changed || intersections_changed || !next.cuts.empty()) {
+        if (references_changed || intersections_changed || !next.cuts.empty() ||
+            next.renders != regenerated->session.document().renders) {
             regenerated->session.commit(std::move(next));
         }
     }

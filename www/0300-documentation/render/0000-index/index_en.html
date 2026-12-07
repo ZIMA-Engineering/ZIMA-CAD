@@ -9,27 +9,34 @@
 <div class="header-tools"><button class="theme-toggle" aria-label="Switch light/dark appearance" title="Switch light/dark appearance">◐</button><details class="languages"><summary aria-label="Language"><span aria-hidden="true">◎</span> EN<span class="chevron"></span></summary><div><a lang="cs" hreflang="cs" href="index_cs.html">Čeština</a><a lang="de" hreflang="de" href="index_de.html">Deutsch</a><a lang="en" hreflang="en" href="index_en.html" aria-current="true">English</a><a lang="fr" hreflang="fr" href="index_fr.html">Français</a><a lang="ru" hreflang="ru" href="index_ru.html">Русский</a></div></details></div></div></header>
 <main id="content" class="guide-page"><div class="guide-heading"><nav class="guide-breadcrumbs" aria-label="Guides"><a href="../../0000-index/index_en.html">Guides</a><span aria-hidden="true"> / </span><a href="../../0300-part/0000-index/index_en.html">Part</a><span aria-hidden="true"> / </span><a href="../../0300-part/08-render/0000-index/index_en.html">Render</a></nav><h1>Render</h1><p class="language-note">Select a number in the image to highlight its explanation.</p></div><section class="visual-guide" lang="en"><h2>Explore the interface</h2><div class="annotated-image"><button class="image-open" aria-label="Enlarge image"><img src="../../images/en/render.png" alt="ZIMA-CAD spotlight Properties in a Render Body, showing the selected light in the tree, placement controls, white colour, 1000 lm luminous flux and a 45-degree cone with its scene glyph."></button><button class="hotspot" style="left:8.1%;top:29.3%" data-marker="1" aria-controls="marker-1" aria-label="Identify the scene light" aria-pressed="false"><span>1</span></button><button class="hotspot" style="left:76.6%;top:48.2%" data-marker="2" aria-controls="marker-2" aria-label="Set colour and luminous flux" aria-pressed="false"><span>2</span></button><button class="hotspot" style="left:76.0%;top:53.6%" data-marker="3" aria-controls="marker-3" aria-label="Set the spotlight cone" aria-pressed="false"><span>3</span></button><button class="hotspot" style="left:51.6%;top:60.7%" data-marker="4" aria-controls="marker-4" aria-label="Relate the light to the scene" aria-pressed="false"><span>4</span></button></div><ol class="marker-list"><li id="marker-1"><button data-marker="1" aria-pressed="false"><span class="step-number">1</span><span><strong>Identify the scene light</strong><span>Spotlight 1 is selected under Render Body 1, alongside Camera 1 and Sun 1. The open Properties edit the spotlight.</span></span></button></li><li id="marker-2"><button data-marker="2" aria-pressed="false"><span class="step-number">2</span><span><strong>Set colour and luminous flux</strong><span>Edit Color (#RRGGBB) for the light colour and Luminous power for luminous flux. This example uses #ffffff and 1000 lm, with Light enabled checked.</span></span></button></li><li id="marker-3"><button data-marker="3" aria-pressed="false"><span class="step-number">3</span><span><strong>Set the spotlight cone</strong><span>Edit Cone angle to change the cone angle; it reads 45° here. Light radius is 5 mm and Edge softness is 0,25 in the neighbouring fields.</span></span></button></li><li id="marker-4"><button data-marker="4" aria-pressed="false"><span class="step-number">4</span><span><strong>Relate the light to the scene</strong><span>The cyan cone in the model view is the spotlight glyph. Show marker in View is checked in the dialog. Click OK at the bottom right to confirm the pending light settings.</span></span></button></li></ol></section><article class="guide-copy" lang="en"><h1 id="render">Render</h1>
 <h2 id="before-you-start">Before you start</h2>
-<p>Calculate the source solid Bodies in a Part. Set their colors and appearance,
-then arrange an initial View.</p>
+<p>Calculate the source solid Bodies in a Part, or open an Assembly with calculated
+components. Set their colors and appearance, then arrange an initial View.</p>
 <h2 id="steps">Steps</h2>
 <ol>
-<li>Activate the Part root and choose <strong>Create Render</strong>.</li>
+<li>Activate the Part root or the owning Assembly and choose <strong>Create Render</strong>.</li>
 <li>Keep <strong>Visible Bodies</strong>, or use <strong>Selected Bodies</strong> to choose explicit
-   sources. Set image dimensions and sampling quality, then confirm <strong>OK</strong>.</li>
+   sources. In an Assembly these options are <strong>Visible components</strong> and
+   <strong>Selected components</strong>. Set image dimensions and sampling quality, then confirm <strong>OK</strong>.</li>
 <li>Add or edit cameras and lights as needed. Select the active camera in
-   Render Body Properties.</li>
+   Render properties.</li>
 <li>Choose <strong>Render image</strong>. The separate Render tab displays progress and the
    result; <strong>Render gallery</strong> reopens that tab.</li>
 <li>Export the completed image as PNG or JPEG. Use <strong>Save to Part</strong> when you also
-   want to retain the snapshot inside the native Part.</li>
+   want to retain the snapshot inside the native Part, or <strong>Save to Assembly</strong>
+   for an Assembly. Save the document to store the gallery in <code>.prtz</code> or <code>.asmz</code>.</li>
 </ol>
+<p>Explicit source fields support Tree/View selection, replacement, independent eye
+inspection and removal. Repeated and nested components keep their own positions,
+colors and textures. Rendering does not change their construction positions.</p>
+<p><img alt="Assembly Render properties" src="../../images/dialogs/en/assembly-render.png" /></p>
 <h2 id="what-to-check">What to check</h2>
 <p>Rendering uses a snapshot of already calculated geometry. Source edits do not
 rewrite an older rendered image. Closing the Render tab leaves its job running;
 <strong>Stop rendering</strong> cancels it, and closing the owning document stops the job.</p>
 <p>More samples can reduce visible noise. Retained images remain historical records
-and increase document size. The initial renderer supports Part solid scenes;
-Assembly scenes, animation, textures and glass refraction are outside this scope.</p>
+and increase document size. Animation and glass refraction remain outside this
+scope. Assembly scenes are a development follow-up; see the linked verification
+record for availability.</p>
 <p>See <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/codex/sketcher-mechanisms/doc/RENDER.md">Render</a>.</p></article></main>
 <footer><div><a class="footer-brand" href="../../../0000-index/index_en.html">ZIMA-CAD</a><span>Open parametric CAD.</span></div><div class="socials"><a href="https://www.youtube.com/@zimaengineering" rel="noopener">YouTube</a><a href="https://www.facebook.com/" rel="noopener">Facebook</a><a href="https://github.com/ZIMA-Engineering/ZIMA-CAD" rel="noopener">GitHub</a></div>
 <section class="footer-developer" aria-label="Developer"><p><span>ZIMA-CAD is developed by</span> <strong>Ing. Vladimír Zima</strong> · <a href="https://www.zima-engineering.cz/">ZIMA-Engineering</a></p><dl><div><dt>Registered office</dt><dd>Přelovice 99, 533 41 Přelovice, Czech Republic</dd></div><div><dt>Business ID (IČO)</dt><dd><a href="https://ares.gov.cz/ekonomicke-subjekty/res/73840203">73840203</a></dd></div><div><dt>Tax ID (DIČ)</dt><dd>CZ8012093309</dd></div></dl></section>

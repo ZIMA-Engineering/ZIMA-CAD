@@ -2112,7 +2112,10 @@ void AssemblyWorkspaceWindow::create_layout() {
                 item = selected_items.front();
             }
             if(item->data(0,Qt::UserRole+3)=="assembly-model-group"||
-               item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group") {
+               item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"||
+               item->data(0,Qt::UserRole+3)=="document-renders"||
+               item->data(0,Qt::UserRole+3)=="assembly-render"||
+               item->data(0,Qt::UserRole+3)=="inactive-render-object") {
                 // A presentation group is neither an occurrence nor a reference.
                 if(!properties_dialog_&&active_sketch_id_.empty())viewer_->clear_selection();
                 return;
@@ -2660,6 +2663,11 @@ void AssemblyWorkspaceWindow::create_layout() {
             if(role=="assembly-model-group"||role=="assembly-mechanisms-group") {
                 activate_assembly_group(item);return;
             }
+            if(role=="assembly-render") {
+                if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&path==workspace_.active_occurrence_path())
+                    activate_assembly_render(owner);
+                return;
+            }
             if(role=="model-symbol"){show_model_symbol_properties(owner);return;}
             if(role=="render-object"){select_render_object(owner,true);return;}
             if(role=="fem-condition"){select_fem_condition(owner,true);return;}
@@ -2732,11 +2740,31 @@ void AssemblyWorkspaceWindow::create_layout() {
                 return;
             }
             if(item&&item->data(0,Qt::UserRole+3)=="document-renders") {
-                if(properties_dialog_||!active_sketch_id_.empty()||workspace_.active_document_id()!=workspace_.displayed_document_id())return;
+                if(properties_dialog_||!active_sketch_id_.empty())return;
+                const bool assembly=workspace_.open_assembly(workspace_.active_document_id())!=nullptr;
+                if(assembly&&(item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
+                    item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path()))return;
+                if(!assembly&&workspace_.active_document_id()!=workspace_.displayed_document_id())return;
                 QMenu menu(this);
                 auto* create=menu.addAction(resource_icon("render"),tr("Create Render"));
                 create->setObjectName("createRenderFromGroupAction");
-                if(exec_tree_menu(menu,item,position)==create){activate_body({});show_render_body_properties();}
+                if(exec_tree_menu(menu,item,position)==create){if(!assembly)activate_body({});show_render_body_properties();}
+                return;
+            }
+            if(item&&item->data(0,Qt::UserRole+3)=="assembly-render") {
+                if(properties_dialog_||!active_sketch_id_.empty()||
+                    item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
+                    item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
+                const auto id=item->data(0,Qt::UserRole).toString().toStdString();
+                QMenu menu(this);auto* activate=menu.addAction(resource_icon("active-check"),tr("Aktivovat"));
+                auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
+                auto* gallery=menu.addAction(resource_icon("template-image"),tr("Render gallery"));
+                auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
+                const auto* selected=exec_tree_menu(menu,item,position);
+                if(selected==activate)activate_assembly_render(id);
+                else if(selected==properties)show_render_body_properties(id);
+                else if(selected==gallery){activate_assembly_render(id);show_render_result();}
+                else if(selected==remove)remove_assembly_render(id);
                 return;
             }
             if(item&&workspace_.open_drawing(workspace_.displayed_document_id())&&

@@ -1092,6 +1092,29 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
             populate_section_tree_group(sections);sections->setExpanded(true);
         }
     }
+    auto* renders=group("document-renders",tr("Renders"),"render");
+    if(const auto* assembly=workspace_.open_assembly(assembly_document_id)) {
+        for(const auto& scene:assembly->session.document().renders) {
+            auto* row=new QTreeWidgetItem(renders,{QString::fromStdString(scene.name)});
+            row->setData(0,Qt::UserRole,QString::fromStdString(scene.id));
+            row->setData(0,Qt::UserRole+1,QString::fromStdString(parent_path.encoded()));
+            row->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
+            row->setData(0,Qt::UserRole+3,"assembly-render");row->setIcon(0,resource_icon("render"));
+            const bool active=assembly_document_id==workspace_.active_document_id()&&parent_path.encoded()==workspace_.active_occurrence_path()&&
+                active_render_body()&&active_render_id()==scene.id;
+            if(active)row->setBackground(0,QBrush(QColor("#4AD000")));
+            for(const auto& object:scene.definition.objects) {
+                auto* item=new QTreeWidgetItem(row,{QString::fromStdString(object.name)});
+                item->setData(0,Qt::UserRole,QString::fromStdString(object.id));
+                item->setData(0,Qt::UserRole+1,QString::fromStdString(parent_path.encoded()));
+                item->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
+                item->setData(0,Qt::UserRole+3,active?"render-object":"inactive-render-object");
+                item->setIcon(0,resource_icon(object.kind==document::RenderObjectKind::Camera?"view-perspective":"point"));
+            }
+            row->setExpanded(active);
+        }
+    }
+    renders->setExpanded(true);
     auto* mechanisms=group("assembly-mechanisms-group",tr("Mechanisms"),"mech");
     mechanisms->setToolTip(0,tr("Manual mechanism control"));
     parent=group("assembly-model-group",tr("Sestava"),"assembly");

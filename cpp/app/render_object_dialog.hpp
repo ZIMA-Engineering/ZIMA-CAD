@@ -29,6 +29,7 @@ public:
     std::function<void()> changed;
     std::function<void(bool)> view_from_camera;
     bool follows_camera() const {return camera_view_&&camera_view_->isChecked();}
+    bool assembly_references{};
     RenderObjectDialog(document::RenderObject value,std::function<void(document::RenderObject)> commit,QWidget* parent)
         : PropertiesSubWindow(tr("Render object properties"),parent),initial_(std::move(value)),pending_(initial_),commit_(std::move(commit)) {
         setObjectName("renderObjectDialog");setAttribute(Qt::WA_DeleteOnClose);
@@ -120,7 +121,7 @@ public:
 protected:
     bool submit()override {
         try{if(color_&&(color_->text().size()!=7||!QColor(color_->text()).isValid()))throw std::invalid_argument("Invalid Render light color.");
-            auto value=pending_value();document::validate_render_object(value);commit_(std::move(value));return true;
+            auto value=pending_value();document::validate_render_object(value,assembly_references);commit_(std::move(value));return true;
         }catch(const std::exception& e){set_status(tr(e.what()));return false;}
     }
     void changeEvent(QEvent* event)override {

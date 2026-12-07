@@ -21,6 +21,9 @@ struct SceneInput {
     std::vector<Source> sources;
     kernel::Appearance appearance;
     document::RenderDefinition definition;
+    // Exact occurrence paths distinguish repeated Parts. Texture frames are
+    // mapped to the same scene coordinates as their source mesh before capture.
+    std::map<std::string,kernel::Appearance> occurrence_appearances;
 };
 // Immutable BVH and shading data. Construction consumes calculated mesh packets
 // only; it neither evaluates CAD nor changes their geometry/reference identity.
