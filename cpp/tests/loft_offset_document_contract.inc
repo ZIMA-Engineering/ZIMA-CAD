@@ -71,8 +71,8 @@ void verify_mixed_offset_documents(k::OcctKernel& kernel,const std::filesystem::
   };
   for(unsigned variant=0;variant<(shell_mode?4u:3u);++variant)for(double thickness:{.5,1.}) {
    if(shell_mode) {
-    feature.shell.thickness=thickness;feature.shell.removed_faces.clear();
-    for(unsigned end=0;end<2;++end)if(variant&(1u<<end))feature.shell.removed_faces.push_back({
+    feature.shell.thickness=thickness;feature.shell.selected_faces.clear();
+    for(unsigned end=0;end<2;++end)if(variant&(1u<<end))feature.shell.selected_faces.push_back({
      f.loft.id,"loft:cap:from:"+(end?f.loft.loft.profiles.back():f.loft.loft.profiles.front()),{}});
    } else {feature.loft.result_type=d::ProfileResultType::Thin;feature.loft.thickness=thickness;
     feature.loft.thin_mode=variant==0?d::ThinMode::OneSide:variant==1?d::ThinMode::OtherSide:d::ThinMode::Symmetric;}

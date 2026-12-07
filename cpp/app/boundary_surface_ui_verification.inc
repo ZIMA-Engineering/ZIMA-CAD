@@ -415,9 +415,13 @@ int verify_boundary_surface_ui(QApplication& application,AssemblyWorkspaceWindow
             };
             const auto solid_packet=mesh_packet();skin_action->trigger();flush();
             check(skin_dialog()&&!skin_dialog()->findChild<QDoubleSpinBox*>("shellThickness"),"Surface extraction exposes thickness");
+            auto* active_source=skin_dialog()->findChild<QTableWidget*>("shellSourceBody");
+            check(active_source&&active_source->item(0,2)->text()==PrimitivePropertiesDialog::tr("Aktivní těleso")&&
+                active_source->verticalHeader()->isHidden(),"Active source label is blank or has duplicate row numbering");
             check(!skin_dialog()->findChild<QPushButton*>("containerOriginSelectionButton"),"Surface extraction exposes unrelated placement");
             skin_dialog()->reject();flush();check(mesh_packet()==solid_packet,"Surface extraction Cancel changed solid");
             skin_action->trigger();flush();
+            skin_dialog()->findChild<QPushButton*>("shellSelectAll")->click();flush();
             QMouseEvent accept_skin(QEvent::MouseButtonDblClick,QPointF(20,20),QPointF(view->mapToGlobal(QPoint(20,20))),
                 Qt::MiddleButton,Qt::MiddleButton,Qt::NoModifier);
             QApplication::sendEvent(view,&accept_skin);flush();check(!skin_dialog(),"Surface extraction middle confirmation failed");
@@ -440,21 +444,33 @@ int verify_boundary_surface_ui(QApplication& application,AssemblyWorkspaceWindow
             undo->trigger();flush();check(!row(skin)&&row(box),"Surface extraction Undo lost source solid");
             redo->trigger();flush();check(row(skin)&&mesh_packet()==shell_packet,"Surface extraction Redo changed output");
             window.show_tree_item_properties(row(skin));flush();check(skin_dialog(),"Surface extraction editor missing for picking");
+            active_source=skin_dialog()->findChild<QTableWidget*>("shellSourceBody");
+            const auto source_position=active_source->visualItemRect(active_source->item(0,2)).center();
+            for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                QMouseEvent click(type,QPointF(source_position),QPointF(active_source->viewport()->mapToGlobal(source_position)),
+                    Qt::LeftButton,type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(active_source->viewport(),&click);flush();
+            }
+            check(skin_dialog()->shell_source_selection_active(),"Source field click did not arm replacement");
             view->fit_all();flush();std::optional<QPointF> face_pick;
             for(int y=20;y<view->height()-20&&!face_pick;y+=8)for(int x=20;x<view->width()-20&&!face_pick;x+=8) {
                 const auto offered=view->selection_candidates_at(QPointF(x,y));
                 if(!offered.empty()&&offered.front().kind==viewer::CandidateKind::Face&&offered.front().owner_id==box)face_pick=QPointF(x,y);
             }
             check(face_pick.has_value(),"Surface extraction offers no input face");
-            for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+            const auto click_input=[&] {for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
                 QMouseEvent click(type,*face_pick,QPointF(view->mapToGlobal(face_pick->toPoint())),
                     type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
                 QApplication::sendEvent(view,&click);flush();
-            }
-            check(skin_dialog()->pending_value().shell.removed_faces.size()==1,"Surface extraction common picker lost the face");
+            }};
+            click_input();
+            check(!skin_dialog()->shell_source_selection_active()&&skin_dialog()->pending_value().shell.source_body.empty()&&
+                skin_dialog()->pending_value().shell.selected_faces.empty(),"Selecting the current source created a self-reference or selected a face");
+            click_input();
+            check(skin_dialog()->pending_value().shell.selected_faces.size()==1,"Surface extraction common picker lost the face");
             skin_dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!skin_dialog(),"Surface extraction opening OK failed");
             run("save");cache.clear();const auto opened=document::PartDocument::load(file,&cache);
-            check(opened.find_container(skin)->shell.removed_faces.size()==1&&cache.back().volume==0.&&std::abs(cache.back().surface_area-500)<1e-7,
+            check(opened.find_container(skin)->shell.selected_faces.size()==1&&cache.back().volume==0.&&std::abs(cache.back().surface_area-100)<1e-7,
                 "Surface extraction opening did not persist");
             window.grab().save(QString::fromStdString((directory/"surface-shell-ui.png").string()));
             {
@@ -485,14 +501,15 @@ int verify_boundary_surface_ui(QApplication& application,AssemblyWorkspaceWindow
                 };
                 const auto solid_scene=mesh_packet();skin_action->trigger();flush();
                 check(skin_dialog()&&skin_dialog()->shell_source_selection_active(),"Empty target does not arm source entry");
-                click_face(a.id);check(skin_dialog()->pending_value().shell.source_body==first&&skin_dialog()->pending_value().shell.removed_faces.empty(),"Source click removed a face instead of assigning the solid");
+                click_face(a.id);check(skin_dialog()->pending_value().shell.source_body==first&&skin_dialog()->pending_value().shell.selected_faces.empty(),"Source click selected a face instead of assigning the solid");
                 auto* source_table=skin_dialog()->findChild<QTableWidget*>("shellSourceBody");check(source_table,"Shared source reference entry missing");
+                check(source_table->item(0,2)->text()=="First solid","Selected source name is not visible");
                 auto* source_eye=source_table->cellWidget(0,3)->findChild<QToolButton*>();check(source_eye&&source_eye->isEnabled(),"Source inspection eye unavailable");
                 source_eye->click();flush();check(skin_dialog()->shell_source_inspected()&&!skin_dialog()->shell_source_selection_active(),"Inspection armed source selection");
                 skin_dialog()->resize(skin_dialog()->width()+120,skin_dialog()->height()+160);flush();
                 skin_dialog()->reject();flush();check(mesh_packet()==solid_scene,"External extraction Cancel changed a source or target");
                 skin_action->trigger();flush();click_face(a.id);click_face(a.id);
-                check(skin_dialog()->pending_value().shell.removed_faces.size()==1,"External face removal did not consume common candidate");
+                check(skin_dialog()->pending_value().shell.selected_faces.size()==1,"External face removal did not consume common candidate");
                 skin_dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!skin_dialog(),"Linked surface OK did not close");
                 run("save");std::vector<kernel::BodyResult> linked_cache;auto linked_saved=document::PartDocument::load(linked_file,&linked_cache);
                 const auto extracted=linked_saved.history.back().id;
@@ -503,14 +520,14 @@ int verify_boundary_surface_ui(QApplication& application,AssemblyWorkspaceWindow
                 kernel::OcctKernel reopened_kernel;reopened_kernel.ensure_body_properties(extracted_body);
                 check(linked_saved.find_container(extracted)->shell.source_body==first&&
                     std::abs(linked_cache.back().body_outputs.at(first)->volume-1000)<1e-7&&
-                    std::abs(extracted_body.surface_area-500)<1e-7,"Linked extraction consumed its source or lost geometry");
+                    std::abs(extracted_body.surface_area-100)<1e-7,"Linked extraction consumed its source or lost geometry");
                 const auto extracted_scene=mesh_packet();const auto unchanged_revision=run("shell.get",{{"container",extracted}}).data.at("revision");
                 window.show_tree_item_properties(row(extracted));flush();check(skin_dialog(),"Linked extraction Properties cannot reopen");
                 skin_dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
                 check(!skin_dialog()&&mesh_packet()==extracted_scene&&run("shell.get",{{"container",extracted}}).data.at("revision")==unchanged_revision,"Unchanged linked extraction changed geometry or committed");
                 window.show_tree_item_properties(row(extracted));flush();source_table=skin_dialog()->findChild<QTableWidget*>("shellSourceBody");
                 QMetaObject::invokeMethod(source_table,"cellPressed",Qt::DirectConnection,Q_ARG(int,0),Q_ARG(int,2));flush();click_face(b.id);
-                check(skin_dialog()->pending_value().shell.source_body==second&&skin_dialog()->pending_value().shell.removed_faces.empty(),"Source replacement retained old removal references");
+                check(skin_dialog()->pending_value().shell.source_body==second&&skin_dialog()->pending_value().shell.selected_faces.empty(),"Source replacement retained old removal references");
                 skin_dialog()->reject();flush();check(mesh_packet()==extracted_scene,"Source replacement Cancel changed geometry");
                 window.show_tree_item_properties(row(extracted));flush();source_table=skin_dialog()->findChild<QTableWidget*>("shellSourceBody");
                 source_table->cellWidget(0,1)->findChild<QPushButton*>()->click();flush();

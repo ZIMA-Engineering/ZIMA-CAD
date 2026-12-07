@@ -149,6 +149,6 @@ private:
     zima::document::SectionDefinition value_;std::function<bool(zima::document::SectionDefinition)> commit_;
     QLineEdit* name_{};QComboBox* plane_{};QCheckBox *reverse_{},*show_{},*cut_{};SectionComponentsWidget* components_{};QLabel *error_{},*sketch_info_{};
     void update_sketch_info(){sketch_info_->setText(tr("Skica řezu: %1 úseček. Kreslete jednu otevřenou čáru nebo lomenou čáru.").arg(value_.sketch.segments.size()));}
-    bool submit() override{try{if(changed)changed();auto value=values();if(value.name.empty())throw std::runtime_error("Vyplňte název řezu.");static_cast<void>(zima::document::section_frame(value));return commit_(std::move(value));}catch(const std::exception& e){set_error(QString::fromUtf8(e.what()));return false;}}
+    bool submit() override{try{if(changed)changed();auto value=values();if(value.name.empty())throw std::runtime_error("Vyplňte název řezu.");static_cast<void>(zima::document::section_frame(value));return commit_(std::move(value));}catch(const std::exception& e){set_error(tr(e.what()));return false;}}
 };
 } // namespace zima::app

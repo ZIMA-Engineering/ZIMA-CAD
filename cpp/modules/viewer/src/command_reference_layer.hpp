@@ -79,13 +79,15 @@ struct CommandReferenceLayer {
         index.emplace(picking);
         metadata.emplace(display,picking,nullptr,&*index);
     }
-    [[nodiscard]] std::vector<ViewerCandidate> candidates(kernel::Vec3 origin,kernel::Vec3 direction,double tolerance) const {
-        auto result=ordered_viewer_candidates(display,picking,origin,direction,tolerance,false,false,true,
-            nullptr,&*index,{},&*metadata);
+    [[nodiscard]] std::vector<ViewerCandidate> candidates(kernel::Vec3 origin,kernel::Vec3 direction,double tolerance,
+            bool original_containers=false,bool original_faces=true,const PickingMetadata* context=nullptr,
+            const ReferencePickQuery* query=nullptr) const {
+        auto result=ordered_viewer_candidates(display,picking,origin,direction,tolerance,false,original_containers,original_faces,
+            nullptr,&*index,{},&*metadata,context,query);
         std::erase_if(result,[&](const auto& candidate) {
             return candidate.kind!=CandidateKind::Vertex&&candidate.kind!=CandidateKind::Axis&&
                 candidate.kind!=CandidateKind::Edge&&candidate.kind!=CandidateKind::Plane&&
-                !(reference_only&&candidate.kind==CandidateKind::Container);
+                !(reference_only&&(candidate.kind==CandidateKind::Container||candidate.kind==CandidateKind::Face));
         });
         for(auto& candidate:result) {
             candidate.geometry=CandidateGeometry::OriginalReference;
@@ -93,14 +95,15 @@ struct CommandReferenceLayer {
                 (candidate.kind==CandidateKind::Container&&(candidate.marker_derived||candidate.semantic_key=="point"||candidate.semantic_key=="solid"));
             const bool axis=candidate.kind==CandidateKind::Axis||
                 (candidate.kind==CandidateKind::Container&&candidate.semantic_key=="axis");
+            const bool face=candidate.kind==CandidateKind::Face;
             // Filtering invisible plane borders changes local edge slots.
             // Remap by exact identity to the unchanged native source packet.
-            if(reference_only&&!point&&!axis&&candidate.geometry_index<picking.edges.size()) {
+            if(reference_only&&!point&&!axis&&!face&&candidate.geometry_index<picking.edges.size()) {
                 const auto& edge=picking.edges[candidate.geometry_index];
                 const auto found=std::ranges::find(source.edges,edge.reference,&kernel::ViewerEdge::reference);
                 if(found!=source.edges.end())candidate.geometry_index=static_cast<std::size_t>(found-source.edges.begin());
             }
-            candidate.geometry_index+=point?prefix[4]:axis?prefix[5]:prefix[3];
+            candidate.geometry_index+=point?prefix[4]:axis?prefix[5]:face?prefix[2]:prefix[3];
         }
         // Display/reference copies offer the same authored support. Keep the
         // first exact identity once in this command-owned layer.

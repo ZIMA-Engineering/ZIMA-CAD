@@ -6,6 +6,7 @@
 #include "sweep_placement_dialog.hpp"
 #include "sweep_point_order_dialog.hpp"
 #include "work_plane_selection.hpp"
+#include "resource_icon.hpp"
 #include <zima/document/sketch_placement.hpp>
 #include <zima/document/sweep2d_profile_sources.hpp>
 #include <zima/ui/reference_cell.hpp>
@@ -68,6 +69,9 @@ public:
         content_layout()->addLayout(direction_row);
         thin_form_=new QFormLayout;
         auto* result=new QComboBox(this);result->setObjectName("sweep2dResultType");result->addItems({tr("Těleso"),tr("Tenkostěnný prvek"),tr("Plocha")});
+        result->setItemIcon(0,resource_foreground_icon("result-body"));
+        result->setItemIcon(1,resource_foreground_icon("shell"));
+        result->setItemIcon(2,resource_foreground_icon("surface"));
         result->setCurrentIndex(pending.sweep2d.result_type==document::ProfileResultType::Surface?2:pending.sweep2d.result_type==document::ProfileResultType::Thin?1:0);thin_form_->addRow(tr("Typ výsledku"),result);
         thickness_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);thickness_->setObjectName("sweep2dThickness");
         thickness_->setRange(.001,1'000'000);thickness_->setValue(pending.sweep2d.thickness);thin_form_->addRow(tr("Tloušťka"),thickness_);

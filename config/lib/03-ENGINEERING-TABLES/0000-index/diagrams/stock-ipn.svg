@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 370">
+<!-- Original ZIMA Engineering schematic; GPL-3.0-or-later. -->
+<rect width="760" height="370" fill="white"/>
+<defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="3" refY="3" orient="auto-start-reverse"><path d="M0 0L6 3L0 6Z" fill="#222"/></marker></defs>
+<style>text{font:18px Arial,sans-serif;fill:#111}.o{fill:none;stroke:#222;stroke-width:2}.a{fill:none;stroke:#888;stroke-width:1;stroke-dasharray:9 4 2 4}.e{fill:none;stroke:#888;stroke-width:1}.d{fill:none;stroke:#222;stroke-width:1;marker-start:url(#arrow);marker-end:url(#arrow)}.l{fill:none;stroke:#222;stroke-width:1;marker-end:url(#arrow)}</style>
+<path d="M155.0000,285.7639 L155.0000,290.0000 L245.0000,290.0000 L245.0000,285.7639 A4.5000,4.5000 0 0 0 241.1239,281.3073 L210.2101,276.9794 A7.5000,7.5000 0 0 1 203.7500,269.5519 L203.7500,110.4481 A7.5000,7.5000 0 0 1 210.2101,103.0206 L241.1239,98.6927 A4.5000,4.5000 0 0 0 245.0000,94.2361 L245.0000,90.0000 L155.0000,90.0000 L155.0000,94.2361 A4.5000,4.5000 0 0 0 158.8761,98.6927 L189.7899,103.0206 A7.5000,7.5000 0 0 1 196.2500,110.4481 L196.2500,269.5519 A7.5000,7.5000 0 0 1 189.7899,276.9794 L158.8761,281.3073 A4.5000,4.5000 0 0 0 155.0000,285.7639 Z" fill="#e6e9ed" fill-rule="evenodd" stroke="#222" stroke-width="2"/>
+<path class="e" d="M155.000,294.000 L155.000,341.000"/>
+<path class="e" d="M245.000,294.000 L245.000,341.000"/>
+<path class="d" d="M155.000,330.000 L245.000,330.000"/>
+<text x="195.000" y="322.000">b</text>
+<path class="e" d="M151.000,90.000 L49.000,90.000"/>
+<path class="e" d="M151.000,290.000 L49.000,290.000"/>
+<path class="d" d="M60.000,90.000 L60.000,290.000"/>
+<text x="38.000" y="190.000">h</text>
+<path class="a" d="M140.000,190.000 L263.000,190.000"/>
+<path class="a" d="M200.000,302.000 L200.000,72.000"/>
+<text x="265.000" y="195.000">X</text>
+<text x="180.000" y="70.000">Y</text>
+<path class="a" d="M187.000,190.000 L213.000,190.000"/>
+<path class="a" d="M200.000,177.000 L200.000,203.000"/>
+<circle cx="200.000" cy="190.000" r="2.5" fill="#222"/>
+<text x="208.000" y="181.000">G</text>
+<text x="350.000" y="130.000">r₁</text>
+<path class="l" d="M345.000,125.000 L205.591,274.474"/>
+<text x="350.000" y="175.000">r₂</text>
+<path class="l" d="M345.000,170.000 L243.895,282.811"/>
+<path class="d" d="M196.250,190.000 L203.750,190.000"/>
+<text x="212.000" y="212.000">s</text>
+<path class="d" d="M222.500,290.000 L222.500,278.700"/>
+<text x="234.500" y="279.350">t</text>
+<path class="o" d="M450 110H710V290H450Z"/>
+<path class="a" d="M434 200H726"/>
+<path class="e" d="M450 294V340 M710 294V340"/>
+<path class="d" d="M450 330H710"/>
+<text x="573" y="322">L</text>
+<text x="520" y="75">IPN</text>
+</svg>

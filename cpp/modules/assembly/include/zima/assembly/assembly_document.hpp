@@ -200,8 +200,10 @@ inline bool is_skeleton(const OccurrenceSnapshot& value) {
 struct AssemblyCut {
     zima::document::HistoryContainer definition;
     std::vector<std::string> target_occurrence_ids;
-    // Persisted full component boundary immediately before this cut. It is
-    // consumed by Properties rollback without recalculating through OCCT.
+    // Component boundary immediately before this cut, consumed by Properties
+    // rollback without OCCT. Native sources own unmodified occurrence geometry;
+    // persistence stores its boundary membership and hydration restores sharing.
+    // Assembly-owned material retains its independent historical input packet.
     // Share immutable inputs through document/Undo copies, just as occurrences
     // do. A later source or cut calculation publishes a replacement snapshot.
     std::map<std::string, zima::kernel::BodySnapshot> input_component_bodies;
@@ -321,12 +323,15 @@ public:
         std::string source_document_id,
         std::filesystem::path source_path,
         zima::kernel::BodySnapshot calculated_source);
+    // Keep source-local child packets and occurrence transforms until a scene
+    // consumer actually requests a flat packet. Definition/physical-data reads,
+    // hidden occurrences and selected-reference resolution need no such copy.
     [[nodiscard]] static PartOccurrence create_assembly_occurrence(
         std::string name,
         std::string source_document_id,
         std::filesystem::path source_path,
         const AssemblyDocument& calculated_document,
-        std::string source_fingerprint = {}, bool defer_scene = false);
+        std::string source_fingerprint = {}, bool defer_scene = true);
     [[nodiscard]] const PartOccurrence* find_occurrence(
         const std::string& occurrence_id) const;
     [[nodiscard]] PartOccurrence* find_occurrence(const std::string& occurrence_id);

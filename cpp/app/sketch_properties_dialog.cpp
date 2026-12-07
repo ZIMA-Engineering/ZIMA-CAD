@@ -11,6 +11,7 @@
 #include <zima/ui/unit_spin_box.hpp>
 #include "sketch_button_style.hpp"
 #include "feature_parameter_panel.hpp"
+#include "resource_icon.hpp"
 #include "sketch_properties_dialog.hpp"
 #include <zima/ui/numeric_placement_toggle.hpp>
 
@@ -215,9 +216,9 @@ void SketchPropertiesDialog::set_flat_mode(zima::document::FlatParameters initia
     auto* form=new QFormLayout;
     form->setObjectName("flatForm");
     auto* direction=new QComboBox(this);direction->setObjectName("flatDirection");
-    direction->addItem(tr("První strana"),static_cast<int>(zima::document::ExtrusionDirection::Forward));
-    direction->addItem(tr("Druhá strana"),static_cast<int>(zima::document::ExtrusionDirection::Reverse));
-    direction->addItem(tr("Symetricky"),static_cast<int>(zima::document::ExtrusionDirection::Symmetric));
+    direction->addItem(resource_foreground_icon("direction-first"),tr("První strana"),static_cast<int>(zima::document::ExtrusionDirection::Forward));
+    direction->addItem(resource_foreground_icon("direction-second"),tr("Druhá strana"),static_cast<int>(zima::document::ExtrusionDirection::Reverse));
+    direction->addItem(resource_foreground_icon("direction-symmetric"),tr("Symetricky"),static_cast<int>(zima::document::ExtrusionDirection::Symmetric));
     direction->setCurrentIndex(direction->findData(static_cast<int>(initial.direction)));
     auto* direction_row=new QWidget(this);
     direction_row->setObjectName("flatDirectionRow");
@@ -225,6 +226,7 @@ void SketchPropertiesDialog::set_flat_mode(zima::document::FlatParameters initia
     direction_layout->setContentsMargins(0,0,0,0);
     auto* direction_switch=new QPushButton(tr("Přepnout"),direction_row);
     direction_switch->setObjectName("flatDirectionSwitch");
+    direction_switch->setIcon(resource_icon("swap-sides"));
     direction_layout->addWidget(direction,1);
     direction_layout->addWidget(direction_switch);
     connect(direction_switch,&QPushButton::clicked,this,[direction] {
@@ -553,6 +555,29 @@ void SketchPropertiesDialog::set_bend_mode(zima::document::BendParameters initia
     form->addRow(hem);
     form->addRow(custom_radius);
     form->addRow(tr("Vnitřní poloměr"),bend_radius_);form->addRow(tr("Úhel ohybu"),bend_angle_);
+    bend_width_controls_=new QWidget(this);
+    bend_width_controls_->setObjectName("bendWidthControls");
+    auto* widths=new QHBoxLayout(bend_width_controls_);widths->setContentsMargins(0,0,0,0);
+    for(std::size_t side=0;side<2;++side) {
+        auto* column=new QVBoxLayout;
+        column->addWidget(new QLabel(side==0?tr("Strana 1"):tr("Strana 2"),bend_width_controls_));
+        auto* spin=field(side==0?"bendWidthFirst":"bendWidthSecond",0,-1000000,1000000,Quantity::Length);
+        spin->setToolTip(tr("Signed width from the placement origin. Side 1 follows +X; Side 2 follows -X."));
+        bend_width_fields_[side]=spin;column->addWidget(spin);widths->addLayout(column,1);
+        connect(spin,&QDoubleSpinBox::valueChanged,this,[this,side](double value) {
+            if(document::set_bend_width(initial_,side,value)) {bend_seed_from_edge_=false;notify_preview();}
+            else {refresh_bend_width_controls();error_->setText(tr("The Bend width conflicts with the start profile constraints."));}
+        });
+    }
+    bend_width_symmetric_=new QCheckBox(tr("Symetricky"),bend_width_controls_);
+    bend_width_symmetric_->setObjectName("bendWidthSymmetric");
+    bend_width_symmetric_->setToolTip(tr("Keep Side 1 and mirror Side 2 about the placement origin."));
+    widths->addWidget(bend_width_symmetric_);form->addRow(bend_width_controls_);
+    connect(bend_width_symmetric_,&QCheckBox::toggled,this,[this](bool enabled) {
+        if(document::set_bend_width_symmetric(initial_,enabled)) {bend_seed_from_edge_=false;notify_preview();}
+        else {refresh_bend_width_controls();error_->setText(tr("The Bend width conflicts with the start profile constraints."));}
+    });
+    refresh_bend_width_controls();
     zima::ui::bind_numeric_value_lock(bend_radius_,"radius",locks,[this]{notify_preview();});
     zima::ui::bind_numeric_value_lock(bend_angle_,"angle",locks,[this]{notify_preview();});
     const auto refresh_radius=[this,pending,defaults,hem,custom_radius,is_hem] {
@@ -691,6 +716,7 @@ void SketchPropertiesDialog::set_pending_bend_parameters(zima::document::BendPar
 }
 
 void SketchPropertiesDialog::set_profile_bend_correction_only() {
+    if(bend_width_controls_)bend_width_controls_->setEnabled(false);
     if(bending_tool_)bending_tool_->setEnabled(false);
     set_profile_flat_correction_only();
     sketch_button_->setEnabled(false);
@@ -983,6 +1009,7 @@ SketchPropertiesDialog::current_values() const {
 void SketchPropertiesDialog::lock_bend_attachment_fields() {
     if(!bend_pending_)return;
     const bool automatic=bend_pending_->sheet_attachment;
+    refresh_bend_width_controls();
     if(auto* box=findChild<QCheckBox*>("bendThicknessOverride"))box->setEnabled(!automatic);
     if(auto* thickness=findChild<QDoubleSpinBox*>("bendThickness")) {
         thickness->setEnabled(!automatic&&bend_pending_->thickness_override);
@@ -1213,7 +1240,22 @@ void SketchPropertiesDialog::set_sketch_error(const QString& message) {
     error_->setText(message);
 }
 
+void SketchPropertiesDialog::refresh_bend_width_controls() {
+    if(!bend_width_controls_)return;
+    bend_width_controls_->setVisible(!bend_pending_->sheet_attachment);
+    const auto state=document::bend_width_state(initial_);
+    for(std::size_t side=0;side<2;++side) {
+        const QSignalBlocker blocker(bend_width_fields_[side]);
+        bend_width_fields_[side]->setEnabled(state&&state->editable[side]);
+        bend_width_fields_[side]->setValue(state?state->sides[side]:0);
+    }
+    const QSignalBlocker blocker(bend_width_symmetric_);
+    bend_width_symmetric_->setEnabled(state&&state->symmetry_editable);
+    bend_width_symmetric_->setChecked(state&&state->symmetric);
+}
+
 void SketchPropertiesDialog::notify_preview() {
+    refresh_bend_width_controls();
     if (!preview_) return;
     if(reference_update_){reference_preview_pending_=true;return;}
     try {

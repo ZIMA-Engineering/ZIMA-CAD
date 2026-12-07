@@ -939,10 +939,24 @@ int main() {
         for (auto& vertex : live_boundary.mesh.original_references.vertices) {
             vertex.z += 7.0;
         }
+        const auto local_override_vertices=live_boundary.mesh.vertices;
+        const auto local_override_triangles=live_boundary.mesh.triangles;
+        zima::workspace::Workspace::SceneOverrideOffset live_offset;
         const auto live_nested_scene = workspace.build_scene_with_part_override(
             topassembly_id,
             zima::assembly::InstancePath::decode(expected_nested_path),
-            std::move(live_boundary));
+            std::move(live_boundary),&live_offset);
+        for(std::size_t i=0;i<local_override_vertices.size();++i) {
+            const auto expected=workspace.occurrence_point_to_scene(topassembly_id,
+                zima::assembly::InstancePath::decode(expected_nested_path),local_override_vertices[i]);
+            const auto actual=live_nested_scene.vertices.at(live_offset.first_vertex+i);
+            require(std::hypot(expected.x-actual.x,expected.y-actual.y,expected.z-actual.z)<1e-10,
+                "Nested override vertex range lost its exact occurrence transform");
+        }
+        for(std::size_t i=0;i<local_override_triangles.size();++i)
+            require(live_nested_scene.triangles.at(live_offset.first_triangle*3+i)==
+                    live_offset.first_vertex+local_override_triangles[i],
+                "Nested override triangle range lost its local result indices");
         const auto vertices_for_path = [](const zima::kernel::ViewerMesh& scene,
                                            const std::string& instance_path) {
             std::set<std::tuple<double, double, double>> result;

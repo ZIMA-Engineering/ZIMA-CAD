@@ -2,6 +2,16 @@ int verify_new_document_options(QApplication& application) {
     using namespace zima;
     const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
+    const auto stage_factory=[&](QSettings& config) {
+        if(const auto templates=qEnvironmentVariable("ZIMA_VERIFY_START_TEMPLATE_DIRECTORY");!templates.isEmpty()) {
+            config.setValue("Paths/Templates",templates);
+            // New Document also enumerates the native Drawing Families.
+            // Keep every test window in the same staged factory.
+            const auto formats=QDir(templates).absoluteFilePath("../formats");
+            check(QDir(formats).exists(),"Staged Drawing format directory is missing");
+            config.setValue("Paths/Formats",formats);
+        }
+    };
     try {
         const auto guide_directory=qEnvironmentVariable("ZIMA_CAPTURE_GUIDE_DIALOGS");
         check(guide_directory.isEmpty()||QDir::isAbsolutePath(guide_directory),
@@ -36,10 +46,16 @@ int verify_new_document_options(QApplication& application) {
                 config.setValue("Paths/Bending",tools_directory);config.setValue("SheetMetal/UseBendingTables",true);
                 config.setValue("SheetMetal/BendingMaterialGroup","ui-steel");
             }
-            if(const auto templates=qEnvironmentVariable("ZIMA_VERIFY_START_TEMPLATE_DIRECTORY");!templates.isEmpty())
-                config.setValue("Paths/Templates",templates);
+            stage_factory(config);
             for(const auto* key:{"Uppercase","RemoveDiacritics","ReplaceSpaces"})config.setValue(QString("DocumentNames/")+key,false);
             config.sync();
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_START_TEMPLATE_DIRECTORY")) {
+                const auto loaded=app::ApplicationSettings::load(directory.path());
+                std::cerr<<"Staged templates "<<language.toStdString()<<" "<<length.toStdString()<<": "
+                    <<loaded.resolved_paths.value("Templates").toStdString()<<" / "<<loaded.part_template.toStdString()<<'\n';
+                static_cast<void>(document::PartDocument::load(std::filesystem::u8path(
+                    QDir(loaded.resolved_paths.value("Templates")).filePath(loaded.part_template).toStdString())));
+            }
             app::AssemblyWorkspaceWindow window(directory.path());window.resize(1366,768);window.show();flush();
             for (bool accept : {false, true}) {
                 window.findChild<QAction*>("globalSettingsAction")->trigger();flush();
@@ -318,16 +334,26 @@ int verify_new_document_options(QApplication& application) {
             QAction* insert_skeleton=nullptr;
             for(auto* action:insert_menu->actions())if(action->objectName()=="insertSkeletonAction")insert_skeleton=action;
             check(insert_skeleton&&insert_skeleton->isEnabled(),"Insert Skeleton is unavailable in an empty Assembly");
-            QTimer choose_skeleton;
-            QObject::connect(&choose_skeleton,&QTimer::timeout,&window,[&]{
-                if(auto* file=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
-                    choose_skeleton.stop();file->selectFile(directory.filePath("reference_skeleton.prtz"));
-                    QMetaObject::invokeMethod(file,"accept",Qt::QueuedConnection);
-                }
-            });
             auto* insert_component=window.findChild<QAction*>("insertComponentAction");
             check(insert_component&&insert_component->isEnabled()&&!insert_component->icon().isNull(),"Insert Component is unavailable for a Skeleton");
-            choose_skeleton.start(10);insert_component->trigger();choose_skeleton.stop();flush();
+            insert_component->trigger();flush();
+            auto* picker=dynamic_cast<app::ComponentFileDialog*>(window.findChild<QDialog*>("componentFileDialog"));
+            check(picker&&picker->isVisible(),"Insert Component did not open the internal file browser");
+            picker->browser()->navigate(directory.path());
+            picker->findChild<QTabWidget*>("fileManagerViews")->setCurrentIndex(1);flush();
+            auto* files=picker->findChild<QTreeWidget*>("fileManagerFiles");
+            QTreeWidgetItem* skeleton_file=nullptr;
+            for(int i=0;i<files->topLevelItemCount();++i)
+                if(files->topLevelItem(i)->data(0,Qt::UserRole).toString()==directory.filePath("reference_skeleton.prtz"))
+                    skeleton_file=files->topLevelItem(i);
+            check(skeleton_file&&!skeleton_file->isHidden(),"Created Skeleton is absent from the component browser");
+            files->scrollToItem(skeleton_file);flush();
+            const auto click=files->visualItemRect(skeleton_file).center();
+            QMouseEvent press(QEvent::MouseButtonPress,click,files->viewport()->mapToGlobal(click),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+            QMouseEvent release(QEvent::MouseButtonRelease,click,files->viewport()->mapToGlobal(click),Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(files->viewport(),&press);QApplication::sendEvent(files->viewport(),&release);flush();
+            check(picker->selected_file()==directory.filePath("reference_skeleton.prtz"),"Skeleton file selection failed");
+            picker->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             app::ComponentPropertiesDialog* properties=nullptr;
             for(auto* candidate:window.findChildren<QDialog*>())if(auto* component=dynamic_cast<app::ComponentPropertiesDialog*>(candidate))properties=component;
             check(properties,"Skeleton insertion did not reuse component Properties");
@@ -364,6 +390,7 @@ int verify_new_document_options(QApplication& application) {
             check(directory.isValid(),"Cannot create New Document naming test directory");
             QSettings config(directory.filePath("config.ini"),QSettings::IniFormat);
             for(const auto* key:{"Uppercase","RemoveDiacritics","ReplaceSpaces"})config.setValue(QString("DocumentNames/")+key,true);
+            stage_factory(config);
             config.sync();
             app::AssemblyWorkspaceWindow window(directory.path());window.show();flush();
             for(const QString type:{"part","assembly"}) {

@@ -550,6 +550,7 @@ void AssemblyWorkspaceWindow::add_object_rename_action(QMenu& menu,const std::st
 
 void AssemblyWorkspaceWindow::add_tree_rename_action(QMenu& menu,QTreeWidgetItem* item) {
     if(!item||properties_dialog_||!active_sketch_id_.empty())return;
+    if(item->data(0,Qt::UserRole+3).toString().startsWith("document-section")&&!section_tree_editable(item))return;
     const auto target=workspace_.open_drawing(workspace_.displayed_document_id())?workspace_.displayed_document_id():workspace_.active_document_id();
     if(!item->parent()) {
         if(target!=workspace_.displayed_document_id())return;

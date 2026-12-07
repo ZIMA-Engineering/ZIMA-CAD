@@ -18,6 +18,7 @@
 #include <utility>
 
 class QComboBox;
+class QCheckBox;
 class QDoubleSpinBox;
 class QFormLayout;
 class QLabel;
@@ -176,6 +177,10 @@ private:
     QDoubleSpinBox* holes_diameter_{};
     QDoubleSpinBox* bend_radius_{};
     QDoubleSpinBox* bend_angle_{};
+    QWidget* bend_width_controls_{};
+    std::array<QDoubleSpinBox*,2> bend_width_fields_{};
+    QCheckBox* bend_width_symmetric_{};
+    void refresh_bend_width_controls();
     QDoubleSpinBox* line_bend_radius_{};
     QDoubleSpinBox* line_bend_angle_{};
     bool bend_seed_from_edge_{};

@@ -550,8 +550,15 @@ void AssemblyWorkspaceWindow::synchronize_instance_files() {
     instance_.retain_files(reserved_paths);
 }
 void AssemblyWorkspaceWindow::refresh_tabs() {
+    QElapsedTimer tabs_timer;tabs_timer.start();
+    const auto tabs_phase=[&](const char* phase) {
+        if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+            "Workspace tabs %s: %.3f ms\n",phase,tabs_timer.nsecsElapsed()/1e6);
+        tabs_timer.restart();
+    };
     synchronize_instance_files();
     refresh_render_tabs();
+    tabs_phase("files and render");
     const int previous_index=tabs_->currentIndex();
     tabs_->blockSignals(true);
     while (tabs_->count() > 0) tabs_->removeTab(0);
@@ -613,6 +620,7 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
         const int index=tabs_->addTab(resource_icon("template-image"),label);tabs_->setTabData(index,id);
         if(active_render_page_==page){displayed_index=index;displayed_label=label;}
     }
+    tabs_phase("labels");
     for (int index = 0; index < tabs_->count(); ++index) {
         // Keep the slot width stable, with the close button near the tab's right edge.
         auto* close_slot = new QWidget(tabs_);
@@ -651,6 +659,7 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
         });
         tabs_->setTabButton(index, QTabBar::RightSide, close_slot);
     }
+    tabs_phase("dirty markers");
     const bool select_remaining=displayed_index<0&&tabs_->count()>0;
     if(select_remaining) {
         displayed_index=std::clamp(previous_index,0,tabs_->count()-1);
@@ -670,6 +679,7 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
     setWindowTitle(QStringLiteral("ZIMA-CAD — %1 — %2")
         .arg(instance_.label(), displayed_label));
     update_document_area_visibility();
+    tabs_phase("display visibility");
 }
 
 void AssemblyWorkspaceWindow::update_document_kind_button() {

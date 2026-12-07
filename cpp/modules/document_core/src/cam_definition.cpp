@@ -16,7 +16,8 @@ cam::Point point(const Json& j){if(!j.is_array()||j.size()!=3)invalid();cam::Poi
 void frame(const Placement& p) {
     for(double value:{p.x,p.y,p.z,p.rotation_x,p.rotation_y,p.rotation_z,p.absolute_rotation_x,p.absolute_rotation_y,
             p.absolute_rotation_z,p.rotation_offset_x,p.rotation_offset_y,p.rotation_offset_z})if(!std::isfinite(value))invalid();
-    for(const auto& r:p.references)if(r.owner_id.empty()||r.semantic_key.empty()||!r.instance_path.empty()||!std::isfinite(r.offset))invalid();
+    for(const auto& r:p.references)if(r.owner_id.empty()||r.semantic_key.empty()||
+        (r.external_source?r.instance_path!=external_placement_instance_key(*r.external_source):!r.instance_path.empty())||!std::isfinite(r.offset))invalid();
 }
 void identities(const std::vector<std::string>& values) {
     std::set<std::string> ids;for(const auto& id:values)if(id.empty()||!ids.insert(id).second)invalid();

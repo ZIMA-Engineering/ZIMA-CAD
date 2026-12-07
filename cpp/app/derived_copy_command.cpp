@@ -278,7 +278,7 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
     if(assembly||!prefix.empty())visible_local_origin_ids_.insert(initial.container_origin.id);
     viewer_->set_editing_origin_visible(true);
     primitive_reference_dialog_=dialog;
-    primitive_reference_geometry_=std::move(edit->references);
+    set_primitive_reference_geometry(std::move(edit->references));
     profile_phase("placement references");
     if(part){
         if(choices.body_id.empty()){body_dialog_context_=available;body_dialog_step_id_=initial.id;}
@@ -728,9 +728,9 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
                 construction_dimension_object_id_==inspection;
         };
         if(keep_pattern_input)*retain_pattern_input_key=document_id+":pattern-input:"+id;
-        auto retired_references=std::exchange(primitive_reference_geometry_,{});
+        auto retired_references=std::move(primitive_reference_geometry_);set_primitive_reference_geometry({});
         feature_reference_pick_={};feature_reference_end_={};pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
-        primitive_reference_dialog_=nullptr;primitive_reference_geometry_={};primitive_origin_preview_mesh_.reset();
+        primitive_reference_dialog_=nullptr;set_primitive_reference_geometry({});primitive_origin_preview_mesh_.reset();
         primitive_origin_preview_in_overlay_=false;viewer_->set_transient_context_mesh({});
         properties_dialog_=nullptr;properties_dialog_instance_path_.clear();primitive_parameter_owner_id_.clear();
         part_rollback_.reset();body_dialog_preview_.reset();body_dialog_context_.reset();body_dialog_step_id_.clear();derived_copy_assembly_preview_.reset();

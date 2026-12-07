@@ -1,4 +1,5 @@
 #include <zima/document/sheet_form_definition.hpp>
+#include "surface_selection_fixture.hpp"
 #include <zima/document/sheet_form_dimensions.hpp>
 #include <zima/document/feature_sketches.hpp>
 #include <zima/document/bend.hpp>
@@ -456,6 +457,25 @@ int main(int argc,char** argv){try {
                     item.source.semantic_id.starts_with("centerline:from:centroid:copy:");
             }),"Drawing did not offer copied Form centroid axis");
             for(const auto& item:view.model_annotations)if(item.kind==drawing::ModelAnnotationKind::Axis&&item.source.owner_id==value.id) {
+                if(item.source.semantic_id=="mirror:symmetry") {
+                    // This is the edge-on projection of the authored Mirror
+                    // plane, not a calculated centroid axis in mesh.axes.
+                    check(!pattern&&item.model_axis.has_value(),"Mirror symmetry line has no exact model endpoints");
+                    const auto* mirror=state->session.document().find_container(value.id);
+                    const auto& plane=mirror->derived_copy.resolved_plane;
+                    const auto* owner=state->session.document().body_owner_for_object(value.id);
+                    check(owner,"Mirror symmetry plane lost its Body");
+                    kernel::ViewerMesh frame;
+                    frame.vertices={plane.point,kernel::dimension_add(plane.point,plane.normal)};
+                    frame=state->session.document().place_body_mesh(std::move(frame),owner->scope.id);
+                    const auto normal=kernel::dimension_unit(kernel::dimension_sub(frame.vertices[1],frame.vertices[0]));
+                    for(const auto point:*item.model_axis)
+                        near(kernel::dimension_dot(normal,kernel::dimension_sub(point,frame.vertices[0])),0.,1e-8);
+                    const auto direction=kernel::dimension_sub((*item.model_axis)[1],(*item.model_axis)[0]);
+                    check(kernel::dimension_dot(direction,direction)>0.,"Mirror symmetry line collapsed");
+                    near(kernel::dimension_dot(kernel::dimension_unit(direction),kernel::dimension_unit(view.camera.depth)),0.,1e-8);
+                    continue;
+                }
                 const auto axis=std::ranges::find_if(result.mesh.axes,[&](const auto& value){return value.reference.owner_id==item.source.owner_id&&value.reference.semantic_key==item.source.semantic_id;});
                 check(axis!=result.mesh.axes.end()&&item.model_axis.has_value(),"Drawing axis lost its exact model geometry");
                 const auto delta=kernel::sheet_material::sub((*item.model_axis)[1],(*item.model_axis)[0]);
@@ -757,7 +777,7 @@ int main(int argc,char** argv){try {
         auto graph=part.body_history;auto retained=*form;std::erase_if(retained.entries,[&](const auto& entry){return discarded.contains(entry.id);});retained.cursor=retained.entries.size();graph.update_body(std::move(retained));
         std::erase_if(part.history,[&](const auto& feature){return discarded.contains(feature.id);});
         std::erase_if(part.sketches,[&](const auto& sketch){return discarded.contains(sketch.owner_container_id);});part.set_body_history(std::move(graph));
-        auto* shell=part.find_container(shell_id);shell->shell.removed_faces.clear();for(const auto& [key,face]:caps)shell->shell.removed_faces.push_back(face);
+        auto* shell=part.find_container(shell_id);shell->shell.selected_faces.clear();for(const auto& [key,face]:caps)shell->shell.selected_faces.push_back(face);
         for(auto& sketch:part.sketches)if(part.body_history.owner(sketch.owner_container_id)->scope.id==cut_id) {
             auto empty=sketcher::Sketch::create_default();empty.id=sketch.id;empty.owner_container_id=sketch.owner_container_id;
             empty.plane=sketch.plane;empty.plane_auto=sketch.plane_auto;empty.resolved_origin=sketch.resolved_origin;
@@ -863,9 +883,9 @@ int main(int argc,char** argv){try {
                 for(const auto& face:calculated.back().mesh.triangle_references)if(face.surface&&face.surface->kind==kernel::SurfaceGeometry::Kind::Plane&&
                     (std::abs(face.surface->axis.y)>1.-1e-10||std::abs(face.surface->axis.z)>1.-1e-10)&&
                     std::abs(dot(face.surface->origin,face.surface->axis))<1e-8&&selected.emplace(face.owner_id,face.semantic_key).second)
-                    shell.removed_faces.push_back(face);
-                check(shell.removed_faces.size()==2,"Closed corner needs two native closing planes");
-                opening_faces=shell.removed_faces;
+                    shell.selected_faces.push_back(face);
+                check(shell.selected_faces.size()==2,"Closed corner needs two native closing planes");
+                opening_faces=shell.selected_faces;
                 local.push_back({"corner-native-shell",shell});
                 const auto start=std::chrono::steady_clock::now();
                 auto wall=kernel.evaluate_history_incremental(local,calculated);
@@ -880,36 +900,21 @@ int main(int argc,char** argv){try {
         bend.bend.sketch_id=line.id;bend.bend.angle_degrees=90.;bend.bend.radius_follows_thickness=false;bend.bend.radius=inner_radius;
         bend.bend.thickness_override=true;bend.bend.thickness=thickness;
         part.insert_history_entry(document::PartHistoryKind::Feature,bend.id);part.history.push_back(bend);part.sketches.push_back(line);
-        const auto frame=document::bend_material_definition(bend,line,document::sheet_metal_defaults(part));
+        auto frame=document::bend_material_definition(bend,line,document::sheet_metal_defaults(part));
         std::cout<<"Bend radial="<<frame.radial.x<<','<<frame.radial.y<<','<<frame.radial.z<<" tangent="<<frame.tangent.x<<','<<frame.tangent.y<<','<<frame.tangent.z<<std::endl;
-        const auto bend_result=solid_definition?workspace::calculate_part_with_resolved_references(kernel,part):std::vector<kernel::BodyResult>{};
+        if(solid_definition) {
+            // FORM's connected-corner contract needs one authored chain.
+            // Two independent children of a root Bend intentionally form three
+            // solids under the branch contract and cannot serve this fixture.
+            part=experiment_corner_stock(kernel,thickness,inner_radius,60.,50.);
+            bend=*std::ranges::find(part.history,document::FeatureKind::Bend,&document::HistoryContainer::feature_kind);
+            frame=experiment_corner_bend(part);
+        }
         for(bool second:{false,true}) {
+            if(solid_definition)break;
             auto plate=document::PartDocument::create_sketch_container();plate.feature_kind=document::FeatureKind::Flat;
             plate.flat.thickness_override=true;plate.flat.thickness=thickness;plate.flat.direction=document::ExtrusionDirection::Forward;
             auto sketch=sketcher::Sketch::create_default();sketch.owner_container_id=plate.id;sketch.plane_auto=false;sketch.plane=sketcher::SketchPlane::XY;
-            if(solid_definition) {
-                const auto& geometry=bend_result.back().mesh.original_references;
-                std::vector<document::ConstructionReference> references;
-                for(const auto& edge:geometry.edges)try {
-                    auto candidate=document::flat_sheet_references(edge);
-                    if(candidate[1].semantic_key.starts_with(second?"sweep:cap:end:from:":"sweep:cap:start:from:")) {
-                        references=std::move(candidate);break;
-                    }
-                }catch(const std::exception&){}
-                check(!references.empty(),"Missing native outer Bend attachment edge");
-                plate.flat.sheet_attachment=true;plate.flat.direction=document::ExtrusionDirection::Reverse;
-                plate.placement.references=std::move(references);sketch.plane_auto=true;plate.flat.sketch_id=sketch.id;
-                part.insert_history_entry(document::PartHistoryKind::Feature,plate.id);part.history.push_back(plate);part.sketches.push_back(sketch);
-                part.resolve_constructions(geometry);
-                std::cout<<"Attached Flat "<<second<<" origin "<<part.sketches.back().resolved_origin.x<<','<<part.sketches.back().resolved_origin.y<<','<<part.sketches.back().resolved_origin.z
-                    <<" normal "<<part.sketches.back().resolved_normal.x<<','<<part.sketches.back().resolved_normal.y<<','<<part.sketches.back().resolved_normal.z
-                    <<" y "<<part.sketches.back().resolved_y_axis.x<<','<<part.sketches.back().resolved_y_axis.y<<','<<part.sketches.back().resolved_y_axis.z<<std::endl;
-                const auto& endpoints=part.sketches.back().external_references;
-                check(endpoints.size()==2,"Attached Flat did not publish Bend endpoints");
-                const auto a=endpoints[0].cached_points.front(),b=endpoints[1].cached_points.front();
-                static_cast<void>(part.sketches.back().add_rectangle(std::min(a[0],b[0]),0,std::max(a[0],b[0]),50));
-                continue;
-            }
             sketch.resolved_normal=mul(second?frame.tangent:frame.radial,-1);sketch.resolved_x_axis=frame.along;
             sketch.resolved_y_axis=cross(sketch.resolved_normal,sketch.resolved_x_axis);
             sketch.resolved_origin=second?add(frame.origin,add(mul(frame.radial,-frame.radius),mul(frame.tangent,frame.radius))):frame.origin;
@@ -923,7 +928,13 @@ int main(int argc,char** argv){try {
             static_cast<void>(sketch.add_rectangle(-20,second?-20.:0.,20,second?0.:20.));plate.flat.sketch_id=sketch.id;
             part.insert_history_entry(document::PartHistoryKind::Feature,plate.id);part.history.push_back(plate);part.sketches.push_back(sketch);
         }
-        const auto original=part.kernel_operations();const auto baseline=kernel.evaluate_history(original);valid(baseline.back());
+        workspace::PartCalculationPolicy measured_stock;measured_stock.refresh_physical_properties=true;
+        auto baseline=workspace::calculate_part_with_resolved_references(kernel,part,nullptr,measured_stock);
+        auto original=part.kernel_operations();
+        valid(baseline.back());
+        if(solid_definition)near(baseline.back().volume,
+            120.*(100.*thickness+std::numbers::pi/4.*
+                (std::pow(inner_radius+thickness,2)-inner_radius*inner_radius)));
         std::set<std::pair<std::string,std::string>> seen;unsigned accepted=0,rejected=0;
         std::map<bool,kernel::BodyResult> paired_results;
         for(const auto& face:baseline.back().mesh.triangle_references) {

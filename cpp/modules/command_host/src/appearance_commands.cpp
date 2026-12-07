@@ -17,11 +17,18 @@ std::string text(const Json& object,const char* key,const std::string& fallback=
     if(!object.at(key).is_string())throw Error("invalid_arguments","Appearance names and identities must be text.");
     return object.at(key).get<std::string>();
 }
-Json encode(const kernel::SurfaceStyle& style){return {{"color",style.color},{"roughness",style.roughness},{"metallic",style.metallic}};}
+Json encode(const kernel::SurfaceStyle& style){return Json::parse(document::serialize_surface_style(style));}
 kernel::SurfaceStyle style(const Json& input,kernel::SurfaceStyle value) {
-    keys(input,{"color","roughness","metallic"});
+    keys(input,{"color","roughness","metallic","texture"});
     if(input.empty())throw Error("invalid_arguments","Specify at least one surface style property.");
     if(input.contains("color"))value.color=text(input,"color");
+    if(input.contains("texture")) {
+        value.texture.reset();
+        if(!input.at("texture").is_null()) {
+            auto serialized=encode(value);serialized["texture"]=input.at("texture");
+            value=document::deserialize_surface_style(serialized.dump());
+        }
+    }
     for(const auto* key:{"roughness","metallic"})if(input.contains(key)) {
         if(!input.at(key).is_number()||!std::isfinite(input.at(key).get<double>()))throw Error("invalid_arguments","Surface style values must be finite JSON numbers.");
         (std::string_view(key)=="roughness"?value.roughness:value.metallic)=input.at(key).get<double>();

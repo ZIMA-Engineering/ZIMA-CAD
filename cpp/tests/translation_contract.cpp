@@ -22,6 +22,9 @@
 #include "drawing_detail_dialog.hpp"
 #include "primitive_properties_dialog.hpp"
 #include "mech_spline_parameter_panel.hpp"
+#include "mech_groove_parameter_panel.hpp"
+#include "wrapping_parameter_panel.hpp"
+#include "loft_dialog.hpp"
 #include "mech_gear_parameter_panel.hpp"
 #include "show_erase_dialog.hpp"
 #include <QTreeWidget>
@@ -41,6 +44,7 @@
 #include "helical_sweep_dialog.hpp"
 #include "sweep_point_order_dialog.hpp"
 #include "sweep2d_dialog.hpp"
+#include "shaft_thread_dialog.hpp"
 #include "sweep_test_support.hpp"
 #include "body_scale_dialog.hpp"
 #include "symbol_family_dialog.hpp"
@@ -351,6 +355,12 @@ int verify_translations(QApplication& application, QWidget& parent) {
             if(kind==0) {prefix="flat";dialog.set_flat_mode({}, {}, locks,[](auto){},[]{});}
             else if(kind==1) {prefix="bend";dialog.set_bend_mode({}, {}, locks,[](auto){},[]{},[](auto){});}
             else {prefix="sheetProfile";dialog.set_sheet_profile_mode({}, {}, locks,[](auto){},[]{});}
+            if(kind==0) {
+                auto* direction=dialog.findChild<QComboBox*>("flatDirection");
+                for(int index=0;index<direction->count();++index)
+                    check(!direction->itemIcon(index).isNull(),"Flat direction icon is missing");
+                check(!dialog.findChild<QPushButton*>("flatDirectionSwitch")->icon().isNull(),"Flat direction switch icon is missing");
+            }
             const auto* center=dialog.findChild<QPushButton*>(prefix+"Midpoint");
             check(center&&center->text()==settings.qt_translations.value("Střed hrany")&&
                 center->toolTip()==settings.qt_translations.value("Umístit počátek do středu vybraného úseku hrany a kótovat od středu."),
@@ -539,6 +549,8 @@ int verify_translations(QApplication& application, QWidget& parent) {
                 auto* mode=dialog.template findChild<QComboBox*>(mode_name);
                 auto* thickness=dialog.template findChild<QDoubleSpinBox*>(thickness_name);
                 check(mode&&thickness&&mode->count()==3,"Sweep result controls missing");
+                for(int index=0;index<mode->count();++index)
+                    check(!mode->itemIcon(index).isNull(),"Sweep result icon is missing");
                 check(mode->itemText(2)==settings.qt_translations.value("Plocha"),"Sweep Surface result is not localized");
                 mode->setCurrentIndex(1);application.processEvents();
                 check(thickness->isVisible(),"Thin thickness is hidden");
@@ -579,6 +591,9 @@ int verify_translations(QApplication& application, QWidget& parent) {
                 "Profile coordinate unit headers are not localized");
             app::ConstructionPropertiesDialog curve(document::PartDocument::create_construction(document::ConstructionKind::Curve3D),false,[](auto){},&parent);
             curve.setAttribute(Qt::WA_DeleteOnClose,false);
+            auto* curve_type=curve.findChild<QComboBox*>("curve3DType");
+            for(int index=0;index<curve_type->count();++index)
+                check(!curve_type->itemIcon(index).isNull(),"3D curve type icon is missing");
             check(curve.findChild<QTableWidget*>("curve3DPoints")->horizontalHeaderItem(5)->text()==
                 settings.qt_translations.value("R [%1]").arg(unit),"Curve radius unit header is not localized");
             auto* base_plane=helical.findChild<QComboBox*>("helicalBasePlane");
@@ -598,6 +613,8 @@ int verify_translations(QApplication& application, QWidget& parent) {
                     std::abs(base.resolved_normal.z-guide.resolved_y_axis.z)<1e-9,"Radial guide did not follow base plane");
             }
             helical.show();application.processEvents();
+            auto* handedness=helical.findChild<QComboBox*>("helicalHandedness");
+            check(handedness&&!handedness->itemIcon(0).isNull()&&!handedness->itemIcon(1).isNull(),"Helical direction icons are missing");
             auto* result=helical.findChild<QComboBox*>("helicalResultType");
             auto* plane_selector=helical.findChild<QWidget*>("helicalBasePlaneSelector");
             auto* plane_group=helical.findChild<QGroupBox*>("helicalPlaneGroup");
@@ -625,6 +642,44 @@ int verify_translations(QApplication& application, QWidget& parent) {
             check(invalid.isVisible()&&std::ranges::any_of(labels,[&](auto* label){return label->text()==settings.qt_translations.value("Tloušťka uzavírá kruhový profil");}),
                 "Sweep calculation error is not localized or closed the failed edit");
             invalid.buttons()->button(QDialogButtonBox::Cancel)->click();
+        }
+        {
+            app::PrimitivePropertiesDialog opening(document::PartDocument::create_thread_container(),false,false,[](auto){},&parent);
+            opening.setAttribute(Qt::WA_DeleteOnClose,false);opening.show();application.processEvents();
+            auto* swap=opening.findChild<QPushButton*>("openingSwapSides");
+            auto* direction=opening.findChild<QComboBox*>("openingDirection");
+            auto* size=opening.findChild<QComboBox*>("threadSize");
+            check(swap&&swap->text()==settings.qt_translations.value("Prohodit strany")&&!swap->icon().isNull()&&
+                direction&&direction->isHidden()&&swap->y()>size->parentWidget()->y(),"Opening direction action is missing, untranslated or above its size");
+            const auto before=opening.pending_value();swap->click();
+            check(opening.pending_value().thread.direction!=before.thread.direction,"Opening swap did not reverse direction");
+            swap->click();check(opening.pending_value()==before,"Two opening swaps changed other parameters");
+            opening.hide();
+            app::ShaftThreadDialog shaft(document::PartDocument::create_shaft_thread_container(),[](auto){},&parent);
+            shaft.setAttribute(Qt::WA_DeleteOnClose,false);shaft.show();application.processEvents();
+            auto* end=shaft.findChild<QComboBox*>("shaftThreadEnd");
+            for(int index=0;index<end->count();++index)check(!end->itemIcon(index).isNull(),"Shaft thread termination icon is missing");
+            shaft.hide();
+        }
+        {
+            const auto icons=[&](const QWidget& widget,const char* name) {
+                auto* combo=widget.findChild<QComboBox*>(name);
+                check(combo&&combo->count()>0,"Requested icon menu is missing");
+                for(int index=0;index<combo->count();++index)
+                    check(!combo->itemIcon(index).isNull(),"Requested menu item icon is missing");
+            };
+            app::MechGrooveParameterPanel groove({},&parent);icons(groove,"mechGrooveProfile");
+            app::WrappingParameterPanel wrap({},&parent);icons(wrap,"wrappingOutput");
+            app::LoftDialog loft(document::create_loft(),[](auto){},true,&parent);
+            icons(loft,"loftResultType");
+            app::PrimitivePropertiesDialog twist(document::PartDocument::create_twisted_sheet_container(),false,false,[](auto){},&parent);
+            icons(twist,"twistedSheetDirection");
+            auto cut=document::PartDocument::create_extrusion_container("cut-sketch");cut.extrusion.sheet_cut=true;
+            app::PrimitivePropertiesDialog cut_dialog(cut,false,true,[](auto){},&parent);
+            icons(cut_dialog,"extrusionForwardEndCondition");icons(cut_dialog,"extrusionReverseEndCondition");
+            for(auto* button:cut_dialog.findChildren<QPushButton*>())
+                if(button->text()==settings.qt_translations.value("Přepnout")||button->text()==settings.qt_translations.value("Obrátit"))
+                    check(!button->icon().isNull(),"Sheet cut switch icon is missing");
         }
         {
             const auto nested=directory.filePath("nested-"+languages[language]);
@@ -790,15 +845,26 @@ int verify_translations(QApplication& application, QWidget& parent) {
                 skin_dialog.setAttribute(Qt::WA_DeleteOnClose,false);skin_dialog.show();application.processEvents();
                 const auto labels=skin_dialog.findChildren<QLabel*>();
                 check(!skin_dialog.findChild<QDoubleSpinBox*>("shellThickness"),"Surface shell exposes a thickness field");
-                for(const auto key:{"Vlastnosti ploch z tělesa","Odstraňované plochy",
-                    "Vytvořit navázané plochy ze zdrojového tělesa. Volitelně vyberte plochy k odstranění."})
+                for(const auto key:{"Vlastnosti ploch z tělesa","Ponechávané plochy",
+                    "Vyberte plochy zdrojového tělesa, které chcete zachovat jako navázané plochy."})
                     check(std::ranges::any_of(labels,[&](const auto* label){return label->text()==settings.qt_translations.value(QString::fromUtf8(key));}),
                         "Surface shell title or instructions are untranslated");
                 auto* source_table=skin_dialog.findChild<QTableWidget*>("shellSourceBody");
                 check(source_table&&source_table->horizontalHeaderItem(2)->text()==settings.qt_translations.value("Zdrojové těleso")&&
-                    static_cast<ui::ReferenceCellItem*>(source_table->item(0,2))->reference()==settings.qt_translations.value("Aktivní těleso"),"Surface source reference is untranslated");
+                    static_cast<ui::ReferenceCellItem*>(source_table->item(0,2))->reference()==settings.qt_translations.value("Aktivní těleso")&&
+                    source_table->item(0,2)->text()==settings.qt_translations.value("Aktivní těleso"),"Surface source reference is untranslated or invisible");
+                check(source_table->verticalHeader()->isHidden()&&source_table->horizontalHeader()->visualIndex(0)==0&&
+                    source_table->horizontalHeader()->visualIndex(1)==1,"Surface source has duplicate or misplaced row numbers");
                 check(source_table->cellWidget(0,1)->findChild<QPushButton*>()->toolTip()==settings.qt_translations.value("Použít vstup aktivního tělesa")&&
                     source_table->cellWidget(0,3)->findChild<QToolButton*>()->toolTip()==settings.qt_translations.value("Zobrazit zdrojové těleso"),"Surface source controls are untranslated");
+                auto* all=skin_dialog.findChild<QPushButton*>("shellSelectAll");
+                check(all&&all->text()==settings.qt_translations.value("Vybrat vše"),"Surface Select all is missing or untranslated");
+                const auto capture=qEnvironmentVariable("ZIMA_CAPTURE_GUIDE_DIALOGS");
+                if(!capture.isEmpty()) {
+                    const QDir output(capture+"/dialogs/"+languages[language]);
+                    check(QDir().mkpath(output.absolutePath())&&skin_dialog.grab().save(output.filePath("surface-from-solid.png")),
+                        "Cannot capture localized surface extraction dialog");
+                }
                 skin_dialog.hide();
             }
             std::cerr<<"Boundary translations: "<<languages[language].toStdString()<<std::endl;

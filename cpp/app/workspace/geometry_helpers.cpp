@@ -337,8 +337,10 @@ void keep_only_inactive_sketch_profile(
         edge.display_owner_id = display_owner_id;
     }
     std::erase_if(mesh.points, [](const auto& point) {
-        return point.construction ||
-            (!point.reference.semantic_key.starts_with("point:") &&
+        // Hidden construction was already filtered by the Sketch. Retain the
+        // real points of visible centerlines for reference entry; MeshView
+        // hides their idle markers independently of their selectable identity.
+        return (!point.reference.semantic_key.starts_with("point:") &&
              point.reference.semantic_key !=
                 "external_point:sketch_origin");
     });

@@ -1,6 +1,7 @@
 #include "profile_solid_fixture.hpp"
 #include <zima/command_host/host.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/document/bend.hpp>
 #include <zima/kernel/sheet_material.hpp>
 #include <zima/document/viewer_packet_json.hpp>
@@ -16,9 +17,14 @@
 #include <zima/workspace/sketch_operations.hpp>
 #include <zima/workspace/sketch_reference_operations.hpp>
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
+#include <TopExp_Explorer.hxx>
 #include <cmath>
 #include <algorithm>
 #include <chrono>
@@ -73,6 +79,8 @@ std::set<std::string> faces(const kernel::BodyResult& body,const std::string& ow
     for(const auto& face:body.mesh.original_references.triangle_references)if(face.owner_id==owner)result.insert(face.semantic_key);
     return result;
 }
+#include "bend_width_contract.inc"
+#include "bend_downstream_material_contract.inc"
 void verify_cross_branch_box(std::filesystem::path directory) {
     const auto path=directory/"box-state.prtz";
     std::filesystem::copy_file("cpp/tests/fixtures/sheet/box-cross-branch.prtz",path);
@@ -1877,6 +1885,14 @@ int main(int argc,char** argv) {
     const auto directory=std::filesystem::temp_directory_path()/("zima-bend-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(directory);
 
+    if((argc==2||argc==3)&&std::string_view(argv[1])=="--verify-bend-downstream-tube") {
+        try{
+            verify_bend_downstream_tube(directory);
+            if(argc==3)std::filesystem::copy_file(directory/"90/bend-downstream-tube.prtz",argv[2],std::filesystem::copy_options::overwrite_existing);
+            std::filesystem::remove_all(directory);return 0;
+        }
+        catch(const std::exception& e){std::cerr<<e.what()<<"; fixture: "<<directory<<'\n';return 1;}
+    }
     if(argc==2&&std::string_view(argv[1])=="--verify-bend-before-unbend") {
         try{verify_bend_inserted_before_unbend(directory);std::filesystem::remove_all(directory);return 0;}
         catch(const std::exception& e){std::cerr<<e.what()<<"; fixture: "<<directory<<'\n';return 1;}
@@ -1890,7 +1906,7 @@ int main(int argc,char** argv) {
         catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
     }
     if(argc==2&&std::string_view(argv[1])=="--arc-only") {
-        try{verify_constraint_driven_bend_end();verify_arc_only(directory);verify_sheet_attachment(directory);verify_bend_inserted_before_unbend(directory);verify_prepared_start();verify_attachment(directory);verify(directory);
+        try{verify_bend_width_controls();verify_bend_width_material(directory);verify_constraint_driven_bend_end();verify_arc_only(directory);verify_sheet_attachment(directory);verify_bend_inserted_before_unbend(directory);verify_prepared_start();verify_attachment(directory);verify(directory);
             std::filesystem::remove_all(directory);std::cout<<"Arc-only Bend contracts passed\n";return 0;}
         catch(const std::exception& e){std::cerr<<e.what()<<"; fixture: "<<directory<<'\n';return 1;}
     }

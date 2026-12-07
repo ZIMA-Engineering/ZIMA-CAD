@@ -36,6 +36,7 @@
 #include <vector>
 
 namespace zima::document {
+class CacheStorageSources;
 
 // Opaque, already validated calculated-cache text from a native Part. A
 // DocumentSession may retain it only while it retains the exact immutable
@@ -379,7 +380,7 @@ struct EdgeTreatmentParameters {
 };
 
 struct ShellParameters {
-    std::vector<zima::kernel::FaceReference> removed_faces;
+    std::vector<zima::kernel::FaceReference> selected_faces;
     double thickness{1.0};
     std::string source_body;
     bool operator==(const ShellParameters&) const = default;
@@ -1217,6 +1218,7 @@ public:
         zima::kernel::ViewerReferenceGeometry source_geometry = {});
     void resolve_constructions(zima::kernel::ViewerReferenceGeometry source_geometry,
         const HistoryReferenceViews& boundary_views);
+    static void resolve_feature_rotation_axes(HistoryContainer&,const zima::kernel::ViewerReferenceGeometry&,double tolerance=1e-8);
     [[nodiscard]] std::vector<zima::kernel::ViewerEdge> extrusion_preview_edges(
         const HistoryContainer& container, double through_all_span = 1000.0,
         double through_all_reverse_span = 0.0, double draft_angle_degrees = 0.0,
@@ -1260,7 +1262,8 @@ public:
         std::optional<zima::kernel::ViewerAxis>* preview_axis = nullptr) const;
     [[nodiscard]] std::vector<zima::kernel::ViewerEdge> revolution_preview_edges(
         const HistoryContainer& container,
-        const ExtrusionParameters::EndTarget* target=nullptr) const;
+        const ExtrusionParameters::EndTarget* target=nullptr,
+        const zima::kernel::ViewerAxis* axis=nullptr) const;
     [[nodiscard]] static HistoryContainer create_extrusion_container(
         std::string sketch_id);
     [[nodiscard]] static HistoryContainer create_feature_container(std::string sketch_id);
@@ -1320,7 +1323,7 @@ public:
         const std::filesystem::path& path,
         std::vector<zima::kernel::BodyResult>* calculated_boundaries = nullptr,
         NativeCalculatedCachePtr* native_cache = nullptr);
-    [[nodiscard]] nlohmann::json serialized(const std::vector<zima::kernel::BodyResult>& calculated = {}, const DocumentCopyIdentity& copy = {}, bool compact_cache = false) const;
+    [[nodiscard]] nlohmann::json serialized(const std::vector<zima::kernel::BodyResult>& calculated = {}, const DocumentCopyIdentity& copy = {}, bool compact_cache = false, CacheStorageSources* cache_sources = nullptr) const;
     [[nodiscard]] static PartDocument from_serialized(const nlohmann::json&, std::vector<zima::kernel::BodyResult>* calculated = nullptr);
     void save(
         const std::filesystem::path& path,

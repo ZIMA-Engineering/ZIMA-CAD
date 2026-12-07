@@ -1,5 +1,6 @@
 #include "assembly_workspace_window.hpp"
 #include "fem_body_dialog.hpp"
+#include "fem_source_identity.hpp"
 #include "fem_video_export.hpp"
 #include "file_dialog.hpp"
 #include "tool_button_style.hpp"
@@ -35,6 +36,25 @@
 namespace zima::app {
 namespace {
 #ifdef ZIMA_ENABLE_FEM_MESHER
+// Resolve the active occurrence frame once per presentation update. FEM
+// values and probe indices remain local to the immutable source mesh.
+struct FemPresentationFrame {
+    kernel::Vec3 origin{},x{1,0,0},y{0,1,0},z{0,0,1};
+    explicit FemPresentationFrame(const workspace::Workspace& workspace) {
+        const auto& encoded=workspace.active_occurrence_path();
+        if(encoded.empty())return;
+        const auto path=assembly::InstancePath::decode(encoded);
+        const auto& top=workspace.displayed_document_id();
+        origin=workspace.occurrence_point_to_scene(top,path,{});
+        x=workspace.occurrence_direction_to_scene(top,path,{1,0,0});
+        y=workspace.occurrence_direction_to_scene(top,path,{0,1,0});
+        z=workspace.occurrence_direction_to_scene(top,path,{0,0,1});
+    }
+    kernel::Vec3 direction(kernel::Vec3 p)const {
+        return {x.x*p.x+y.x*p.y+z.x*p.z,x.y*p.x+y.y*p.y+z.y*p.z,x.z*p.x+y.z*p.y+z.z*p.z};
+    }
+    kernel::Vec3 point(kernel::Vec3 p)const {return kernel::dimension_add(origin,direction(p));}
+};
 // The calculation thread publishes only plain values. A UI-thread timer
 // consumes the latest snapshot without queueing one event per element.
 class FemTaskProgress final {
@@ -425,7 +445,13 @@ void AssemblyWorkspaceWindow::update_fem_result_presentation() {
     if(temperature)viewer_->set_triangle_scalar_field(result.temperature_field,tr("Temperature [°C]"),result.thermal->minimum_C,result.thermal->maximum_C);
     else viewer_->set_triangle_scalar_field(stress?result.stress_field:result.displacement_field,
         stress?tr("Von Mises stress [MPa]"):tr("Displacement [mm]"),0,stress?result.maximum_MPa:result.maximum_mm);
-    viewer_->set_result_displacements(result.displacement);
+    if(workspace_.active_occurrence_path().empty())viewer_->set_result_displacements(result.displacement);
+    else {
+        const FemPresentationFrame frame(workspace_);
+        auto displacements=result.displacement;
+        for(auto& displacement:displacements)displacement=frame.direction(displacement);
+        viewer_->set_result_displacements(std::move(displacements));
+    }
     viewer_->set_result_probe(fem_probe_enabled_?std::function<void(const viewer::MeshView::ResultHit&)>{[this](const auto& hit) {
         fem_probe_selection_=std::pair{hit.triangle,hit.node};update_fem_result_markers();
     }}:std::function<void(const viewer::MeshView::ResultHit&)>{});
@@ -561,6 +587,13 @@ void AssemblyWorkspaceWindow::update_fem_result_markers() {
             }
             markers.push_back(std::move(measurement));
         }
+    if(!workspace_.active_occurrence_path().empty()) {
+        const FemPresentationFrame frame(workspace_);
+        for(auto& marker:markers) {
+            marker.position=frame.point(marker.position);
+            marker.displacement=frame.direction(marker.displacement);
+        }
+    }
     viewer_->set_result_markers(std::move(markers));
 #endif
 }
@@ -598,6 +631,10 @@ void AssemblyWorkspaceWindow::show_fem_deformation_settings() {
             std::vector<kernel::Vec3> bounds=generated_fem_mesh_->mesh.surface.vertices;
             for(std::size_t i=0;i<result.displacement.size();++i)
                 bounds.push_back(kernel::dimension_add(result.deformation.vertices[i],kernel::dimension_scale(result.displacement[i],scale-1)));
+            if(!workspace_.active_occurrence_path().empty()) {
+                const FemPresentationFrame frame(workspace_);
+                for(auto& point:bounds)point=frame.point(point);
+            }
             viewer_->fit_points(bounds);
         }
     };
@@ -672,8 +709,13 @@ const kernel::ViewerMesh* AssemblyWorkspaceWindow::active_generated_fem_mesh() c
     if(!std::ranges::equal(calculation_conditions(*body->fem),
         calculation_conditions(generated_fem_mesh_->definition),same_region))return nullptr;
     try {
-        if(workspace::read_fem_source(part->session,body->scope.id).shares_with(generated_fem_mesh_->source))
+        const auto current=workspace::read_fem_source(part->session,body->scope.id);
+        if(same_fem_source_geometry(generated_fem_mesh_->source,current)) {
+            // Future hot-path checks are pointer comparisons again. This only
+            // adopts equivalent derived metadata, never a new geometric input.
+            generated_fem_mesh_->source=current;
             return &generated_fem_mesh_->mesh.surface;
+        }
     }catch(const std::invalid_argument&) {}
 #endif
     return nullptr;

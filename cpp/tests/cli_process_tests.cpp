@@ -471,7 +471,7 @@ int main(int argc,char** argv){
             "--command",shell_edit,"--command","undo","--command","redo","--command","save","--command","shell.get "+QString::fromStdString(shell_created.id)});
         require(result.exit_code==0&&result.results().back().at("data").at("thickness_mm")==2,"CLI Shell properties/Undo failed");
         std::vector<kernel::BodyResult> shell_cache;const auto shell_saved=zima::test::load_part_with_properties(shell_path,&shell_cache);
-        require(shell_saved.history.back().feature_id==shell_created.feature_id&&shell_saved.history.back().shell.removed_faces==std::vector<kernel::FaceReference>{{shell_box.id,test::profile_key(shell_fixture,shell_box,"z_max"),{}}}&&
+        require(shell_saved.history.back().feature_id==shell_created.feature_id&&shell_saved.history.back().shell.selected_faces==std::vector<kernel::FaceReference>{{shell_box.id,test::profile_key(shell_fixture,shell_box,"z_max"),{}}}&&
             std::abs(shell_cache.back().volume-712)<1e-6,"CLI Shell lost identities or saved a wrong material volume");
         for(const bool fillet:{true,false}) {
             const std::string prefix=fillet?"fillet":"chamfer";

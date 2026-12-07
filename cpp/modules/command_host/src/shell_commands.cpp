@@ -18,7 +18,7 @@ Json reference(const kernel::FaceReference& face) {
 }
 Json details(const workspace::PartState& state,const document::HistoryContainer& feature) {
     const auto& doc=state.session.document();const auto* body=doc.body_owner_for_object(feature.id);
-    auto faces=Json::array();for(const auto& face:feature.shell.removed_faces)faces.push_back(reference(face));
+    auto faces=Json::array();for(const auto& face:feature.shell.selected_faces)faces.push_back(reference(face));
     return {{"document",doc.document_id},{"container",feature.id},{"feature",feature.feature_id},{"name",feature.name},
         {"body",body?body->scope.id:std::string{}},{"source_body",feature.shell.source_body},{"thickness_mm",feature.shell.thickness},{"faces",std::move(faces)},
         {"value_locks",feature.value_locks},{"revision",state.session.revision()}};
@@ -62,7 +62,7 @@ void Host::register_shell_commands() {
         if(surface_only)args.push_back({"source_body",false});
         args.push_back({"name",false});args.push_back({"document",false});
         dispatcher_.add({surface_only?(create?"surface_shell.create":"surface_shell.set"):(create?"shell.create":"shell.set"),
-            surface_only?(create?tr("Extract exact surfaces from a solid, optionally removing faces."):tr("Change the removed faces of a surface shell.")):
+            surface_only?(create?tr("Extract the selected exact faces from a solid."):tr("Change the retained faces of a surface shell.")):
             create?tr("Create an inward Shell with optional opening faces."):tr("Change Shell thickness and opening faces."),
             std::move(args),true},[this,create,surface_only](const Json& args) {
             const auto checked=target(args);if(!checked.ok)return checked;const auto id=workspace_.active_document_id();
@@ -90,12 +90,12 @@ void Host::register_shell_commands() {
                 }
                 if(args.contains("faces")) {
                     if(args.at("faces").size()>10000)throw Error("invalid_arguments","Too many Shell opening faces.");
-                    feature.shell.removed_faces.clear();
+                    feature.shell.selected_faces.clear();
                     for(const auto& input:args.at("faces")) {
                         if(!input.is_object()||!input.contains("owner")||!input.contains("key"))throw Error("invalid_arguments","A target reference requires owner and key.");
                         for(const auto& [key,value]:input.items())if((key!="owner"&&key!="key"&&key!="instance_path")||!value.is_string())
                             throw Error("invalid_arguments","Reference fields must be supported text fields.");
-                        feature.shell.removed_faces.push_back({input.at("owner"),input.at("key"),input.value("instance_path",std::string{})});
+                        feature.shell.selected_faces.push_back({input.at("owner"),input.at("key"),input.value("instance_path",std::string{})});
                     }
                 }
                 const auto container=feature.id;

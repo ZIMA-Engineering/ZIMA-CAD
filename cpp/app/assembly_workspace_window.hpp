@@ -57,6 +57,7 @@ class QVariantAnimation;
 namespace zima::ui { class ContainerPlacementSection; class OperationActivity; class PropertiesSubWindow; }
 
 namespace zima::viewer { class MeshView; struct ViewerCandidate; }
+namespace zima::document { class PlacementReferenceGeometryIndex; }
 
 namespace zima::command_host { class Host; struct Change; }
 namespace zima::browser { class Runtime; class Tab; }
@@ -160,6 +161,10 @@ private:
     std::string assembly_dimension_path_;
     void show_section_properties(const std::string& id = {}, bool draw = false);
     void update_section_ui();
+    void populate_section_tree_group(QTreeWidgetItem*);
+    std::string section_tree_key(const QTreeWidgetItem*) const;
+    bool section_tree_editable(const QTreeWidgetItem*) const;
+    zima::kernel::ViewerMesh section_display_scene(zima::kernel::ViewerMesh,const std::string&) const;
     std::map<std::string,bool> section_tree_expanded_;
     void preview_section();
     void begin_section_sketch();
@@ -654,6 +659,16 @@ private:
     PlacementReferenceDialog* primitive_reference_dialog_{};
     std::string primitive_parameter_owner_id_;
     zima::kernel::ViewerReferenceGeometry primitive_reference_geometry_;
+    // One source owns one disposable lookup across hover, assignment and row
+    // changes. Replacing the source invalidates it before any further query.
+    std::shared_ptr<zima::document::PlacementReferenceGeometryIndex> primitive_reference_geometry_index_;
+    std::size_t primitive_reference_geometry_generation_{};
+    void set_primitive_reference_geometry(zima::kernel::ViewerReferenceGeometry geometry) {
+        primitive_reference_geometry_index_.reset();
+        ++primitive_reference_geometry_generation_;
+        primitive_reference_geometry_=std::move(geometry);
+    }
+    std::shared_ptr<const zima::document::PlacementReferenceGeometryIndex> primitive_reference_index();
     // One unchanged command input may survive closing Properties.
     // Guards own source/history and presentation validity; no persisted data.
     struct PreparedPropertiesInput {
@@ -1532,6 +1547,8 @@ private:
     active_assembly_local_ray(
         const zima::kernel::Vec3& origin,
         const zima::kernel::Vec3& direction) const;
+    QTreeWidgetItem* add_assembly_tree_groups(QTreeWidgetItem*,const std::string&,
+        const zima::assembly::InstancePath&);
     void add_assembly_tree_children(
         QTreeWidgetItem* parent,
         const std::string& assembly_document_id,

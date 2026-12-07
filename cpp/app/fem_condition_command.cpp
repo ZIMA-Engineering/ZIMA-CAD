@@ -32,6 +32,11 @@ kernel::ViewerMesh AssemblyWorkspaceWindow::fem_display_mesh()const {
     if(mesh) {
         source_mesh=std::move(result);
         result=*mesh;
+        // Analysis triangles are presentation, not authored CAD faces. Keep
+        // the Assembly packet aligned with empty, non-reference identities;
+        // occurrence publication adds only their owning instance path.
+        if(result.triangle_references.empty())
+            result.triangle_references.resize(result.triangles.size()/3);
     }
     const auto& source=mesh?source_mesh:result;
     for(const auto& condition:body->fem->conditions) {
@@ -88,7 +93,7 @@ void AssemblyWorkspaceWindow::show_fem_condition_properties(document::FemConditi
     const auto document_id=workspace_.active_document_id();const auto* part=workspace_.open_part(document_id);const auto& doc=part->session.document();
     const auto body_id=doc.body_history.active_body_id();const auto* body=doc.body_history.find(body_id);
     kernel::BodySnapshot source;workspace::BodyGraphEdit edit;
-    try{source=workspace::read_fem_source(part->session,body_id);edit=workspace::prepare_fem_edit(doc,body_id);primitive_reference_geometry_=workspace::fem_placement_geometry(part->session,body_id);}
+    try{source=workspace::read_fem_source(part->session,body_id);edit=workspace::prepare_fem_edit(doc,body_id);set_primitive_reference_geometry(workspace::fem_placement_geometry(part->session,body_id));}
     catch(const std::exception& e){state_->setText(tr(e.what()));return;}
     document::FemCondition initial;
     if(!id.empty()){const auto* found=active_fem_condition(id);if(!found)return;initial=*found;}
@@ -229,7 +234,7 @@ void AssemblyWorkspaceWindow::show_fem_condition_properties(document::FemConditi
     dialog->set_reference_request_callback([this,end_geometry](std::size_t row){end_geometry();start_primitive_reference_selection(row);});
     connect(dialog,&QDialog::finished,this,[this,dialog] {
         if(properties_dialog_!=dialog)return;
-        properties_dialog_=nullptr;primitive_reference_dialog_=nullptr;primitive_reference_geometry_={};primitive_parameter_owner_id_.clear();construction_dimension_object_id_.clear();
+        properties_dialog_=nullptr;primitive_reference_dialog_=nullptr;set_primitive_reference_geometry({});primitive_parameter_owner_id_.clear();construction_dimension_object_id_.clear();
         pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;feature_reference_pick_={};feature_reference_end_={};fem_condition_preview_.reset();
         viewer_->set_transient_context_mesh({});viewer_->set_feature_preview_owners({});viewer_->set_constraint_reference_highlights({},{});viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();
         tree_->setProperty("commandSelectionActive",false);preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();

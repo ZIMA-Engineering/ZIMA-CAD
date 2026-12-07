@@ -1,5 +1,6 @@
 #include <zima/workspace/render_operations.hpp>
 #include <zima/workspace/calculated_body_source.hpp>
+#include <zima/workspace/part_transactions.hpp>
 #include <zima/document/placement_reference_geometry.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <algorithm>
@@ -51,6 +52,7 @@ kernel::ViewerReferenceGeometry render_placement_geometry(const document::Docume
         geometry.points.insert(geometry.points.end(),add.points.begin(),add.points.end());
         geometry.axes.insert(geometry.axes.end(),add.axes.begin(),add.axes.end());
     }
+    document::append_cached_external_placement_geometry(session.document(),geometry);
     return geometry;
 }
 const document::RenderObject* find_render_object(const document::PartDocument& doc,const std::string& body_id,const std::string& id) {
@@ -75,7 +77,11 @@ bool commit_render(Workspace& live,const BodyGraphEdit& edit,document::BodyHisto
         }
     }
     document::validate_render_definition(*value.render);
-    const auto geometry=render_placement_geometry(session,initial?edit.object_id:std::string{});
+    auto geometry=render_placement_geometry(session,initial?edit.object_id:std::string{});
+    std::vector<document::ConstructionReference> pending_references;
+    for(const auto& object:value.render->objects)
+        pending_references.insert(pending_references.end(),object.placement.references.begin(),object.placement.references.end());
+    append_analysis_placement_inputs(edit.document_id,pending_references,geometry);
     for(auto& object:value.render->objects) {
         const auto* old=find_render_object(session.document(),edit.object_id,object.id);
         if(old&&old->kind!=object.kind)throw std::invalid_argument("Invalid Render definition.");
@@ -91,7 +97,7 @@ bool commit_render(Workspace& live,const BodyGraphEdit& edit,document::BodyHisto
     auto next=session.document();auto graph=next.body_history;
     if(initial)graph.update_body(std::move(value));else static_cast<void>(graph.create_render(std::move(value)));
     if(graph==next.body_history)return false;
-    next.set_body_history(std::move(graph));session.commit_metadata(std::move(next));return true;
+    next.set_body_history(std::move(graph));commit_part_document_metadata(live,edit.document_id,std::move(next));return true;
 }
 bool commit_render_object(Workspace& live,const BodyGraphEdit& edit,document::RenderObject object) {
     const auto* state=live.open_part(edit.document_id);

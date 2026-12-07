@@ -173,8 +173,9 @@ void history(const kernel::OcctKernel& kernel,bool sketch_source,unsigned target
     }
 }
 }
+#include "midpoint_inventory_contract.inc"
 int main(){try {
-    mathematics();kernel::OcctKernel kernel;
+    midpoint_inventory_contract();mathematics();kernel::OcctKernel kernel;
     for(bool sketch:{false,true})for(bool material:{false,true})for(bool body:{false,true})history(kernel,sketch,material,body);
     for(bool body:{false,true})history(kernel,false,2,body);
     std::cout<<"Exact segment midpoints: equations, occurrence identity, degeneracy, native/solid supports, Point/Extrusion/Mirror, Body frames, repeated edits, Undo/Redo and reopen passed\n";

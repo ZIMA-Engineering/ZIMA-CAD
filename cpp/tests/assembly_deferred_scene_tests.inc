@@ -5,7 +5,7 @@ void verify_assembly_deferred_scene(const zima::kernel::BodyResult& material) {
         auto item=assembly::AssemblyDocument::create_part_occurrence("Source", "deferred-part", {}, material);
         item.placement={17.*i,-8.,11.,23.,31.,-19.};source.components.push_back(std::move(item));
     }
-    auto group=assembly::AssemblyDocument::create_assembly_occurrence("Group",source.document_id,{},source);
+    auto group=assembly::AssemblyDocument::create_assembly_occurrence("Group",source.document_id,{},source,{},false);
     const auto eager=group.calculated_source;
     const auto expected=document::serialize_body_result(eager.get());
     {
@@ -20,8 +20,26 @@ void verify_assembly_deferred_scene(const zima::kernel::BodyResult& material) {
             child.calculated_source=kernel::BodySnapshot::deferred_scene(material,[material,&preparations] {
                 ++preparations;return material.mesh;
             },kernel::viewer_mesh_topology(material.mesh));
-        auto nested=assembly::AssemblyDocument::create_assembly_occurrence("Nested",source.document_id,{},deferred_source,{},true);
+        auto nested=assembly::AssemblyDocument::create_assembly_occurrence("Nested",source.document_id,{},deferred_source);
         require(preparations==0,"Deferred source validation flattened an already validated child");
+        {
+            auto hidden_root=assembly::AssemblyDocument::create_default();
+            auto hidden=nested;hidden.visible=false;hidden_root.components.push_back(hidden);
+            auto suppressed=nested;suppressed.occurrence_id="suppressed-deferred-group";
+            suppressed.suppressed=true;hidden_root.components.push_back(suppressed);
+            static_cast<void>(hidden_root.build_scene());
+            static_cast<void>(hidden_root.serialized());
+            require(preparations==0,
+                "Hidden/suppressed occurrence publication or Save flattened source geometry");
+            auto visible_root=hidden_root;
+            visible_root.components.front().visible=true;
+            static_cast<void>(visible_root.serialized());
+            require(preparations==0,"Visible ordinary Assembly Save flattened source geometry");
+            const auto& children=nested.calculated_source.scene_independent_data().body_outputs;
+            for(const auto& child:deferred_source.components)
+                require(children.at(child.occurrence_id).shares_with(child.calculated_source),
+                    "Default Assembly composition copied its immutable source geometry");
+        }
         require(document::serialize_body_result(nested.calculated_source)==expected&&preparations==2,
             "Deferred validated children changed the exact native Assembly result");
         for(bool original:{false,true}) {

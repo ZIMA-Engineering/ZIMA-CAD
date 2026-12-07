@@ -184,7 +184,7 @@ int verify_holes_ui(QApplication& application, AssemblyWorkspaceWindow& window,
             bool invoked=false;
             QTimer::singleShot(0,&window,[&] {
                 auto* menu=window.findChild<QMenu*>("partHistoryMenu");if(!menu)return;
-                for(auto* action:menu->actions())if(action->text().startsWith(QString::fromUtf8("Vlastnosti"))) {
+                for(auto* action:menu->actions())if(action->objectName()=="historyObjectProperties") {
                     invoked=true;menu->setActiveAction(action);
                     QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
                     QApplication::sendEvent(menu,&enter);return;

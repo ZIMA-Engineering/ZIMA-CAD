@@ -81,6 +81,23 @@ void scene_annotation_layer(QApplication& application) {
             }
             carrier.resolve_constructions();
             append(packet,carrier.construction_viewer_mesh());
+            // A closed Feature Sketch also retains authored face supports.
+            // They are references, never displayed material. Exercise both a
+            // local Part and an occurrence whose visible material already
+            // supplies the normal face picker.
+            for(const auto path:{std::string{},std::string{"passive"}}) {
+                kernel::ViewerMesh support;
+                auto& r=support.original_references;
+                const double x=path.empty()?-35.:15.;
+                r.vertices={{x,-20,2},{x+15,-20,2},{x+15,0,2},{x,0,2}};
+                r.triangles={0,1,2,0,2,3};
+                auto surface=std::make_shared<kernel::SurfaceGeometry>();
+                surface->kind=kernel::SurfaceGeometry::Kind::Plane;
+                r.triangle_references={{"closed-sketch","profile-face",path,surface},{"closed-sketch","profile-face",path,surface}};
+                append(packet,support);
+            }
+            view.set_original_face_selection(edit==1);
+            view.set_original_container_selection(edit==2);
             auto whole=base;append(whole,packet);
             view.set_mesh(whole,false);view.set_camera_state(camera);
             const auto expected=frame();const auto expected_choices=choices();
@@ -94,6 +111,15 @@ void scene_annotation_layer(QApplication& application) {
             }
             require(actual==expected,"Scene annotation framebuffer differs from full publication");
             require(choices()==expected_choices,"Scene annotation choices differ from full publication");
+            for(int y=8;y<480;y+=24)for(int x=8;x<640;x+=24)
+                for(const auto& hit:view.selection_candidates_at(QPointF(x,y)))
+                    if(hit.kind==viewer::CandidateKind::Face&&hit.owner_id=="closed-sketch") {
+                        require(hit.geometry==viewer::CandidateGeometry::OriginalReference,
+                            "Annotation face became displayed material");
+                        const auto& ref=view.mesh().original_references.triangle_references.at(hit.geometry_index);
+                        require(ref.owner_id==hit.owner_id&&ref.semantic_key==hit.semantic_key&&ref.instance_path==hit.instance_path,
+                            "Annotation face index lost its exact source identity");
+                    }
             require(view.base_mesh_revision()==publication&&view.reference_mesh_build_count()==references,
                 "Scene annotation rebuilt material/reference publication");
             auto invalid=packet;invalid.vertices.push_back({1,2,3});

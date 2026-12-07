@@ -163,9 +163,11 @@ void coincident_transparent_surface() {
 #include "command_reference_layer_ui.inc"
 #include "scene_annotation_layer_ui.inc"
 #include "retained_scene_exchange_ui.inc"
+#include "surface_texture_contract.inc"
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
   try {
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_TEXTURES_ONLY")){surface_texture_contract();return 0;}
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SCENE_ANNOTATION_LAYER_ONLY")) {
         scene_annotation_layer(app);return 0;
     }
@@ -176,6 +178,7 @@ int main(int argc, char **argv) {
         editing_sketch_layer(app);return 0;
     }
     mirrored_appearance();
+    surface_texture_contract();
     mirrored_view_presentation();
     coincident_transparent_surface();
     copied_axis_presentation();

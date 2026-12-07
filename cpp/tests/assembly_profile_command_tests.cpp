@@ -6,6 +6,7 @@
 #include <zima/workspace/placement_edit.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/component_source_operations.hpp>
+#include <zima/workspace/native_documents.hpp>
 #include <zima/document/feature_serialization.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
@@ -39,7 +40,7 @@ void verify_datum_with_complete_sources(const assembly::AssemblyDocument& source
 }
 void reference_only_calculation_boundary(const kernel::OcctKernel& kernel,const fs::path& directory) {
     for(const bool closed:{false,true})for(const auto type:{document::FeatureType::Point,
-            document::FeatureType::Axis,document::FeatureType::Plane}) {
+            document::FeatureType::Axis,document::FeatureType::Plane,document::FeatureType::Sketch}) {
         const auto name="datum-calculation-"+std::to_string(closed)+"-"+std::to_string(static_cast<int>(type));
         Fixture f(kernel,directory,name);
         f.run("construction.create",{{"kind","point"},{"name","Local datum context"}});
@@ -64,6 +65,8 @@ void reference_only_calculation_boundary(const kernel::OcctKernel& kernel,const 
         const auto source_before=closed?Json{}:f.live.open_part(f.source)->session.document().serialized();
         const auto document_count=f.live.size();
         auto sketch=sketcher::Sketch::create_default();sketch.plane_auto=false;
+        if(type==document::FeatureType::Sketch)
+            static_cast<void>(sketch.add_rectangle(-7,-3,11,5));
         auto feature=document::PartDocument::create_feature_container(sketch.id);
         feature.feature.type=type;feature.combine_mode=document::CombineMode::Subtract;
         feature.placement.x=7;feature.placement.y=-3;feature.placement.z=4;
@@ -129,6 +132,26 @@ void reference_only_calculation_boundary(const kernel::OcctKernel& kernel,const 
         require(rejected&&f.doc().serialized()==before_rejection&&f.state().session.revision()==rejection_revision&&
             kernel::body_calculation_count.load()==calls,"Rejected datum reference published a partial refresh");
         auto attached=f.doc().find_cut(feature.id)->definition;
+        // A selected exact face must resolve identically to the complete
+        // source packet in every box-face orientation and at signed offsets.
+        // The symmetric extrusion retains both authored six-face side packets,
+        // including their shared starting plane, rather than only final faces.
+        std::set<std::pair<std::string,std::string>> faces;
+        for(const auto& face:calculated.back().mesh.original_references.triangle_references)
+            if(face.surface&&face.surface->kind==kernel::SurfaceGeometry::Kind::Plane)
+                faces.emplace(face.owner_id,face.semantic_key);
+        require(faces.size()==12,"Reference Feature fixture must expose both exact authored box-side packets");
+        for(const auto& [owner,key]:faces)for(const double offset:{-2.,3.}) {
+            attached=f.doc().find_cut(feature.id)->definition;
+            attached.placement.references={document::ConstructionReference{
+                assembly::InstancePath{}.child(f.second).encoded(),owner,key,offset,true,"front",true}};
+            workspace::commit_assembly_profile(f.live,kernel,f.owner,attached,{},workspace::ProfileEditMode::Replace);
+            verify_datum_with_complete_sources(f.doc(),feature.id);
+            require(f.doc().find_cut(feature.id)->definition.placement.reference_valid&&
+                f.doc().find_occurrence(f.second)->placement==placement&&kernel::body_calculation_count.load()==calls,
+                "Exact face attachment lost validity, solved mates or calculated material");
+        }
+        attached=f.doc().find_cut(feature.id)->definition;
         attached.placement.references={document::ConstructionReference{
             assembly::InstancePath{}.child(f.second).encoded(),f.source+":origin","origin:point"}};
         workspace::commit_assembly_profile(f.live,kernel,f.owner,attached,{},workspace::ProfileEditMode::Replace);
@@ -138,6 +161,24 @@ void reference_only_calculation_boundary(const kernel::OcctKernel& kernel,const 
         require(attached_placement.reference_valid&&attached_placement.references==attached.placement.references&&
             kernel::body_calculation_count.load()==calls,"Datum attachment changed identity or calculated material");
         f.doc().save(directory/(name+".asmz"));
+        require(fs::file_size(directory/(name+".asmz"))<100000,
+            "Reference-only feature serialized its source material");
+        const auto persisted=f.doc().serialized();
+        for(const auto& row:persisted.at("cuts"))
+            for(const auto& input:row.at("input_component_bodies"))
+                require(input==document::serialize_body_result(kernel::BodyResult{}),
+                    "Reference boundary duplicated an unmodified native source");
+        auto hydrated=assembly::AssemblyDocument::load(directory/(name+".asmz"),workspace::native_source_resolver(f.live));
+        for(const auto& occurrence:hydrated.components) {
+            const auto& input=hydrated.find_cut(feature.id)->input_component_bodies.at(occurrence.occurrence_id);
+            require(input.shares_with(occurrence.calculated_source),
+                "Reopened reference feature did not share its current native input");
+            near(test::measured_volume(kernel,input.get()),1400.);
+        }
+        require(hydrated.find_cut(feature.id)->definition==f.doc().find_cut(feature.id)->definition&&
+            hydrated.sketches.front().serialized()==f.doc().sketches.front().serialized()&&
+            kernel::body_calculation_count.load()==calls,
+            "Compact datum save/reopen changed its definition or calculated geometry");
         const auto reopened=assembly::AssemblyDocument::load(directory/(name+".asmz"),{},false);
         require(reopened.find_cut(feature.id)->definition==f.doc().find_cut(feature.id)->definition&&
             reopened.find_occurrence(f.second)->placement==placement,

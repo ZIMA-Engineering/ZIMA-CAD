@@ -11,12 +11,47 @@ namespace {
 void require(bool ok,const char* message) { if(!ok)throw std::runtime_error(message); }
 #include "assembly_descendant_annotation_tests.inc"
 #include "assembly_reference_publication_tests.inc"
+void verify_retained_feature_sketch_material() {
+    kernel::BodyResult material;
+    material.kernel_shape="immutable native solid fixture";
+    material.mesh.vertices={{0,0,0},{10,0,0},{0,10,0}};
+    material.mesh.triangles={0,1,2};material.mesh.triangle_references={{"import","face"}};
+    material.kernel_faces={kernel::BodyResult::KernelBinding<kernel::FaceReference>{"native address",{"import","face"}}};
+    const kernel::BodySnapshot source{material};
+    auto annotation=material;annotation.source_fingerprint="appended Feature Sketch";
+    annotation.mesh.edges.push_back({{{0,0,0},{3,4,0}},{"sketch","segment"}});
+    require(app::retained_annotation_material(source,kernel::BodySnapshot{annotation}),
+        "A reference-only boundary lost its immutable material proof");
+    annotation.kernel_faces=std::vector(annotation.kernel_faces.begin(),annotation.kernel_faces.end());
+    require(app::retained_annotation_material(source,kernel::BodySnapshot{annotation}),
+        "Identical native bindings copied by history publication lost material proof");
+    const auto rejects=[&](auto edit) {
+        auto changed=annotation;edit(changed);
+        require(!app::retained_annotation_material(source,kernel::BodySnapshot{changed}),
+            "Changed calculated material reused an annotation layer");
+    };
+    rejects([](auto& b){b.kernel_shape="recalculated solid";});
+    rejects([](auto& b){b.kernel_shape=kernel::KernelShapeArchive{b.kernel_shape.get()};});
+    rejects([](auto& b){b.kernel_placements.push_back({{1,0,0},{}});});
+    rejects([](auto& b){b.mesh.vertices[0].x+=.001;});
+    rejects([](auto& b){std::swap(b.mesh.triangles[0],b.mesh.triangles[1]);});
+    rejects([](auto& b){b.mesh.triangle_references[0].semantic_key="other";});
+    rejects([](auto& b){b.calculation_errors["import"]="unresolved";});
+    rejects([](auto& b){auto bindings=b.kernel_faces.get();bindings.front().locator="other native address";b.kernel_faces=std::move(bindings);});
+    rejects([](auto& b){auto bindings=b.kernel_faces.get();bindings.front().reference.surface=std::make_shared<kernel::SurfaceGeometry>();b.kernel_faces=std::move(bindings);});
+    auto sketch=document::PartDocument::create_feature_container("sketch");
+    sketch.feature.type=document::FeatureType::Sketch;
+    require(app::part_sketch_annotation(sketch),"Feature Sketch missing from Part annotation scope");
+    sketch.feature.type=document::FeatureType::Modeling;
+    require(!app::part_sketch_annotation(sketch),"Material Feature entered Part annotation scope");
+}
 }
 int main(int argc,char** argv) {
     QApplication application(argc,argv);
     try {
         verify_descendant_annotations();
         verify_reference_publication_reuse();
+        verify_retained_feature_sketch_material();
         workspace::Workspace live;
         auto document=assembly::AssemblyDocument::create_default();
         kernel::BodyResult body;
@@ -78,10 +113,11 @@ int main(int argc,char** argv) {
             require(prepared->prepared->geometry.points.size()==native.points.size()&&prepared->prepared->geometry.axes.size()==native.axes.size()&&
                 prepared->prepared->geometry.edges.size()==native.edges.size(),"Construction reference suffix lost native geometry");
         }
-        {
+        for(const auto type:{document::FeatureType::Point,document::FeatureType::Sketch}) {
             auto profile=sketcher::Sketch::create_default();
+            if(type==document::FeatureType::Sketch)static_cast<void>(profile.add_rectangle(-7,-3,11,5));
             auto point=document::PartDocument::create_feature_container(profile.id);
-            point.feature.type=document::FeatureType::Point;point.origin_point_visible=true;profile.owner_container_id=point.id;
+            point.feature.type=type;point.origin_point_visible=true;profile.owner_container_id=point.id;
             point.combine_mode=document::CombineMode::Subtract;
             auto changed=state->session.document();changed.cuts.push_back({point,{}});changed.sketches.push_back(profile);changed.synchronize_history();
             state->session.commit(changed);

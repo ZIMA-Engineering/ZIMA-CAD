@@ -120,7 +120,7 @@ template<class Document,class Index> std::string feature_reference_issue(const d
         }
         break;
     case FeatureKind::Shell:
-        for (const auto& face : feature.shell.removed_faces) issue+=index.missing(face);
+        for (const auto& face : feature.shell.selected_faces) issue+=index.missing(face);
         break;
     case FeatureKind::DrillPoint:
         for (const auto& face : feature.drill_point.bottom_faces) issue+=index.missing(face);

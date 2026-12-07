@@ -28,7 +28,8 @@ public:
     void set_entry_active(bool active) {
         entry_active=active;
         if(auto* table=findChild<QTableWidget*>(combo->objectName()+QStringLiteral("View"))) {
-            if(auto* field=dynamic_cast<ui::ReferenceCellItem*>(table->item(0,1)))field->set_active_input(active);
+            for(int column=0;column<table->columnCount();++column)
+                if(auto* field=dynamic_cast<ui::ReferenceCellItem*>(table->item(0,column)))field->set_active_input(active);
             table->viewport()->update();
         }
     }

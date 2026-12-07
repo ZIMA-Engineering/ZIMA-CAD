@@ -8,6 +8,7 @@ public:
 };
 struct SectionEdit {
     std::string document_id;
+    std::string occurrence_path;
     std::uint64_t revision{},generation{};
     std::shared_ptr<const int> runtime_identity;
     bool creating{};

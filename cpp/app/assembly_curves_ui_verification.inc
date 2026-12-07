@@ -20,6 +20,25 @@ static int verify_assembly_curves_ui(QApplication& application,AssemblyWorkspace
             check(!editor()->findChild<QListWidget*>("assemblyCutTargets")->isVisible(),"Reference curve offers material target components");
             auto* output=editor()->findChild<QComboBox*>(std::string_view(name)=="assemblyWrapCurveAction"?"wrappingOutput":"projectionOutput");
             check(output&&output->currentIndex()==0&&!output->model()->flags(output->model()->index(1,0)).testFlag(Qt::ItemIsEnabled),"Assembly curve offers material conversion");
+            auto* coordinate=editor()->findChild<QDoubleSpinBox*>("primitiveTranslation");
+            check(coordinate&&coordinate->isEnabled(),"Assembly curve placement coordinate missing");
+            coordinate->setValue(7.);flush();
+            const auto dimensions=[&] {
+                std::vector<kernel::ViewerDimension> values;
+                for(std::size_t i=0;;++i) {
+                    viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Dimension;candidate.geometry_index=i;
+                    const auto value=view->dimension_source(candidate);if(!value)break;
+                    if(value->reference.owner_id==editor()->pending_value().id)values.push_back(*value);
+                }
+                return values;
+            };
+            const auto retained=dimensions();
+            check(retained.size()==1&&retained.front().value==7.,"Assembly curve placement dimension missing");
+            // A new base publication invalidates retention. The ordinary full
+            // scene path must still publish the same command-owned dimension.
+            view->set_mesh(view->mesh(),false);view->set_transient_dimensions({});
+            coordinate->setValue(8.);flush();coordinate->setValue(7.);flush();
+            check(dimensions()==retained,"Assembly curve lost its dimension after base publication");
             editor()->reject();flush();check(state()==before,"Cancelled Assembly curve created history");
         }
         check(kernel::body_calculation_count.load()==calls,"Opening reference curve commands calculated geometry");

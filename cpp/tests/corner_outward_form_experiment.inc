@@ -23,7 +23,7 @@ TopoDS_Shape experiment_shape(const kernel::BodyResult& result) {
 double experiment_volume(const TopoDS_Shape&);
 unsigned experiment_solids(const TopoDS_Shape&);
 void experiment_packet(const TopoDS_Shape&,const std::filesystem::path&);
-document::PartDocument experiment_corner_stock(kernel::OcctKernel&,double,double);
+document::PartDocument experiment_corner_stock(kernel::OcctKernel&,double,double,double half_span=30.,double depth=30.);
 int prepare_corner_solid_cut(const std::filesystem::path& input,const std::filesystem::path& output) {
     const auto definition=document::read_sheet_form_definition(input);
     check(definition.solid_opening_faces.size()==2,"Expected original closed corner definition");
@@ -50,11 +50,13 @@ int prepare_corner_solid_cut(const std::filesystem::path& input,const std::files
     }
     for(auto& sketch:part.sketches)if(sketch.plane_reference_owner_id==old_origin)sketch.plane_reference_owner_id=new_origin;
     for(auto& construction:part.constructions)for(auto& ref:construction.references)reference(ref);
-    auto extraction=document::PartDocument::create_shell_container(definition.solid_opening_faces);
+    kernel::OcctKernel engine;
+    const auto source=workspace::calculate_part_with_resolved_references(engine,part);
+    auto extraction=document::PartDocument::create_shell_container(test::retained_solid_faces(source.back().body_outputs.at(cut.scope.id).get(),definition.solid_opening_faces));
     extraction.name="FORM outside surface";extraction.shell.thickness=0.;extraction.shell.source_body=cut.scope.id;
     part.insert_history_entry(document::PartHistoryKind::Feature,extraction.id);part.history.push_back(extraction);
     part.name="Corner outward surface with solid cutter";
-    kernel::OcctKernel engine;auto calculated=workspace::calculate_part_with_resolved_references(engine,part);
+    auto calculated=workspace::calculate_part_with_resolved_references(engine,part);
     check(calculated.back().calculation_errors.empty(),"Linked corner definition failed");
     check(calculated.back().body_outputs.at(cut.scope.id)->volume>0.&&calculated.back().body_outputs.at(shape.scope.id)->volume==0.,"Source solid was consumed by extraction");
     part.save(output,calculated);
@@ -333,7 +335,7 @@ sketcher::Sketch experiment_contact_profile(const sketcher::Sketch& original,boo
     }
     sketch.validate();return sketch;
 }
-document::PartDocument experiment_corner_stock(kernel::OcctKernel& engine,double t,double ri) {
+document::PartDocument experiment_corner_stock(kernel::OcctKernel& engine,double t,double ri,double half_span,double depth) {
     auto part=document::PartDocument::create_default();
     static_cast<void>(document::create_origin_bound_body(part.body_history,part.document_id,"Corner sheet"));
     // A connected corner is one Flat -> Bend -> Flat chain. Two Flats
@@ -341,7 +343,7 @@ document::PartDocument experiment_corner_stock(kernel::OcctKernel& engine,double
     auto base=document::PartDocument::create_sketch_container();base.feature_kind=document::FeatureKind::Flat;
     base.flat.thickness_override=true;base.flat.thickness=t;base.flat.direction=document::ExtrusionDirection::Reverse;
     auto base_sketch=sketcher::Sketch::create_default();base_sketch.owner_container_id=base.id;
-    static_cast<void>(base_sketch.add_rectangle(-30,-30,30,0));base.flat.sketch_id=base_sketch.id;
+    static_cast<void>(base_sketch.add_rectangle(-half_span,-depth,half_span,0));base.flat.sketch_id=base_sketch.id;
     part.insert_history_entry(document::PartHistoryKind::Feature,base.id);
     part.history.push_back(base);part.sketches.push_back(base_sketch);
     const auto base_result=workspace::calculate_part_with_resolved_references(engine,part);valid(base_result.back());
@@ -352,9 +354,9 @@ document::PartDocument experiment_corner_stock(kernel::OcctKernel& engine,double
     });check(edge!=attachment.edges.end(),"Corner base attachment missing");
     auto bend=document::PartDocument::create_sketch_container();bend.feature_kind=document::FeatureKind::Bend;
     auto line=sketcher::Sketch::create_default();line.owner_container_id=bend.id;
-    document::initialize_bend_start_profile(line,60.);
-    check(line.set_dimension_value(line.id+":position:first",-30.)&&
-        line.set_dimension_value(line.id+":position:last",30.),"Centered corner profile failed");
+    document::initialize_bend_start_profile(line,2.*half_span);
+    check(line.set_dimension_value(line.id+":position:first",-half_span)&&
+        line.set_dimension_value(line.id+":position:last",half_span),"Centered corner profile failed");
     bend.bend.sketch_id=line.id;bend.bend.angle_degrees=90.;
     bend.bend.radius_follows_thickness=false;bend.bend.radius=ri;
     bend.bend.thickness_override=true;bend.bend.thickness=t;
@@ -384,7 +386,7 @@ document::PartDocument experiment_corner_stock(kernel::OcctKernel& engine,double
         const auto& ends=part.sketches.back().external_references;
         check(ends.size()==2,"Native Flat endpoints missing");
         const auto a=ends[0].cached_points.front(),b=ends[1].cached_points.front();
-        static_cast<void>(part.sketches.back().add_rectangle(std::min(a[0],b[0]),0,std::max(a[0],b[0]),30));
+        static_cast<void>(part.sketches.back().add_rectangle(std::min(a[0],b[0]),0,std::max(a[0],b[0]),depth));
     }
     return part;
 }
@@ -407,7 +409,7 @@ int corner_outward_form_experiment(const std::filesystem::path& path) {
     }
     const auto closed=engine.evaluate_history(closed_operations);valid(closed.back());
     auto surface_operations=closed_operations;
-    surface_operations.push_back({"experiment-surface",kernel::ShellRequest{definition.solid_opening_faces,0.}});
+    surface_operations.push_back({"experiment-surface",kernel::ShellRequest{test::retained_solid_faces(closed.back(),definition.solid_opening_faces),0.}});
     const auto surface=engine.evaluate_history_incremental(surface_operations,closed);
     check(surface.back().calculation_errors.empty()&&surface.back().volume==0.,"Surface conversion failed");
     const auto anchor=surface.back().mesh.triangle_references.front();
@@ -421,7 +423,7 @@ int corner_outward_form_experiment(const std::filesystem::path& path) {
     // and zero-thickness Shell, with the existing source identities preserved.
     auto authored=definition.part;authored.form_outward=true;auto graph=authored.body_history;
     graph.activate(definition.bodies[1]);authored.set_body_history(graph);
-    auto conversion=document::PartDocument::create_shell_container(definition.solid_opening_faces);
+    auto conversion=document::PartDocument::create_shell_container(test::retained_solid_faces(closed.back(),definition.solid_opening_faces));
     conversion.shell.thickness=0.;conversion.name="FORM outside surface";
     authored.insert_history_entry(document::PartHistoryKind::Feature,conversion.id);authored.history.push_back(conversion);
     graph=authored.body_history;

@@ -68,11 +68,15 @@ nlohmann::json restore_saved_loft_correspondence(zima::document::PartDocument& a
     return changes;
 }
 void prepare_exact_surface_verification_part(const std::filesystem::path& source,
-        const std::filesystem::path& output,const std::filesystem::path& report) {
+        const std::filesystem::path& output,const std::filesystem::path& report,
+        const std::filesystem::path& saved_baseline={}) {
     using namespace zima;
     if(std::filesystem::absolute(source).lexically_normal()==
             std::filesystem::absolute(output).lexically_normal()||std::filesystem::exists(output))
         throw std::runtime_error("Offline preparation requires a separate unused target");
+    if(!saved_baseline.empty()&&(std::filesystem::exists(saved_baseline)||
+            std::filesystem::absolute(saved_baseline).lexically_normal()==std::filesystem::absolute(output).lexically_normal()))
+        throw std::runtime_error("Offline comparison baseline requires a separate unused target");
     std::ifstream input(document::native_file_io_path(source),std::ios::binary);
     if(!input)throw std::runtime_error("Cannot read offline preparation source");
     std::string section,line,definition,cache;
@@ -87,7 +91,8 @@ void prepare_exact_surface_verification_part(const std::filesystem::path& source
             if(line=="format_version=50")version=50;
             else if(line=="format_version=56")version=56;
             else if(line=="format_version=57")version=57;
-            else throw std::runtime_error("Expected the approved Part 50, 56 or current Part 57 source");
+            else if(line=="format_version=58")version=58;
+            else throw std::runtime_error("Expected the approved Part 50, 56, 57 or current Part 58 source");
         }
     }
     if(!input.eof()||!version)throw std::runtime_error("Invalid offline preparation source");
@@ -97,7 +102,7 @@ void prepare_exact_surface_verification_part(const std::filesystem::path& source
         if(line.starts_with('[')&&line.ends_with(']'))section=line.substr(1,line.size()-2);
         if(section=="CachedBodies"){cache+=line+'\n';continue;}
         if(section=="Document"&&line.starts_with("format_version=")) {
-            line="format_version=57";
+            line="format_version=58";
         }
         const auto equal=line.find('=');
         if(equal!=std::string::npos&&equal+1<line.size()&&
@@ -167,6 +172,14 @@ void prepare_exact_surface_verification_part(const std::filesystem::path& source
     std::vector<kernel::BodyResult> baseline;
     auto reopened=document::PartDocument::load(output,&baseline);
     if(reopened.serialized()!=authored.serialized())throw std::runtime_error("Offline preparation changed its authored readback");
+    if(!saved_baseline.empty()) {
+        if(baseline.empty())throw std::runtime_error("Offline comparison source has no saved native geometry");
+        // Preserve the saved geometry oracle before explicit Loft correspondence
+        // changes its definition fingerprint. This isolated diagnostic file is
+        // never a calculated candidate or a dependency of the recovered model.
+        std::filesystem::create_directories(saved_baseline.parent_path());
+        std::filesystem::copy_file(output,saved_baseline);
+    }
     const auto correspondence=restore_saved_loft_correspondence(authored,baseline,missing_loft_correspondence);
     if(!correspondence.empty()) {
         // Adding an explicit correspondence changes calculation fingerprints.
@@ -182,6 +195,7 @@ void prepare_exact_surface_verification_part(const std::filesystem::path& source
         {"baseline_boundaries",baseline.size()},{"native_readback_exact",true},
         {"restored_loft_correspondence",correspondence},
         {"baseline_retained_in_prepared_copy",correspondence.empty()},
+        {"saved_baseline",document::path_to_utf8(saved_baseline)},
         {"calculation_verified",false},{"publication_allowed",false}}.dump(2)<<'\n';
     if(!evidence)throw std::runtime_error("Cannot write offline preparation evidence");
 }
@@ -203,7 +217,7 @@ void prepare_exact_surface_verification_document(const std::filesystem::path& so
             if(version_seen)throw std::runtime_error("Duplicate native format declaration");
             version_seen=true;
             if(drawing&&(line=="format_version=21"||line=="format_version=22"))line="format_version=22";
-            else if(assembly&&(line=="format_version=37"||line=="format_version=38"||line=="format_version=39"))line="format_version=39";
+            else if(assembly&&(line=="format_version=37"||line=="format_version=38"||line=="format_version=39"||line=="format_version=40"))line="format_version=40";
             else throw std::runtime_error("Unexpected offline document schema");
         }
         const auto equal=line.find('=');

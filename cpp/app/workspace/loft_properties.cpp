@@ -88,7 +88,7 @@ void AssemblyWorkspaceWindow::show_loft_properties(const std::string& id) {
     std::erase_if(geometry.edges,[&](const auto& edge){return own.contains(edge.reference.owner_id);});
     std::erase_if(geometry.points,[&](const auto& point){return own.contains(point.reference.owner_id);});
     std::erase_if(geometry.axes,[&](const auto& axis){return own.contains(axis.reference.owner_id);});
-    primitive_reference_geometry_=geometry;track_tree_edit(dialog);
+    set_primitive_reference_geometry(geometry);track_tree_edit(dialog);
     tree_->setProperty("commandSelectionActive",true);
     const auto cache=std::make_shared<LoftEditorCache>();
     dialog->edit_sketch_properties=[this,dialog,cache](unsigned stage){cache->scene_placement.reset();show_owned_sketch_properties(dialog,stage);};
@@ -179,7 +179,7 @@ void AssemblyWorkspaceWindow::show_loft_properties(const std::string& id) {
     connect(dialog,&QDialog::finished,this,[this,dialog,retain_creation_scene]{
         dialog->changed={};dialog->edit_sketch_properties={};dialog->request_placement={};feature_reference_pick_={};feature_reference_end_={};
         pending_primitive_reference_index_.reset();suspended_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
-        local_origin_selection_active_=false;primitive_reference_dialog_=nullptr;primitive_reference_geometry_={};
+        local_origin_selection_active_=false;primitive_reference_dialog_=nullptr;set_primitive_reference_geometry({});
         primitive_origin_preview_mesh_.reset();parameter_dimension_preview_.reset();construction_dimension_object_id_.clear();
         primitive_origin_preview_in_overlay_=false;
         viewer_->set_transient_context_mesh({});viewer_->set_transient_dimensions({});

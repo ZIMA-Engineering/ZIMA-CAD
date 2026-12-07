@@ -1,7 +1,55 @@
 // Compare the complete ordered picker against its exhaustive implementation
 // on the actually displayed Assembly. Timings exclude loading and the oracle.
+int verify_visible_reference_comparison(viewer::MeshView& view) {
+    using viewer::CandidateKind;using viewer::SelectionFilter;
+    const auto revision=view.base_mesh_revision(),calculations=kernel::body_calculation_count.load();
+    view.set_selection_contract({CandidateKind::Face,CandidateKind::Edge,CandidateKind::Vertex,
+        CandidateKind::Axis,CandidateKind::Plane,CandidateKind::SketchPoint,CandidateKind::SketchCurve,CandidateKind::SketchSegment});
+    view.set_display_mode(viewer::DisplayMode::ShadedWithEdges);
+    std::vector<QPointF> samples;
+    const viewer::PickingIndex index(view.mesh());
+    for(int y=0;y<13;++y)for(int x=0;x<13;++x) {
+        const QPointF pixel{view.width()*(x+.5)/13,view.height()*(y+.5)/13};
+        const auto ray=view.ray_at(pixel);
+        if(ray&&!viewer::ordered_ray_candidates(view.mesh(),ray->first,ray->second,true,&index).empty())samples.push_back(pixel);
+    }
+    if(samples.empty())throw std::runtime_error("Visibility comparison has no material samples");
+    const bool hotspot=qEnvironmentVariableIsSet("ZIMA_VERIFY_VISIBLE_REFERENCE_HOTSPOT");
+    if(hotspot)samples={QPointF{view.width()*.5,view.height()*5.5/13}};
+    for(const auto filter:{SelectionFilter::All,SelectionFilter::Faces,SelectionFilter::Curves,SelectionFilter::Points}) {
+        view.set_selection_filter(filter);
+        for(const bool visible:{false,true}) {
+            if(hotspot&&!visible)continue;
+            view.set_visible_reference_selection(visible);
+            std::vector<double> timings;std::size_t count=0;
+            for(const auto& pixel:samples) {
+                QElapsedTimer preparation;preparation.start();
+                const auto expected=view.selection_candidates_at(pixel);
+                if(preparation.elapsed()>200)std::cout<<"Reference cold query enabled="<<visible
+                    <<" filter="<<static_cast<int>(filter)<<" pixel="<<pixel.x()<<','<<pixel.y()
+                    <<" ms="<<preparation.elapsed()<<std::endl;
+                for(int repeat=0;repeat<(hotspot?1:3);++repeat) {
+                    QElapsedTimer timer;timer.start();const auto actual=view.selection_candidates_at(pixel);
+                    timings.push_back(timer.nsecsElapsed()/1e6);count+=actual.size();
+                    if(actual!=expected)throw std::runtime_error("Visible reference order changed without input changes");
+                }
+            }
+            std::ranges::sort(timings);
+            std::cout<<"Assembly visible reference comparison: enabled="<<visible<<" filter="<<static_cast<int>(filter)
+                <<" triangles="<<view.mesh().triangles.size()/3<<" rays="<<samples.size()<<" candidates="<<count
+                <<" median_ms="<<timings[timings.size()/2]<<" p95_ms="<<timings[timings.size()*95/100]
+                <<" max_ms="<<timings.back()<<std::endl;
+        }
+    }
+    if(view.base_mesh_revision()!=revision||kernel::body_calculation_count.load()!=calculations)
+        throw std::runtime_error("Visible reference picking republished or calculated material");
+    std::cout<<"Visibility comparison measures prepared View queries, excluding painting and command validation\n";
+    return 0;
+}
+
 int verify_assembly_picking_performance(viewer::MeshView& view,
         std::vector<std::vector<viewer::ViewerCandidate>>* sweep_oracle=nullptr) {
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_VISIBLE_REFERENCE_COMPARISON"))return verify_visible_reference_comparison(view);
     const auto& mesh=view.mesh();
     kernel::ViewerMesh references;
     const auto& r=mesh.original_references;

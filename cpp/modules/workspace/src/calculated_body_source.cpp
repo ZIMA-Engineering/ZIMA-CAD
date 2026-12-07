@@ -1,7 +1,26 @@
 #include <zima/workspace/calculated_body_source.hpp>
+#include <zima/document/placement_reference_geometry.hpp>
+#include <zima/document/history_reference_view.hpp>
 #include <algorithm>
+#include <set>
+#include <tuple>
 
 namespace zima::workspace {
+void append_analysis_placement_inputs(const std::string& id,
+        const std::vector<document::ConstructionReference>& references,kernel::ViewerReferenceGeometry& geometry) {
+    if(std::ranges::none_of(references,[](const auto& reference){return reference.external_source.has_value();}))return;
+    const document::PlacementReferenceGeometryIndex existing(geometry);
+    std::set<std::tuple<std::string,std::string,std::string>> included;
+    std::vector<const document::ConstructionReference*> pending;
+    for(const auto& reference:references)if(reference.external_source) {
+        const auto& source=*reference.external_source;
+        if(!source.available||source.dependent_document_id!=id||!source.reference_geometry||
+                existing.contains(reference)||!included.emplace(reference.instance_path,reference.owner_id,reference.semantic_key).second)continue;
+        pending.push_back(&reference);
+    }
+    for(const auto* reference:pending)
+        document::history_reference_detail::append(geometry,*reference->external_source->reference_geometry);
+}
 void validate_body_graph_edit(const document::DocumentSession& session,const BodyGraphEdit& edit) {
     if(session.document().document_id!=edit.document_id||session.document().body_history!=edit.original)
         throw BodyOperationError("body_history_changed","Body history changed while properties were open.");

@@ -5,6 +5,8 @@
 #include <zima/document/relation_program.hpp>
 #include "../assembly_activation_scene.hpp"
 #include "../component_insertion_staging.hpp"
+#include "../component_file_dialog.hpp"
+#include "../component_source_file.hpp"
 #include <QElapsedTimer>
 #include <QQuaternion>
 #include <QThreadPool>
@@ -80,37 +82,27 @@ void AssemblyWorkspaceWindow::rebuild_insert_menu() {
 }
 
 void AssemblyWorkspaceWindow::insert_component_from_file(bool skeleton_only) {
-    const QString path = open_file(this, tr("Vložit komponentu"),
-        QString::fromStdString(working_directory_.string()),
-        skeleton_only ? tr("Skeleton (*_skeleton.prtz)") : tr("Komponenty ZIMA-CAD (*.prtz *.asmz)"),
-        application_settings_.translations);
-    if (path.isEmpty()) return;
-    const auto source_path = std::filesystem::u8path(path.toStdString());
-    if (skeleton_only && !zima::assembly::is_skeleton_file(source_path)) {
-        QMessageBox::warning(this, tr("Skeleton"), tr("Název souboru musí končit na _skeleton.prtz."));
-        return;
-    }
-    try {
-        std::string source_id;
-        if (const auto open_id = workspace_.document_id_for_path(source_path)) {
-            source_id = *open_id;
-        } else if (path.endsWith(".prtz", Qt::CaseInsensitive)) {
-            std::vector<zima::kernel::BodyResult> calculated;
-            auto source = zima::document::PartDocument::load(
-                source_path, &calculated);
-            source_id = source.document_id;
-            workspace_.add_part(std::move(source), std::move(calculated), source_path);
-        } else if (path.endsWith(".asmz", Qt::CaseInsensitive)) {
-            auto source = zima::assembly::AssemblyDocument::load(source_path);
-            source_id = source.document_id;
-            workspace_.add_assembly(std::move(source), source_path);
-        } else {
-            throw std::runtime_error("Komponenta musí být Part nebo sestava.");
+    if(properties_dialog_||!active_sketch_id_.empty())return;
+    if(!workspace_.open_assembly(workspace_.active_document_id()))return;
+    const auto target=workspace_.active_document_id();
+    const auto occurrence=workspace_.active_occurrence_path();
+    auto* dialog=new ComponentFileDialog(application_settings_,
+        QString::fromStdString(document::path_to_utf8(working_directory_)),skeleton_only,this);
+    dialog->browser()->native_parameters_requested=[this](const QString& path){return file_manager_native_parameters(path);};
+    dialog->browser()->refresh_contents();
+    dialog->setAttribute(Qt::WA_DeleteOnClose);properties_dialog_=dialog;
+    connect(dialog,&QObject::destroyed,this,[this,dialog]{if(properties_dialog_==dialog)properties_dialog_=nullptr;});
+    connect(dialog,&QDialog::accepted,this,[this,dialog,target,occurrence]{
+        const auto path=dialog->selected_file();
+        if(properties_dialog_==dialog)properties_dialog_=nullptr;
+        if(path.isEmpty()||workspace_.active_document_id()!=target||workspace_.active_occurrence_path()!=occurrence)return;
+        try {
+            choose_component_variant(open_component_source_file(workspace_,std::filesystem::u8path(path.toStdString())));
+        } catch(const std::exception& error) {
+            QMessageBox::critical(this,tr("Vložení selhalo"),error.what());
         }
-        choose_component_variant(source_id);
-    } catch (const std::exception& error) {
-        QMessageBox::critical(this, tr("Vložení selhalo"), error.what());
-    }
+    });
+    dialog->show();
 }
 
 void AssemblyWorkspaceWindow::choose_component_variant(const std::string& requested,const std::string&) {

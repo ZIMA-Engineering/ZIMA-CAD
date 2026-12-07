@@ -596,7 +596,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
             }else reference_geometry = document.build_drawing_scene().original_references;
             append_reference_geometry(reference_geometry,std::move(datums));
         }
-        primitive_reference_geometry_ = std::move(reference_geometry);
+        set_primitive_reference_geometry(std::move(reference_geometry));
         primitive_reference_dialog_ = dialog;
         primitive_parameter_owner_id_ = initial.owner_container_id.empty() ? initial.id : initial.owner_container_id;
         dialog->borrow_reference_geometry(primitive_reference_geometry_);
@@ -1043,7 +1043,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
         primitive_parameter_owner_id_.clear();
         pending_primitive_reference_index_.reset();
         primitive_reference_auto_advance_ = false;
-        primitive_reference_geometry_ = {};
+        set_primitive_reference_geometry({});
         primitive_translation_dof_ = 3;
         tree_->setProperty("commandSelectionActive", false);
         viewer_->set_candidate_filter({});

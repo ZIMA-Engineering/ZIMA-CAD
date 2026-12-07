@@ -1,4 +1,8 @@
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/document/linked_sketch_visit.hpp>
+#include <zima/workspace/external_placement_references.hpp>
+#include <zima/workspace/linked_sketch_profiles.hpp>
+#include <zima/document/placement_reference_visit.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/workspace/edge_treatment_operations.hpp>
@@ -9,6 +13,7 @@
 #include <zima/workspace/history_deletion.hpp>
 #include <zima/document/physical_properties.hpp>
 #include <zima/assembly/physical_properties.hpp>
+#include <zima/assembly/scene_reference_geometry.hpp>
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/opening_operations.hpp>
 #include <zima/workspace/part_transactions.hpp>
@@ -1415,39 +1420,51 @@ void calculate_resolved_assembly_cuts(
     // topology is traversed to define or recover a reference here.
     kernel::ViewerReferenceGeometry reference_geometry;
     if(!document.cuts.empty()) {
-        // Match the established Assembly construction resolver's own-Origin
-        // boundary. Pure datums with only local Origin references have no
-        // component surface/curve input. Keep every other case on the complete
-        // source path, including external profiles, Sketch supports and Up To.
+        // Reference Features consume only their authored supports. Reuse the
+        // established exact component selector before occurrence transforms;
+        // native Sketch geometry without external inputs adds no source work.
+        // Material operations, external profiles and compound supports retain
+        // their complete input path.
         const auto origin_id=document.document_id+":origin";
         const auto own_origin=[&](const auto& reference) {
             return reference.instance_path.empty()&&reference.owner_id==origin_id&&
                 reference.branch_sources.empty()&&!reference.perpendicular_distance;
         };
-        const bool origin_only=std::ranges::all_of(document.cuts,[&](const auto& cut) {
+        std::vector<document::ConstructionReference> requested;
+        const auto simple_references=[&](const auto& references) {
+            requested.insert(requested.end(),references.begin(),references.end());
+            return std::ranges::all_of(references,[](const auto& reference) {
+                return reference.branch_sources.empty()&&!reference.perpendicular_distance;
+            });
+        };
+        const bool selected_input=std::ranges::all_of(document.cuts,[&](const auto& cut) {
             const auto& definition=cut.definition;
             if(definition.feature_kind!=document::FeatureKind::Feature ||
                     definition.feature.profile_source!=document::ProfileSource::Internal ||
                     (definition.feature.type!=document::FeatureType::Point &&
                      definition.feature.type!=document::FeatureType::Axis &&
-                     definition.feature.type!=document::FeatureType::Plane))return false;
+                     definition.feature.type!=document::FeatureType::Plane &&
+                     definition.feature.type!=document::FeatureType::Sketch))return false;
             for(std::size_t side=0;side<2;++side) {
                 const auto effective=definition.feature.effective_side(side);
                 if(effective.operation==document::FeatureSideOperation::Extrusion &&
                         effective.extrusion_extent==document::EndCondition::UpTo)return false;
             }
-            return std::ranges::all_of(definition.placement.references,own_origin);
+            return simple_references(definition.placement.references);
         })&&std::ranges::all_of(document.constructions,[&](const auto& object) {
             return object.kind!=document::ConstructionKind::Curve3D&&object.curve_points.empty()&&
                 !object.axis_ends[0].up_to&&!object.axis_ends[1].up_to&&
-                std::ranges::all_of(object.references,own_origin);
+                simple_references(object.references);
         })&&std::ranges::all_of(document.sketch_containers,[&](const auto& feature) {
             return feature.feature_kind==document::FeatureKind::Sketch&&
-                std::ranges::all_of(feature.placement.references,own_origin);
+                simple_references(feature.placement.references);
         })&&std::ranges::all_of(document.sketches,[](const auto& sketch) {
             return sketch.external_references.empty()&&sketch.plane_reference_owner_id.empty();
         });
-        if(!origin_only)reference_geometry = document.build_drawing_scene().original_references;
+        const bool origin_only=selected_input&&std::ranges::all_of(requested,own_origin);
+        if(!origin_only)reference_geometry=selected_input
+            ?assembly::selected_scene_reference_geometry(document,requested)
+            :document.build_drawing_scene().original_references;
         if(profile_assembly)std::fprintf(stderr,"Assembly calculation component reference scenes: %u\n",
             origin_only?0u:1u);
         append_reference_geometry(reference_geometry,
@@ -1685,7 +1702,9 @@ PartRegenerationResult regenerate_part(Workspace& workspace,
     // exact mass/inertia must not extend the geometry regeneration path.
     apply_relation_dimensions(next,relation_values);
     refresh_body_links(workspace,next,part->path);
+    refresh_external_placement_references(workspace,next);
     refresh_external_profile_targets(workspace,kernel,next);
+    refresh_linked_sketch_profiles(workspace,next);
     // Native snapshots must be recalculated by this runtime at least once.
     // Thereafter explicit regeneration uses the existing dependency-aware
     // incremental calculation, retaining only unchanged live calculations.
@@ -2158,21 +2177,38 @@ static void regenerate_assembly_impl(Workspace& workspace, const kernel::OcctKer
                 return true;
             });
             bool has_external_targets=false;
+            bool has_linked_sketches=false;
+            for(const auto& parent:part->session.document().history)
+                document::visit_linked_sketch_definitions(parent,[&](const auto& feature,auto*) {
+                    const auto& source=*feature.feature.linked_sketch;
+                    has_linked_sketches=has_context=true;
+                    if(source.document_id!=part_id)sources.insert(source.document_id);
+                });
             for(const auto& feature:part->session.document().history)if(feature.feature_kind==document::FeatureKind::Feature)
                 document::visit_feature_targets(feature.feature,[&](const auto& target){
                     if(target.external_source&&target.external_source->context_assembly_id==id) {
                         has_context=has_external_targets=true;sources.insert(target.external_source->document_id);
                     }});
+            bool has_external_placement=false;
+            document::visit_part_placement_references(part->session.document(),[&](const auto& reference) {
+                if(reference.external_source&&reference.external_source->context_assembly_id==id) {
+                    has_context=has_external_placement=true;
+                    sources.insert(reference.external_source->document_id);
+                }
+            });
             for(const auto& source:sources)regenerate_part_dependencies(source);
             part=workspace.open_part(part_id);
             auto next=part->session.document();
             if (has_context) {
                 const auto previous_history=next.history;
-                if(has_external_targets)refresh_external_profile_targets(workspace,kernel,next);
-                const auto& previous = part->session.calculated_boundaries();
-                auto calculated = has_external_targets?calculate_part_with_resolved_references(kernel,next,&previous,policy):
-                    calculate_part(kernel, next, &previous, policy);
                 const auto previous_constructions = next.constructions;
+                const auto previous_bodies=has_external_placement?next.body_history.bodies():std::vector<document::BodyHistory>{};
+                if(has_external_placement)refresh_external_placement_references(workspace,next);
+                if(has_external_targets)refresh_external_profile_targets(workspace,kernel,next);
+                if(has_linked_sketches)refresh_linked_sketch_profiles(workspace,next);
+                const auto& previous = part->session.calculated_boundaries();
+                auto calculated = (has_external_targets||has_external_placement||has_linked_sketches)?calculate_part_with_resolved_references(kernel,next,&previous,policy):
+                    calculate_part(kernel, next, &previous, policy);
                 next.resolve_constructions(calculated.empty()
                     ? zima::kernel::ViewerReferenceGeometry{}
                     : calculated.back().mesh.original_references);
@@ -2185,6 +2221,7 @@ static void regenerate_assembly_impl(Workspace& workspace, const kernel::OcctKer
                     calculated = calculate_part_with_resolved_references(kernel, next, &calculated, policy);
                 }
                 if (references_changed ||
+                    (has_external_placement&&next.body_history.bodies()!=previous_bodies) ||
                     next.constructions != previous_constructions) {
                     part->session.commit(std::move(next), std::move(calculated));
                 } else {
@@ -2205,6 +2242,7 @@ static void regenerate_assembly_impl(Workspace& workspace, const kernel::OcctKer
     workspace.regenerate_assembly_from_open_dependencies(id);
     if (auto* regenerated = workspace.open_assembly(id)) {
         auto next = regenerated->session.document();
+        refresh_linked_sketch_profiles(workspace,next);
         const bool references_changed =
             refresh_assembly_sketch_external_references(next);
         const auto intersection_sketches=[](const auto& document) {

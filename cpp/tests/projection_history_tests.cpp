@@ -1,4 +1,5 @@
 #include <zima/kernel/occt_kernel.hpp>
+#include "surface_selection_fixture.hpp"
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <zima/kernel/boolean_face_ancestry.hpp>
 #include <BRepCheck_Analyzer.hxx>
@@ -212,6 +213,7 @@ int main(){try {
     require(rejected,"Lost region silently selected a replacement patch");
     auto split=projection(target,k::ProjectionResult::Split);
     k::ShellRequest shell;shell.thickness=0.;
+    shell.selected_faces=zima::test::retained_solid_faces(kernel.evaluate_history({base,{"split",split}}).back());
     const auto skin=kernel.evaluate_history({base,{"split",split},{"shell",shell}}).back();
     require(skin.calculation_errors.empty()&&std::abs(skin.surface_area-initial.surface_area)<1e-5,"Shell cannot consume partitioned material");
     // Direction references use native directed straight edges, including

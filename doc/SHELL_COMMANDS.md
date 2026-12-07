@@ -22,7 +22,7 @@ input contract.
 {"command":"shell.get","arguments":{"container":"SHELL-ID"}}
 {"command":"shell.faces","arguments":{"container":"SHELL-ID"}}
 {"command":"shell.set","arguments":{"container":"SHELL-ID","thickness_mm":1}}
-{"command":"shell.set","arguments":{"container":"SHELL-ID","faces":[]}}
+{"command":"shell.set","arguments":{"container":"SHELL-ID","faces":[{"owner":"SOURCE-ID","key":"FACE-KEY"}]}}
 ```
 
 `shell.faces` returns unique identities of the actual input body. Without `container`,
@@ -72,17 +72,20 @@ Ordinary `shell.create/set` still requires positive thickness and cannot convert
 between the two command types.
 
 ```json
-{"command":"surface_shell.create","arguments":{"faces":[]}}
-{"command":"surface_shell.create","arguments":{"source_body":"SOURCE-BODY-ID","faces":[]}}
+{"command":"surface_shell.create","arguments":{"faces":[{"owner":"SOURCE-ID","key":"FACE-KEY"}]}}
+{"command":"surface_shell.create","arguments":{"source_body":"SOURCE-BODY-ID","faces":[{"owner":"SOURCE-ID","key":"FACE-KEY"}]}}
 {"command":"surface_shell.set","arguments":{"container":"SURFACE-SHELL-ID","faces":[{"owner":"SOURCE-ID","key":"FACE-KEY"}]}}
 ```
 
-The exact input solid faces are reused without offsets. Selected faces are
-removed, at least one must remain, and the material volume becomes zero. A
+The exact selected input solid faces are retained without offsets. At least one
+face must be selected; the material volume becomes zero. Use `shell.faces` to
+enumerate the faces and pass all of them to extract the complete skin. A
 native child key retains each face/edge/point's original owner and key. Unrelated
 surfaces retain their owners. An unchanged set creates neither calculation nor
-Undo entry. Zero is stored in the existing native Shell thickness field; no new
-document field or required sidecar is introduced.
+Undo entry. Zero remains the native Shell thickness discriminator. Surface
+extraction persists `retained_faces`; thick Shell still persists `removed_faces`.
+The definition extension requires an explicit offline conversion of affected
+assets. No required sidecar or legacy loading branch is introduced.
 
 An empty destination Body may retain a one-way dependency on a preceding source
 Body. The source solid remains an independent physical result; the extracted

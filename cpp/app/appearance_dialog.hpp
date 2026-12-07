@@ -9,9 +9,12 @@ class QListWidget;
 class QLineEdit;
 class QSlider;
 class QSpinBox;
+class QDoubleSpinBox;
+class QGroupBox;
 class QTableWidget;
 class QPushButton;
 namespace zima::app {
+std::vector<kernel::NamedStyle> texture_surface_palette(const QString& folder);
 class AppearanceDialog final : public ui::PropertiesSubWindow {
 public:
   using Preview = std::function<void(const kernel::Appearance &)>;
@@ -46,12 +49,17 @@ private:
   QLineEdit *name_{}, *color_{};
   QSlider *gloss_{}, *metal_{}, *transparency_{};
   QSpinBox *transparency_value_{};
+  QGroupBox *texture_editor_{};
+  QDoubleSpinBox *texture_width_{}, *texture_height_{}, *texture_rotation_{}, *texture_u_{}, *texture_v_{};
+  QComboBox *texture_plane_{};
   QTableWidget *groups_{};
   QPushButton *body_button_{};
   viewer::MeshView *sphere_{};
   kernel::SurfaceStyle &target_style();
   void load_editor();
   void editor_changed();
+  void texture_changed(QObject* control);
+  void preview_style();
   void refresh_palette();
   void refresh_groups();
   void publish();

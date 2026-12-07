@@ -75,7 +75,8 @@ inline Coordinate coordinates(const SheetMaterialDefinition& frame,Vec3 point,
         return {value.along*c+radial*s,positive_angle(value.length,frame.radius+value.depth)*frame.neutral_radius,
             radial*c-value.along*s,false};
     }
-    if(frame.kind==SheetMaterialDefinition::Kind::Plane||frame.kind==SheetMaterialDefinition::Kind::Form||frame.unfolded)return value;
+    if(frame.kind==SheetMaterialDefinition::Kind::Plane||frame.kind==SheetMaterialDefinition::Kind::Form||
+            frame.kind==SheetMaterialDefinition::Kind::Rigid||frame.unfolded)return value;
     if(continuation) {
         const double s=std::sin(frame.angle),c=std::cos(frame.angle);
         const double y=value.length-frame.radius*s,z=value.depth-frame.radius*(c-1);
@@ -187,7 +188,8 @@ struct Transition {
 };
 inline bool eligible(const SheetMaterialDefinition& region,bool unfold) {
     return (region.kind==SheetMaterialDefinition::Kind::Form||
-        (region.kind!=SheetMaterialDefinition::Kind::Plane&&region.angle>1e-9))&&region.unfolded!=unfold;
+        (region.kind!=SheetMaterialDefinition::Kind::Plane&&region.kind!=SheetMaterialDefinition::Kind::Rigid&&
+            region.angle>1e-9))&&region.unfolded!=unfold;
 }
 struct History {
     std::vector<SheetMaterialDefinition> regions;

@@ -1,5 +1,6 @@
 #include "assembly_workspace_window.hpp"
 #include "fem_body_dialog.hpp"
+#include "fem_source_identity.hpp"
 #include "fem_condition_dialog.hpp"
 #include "fem_distance_dialog.hpp"
 #include "fem_video_export.hpp"
@@ -219,6 +220,79 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 check(!probe_view.result_hit_at({300,200})&&probe_view.result_markers().empty(),"Scene change retained result picking");
             }
             probe_view.hide();
+        }
+        // A result occupies only one occurrence range. Passive triangles on
+        // either side retain their material and occlude the animated probe.
+        {
+            viewer::MeshView scoped;scoped.resize(700,500);scoped.show();
+            scoped.set_standard_view(viewer::StandardView::Top);
+            QEventLoop settled;QTimer::singleShot(950,&settled,&QEventLoop::quit);settled.exec();
+            kernel::ViewerMesh scene;
+            scene.vertices={{-10,-2,0},{-4,-2,0},{-10,4,0},{10,0,0},{13,0,0},{10,3,0},
+                {26,-2,0},{32,-2,0},{26,4,0}};
+            scene.triangles={0,1,2,3,4,5,6,7,8};
+            const auto context_pixel=[&] {
+                for(int y=30;y<scoped.height()-30;++y)for(int x=20;x<scoped.width()/2;++x)
+                    if(const auto ray=scoped.ray_at({double(x),double(y)});ray&&std::abs(ray->second.z)>1e-10) {
+                        const auto t=-ray->first.z/ray->second.z;
+                        const auto p=kernel::dimension_add(ray->first,kernel::dimension_scale(ray->second,t));
+                        if(p.x>-9&&p.x<-8&&p.y>-.5&&p.y<.5)return QPoint{x,y};
+                    }
+                throw std::runtime_error("Passive FEM context pixel is unavailable");
+            };
+            for(auto projection:{viewer::ProjectionMode::Orthographic,viewer::ProjectionMode::Perspective}) {
+                scoped.set_mesh(scene);scoped.set_projection_mode(projection);
+                scoped.fit_points({{-12,-5,0},{34,7,0}});flush();
+                const auto pixel=context_pixel();const auto before=scoped.grabFramebuffer();
+                const auto before_camera=scoped.camera_state();
+                scoped.set_result_mesh_range({1,1,3,3});
+                bool rejected=false;try{scoped.set_result_mesh_range({0,1,3,3});}catch(const std::invalid_argument&){rejected=true;}
+                check(rejected&&scoped.result_mesh_range()==viewer::MeshView::ResultMeshRange{1,1,3,3},
+                    "Invalid result scope changed the preceding valid range");
+                scoped.set_triangle_scalar_field({1},"Scoped result",0,1);
+                scoped.set_result_displacements({{10,0,0},{10,0,0},{10,0,0}});
+                for(double factor:{0.,1.,2.,.5}) {
+                    scoped.set_result_deformation(factor,false);flush();const auto image=scoped.grabFramebuffer();
+                    const double scale=double(image.width())/scoped.width();
+                    const auto device=QPoint(qRound(pixel.x()*scale),qRound(pixel.y()*scale));
+                    if(image.pixelColor(device)!=before.pixelColor(device)) {
+                        std::cerr<<"Passive FEM pixel: projection="<<int(projection)<<" factor="<<factor<<
+                            " before="<<before.pixelColor(device).name().toStdString()<<" after="<<image.pixelColor(device).name().toStdString()<<
+                            " stable camera="<<(scoped.camera_state()==before_camera)<<std::endl;
+                        before.save(QString::fromStdString(document::path_to_utf8(directory/"fem-context-before.png")));
+                        image.save(QString::fromStdString(document::path_to_utf8(directory/"fem-context-after.png")));
+                    }
+                    check(image.pixelColor(device)==before.pixelColor(device),"FEM changed a passive component's material");
+                    std::optional<viewer::MeshView::ResultHit> hit;
+                    for(int y=25;y<scoped.height()-25&&!hit;y+=3)for(int x=20;x<scoped.width()-20&&!hit;x+=3)
+                        hit=scoped.result_hit_at({double(x),double(y)});
+                    check(hit&&hit->triangle==0&&hit->node<3&&std::abs(hit->position.z)<1e-7&&
+                        hit->position.x>=10*factor-1e-7&&hit->position.x+hit->position.y<=10*factor+3+1e-7,
+                        "Scoped FEM probe lost its local indices or transformed geometry");
+                    check(!scoped.result_hit_at(pixel),"Passive component was offered as an FEM result");
+                }
+                scoped.set_result_deformation(1,false);
+                QPointF result_pixel;std::optional<viewer::MeshView::ResultHit> visible_hit;
+                for(int y=25;y<scoped.height()-25&&!visible_hit;y+=3)for(int x=20;x<scoped.width()-20&&!visible_hit;x+=3) {
+                    result_pixel={double(x),double(y)};visible_hit=scoped.result_hit_at(result_pixel);
+                }
+                check(visible_hit.has_value(),"Occlusion oracle could not find the FEM triangle");
+                const auto ray=*scoped.ray_at(result_pixel);
+                auto covered=scene;
+                // Translate the same triangle toward the eye along this ray;
+                // it covers the selected pixel in either projection mode.
+                for(std::size_t i=3;i<6;++i)covered.vertices.push_back(kernel::dimension_sub(scene.vertices[i],
+                    kernel::dimension_scale(ray.second,1/std::hypot(ray.second.x,ray.second.y,ray.second.z))));
+                covered.triangles.insert(covered.triangles.end(),{9,10,11});
+                scoped.set_mesh(covered,false);scoped.set_result_mesh_range({1,1,3,3});
+                scoped.set_triangle_scalar_field({1},"Scoped result",0,1);
+                scoped.set_result_displacements({{10,0,0},{10,0,0},{10,0,0}});
+                check(!scoped.result_hit_at(result_pixel),"FEM probe passed through an opaque foreground component");
+                scoped.set_mesh(scene);
+                check(scoped.result_mesh_range()==viewer::MeshView::ResultMeshRange{0,3,0,9},
+                    "New scene retained an old occurrence result range");
+            }
+            scoped.hide();
         }
         auto part=document::PartDocument::create_default();
         const auto first=test::rectangular_feature(part,{20,10,5}),second=test::rectangular_feature(part,{10,6,3});part.history={first,second};
@@ -837,6 +911,37 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
             check(!window.operation_activity_->active()&&window.operation_progress_->value()==100,
                 "FEM solver progress was not completed");
             const auto progress_generation=window.operation_progress_generation_;
+            {
+                const auto source=workspace::read_fem_source(*beam_session,beam_fem);
+                auto derived=source.get();derived.volume+=1;derived.physical_properties_current=!derived.physical_properties_current;
+                check(same_fem_source_geometry(source,kernel::BodySnapshot{derived}),"Physical metadata invalidates the unchanged FEM source");
+                const auto changed=[&](auto change) {
+                    auto other=source.get();change(other);
+                    check(!same_fem_source_geometry(source,kernel::BodySnapshot{std::move(other)}),"A changed FEM geometric input was accepted");
+                };
+                changed([](auto& b){b.kernel_shape="different native geometry";});
+                changed([](auto& b){b.source_fingerprint+="changed";});
+                changed([](auto& b){b.kernel_placements.push_back({{1,0,0},{}});});
+                changed([](auto& b){b.kernel_faces=b.kernel_faces.get();});
+                changed([](auto& b){b.mesh.triangle_references.front().sheet_thickness+=1;});
+                auto compound=source.get();compound.kernel_shape=kernel::kernel_body_compound;
+                compound.kernel_compound_bodies={"child"};compound.body_outputs["child"]=source;
+                const kernel::BodySnapshot compound_source{compound};
+                compound.body_outputs["child"]=derived;
+                check(same_fem_source_geometry(compound_source,kernel::BodySnapshot{compound}),"Compound FEM source rejected unchanged child geometry");
+                derived.kernel_shape="changed compound child";compound.body_outputs["child"]=derived;
+                check(!same_fem_source_geometry(compound_source,kernel::BodySnapshot{compound}),"Compound FEM source ignored changed child geometry");
+                auto republished=beam_session->calculated_boundaries();
+                auto& output=republished.back().body_outputs.at(analysis.source_id);
+                output=kernel::BodySnapshot{output.get()};
+                check(!output.shares_with(source),"FEM publication fixture retained the old allocation");
+                const auto calls=kernel::body_calculation_count.load();
+                window.workspace_.open_part(beam.document_id)->session.update_calculated_cache_only(std::move(republished));
+                window.refresh_scene();flush();
+                check(window.active_generated_fem_mesh()&&window.active_fem_deformation()&&
+                    kernel::body_calculation_count.load()==calls&&beam_session->revision()==beam_revision,
+                    "Equivalent derived-cache publication discarded FEM results or calculated CAD");
+            }
             solve->trigger();flush();
             check(window.operation_progress_generation_==progress_generation,"Cached FEM solution restarted calculation progress");
             auto* stress_action=window.findChild<QAction*>("femStressResultAction");
@@ -1084,6 +1189,7 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
             check(!deformation->isChecked()&&window.viewer_->mesh().vertices==window.active_generated_fem_mesh()->vertices,
                 "Turning off deformation did not restore the undeformed mesh");
             check(view->triangle_scalar_field().empty(),"Turning off results left a stale color field");
+#include "fem_occurrence_ui_verification.inc"
             auto& pressure_session=window.workspace_.open_part(beam.document_id)->session;
             const auto pressure_calculations=kernel::body_calculation_count.load();
             for(int mode=0;mode<3;++mode){
@@ -1122,7 +1228,10 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 check(!window.active_fem_deformation()&&window.active_generated_fem_mesh(),
                     "Pressure value/direction edit did not invalidate only the result");
                 solve->trigger();flush();
-                const auto* second=window.active_fem_deformation();check(second,"Edited pressure did not solve");
+                const auto* second=window.active_fem_deformation();
+                if(!second)std::cerr<<"Pressure solve mode="<<mode<<" enabled="<<solve->isEnabled()
+                    <<" dialog="<<(window.properties_dialog_!=nullptr)<<" status="<<window.state_->text().toStdString()<<'\n';
+                check(second,"Edited pressure did not solve");
                 const auto* original=window.active_generated_fem_mesh();
                 for(std::size_t i=0;i<first.size();++i){
                     const auto a=first[i],b=second->vertices[i],p=original->vertices[i];
@@ -1132,7 +1241,14 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 check(pressure_session.undo(),"Pressure Undo failed");window.refresh_scene();window.rebuild_application_toolbar();flush();
                 check(!window.active_fem_deformation(),"Pressure Undo retained an obsolete result");
                 solve->trigger();flush();
-                check(window.active_fem_deformation()&&window.active_fem_deformation()->vertices==first,
+                check(window.active_fem_deformation(),"Pressure Undo solve produced no active result");
+                if(window.active_fem_deformation()->vertices!=first) {
+                    double error{};const auto& points=window.active_fem_deformation()->vertices;
+                    for(std::size_t i=0;i<std::min(points.size(),first.size());++i)
+                        error=std::max(error,std::hypot(points[i].x-first[i].x,points[i].y-first[i].y,points[i].z-first[i].z));
+                    std::cerr<<"Pressure Undo result error="<<error<<" vertices="<<points.size()<<" expected="<<first.size()<<'\n';
+                }
+                check(window.active_fem_deformation()->vertices==first,
                     "Pressure Undo did not reproduce the original result");
                 check(pressure_session.redo(),"Pressure Redo failed");window.refresh_scene();window.rebuild_application_toolbar();flush();
                 solve->trigger();flush();check(window.active_fem_deformation(),"Pressure Redo did not solve");

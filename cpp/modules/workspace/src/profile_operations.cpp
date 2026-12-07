@@ -1,7 +1,9 @@
+#include <zima/document/feature_rotation_axis.hpp>
 #include <zima/document/sketch_placement.hpp>
 #include <zima/document/feature_serialization.hpp>
 #include <zima/document/feature_up_to.hpp>
 #include <zima/workspace/part_transactions.hpp>
+#include <zima/workspace/linked_sketch_profiles.hpp>
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/operation_input.hpp>
 #include <zima/workspace/sheet_profile_operations.hpp>
@@ -268,10 +270,10 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
         throw ProfileOperationError("profile_owned", "The Sketch already belongs to another container.");
     const auto source = feature ? value.feature.profile_source : extrusion ? value.extrusion.profile_source : value.revolution.profile_source;
     if (feature) {
-        if (value.feature.effective_side(0).operation==document::FeatureSideOperation::Revolution ||
-            value.feature.effective_side(1).operation==document::FeatureSideOperation::Revolution) {
+        if(document::feature_requires_sketch_rotation_axis(value.feature)) {
             const bool newly_selected=!existing ||
                 existing->feature_kind!=document::FeatureKind::Feature ||
+                !document::feature_requires_sketch_rotation_axis(existing->feature) ||
                 (existing->feature.effective_side(0).operation!=document::FeatureSideOperation::Revolution &&
                  existing->feature.effective_side(1).operation!=document::FeatureSideOperation::Revolution) ||
                 existing->feature.axis_segment_id!=value.feature.axis_segment_id;
@@ -451,6 +453,7 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
         // structural/reference validation above still rejects invalid ownership.
         if(failure_policy==ProfileFailurePolicy::KeepDefinition)policy.reject_errors=false;
     }
+    refresh_linked_sketch_profiles(live,next,container_id);
     auto calculated = calculate_part_with_resolved_references(kernel, next, &previous, policy);
     phase("settled calculation");
     // Settling returns only after Sketch references stop changing. Section

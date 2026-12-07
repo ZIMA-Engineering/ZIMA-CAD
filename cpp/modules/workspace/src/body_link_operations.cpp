@@ -1,5 +1,6 @@
 #include <zima/workspace/body_link_operations.hpp>
 #include <zima/workspace/document_dependencies.hpp>
+#include <zima/workspace/part_transactions.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/native_documents.hpp>
 #include <zima/kernel/scale_geometry.hpp>
@@ -75,7 +76,7 @@ bool commit_body_link(Workspace& live,const kernel::OcctKernel& kernel,const Bod
     next.set_body_history(std::move(graph));PartCalculationPolicy policy;policy.reject_errors=true;
     auto calculated=calculate_part_with_resolved_references(kernel,next,&state->session.calculated_boundaries(),policy);
     calculated=calculate_part(kernel,next,&calculated,policy);
-    state->session.commit(std::move(next),std::move(calculated));return true;
+    commit_part_document(live,edit.document_id,std::move(next),std::move(calculated));return true;
 }
 void refresh_body_links(const Workspace& live,document::PartDocument& doc,const std::filesystem::path& owning_file) {
     auto graph=doc.body_history;

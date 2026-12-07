@@ -1,9 +1,11 @@
 #include "sketch_fillet_helpers.hpp"
 #include "../assembly_scene_reference.hpp"
+#include "../ordinary_occurrence_pick.hpp"
 #include "../assembly_activation_scene.hpp"
 #include "../assembly_annotation_scene.hpp"
 #include "../occurrence_annotation_mesh.hpp"
 #include "../retire_reference_geometry.hpp"
+#include "../visible_reference_selection.hpp"
 #include "../mech_keyway_view_cues.hpp"
 #include "../mech_groove_view_cues.hpp"
 #include "../mech_spline_view_cues.hpp"
@@ -1735,9 +1737,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         // Sketch command (external reference, constraints, dimensions...).
         // Outside Sketcher it remains the ordinary global selection toggle.
         viewer_->set_selection_contract(
-            active_sketch_id_.empty() && !selection_action_->isChecked()
-            ? std::vector<zima::viewer::CandidateKind>{}
-            : sketch_external_reference_active_
+            sketch_external_reference_active_
                 ? sketch_external_reference_candidate_kinds(sketch_external_profile_active_,sketch_external_intersection_active_,!sketch_intersection_choices_.empty())
             : sketch_rectangle_axis_selecting_
                 ? std::vector{zima::viewer::CandidateKind::SketchSegment}
@@ -1896,16 +1896,20 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                               zima::viewer::CandidateKind::SketchText,
                           zima::viewer::CandidateKind::Symbol,
                               zima::viewer::CandidateKind::SketchExternalReference});
+        viewer_->set_selection_suspended(active_sketch_id_.empty() && !selection_action_->isChecked());
         if (sketch_placement_active) viewer_->set_candidate_priority(sketch_placement_pick_priority);
         else if(sketch_coincident_active_)viewer_->set_candidate_priority(sketch_point_pick_priority);
         else if(!active_sketch_id_.empty()&&!sketch_external_reference_active_)viewer_->set_candidate_priority(sketch_edit_pick_priority);
         if (sketch_external_reference_active_) {
+            if(!sketch_external_profile_active_&&!sketch_external_intersection_active_)
+                enable_visible_reference_selection(*viewer_);
             const auto source_owners = sketch_external_reference_source_owners(
                 document, active_sketch_id_, sketch_reference_draft_body_id(),section_dialog_!=nullptr);
             viewer_->set_candidate_filter(
-                [this,source_owners,profile=sketch_external_profile_active_](const auto& candidate) {
+                [this,source_owners,profile=sketch_external_profile_active_,
+                 geometry_check=std::make_shared<SketchExternalReferenceGeometryCheck>()](const auto& candidate) {
                     if(sketch_external_intersection_active_&&!sketch_intersection_choices_.empty())return sketch_intersection_branch_candidate(candidate);
-                    const bool stable_geometry = sketch_external_reference_has_stable_geometry(candidate,profile,sketch_external_intersection_active_,&viewer_->mesh());
+                    const bool stable_geometry = (*geometry_check)(candidate,profile,sketch_external_intersection_active_,viewer_->mesh(),viewer_->base_mesh_revision());
                     const auto source=sketch_external_reference_source_candidate(candidate);
                     return stable_geometry && candidate.instance_path.empty() &&
                         (source_owners.contains(source.owner_id)||is_loft_profile_point_reference(source)||is_owned_sketch_reference(source)) &&
@@ -2271,6 +2275,11 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             // Analysis displays only its already calculated source. Do not
             // append unrelated Sketches, Body origins or construction helpers.
             publish_mesh(fem_display_mesh(),!preserve_view_on_refresh_);
+            if(!properties_dialog_&&active_sketch_id_.empty()) {
+                const auto* analysis=show_fem_deformation_?active_fem_deformation():nullptr;
+                if(!analysis&&show_generated_fem_mesh_)analysis=active_generated_fem_mesh();
+                if(analysis)viewer_->set_result_mesh_range({0,analysis->triangles.size()/3,0,analysis->vertices.size()});
+            }
             update_fem_result_presentation();
             preserve_view_on_refresh_=false;
         } else {
@@ -2852,9 +2861,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         sketch_polygon_active_ || sketch_circle_active_ || sketch_arc_active_ ||
         sketch_ellipse_active_ || sketch_elliptical_arc_active_ ||
         sketch_bspline_active_;
-    viewer_->set_selection_contract(active_sketch_id_.empty() && !selection_action_->isChecked()
-        ? std::vector<zima::viewer::CandidateKind>{}
-        : (active_part != nullptr || active_assembly_sketch) && sketch_trim_active_
+    viewer_->set_selection_contract((active_part != nullptr || active_assembly_sketch) && sketch_trim_active_
             ? std::vector{zima::viewer::CandidateKind::SketchTrimPiece}
         : (active_part != nullptr || active_assembly_sketch) &&
                 sketch_external_reference_active_
@@ -2882,17 +2889,21 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                           zima::viewer::CandidateKind::Symbol,
                           zima::viewer::CandidateKind::SketchExternalReference}
         : ordinary_selection_kinds(static_cast<viewer::SelectionFilter>(selection_filter_combo_->currentIndex()), active_part != nullptr));
+    viewer_->set_selection_suspended(active_sketch_id_.empty() && !selection_action_->isChecked());
     if (sketch_placement_active) viewer_->set_candidate_priority(sketch_placement_pick_priority);
     else if(sketch_coincident_active_)viewer_->set_candidate_priority(sketch_point_pick_priority);
         else if(!active_sketch_id_.empty()&&!sketch_external_reference_active_)viewer_->set_candidate_priority(sketch_edit_pick_priority);
+    if(sketch_external_reference_active_&&!sketch_external_profile_active_&&!sketch_external_intersection_active_)
+        enable_visible_reference_selection(*viewer_);
     if (active_assembly_sketch && sketch_external_reference_active_) {
         const auto top_assembly_id = document.document_id;
-        viewer_->set_candidate_filter([this, top_assembly_id](const auto& candidate) {
+        viewer_->set_candidate_filter([this, top_assembly_id,
+                geometry_check=std::make_shared<SketchExternalReferenceGeometryCheck>()](const auto& candidate) {
             if(sketch_external_intersection_active_&&!sketch_intersection_choices_.empty())return sketch_intersection_branch_candidate(candidate);
             const auto& prefix = workspace_.active_occurrence_path();
             if (!prefix.empty() && (!candidate.instance_path.starts_with(prefix) ||
                 candidate.instance_path == prefix)) return false;
-            if (!sketch_external_reference_has_stable_geometry(candidate,sketch_external_profile_active_,sketch_external_intersection_active_,&viewer_->mesh()) ||
+            if (!(*geometry_check)(candidate,sketch_external_profile_active_,sketch_external_intersection_active_,viewer_->mesh(),viewer_->base_mesh_revision()) ||
                 candidate.instance_path.empty()) return false;
             try {
                 return workspace_.resolve_occurrence(top_assembly_id,
@@ -2911,9 +2922,9 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         const auto dependent_path = *active_part_occurrence;
         viewer_->set_candidate_filter(
             [this, allowed_local_owners, active_document_id,
-             top_assembly_id, dependent_path](const auto& candidate) {
+             top_assembly_id, dependent_path,geometry_check=std::make_shared<SketchExternalReferenceGeometryCheck>()](const auto& candidate) {
                 if(sketch_external_intersection_active_&&!sketch_intersection_choices_.empty())return sketch_intersection_branch_candidate(candidate);
-                if (!sketch_external_reference_has_stable_geometry(candidate,sketch_external_profile_active_,sketch_external_intersection_active_,&viewer_->mesh()) ||
+                if (!(*geometry_check)(candidate,sketch_external_profile_active_,sketch_external_intersection_active_,viewer_->mesh(),viewer_->base_mesh_revision()) ||
                     candidate.instance_path.empty()) return false;
                 if (candidate.instance_path == dependent_path) {
                     const auto source=sketch_external_reference_source_candidate(candidate);
@@ -2956,16 +2967,22 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         // offer the occurrence just as they do in ordinary Assembly selection.
         // The source Part's history containers otherwise preempt that hit.
         const auto path = workspace_.active_occurrence_path();
+        viewer_->set_candidate_priority([this](const auto& candidate) {
+            return visible_occurrence_pick_priority(candidate,viewer_->mesh());
+        });
         viewer_->set_candidate_filter([this, path](const auto& candidate) {
             if (candidate.kind != viewer::CandidateKind::Container) return true;
             const auto* active = workspace_.open_assembly(workspace_.active_document_id());
             if (active && candidate.instance_path==path)
                 if (const auto* sketch=active->session.document().find_sketch_container(candidate.owner_id))
                     return !sketch->suppressed;
+            const auto* cut = active ? active->session.document().find_cut(candidate.owner_id) : nullptr;
+            if(cut&&candidate.instance_path==path&&!cut->definition.suppressed&&
+                    cut->definition.feature_kind==document::FeatureKind::Feature&&
+                    cut->definition.feature.type==document::FeatureType::Sketch)return true;
             if ((candidate.semantic_key != "point" && candidate.semantic_key != "axis" &&
                  candidate.semantic_key != "plane") ||
                 candidate.instance_path != path) return false;
-            const auto* cut = active ? active->session.document().find_cut(candidate.owner_id) : nullptr;
             return cut && cut->definition.feature_kind == document::FeatureKind::Feature &&
                 (cut->definition.feature.type == document::FeatureType::Point ||
                  cut->definition.feature.type == document::FeatureType::Axis ||
@@ -3120,7 +3137,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             const bool ordinary=!properties_dialog_&&active_sketch_id_.empty()&&!assembly_cut_rollback_&&
                 !derived_copy_assembly_preview_&&!construction_parameter_preview_&&!primitive_origin_preview_mesh_&&
                 construction_dimension_object_id_.empty()&&visible_local_origin_ids_.empty()&&
-                activation_uses_published_material(workspace_,path,true);
+                !section_dialog_&&activation_uses_published_material(workspace_,path,true);
             auto annotations=ordinary?active_assembly_display(active_assembly->session.document(),true):kernel::ViewerMesh{};
             if(ordinary&&place_occurrence_annotations(workspace_,annotations,path.encoded())) {
                 // Native source refresh already published this Assembly's
@@ -3139,7 +3156,8 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                     publish_mesh(std::move(display),fit_assembly_view);
                 }
             } else {
-                const auto display = active_assembly_display(active_assembly->session.document());
+                auto display = active_assembly_display(active_assembly->session.document());
+                if(section_dialog_&&sweep_profile_sketch_draft_)append_mesh(display,sketch_viewer_mesh(*sweep_profile_sketch_draft_));
                 publish_mesh(workspace::build_scene_with_assembly_override(workspace_,
                     document.document_id,path,active_assembly->session.document(), &display), fit_assembly_view);
             }
@@ -3151,62 +3169,68 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 !active_cam_body()&&!active_render_body()&&!active_fem_body()&&
                 activation_uses_published_material(workspace_,path,true);
             zima::kernel::BodyResult live_source;
-            if(!ordinary)live_source.mesh = sketch_input_mesh(active_part->session);
-            append_mesh(live_source.mesh, active_part_origins(active_part->session.document()));
-            if (!visible_local_origin_ids_.empty()) {
-                append_mesh(live_source.mesh, local_container_context_mesh(
-                    active_part->session.document(), visible_local_origin_ids_,
-                    viewer_->reference_visible(zima::viewer::ReferenceVisibility::Axes),
-                    viewer_->reference_visible(zima::viewer::ReferenceVisibility::Planes),
-                    parameter_dimension_preview_
-                        ? parameter_dimension_preview_->container_origin.id
-                        : std::string{}));
-            }
-            const auto hidden_wires=hidden_surface_packet_owners(active_part->session.document());
-            for (const auto& sketch : active_part->session.document().sketches) {
-                if (sketch.id == sketch_properties_preview_id_) continue;
-                if (hidden_wires.contains(sketch.id)) continue;
-                if (sketch.id != active_sketch_id_ &&
-                    !sketch_visible_outside_sketcher(
-                        active_part->session.document(), sketch)) continue;
-                const auto* displayed_sketch = sketch_trim_active_ &&
-                        sketch_trim_preview_ && sketch.id == active_sketch_id_
-                    ? &*sketch_trim_preview_ : &sketch;
-                auto sketch_mesh = sketch_viewer_mesh(*displayed_sketch);
-                if (properties_dialog_ != nullptr && active_sketch_id_.empty()) {
-                    remove_sketch_computation_points(sketch_mesh);
+            // The FEM presentation already supplies its complete active Part
+            // packet. Do not prepare ordinary Sketch/reference context only to
+            // discard it immediately before the occurrence override.
+            if(active_fem_body()&&(!properties_dialog_||fem_condition_preview_))
+                live_source.mesh=fem_display_mesh();
+            else {
+                if(!ordinary)live_source.mesh = sketch_input_mesh(active_part->session);
+                append_mesh(live_source.mesh, active_part_origins(active_part->session.document()));
+                if (!visible_local_origin_ids_.empty()) {
+                    append_mesh(live_source.mesh, local_container_context_mesh(
+                        active_part->session.document(), visible_local_origin_ids_,
+                        viewer_->reference_visible(zima::viewer::ReferenceVisibility::Axes),
+                        viewer_->reference_visible(zima::viewer::ReferenceVisibility::Planes),
+                        parameter_dimension_preview_
+                            ? parameter_dimension_preview_->container_origin.id
+                            : std::string{}));
                 }
-                if (sketch.id != active_sketch_id_) {
-                    sketch.filter_hidden_3d_geometry(sketch_mesh);
-                    keep_only_inactive_sketch_profile(sketch_mesh,
-                        sketch.owner_container_id.empty()
-                            ? sketch.id : sketch.owner_container_id);
+                const auto hidden_wires=hidden_surface_packet_owners(active_part->session.document());
+                for (const auto& sketch : active_part->session.document().sketches) {
+                    if (sketch.id == sketch_properties_preview_id_) continue;
+                    if (hidden_wires.contains(sketch.id)) continue;
+                    if (sketch.id != active_sketch_id_ &&
+                        !sketch_visible_outside_sketcher(
+                            active_part->session.document(), sketch)) continue;
+                    const auto* displayed_sketch = sketch_trim_active_ &&
+                            sketch_trim_preview_ && sketch.id == active_sketch_id_
+                        ? &*sketch_trim_preview_ : &sketch;
+                    auto sketch_mesh = sketch_viewer_mesh(*displayed_sketch);
+                    if (properties_dialog_ != nullptr && active_sketch_id_.empty()) {
+                        remove_sketch_computation_points(sketch_mesh);
+                    }
+                    if (sketch.id != active_sketch_id_) {
+                        sketch.filter_hidden_3d_geometry(sketch_mesh);
+                        keep_only_inactive_sketch_profile(sketch_mesh,
+                            sketch.owner_container_id.empty()
+                                ? sketch.id : sketch.owner_container_id);
+                    }
+                    append_mesh(live_source.mesh, std::move(sketch_mesh));
                 }
-                append_mesh(live_source.mesh, std::move(sketch_mesh));
-            }
 
-            if(editing_sketch&&std::ranges::none_of(active_part->session.document().sketches,
-                [&](const auto& sketch){return sketch.id==editing_sketch->id;}))
-                append_mesh(live_source.mesh,sketch_viewer_mesh(*editing_sketch));
-            append_mesh(live_source.mesh,
-                construction_mesh(active_part->session.document(),
-                    zima::document::viewer_mesh_bounds_diagonal(
-                        live_source.mesh),
-                    part_construction_dimension_geometry(
-                        active_part->session.document(),
-                        active_part->session.calculated_boundaries())));
-            if (primitive_origin_preview_mesh_ && !primitive_origin_preview_in_overlay_) {
-                auto preview = *primitive_origin_preview_mesh_;
-                if (!sketch_properties_body_id_.empty())
-                    preview = active_part->session.document().place_body_mesh(
-                        std::move(preview), sketch_properties_body_id_);
-                append_mesh(live_source.mesh, std::move(preview));
+                if(editing_sketch&&std::ranges::none_of(active_part->session.document().sketches,
+                    [&](const auto& sketch){return sketch.id==editing_sketch->id;}))
+                    append_mesh(live_source.mesh,sketch_viewer_mesh(*editing_sketch));
+                append_mesh(live_source.mesh,
+                    construction_mesh(active_part->session.document(),
+                        zima::document::viewer_mesh_bounds_diagonal(
+                            live_source.mesh),
+                        part_construction_dimension_geometry(
+                            active_part->session.document(),
+                            active_part->session.calculated_boundaries())));
+                if (primitive_origin_preview_mesh_ && !primitive_origin_preview_in_overlay_) {
+                    auto preview = *primitive_origin_preview_mesh_;
+                    if (!sketch_properties_body_id_.empty())
+                        preview = active_part->session.document().place_body_mesh(
+                            std::move(preview), sketch_properties_body_id_);
+                    append_mesh(live_source.mesh, std::move(preview));
+                }
+                if(!properties_dialog_&&active_sketch_id_.empty())
+                    filter_hidden_body_geometry(live_source.mesh,active_part->session.document());
+                if(active_cam_body()&&!properties_dialog_)live_source.mesh=cam_display_mesh();
+                else if(active_render_body()&&(!properties_dialog_||render_object_preview_))live_source.mesh=render_display_mesh();
             }
-            if(!properties_dialog_&&active_sketch_id_.empty())
-                filter_hidden_body_geometry(live_source.mesh,active_part->session.document());
-            if(active_cam_body()&&!properties_dialog_)live_source.mesh=cam_display_mesh();
-            else if(active_render_body()&&(!properties_dialog_||render_object_preview_))live_source.mesh=render_display_mesh();
-            else if(active_fem_body()&&(!properties_dialog_||fem_condition_preview_))live_source.mesh=fem_display_mesh();
             auto annotations=ordinary?live_source.mesh:kernel::ViewerMesh{};
             // The refreshed native source already owns the exact material and
             // references. Replace only this active occurrence's idle Sketch
@@ -3243,8 +3267,18 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                     auto input=sketch_input_mesh(active_part->session);
                     append_mesh(input,std::move(live_source.mesh));live_source.mesh=std::move(input);
                 }
+                workspace::Workspace::SceneOverrideOffset offset;
                 publish_mesh(workspace_.build_scene_with_part_override(
-                    document.document_id,path,std::move(live_source)), fit_assembly_view);
+                    document.document_id,path,std::move(live_source),&offset), fit_assembly_view);
+                if(active_fem_body()&&(!properties_dialog_||fem_condition_preview_)) {
+                    if(!properties_dialog_&&active_sketch_id_.empty()) {
+                        const auto* analysis=show_fem_deformation_?active_fem_deformation():nullptr;
+                        if(!analysis&&show_generated_fem_mesh_)analysis=active_generated_fem_mesh();
+                        if(analysis)viewer_->set_result_mesh_range({offset.first_triangle,analysis->triangles.size()/3,
+                            offset.first_vertex,analysis->vertices.size()});
+                    }
+                    update_fem_result_presentation();
+                }
             }
         } else {
             const bool layered=workspace_.active_document_id()==document.document_id&&workspace_.active_occurrence_path().empty()&&

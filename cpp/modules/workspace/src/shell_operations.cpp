@@ -57,12 +57,14 @@ bool commit_shell(Workspace& live,const kernel::OcctKernel& kernel,const std::st
     if(!std::isfinite(feature.shell.thickness)||(feature.shell.thickness!=0.&&feature.shell.thickness<.001)||feature.shell.thickness>1e6)
         throw ShellOperationError("invalid_arguments","Shell thickness must be between 0.001 and 1000000 mm.");
     if(!feature.shell.source_body.empty()&&feature.shell.thickness!=0.)throw ShellOperationError("invalid_arguments","Invalid Shell parameters");
+    if(feature.shell.thickness==0.&&feature.shell.selected_faces.empty())
+        throw ShellOperationError("invalid_arguments","Select at least one face to extract.");
     if(stored)static_cast<void>(materialize_part_history_input_boundary(
         live,kernel,id,feature.id));
     state=live.open_part(id);
     const auto available=shell_input_faces(*state,stored?feature.id:std::string{},feature.shell.source_body);
     std::set<std::pair<std::string,std::string>> unique;
-    for(const auto& face:feature.shell.removed_faces) {
+    for(const auto& face:feature.shell.selected_faces) {
         if(!face.valid()||!face.instance_path.empty()||std::ranges::find(available,face)==available.end())
             throw ShellOperationError("invalid_reference","Select an available face of this Shell input body.");
         if(!unique.emplace(face.owner_id,face.semantic_key).second)

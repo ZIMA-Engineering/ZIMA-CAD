@@ -1061,7 +1061,7 @@ void Workspace::synchronize_external_sketch_dependencies() {
 zima::kernel::ViewerMesh Workspace::build_scene_with_part_override(
     const std::string& top_assembly_document_id,
     const zima::assembly::InstancePath& instance_path,
-    zima::kernel::BodyResult calculated_source) const {
+    zima::kernel::BodyResult calculated_source,SceneOverrideOffset* source_offset) const {
     const auto address = resolve_occurrence(top_assembly_document_id, instance_path);
     if (!address || address->source_kind != zima::assembly::ComponentSourceKind::Part) {
         throw std::invalid_argument("Part override requires an exact leaf Part occurrence");
@@ -1137,6 +1137,9 @@ zima::kernel::ViewerMesh Workspace::build_scene_with_part_override(
         return axis.reference.instance_path == target_path;
     });
     const auto offset = static_cast<std::uint32_t>(scene.vertices.size());
+    // Every wrapper appends its single Part before its own datum packet.
+    // Thus the supplied mesh remains a prefix of the transformed replacement.
+    const SceneOverrideOffset published_offset{scene.vertices.size(),scene.triangles.size()/3};
     scene.vertices.insert(scene.vertices.end(), calculated_source.mesh.vertices.begin(),
                           calculated_source.mesh.vertices.end());
     for (const auto index : calculated_source.mesh.triangles) {
@@ -1174,6 +1177,7 @@ zima::kernel::ViewerMesh Workspace::build_scene_with_part_override(
         replacement_references.points.begin(), replacement_references.points.end());
     scene_references.axes.insert(scene_references.axes.end(),
         replacement_references.axes.begin(), replacement_references.axes.end());
+    if(source_offset)*source_offset=published_offset;
     return scene;
 }
 
@@ -1386,9 +1390,7 @@ zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
             }
             part = &loaded->second;
         }
-        const auto& calculated = part->session.calculated_boundaries();
-        if (!assembly::is_skeleton_file(part->path) && (part->session.document().history.empty() ||
-            (calculated.empty() && !part->session.document().kernel_operations().empty()))) {
+        if (!part_source_is_insertable(*part)) {
             throw std::runtime_error(
                 "An open Assembly dependency has no calculated Part result");
         }

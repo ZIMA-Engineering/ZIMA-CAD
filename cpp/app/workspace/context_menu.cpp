@@ -8,6 +8,7 @@
 #include "../loft_dialog.hpp"
 #include "../sheet_from_body_dialog.hpp"
 #include "../assembly_activation_scene.hpp"
+#include "../assembly_visibility_action.hpp"
 #include <zima/document/sheet_from_body.hpp>
 
 namespace zima::app {
@@ -81,7 +82,7 @@ void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
         show_mass_properties(item->data(0,role).toString().toStdString());return;
     }
     if(item&&item->data(0,Qt::UserRole+3)=="document-measurement"){show_measurement(item->data(0,Qt::UserRole).toString().toStdString());return;}
-    if(item&&item->data(0,Qt::UserRole+3)=="document-section"){show_section_properties(item->data(0,Qt::UserRole).toString().toStdString());return;}
+    if(item&&item->data(0,Qt::UserRole+3)=="document-section"){if(section_tree_editable(item))show_section_properties(item->data(0,Qt::UserRole).toString().toStdString());return;}
     if(item && (item->data(0,Qt::UserRole+3).toString()=="sketch-symbol"||item->data(0,Qt::UserRole+3).toString()=="model-symbol")) {
         show_symbol_properties(item->data(0,Qt::UserRole).toString().toStdString());return;
     }
@@ -292,7 +293,11 @@ void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
 }
 
 bool AssemblyWorkspaceWindow::activate_occurrence_for_test(const std::string& selected_path) {
-    if(properties_dialog_||!active_sketch_id_.empty())return false;
+    if(properties_dialog_||!active_sketch_id_.empty()) {
+        std::fprintf(stderr,"Occurrence activation blocked by an editing session: dialog=%d sketch=%s\n",
+            properties_dialog_!=nullptr,active_sketch_id_.c_str());
+        return false;
+    }
     try {
         auto retain=viewer_->mesh().dimensions.empty()&&visible_local_origin_ids_.empty()&&!construction_parameter_preview_
             ?retain_activation_material(workspace_,*viewer_):std::function<bool()>{};
@@ -326,7 +331,10 @@ bool AssemblyWorkspaceWindow::activate_occurrence_for_test(const std::string& se
             viewer_->set_document_origin_context(std::move(origins));
             return true;
         }}:std::function<bool()>{});return true;
-    }catch(const std::exception&){return false;}
+    }catch(const std::exception& error){
+        std::fprintf(stderr,"Occurrence activation failed for %s: %s\n",selected_path.c_str(),error.what());
+        return false;
+    }
 }
 
 void AssemblyWorkspaceWindow::deactivate_active_occurrence_for_test() {
@@ -400,6 +408,15 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     const bool is_active_occurrence =
         workspace_.active_document_id() == address->source_document_id &&
         workspace_.active_occurrence_path() == instance_path;
+    const auto add_show_all=[&](QMenu& menu) {
+        if(copied_context||!active_sketch_id_.empty())return;
+        auto scope=selected_path;
+        if(address->source_kind!=assembly::ComponentSourceKind::Assembly)
+            scope.occurrence_ids.pop_back();
+        add_assembly_show_all_action(menu,workspace_,workspace_.displayed_document_id(),scope,[this] {
+            preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+        });
+    };
     if(assembly==nullptr||copied_context) {
         const auto path=selected_path;
         const auto source=workspace_.derived_source_path(workspace_.displayed_document_id(),path);
@@ -420,6 +437,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         auto* properties=source!=path?menu.addAction(resource_icon("properties"),tr("Vlastnosti zdroje")):nullptr;
         auto* parent=menu.addAction(resource_icon("select-parent"),tr("Vybrat rodiče"));
         parent->setObjectName("selectParentOccurrenceAction");
+        add_show_all(menu);
         add_component_rename_action(menu,source.encoded());
         const auto* selected=menu.exec(global_position);
         if(selected==open)static_cast<void>(open_component_source(instance_path));
@@ -470,6 +488,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     auto* mirror_properties=occurrence->derived_copy&&address->owner_assembly_document_id==workspace_.active_document_id()
         ? menu.addAction(resource_icon("properties"),occurrence->derived_copy->pattern?tr("Vlastnosti Pole"):tr("Vlastnosti Zrcadla")) : nullptr;
     auto* visibility = menu.addAction(resource_icon(occurrence->visible ? "hide" : "show"), occurrence->visible ? tr("Skrýt") : tr("Zobrazit"));
+    add_show_all(menu);
     auto* suppression = menu.addAction(resource_icon(occurrence->suppressed ? "restore" : "suppress"), occurrence->suppressed ? tr("Obnovit") : tr("Potlačit"));
     auto* grounding = menu.addAction(
         resource_icon(occurrence->grounded ? "release" : "ground"),

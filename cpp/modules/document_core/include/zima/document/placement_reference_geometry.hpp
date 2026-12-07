@@ -40,6 +40,8 @@ class PlacementReferenceGeometryIndex {
     std::array<std::size_t,4> source_counts_;
     mutable std::vector<Run> entries_;
     mutable bool entries_ready_{};
+    std::optional<std::set<OwnedKey>> requested_keys_;
+    mutable std::map<OwnedKey,std::vector<Run>> matches_;
     mutable std::map<OwnedKey,std::vector<std::size_t>> route_edges_;
     template<class R> static Key key(const R& ref) {
         return {ref.instance_path, ref.owner_id, ref.semantic_key};
@@ -49,7 +51,7 @@ class PlacementReferenceGeometryIndex {
         const auto combine=[&](std::string_view part) {
             result^=std::hash<std::string_view>{}(part)+0x9e3779b9+(result<<6)+(result>>2);
         };
-        combine(std::get<1>(value));combine(std::get<2>(value));
+        combine(std::get<1>(value));
         return result;
     }
     Key key(const Run& entry) const {
@@ -70,9 +72,28 @@ class PlacementReferenceGeometryIndex {
             [](std::size_t hash,const Run& entry){return hash<entry.hash;});
         return std::pair{first,last};
     }
-    bool indexed(const Key& identity) const {
+    const std::vector<Run>& matching(const Key& identity) const {
+        const OwnedKey owned(identity);
+        auto [cached,created]=matches_.try_emplace(owned);
+        if(!created)return cached->second;
+        if(requested_keys_&&!requested_keys_->contains(owned))return cached->second;
         const auto [first,last]=equal_hashes(identity);
-        return std::any_of(first,last,[&](const Run& entry){return key(entry)==identity;});
+        for(auto entry=first;entry!=last;++entry) {
+            const auto group=key(*entry);
+            if(std::get<0>(group)!=std::get<0>(identity)||std::get<1>(group)!=std::get<1>(identity))continue;
+            Run run=*entry;
+            for(auto i=run.first;i<run.last;) {
+                run.first=i;
+                if(key(run)!=identity){++i;continue;}
+                const auto begin=i++;
+                while(i<entry->last) {run.first=i;if(key(run)!=identity)break;++i;}
+                cached->second.push_back({entry->hash,begin,i,entry->kind});
+            }
+        }
+        return cached->second;
+    }
+    bool indexed(const Key& identity) const {
+        return !matching(identity).empty();
     }
     const std::vector<std::size_t>& route_edges(const ConstructionReference& ref) const {
         auto [entry,created]=route_edges_.try_emplace(OwnedKey(key(ref)));
@@ -86,16 +107,17 @@ class PlacementReferenceGeometryIndex {
     void build_entries(const std::vector<ConstructionReference>* requested) const {
         const auto& source=*source_;
         entries_.clear();
-        std::set<Key> wanted;
-        if(requested)for(const auto& ref:*requested)wanted.insert(key(ref));
-        if(!requested)entries_.reserve(source_counts_[1]+source_counts_[2]+source_counts_[3]);
+        using Owner=std::pair<std::string_view,std::string_view>;
+        const auto owner=[](const Key& k){return Owner{std::get<0>(k),std::get<1>(k)};};
+        std::set<Owner> wanted;
+        if(requested)for(const auto& ref:*requested)wanted.insert(owner(key(ref)));
         const auto append=[&](const auto& values,Kind kind,auto reference) {
             const auto count=source_counts_[static_cast<std::size_t>(kind)];
             for(std::size_t first=0;first<count;) {
                 const auto identity=key(reference(values[first]));
                 auto last=first+1;
-                while(last<count&&key(reference(values[last]))==identity)++last;
-                if(!requested||wanted.contains(identity))entries_.push_back({hash(identity),first,last,kind});
+                while(last<count&&owner(key(reference(values[last])))==owner(identity))++last;
+                if(!requested||wanted.contains(owner(identity)))entries_.push_back({hash(identity),first,last,kind});
                 first=last;
             }
         };
@@ -104,8 +126,10 @@ class PlacementReferenceGeometryIndex {
         append(source.edges,Kind::Edge,reference);
         append(source.points,Kind::Point,reference);
         append(source.axes,Kind::Axis,reference);
-        // The hash only narrows lookup. Every query compares all three exact
-        // strings, including collisions, before accepting a source run.
+        // First prepare only occurrence/owner ranges, not a separate sorted
+        // record for every edge and point in the assembly. A requested support
+        // then inspects its owner's ranges once and retains exact matching
+        // fragments. Hash collisions still require all three identity strings.
         std::sort(entries_.begin(),entries_.end(),[](const Run& a,const Run& b){return a.hash<b.hash;});
         entries_ready_=true;
     }
@@ -117,7 +141,11 @@ class PlacementReferenceGeometryIndex {
         // first actual query, retaining construction-time source bounds even
         // if history preparation appends more geometry before that query.
         // A requested subset is built now, while its caller-owned keys exist.
-        if(requested)build_entries(requested);
+        if(requested) {
+            requested_keys_.emplace();
+            for(const auto& ref:*requested)requested_keys_->insert(OwnedKey(key(ref)));
+            build_entries(requested);
+        }
     }
 public:
     explicit PlacementReferenceGeometryIndex(const kernel::ViewerReferenceGeometry& source)
@@ -133,10 +161,9 @@ public:
         Entries selected;
         for(const auto& ref:refs) {
             const auto identity=key(ref);
-            const auto [first,last]=equal_hashes(identity);
-            for(auto entry=first;entry!=last;++entry)if(key(*entry)==identity) {
-                const auto append=[&](auto& target){for(auto i=entry->first;i<entry->last;++i)target.push_back(i);};
-                switch(entry->kind) {
+            for(const auto& entry:matching(identity)) {
+                const auto append=[&](auto& target){for(auto i=entry.first;i<entry.last;++i)target.push_back(i);};
+                switch(entry.kind) {
                 case Kind::Face: append(selected.faces);break;
                 case Kind::Edge: append(selected.edges);break;
                 case Kind::Point: append(selected.points);break;

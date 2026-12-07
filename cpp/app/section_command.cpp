@@ -1,4 +1,5 @@
 #include <zima/workspace/section_operations.hpp>
+#include <zima/workspace/assembly_scene.hpp>
 #include "assembly_workspace_window.hpp"
 #include "section_properties_dialog.hpp"
 #include "tree_visibility.hpp"
@@ -85,23 +86,25 @@ const AssemblyWorkspaceWindow::SectionPreviewCache& AssemblyWorkspaceWindow::cac
     return section_preview_cache_.insert_or_assign(section.id,std::move(next)).first->second;
 }
 void AssemblyWorkspaceWindow::show_section_properties(const std::string& id,bool draw){
-    if(properties_dialog_||!active_sketch_id_.empty()||template_sketch()||workspace_.active_document_id()!=workspace_.displayed_document_id())return;
-    section_document_id_=workspace_.displayed_document_id();
-    if(!workspace_.open_part(section_document_id_)&&!workspace_.open_assembly(section_document_id_))return;
+    if(properties_dialog_||!active_sketch_id_.empty()||template_sketch())return;
+    const auto source_document=workspace_.active_document_id();
+    if(source_document!=workspace_.displayed_document_id()&&!workspace_.open_assembly(source_document))return;
+    if(!workspace_.open_part(source_document)&&!workspace_.open_assembly(source_document))return;
+    section_document_id_=source_document;
     try{
         const auto edit=workspace::prepare_section_edit(workspace_,section_document_id_,id);
         auto value=edit.initial;
         section_preview_source_=workspace_.authoritative_viewer_mesh(section_document_id_);section_camera_=viewer_->camera_state();
-        primitive_reference_geometry_=section_preview_source_.original_references;
+        set_primitive_reference_geometry(section_preview_source_.original_references);
         if(auto* p=workspace_.open_part(section_document_id_)){const auto& doc=p->session.document();append(primitive_reference_geometry_,doc.origin_viewer_mesh().original_references);append(primitive_reference_geometry_,doc.construction_viewer_mesh().original_references);append(primitive_reference_geometry_,doc.history_origin_reference_geometry_before(value.id));append(primitive_reference_geometry_,doc.body_origin_reference_geometry());}
         else{const auto& doc=workspace_.open_assembly(section_document_id_)->session.document();append(primitive_reference_geometry_,doc.origin_viewer_mesh().original_references);append(primitive_reference_geometry_,doc.construction_viewer_mesh().original_references);}
         auto* dialog=new SectionPropertiesDialog(this,value,[this,edit](auto next){
             static_cast<void>(workspace::commit_section(workspace_,edit,std::move(next)));return true;
         },[this]{
-            pending_primitive_reference_index_.reset();section_dialog_->set_active_reference_index(std::nullopt);section_component_picking_=true;viewer_->clear_selection();viewer_->set_mesh(section_preview_source_,false);
+            pending_primitive_reference_index_.reset();section_dialog_->set_active_reference_index(std::nullopt);section_component_picking_=true;viewer_->clear_selection();viewer_->set_mesh(section_display_scene(section_preview_source_,section_document_id_),false);
             viewer_->set_selection_contract({workspace_.open_assembly(section_document_id_)?zima::viewer::CandidateKind::Occurrence:zima::viewer::CandidateKind::Container});viewer_->set_candidate_filter({});state_->setText(tr("Vyberte díl nebo těleso ve View; jeho řádek se označí v seznamu."));
         });
-        dialog->set_initial_size(QSize(660,900));section_dialog_=dialog;properties_dialog_=dialog;primitive_reference_dialog_=dialog;primitive_parameter_owner_id_=value.id;properties_dialog_instance_path_.clear();
+        dialog->set_initial_size(QSize(660,900));section_dialog_=dialog;properties_dialog_=dialog;primitive_reference_dialog_=dialog;primitive_parameter_owner_id_=value.id;properties_dialog_instance_path_=workspace_.active_occurrence_path();
         bind_local_origin_selection(dialog);
         dialog->request_placement=[this](std::size_t index){section_component_picking_=false;start_primitive_reference_selection(index);};
         dialog->edit_sketch=[this](unsigned){begin_section_sketch();};dialog->changed=[this]{preview_section();};
@@ -111,10 +114,10 @@ void AssemblyWorkspaceWindow::show_section_properties(const std::string& id,bool
         connect(dialog,&QDialog::finished,this,[this,dialog]{
             section_dialog_.clear();if(properties_dialog_==dialog)properties_dialog_=nullptr;
             tree_->setProperty("commandSelectionActive",false);
-            section_component_picking_=false;section_document_id_.clear();section_preview_source_={};section_sketch_undo_.clear();section_sketch_redo_.clear();
+            section_component_picking_=false;section_document_id_.clear();properties_dialog_instance_path_.clear();section_preview_source_={};section_sketch_undo_.clear();section_sketch_redo_.clear();
             feature_reference_pick_={};feature_reference_end_={};pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
             local_origin_selection_dialog_=nullptr;local_origin_selection_active_=false;visible_local_origin_ids_.clear();visible_occurrence_origin_paths_.clear();selectable_local_origin_container_ids_.clear();suspended_primitive_reference_index_.reset();suspended_construction_reference_index_.reset();
-            primitive_reference_dialog_=nullptr;primitive_reference_geometry_={};primitive_origin_preview_mesh_.reset();parameter_dimension_preview_.reset();construction_dimension_object_id_.clear();primitive_parameter_owner_id_.clear();
+            primitive_reference_dialog_=nullptr;set_primitive_reference_geometry({});primitive_origin_preview_mesh_.reset();parameter_dimension_preview_.reset();construction_dimension_object_id_.clear();primitive_parameter_owner_id_.clear();
             viewer_->set_constraint_reference_highlights({},{});viewer_->set_feature_preview_owners({});viewer_->set_transient_edges({});viewer_->set_transient_labels({});viewer_->set_transient_points({});viewer_->set_operation_direction_indicator({});
             viewer_->set_camera_state(section_camera_);preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
         });
@@ -127,7 +130,7 @@ void AssemblyWorkspaceWindow::show_section_properties(const std::string& id,bool
         // Creation always starts with placement. The separate edit-sketch tree
         // action may enter the sketch directly for an existing section.
         if(draw&&!id.empty())begin_section_sketch();
-    }catch(const std::exception& e){section_document_id_.clear();state_->setText(QString::fromUtf8(e.what()));}
+    }catch(const std::exception& e){section_document_id_.clear();state_->setText(tr(e.what()));}
 }
 void AssemblyWorkspaceWindow::begin_section_sketch(){
     if(!section_dialog_||!active_sketch_id_.empty())return;auto* dialog=section_dialog_.data();
@@ -192,22 +195,100 @@ void AssemblyWorkspaceWindow::preview_section(){
     // ends; only the selectable source Origins depend on the picking mode.
     append(mesh,*primitive_origin_preview_mesh_);
     if(!picking)viewer_->set_operation_direction_indicator({});
-    viewer_->set_mesh(std::move(mesh),false);viewer_->set_feature_preview_owners({s.container_origin.id,s.sketch.id});std::set<zima::viewer::EdgeKey> highlights;for(const auto& ref:dialog->highlighted_reference_entries()){highlights.insert({ref.owner_id,ref.semantic_key,ref.instance_path});if(ref.semantic_key=="plane")highlights.insert({ref.owner_id,"border",ref.instance_path});}viewer_->set_constraint_reference_highlights({},std::move(highlights));
+    viewer_->set_mesh(section_display_scene(std::move(mesh),section_document_id_),false);viewer_->set_feature_preview_owners({s.container_origin.id,s.sketch.id});
+    std::set<zima::viewer::EdgeKey> highlights;
+    for(const auto& ref:dialog->highlighted_reference_entries()){
+        auto path=assembly::InstancePath::decode(workspace_.active_occurrence_path());
+        const auto local=assembly::InstancePath::decode(ref.instance_path);
+        path.occurrence_ids.insert(path.occurrence_ids.end(),local.occurrence_ids.begin(),local.occurrence_ids.end());
+        highlights.insert({ref.owner_id,ref.semantic_key,path.encoded()});
+        if(ref.semantic_key=="plane")highlights.insert({ref.owner_id,"border",path.encoded()});
+    }
+    viewer_->set_constraint_reference_highlights({},std::move(highlights));
     if(!pending_primitive_reference_index_&&!local_origin_selection_active_)set_primitive_properties_dimension_selection();dialog->set_error(placement_valid?error:tr("Doplňte platné reference umístění řezu."));
 }
 bool AssemblyWorkspaceWindow::section_confirmation(const zima::viewer::ViewerCandidate& candidate){
     if(!section_dialog_||!section_component_picking_||!active_sketch_id_.empty())return false;
-    const auto s=section_dialog_->values();auto key=candidate.instance_path;if(key.empty()){const auto i=s.body_owners.find(candidate.owner_id);if(i!=s.body_owners.end())key=i->second;}
+    const auto s=section_dialog_->values();auto key=candidate.instance_path;
+    if(!workspace_.active_occurrence_path().empty()) {
+        auto path=assembly::InstancePath::decode(key);const auto prefix=assembly::InstancePath::decode(workspace_.active_occurrence_path());
+        if(path.occurrence_ids.size()<prefix.occurrence_ids.size()||
+                !std::equal(prefix.occurrence_ids.begin(),prefix.occurrence_ids.end(),path.occurrence_ids.begin()))return false;
+        path.occurrence_ids.erase(path.occurrence_ids.begin(),path.occurrence_ids.begin()+static_cast<std::ptrdiff_t>(prefix.occurrence_ids.size()));key=path.encoded();
+    }
+    if(key.empty()){const auto i=s.body_owners.find(candidate.owner_id);if(i!=s.body_owners.end())key=i->second;}
     section_dialog_->select_component(key);section_component_picking_=false;viewer_->set_selection_contract({});preview_section();return true;
+}
+kernel::ViewerMesh AssemblyWorkspaceWindow::section_display_scene(kernel::ViewerMesh mesh,const std::string& document) const {
+    if(document==workspace_.displayed_document_id())return mesh;
+    const auto* source=workspace_.open_assembly(document);
+    if(!source||document!=workspace_.active_document_id()||workspace_.active_occurrence_path().empty())
+        throw std::invalid_argument("The Section no longer belongs to the active Assembly occurrence.");
+    return workspace::build_scene_with_assembly_override(workspace_,workspace_.displayed_document_id(),
+        assembly::InstancePath::decode(workspace_.active_occurrence_path()),source->session.document(),&mesh);
+}
+bool AssemblyWorkspaceWindow::section_tree_editable(const QTreeWidgetItem* item) const {
+    if(!item)return false;
+    auto owner=item->data(0,Qt::UserRole+2).toString().toStdString();
+    if(owner.empty())owner=workspace_.displayed_document_id();
+    return owner==workspace_.active_document_id()&&
+        item->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path();
+}
+std::string AssemblyWorkspaceWindow::section_tree_key(const QTreeWidgetItem* group) const {
+    const auto path=group->data(0,Qt::UserRole+1).toString().toStdString();
+    return path.empty()?workspace_.displayed_document_id():workspace_.displayed_document_id()+"/"+path;
+}
+void AssemblyWorkspaceWindow::populate_section_tree_group(QTreeWidgetItem* group) {
+    if(!group||group->data(0,Qt::UserRole+3)!="document-sections"||
+            group->data(0,Qt::UserRole+7).toBool())return;
+    const auto path=group->data(0,Qt::UserRole+1).toString().toStdString();
+    if(path.empty())return; // The displayed document retains its ordinary validation path.
+    const auto id=group->data(0,Qt::UserRole+2).toString().toStdString();
+    std::vector<document::SectionDefinition> sections;
+    try {
+        if(const auto* opened=workspace_.open_assembly(id))sections=opened->session.document().sections;
+        else if(const auto file=workspace_.occurrence_source_file(workspace_.displayed_document_id(),assembly::InstancePath::decode(path))) {
+            if(const auto* cached=workspace_.cached_assembly_source_document(*file,id))sections=cached->sections;
+            else sections=source_sections(&workspace_,id,*file);
+        }
+        const QSignalBlocker block(tree_);
+        std::optional<workspace::ReferenceIndex> references;
+        if(!sections.empty()&&section_tree_editable(group)) {
+            references.emplace();
+            references->add_geometry(workspace_.authoritative_viewer_mesh(id).original_references);
+        }
+        const auto row=[&](const QString& name,const std::string& key,const char* role,bool active,bool visible) {
+            auto* item=new QTreeWidgetItem(group,{name});
+            item->setData(0,Qt::UserRole,QString::fromStdString(key));
+            item->setData(0,Qt::UserRole+1,QString::fromStdString(path));
+            item->setData(0,Qt::UserRole+2,QString::fromStdString(id));
+            item->setData(0,Qt::UserRole+3,role);
+            item->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);
+            item->setIcon(0,resource_icon(key.empty()?"section-normal":"section-cut"));
+            if(active) {
+                item->setBackground(0,QColor("#4DD811"));item->setForeground(0,QColor("#102027"));
+                auto font=item->font(0);font.setBold(true);item->setFont(0,font);
+            } else if(!visible)shade_hidden_tree_geometry(item);
+            return item;
+        };
+        row(tr("Bez řezu"),{},"document-section-normal",std::ranges::none_of(sections,[](const auto& s){return s.show_cut;}),true);
+        for(const auto& section:sections) {
+            auto* item=row(QString::fromStdString(section.name),section.id,"document-section",section.show_cut,section.show_plane);
+            if(references)tree_reference_state_.apply(item,id,section.id,placement_reference_issue(section.placement,*references));
+            if(section.show_cut&&!item->data(0,missing_reference_role).toBool())item->setBackground(0,QColor("#4DD811"));
+        }
+        group->setData(0,Qt::UserRole+7,true);
+    }catch(const std::exception& error){group->setToolTip(0,tr(error.what()));}
 }
 void AssemblyWorkspaceWindow::update_section_ui(){
     const auto id=workspace_.displayed_document_id();const bool model=workspace_.open_part(id)||workspace_.open_assembly(id);const bool sketch=sweep_profile_sketch_draft_&&active_sketch_id_==sweep_profile_sketch_draft_->id;
-    section_action_->setEnabled(model&&workspace_.active_document_id()==id&&!properties_dialog_&&active_sketch_id_.empty()&&!template_sketch());
+    section_action_->setEnabled(model&&(workspace_.active_document_id()==id||workspace_.open_assembly(workspace_.active_document_id()))&&!properties_dialog_&&active_sketch_id_.empty()&&!template_sketch());
     if(sketch){undo_action_->setEnabled(!section_sketch_undo_.empty());redo_action_->setEnabled(!section_sketch_redo_.empty());return;}
     if(!model||template_sketch()||!active_sketch_id_.empty())return;
     const auto sections=source_sections(&workspace_,id,{});QSignalBlocker block(tree_);auto* root=tree_->topLevelItem(0);if(!root)return;
     auto* group=new QTreeWidgetItem(QStringList{tr("Řezy")});
     group->setData(0,Qt::UserRole+3,"document-sections");
+    group->setData(0,Qt::UserRole+2,QString::fromStdString(id));
     group->setFlags(group->flags()&~Qt::ItemIsUserCheckable);
     group->setIcon(0,resource_icon("sections"));
     const auto position=workspace_.open_assembly(id)?0:std::min(1,root->childCount());
@@ -250,6 +331,7 @@ void AssemblyWorkspaceWindow::update_section_ui(){
     const auto row=[&](const QString& name,const std::string& key,const char* type,bool active){
         auto* item=new QTreeWidgetItem(group,QStringList{name});
         item->setData(0,Qt::UserRole,QString::fromStdString(key));item->setData(0,Qt::UserRole+3,type);
+        item->setData(0,Qt::UserRole+2,QString::fromStdString(id));
         item->setFlags(item->flags()&~Qt::ItemIsUserCheckable);
         item->setIcon(0,resource_icon(key.empty()?"section-normal":"section-cut"));
         if(active){item->setBackground(0,QColor("#4DD811"));item->setForeground(0,QColor("#102027"));auto font=item->font(0);font.setBold(true);item->setFont(0,font);}
@@ -259,10 +341,7 @@ void AssemblyWorkspaceWindow::update_section_ui(){
     // An empty section list has no persisted reference or display to validate.
     // Keep its Tree entry and a new dialog's draft, without copying/indexing
     // the whole model only to discard the result below.
-    if(sections.empty()) {
-        if(section_dialog_)preview_section();
-        return;
-    }
+    if(!sections.empty()) {
     zima::workspace::ReferenceIndex references;
     if (const auto* part=workspace_.open_part(id)) {
         // An unfinished Part can have history but no calculated body yet.
@@ -278,21 +357,29 @@ void AssemblyWorkspaceWindow::update_section_ui(){
         references.add_geometry(workspace_.authoritative_viewer_mesh(id).original_references);
     }
     for(const auto& s:sections){auto* item=row(QString::fromStdString(s.name),s.id,"document-section",s.show_cut);tree_reference_state_.apply(item,id,s.id,placement_reference_issue(s.placement,references));
+        if(s.show_cut&&!item->data(0,missing_reference_role).toBool())item->setBackground(0,QColor("#4DD811"));
         if(!s.show_plane)shade_hidden_tree_geometry(item);}
+    }
     // Tree presentation changes must never commit a section or destroy the
     // emitting item inside QTreeWidget::itemChanged.
     if(section_dialog_){preview_section();return;}if(properties_dialog_)return;
     try {
-        const auto editing=std::ranges::find(sections,construction_dimension_object_id_,&zima::document::SectionDefinition::id);
-        const bool dimension_edit=editing!=sections.end()&&workspace_.active_document_id()==id;
-        const bool needs_source=std::ranges::any_of(sections,[&](const auto& s){return s.show_plane||(!dimension_edit&&s.show_cut);});
-        const auto source=needs_source?workspace_.authoritative_viewer_mesh(id):zima::kernel::ViewerMesh{};
-        auto mesh=viewer_->mesh();bool changed=false;
-        if(!dimension_edit)for(const auto& s:sections)if(s.show_cut){
+        // A Section is a view of its owning editing document. A nested Assembly
+        // clips only that occurrence; the top-level passive context stays intact.
+        const auto display_id=workspace_.open_assembly(workspace_.active_document_id())?workspace_.active_document_id():id;
+        const bool nested=display_id!=id;
+        const auto displayed_sections=nested?source_sections(&workspace_,display_id,{}):sections;
+        const auto editing=std::ranges::find(displayed_sections,construction_dimension_object_id_,&zima::document::SectionDefinition::id);
+        const bool dimension_edit=editing!=displayed_sections.end()&&workspace_.active_document_id()==display_id;
+        const bool needs_source=std::ranges::any_of(displayed_sections,[&](const auto& s){return s.show_plane||(!dimension_edit&&s.show_cut);});
+        if(!needs_source&&!dimension_edit)return;
+        const auto source=needs_source||nested?workspace_.authoritative_viewer_mesh(display_id):zima::kernel::ViewerMesh{};
+        auto mesh=nested?source:viewer_->mesh();bool changed=false;
+        if(!dimension_edit)for(const auto& s:displayed_sections)if(s.show_cut){
             mesh=cached_section_preview(source,s).clipped;
             mesh.original_references=source.original_references;changed=true;break;
         }
-        for(const auto& s:sections)if(s.show_plane){
+        for(const auto& s:displayed_sections)if(s.show_plane){
             append(mesh,cached_section_preview(source,s).plane);
             append(mesh,section_sketch_overlay(sketch_viewer_mesh(s.sketch),s.id,dimension_edit&&s.id==editing->id));changed=true;
         }
@@ -301,20 +388,30 @@ void AssemblyWorkspaceWindow::update_section_ui(){
             if(!editing->show_plane)append(mesh,section_sketch_overlay(sketch,editing->id));
             mesh.dimensions.insert(mesh.dimensions.end(),sketch.dimensions.begin(),sketch.dimensions.end());changed=true;
         }
-        if(changed)viewer_->set_mesh(std::move(mesh),false);
+        if(changed)viewer_->set_mesh(section_display_scene(std::move(mesh),display_id),false);
         if(dimension_edit){viewer_->set_container_inspection({});viewer_->set_selection_contract({zima::viewer::CandidateKind::Dimension});}
     }
-    catch(const std::exception& e){state_->setText(QString::fromUtf8(e.what()));}
+    catch(const std::exception& e){state_->setText(tr(e.what()));}
 }
 bool AssemblyWorkspaceWindow::section_context_menu(QTreeWidgetItem* item,const QPoint& position){
     if(!item||!item->data(0,Qt::UserRole+3).toString().startsWith("document-section"))return false;
-    if(properties_dialog_||!active_sketch_id_.empty()||workspace_.active_document_id()!=workspace_.displayed_document_id())return true;
+    if(properties_dialog_||!active_sketch_id_.empty())return true;
+    if(!section_tree_editable(item)) {
+        const auto path=item->data(0,Qt::UserRole+1).toString().toStdString();
+        QMenu menu(this);auto* activate=menu.addAction(resource_icon("active-check"),tr("Aktivní"));
+        activate->setObjectName("activateSectionOwnerAction");
+        if(exec_tree_menu(menu,item,position)==activate) {
+            if(path.empty())deactivate_active_occurrence_for_test();else static_cast<void>(activate_occurrence_for_test(path));
+        }
+        return true;
+    }
+    const auto owner=workspace_.active_document_id();
     QMenu menu(this);const auto id=item->data(0,Qt::UserRole).toString().toStdString();const auto kind=item->data(0,Qt::UserRole+3).toString();
     QAction* create=kind=="document-sections"?menu.addAction(resource_icon("sections"),tr("Create section")):nullptr;QAction *activate=nullptr,*edit=nullptr,*draw=nullptr,*remove=nullptr;
     if(kind!="document-sections") {
         activate=menu.addAction(tr("Aktivní"));
         activate->setObjectName("activateSectionAction");
-        const auto sections=source_sections(&workspace_,workspace_.displayed_document_id(),{});
+        const auto sections=source_sections(&workspace_,owner,{});
         const bool active=id.empty()?std::ranges::none_of(sections,[](const auto& s){return s.show_cut;}):
             std::ranges::any_of(sections,[&](const auto& s){return s.id==id&&s.show_cut;});
         if(active)activate->setIcon(resource_icon("active-check"));
@@ -322,7 +419,7 @@ bool AssemblyWorkspaceWindow::section_context_menu(QTreeWidgetItem* item,const Q
     QAction* plane{};bool plane_visible=false;
     if(!id.empty()){
         edit=menu.addAction(resource_icon("properties"),tr("Vlastnosti"));draw=menu.addAction(resource_icon("edit"),tr("Upravit"));
-        const auto sections=source_sections(&workspace_,workspace_.displayed_document_id(),{});
+        const auto sections=source_sections(&workspace_,owner,{});
         const auto found=std::ranges::find(sections,id,&zima::document::SectionDefinition::id);
         plane_visible=found!=sections.end()&&found->show_plane;
         plane=menu.addAction(plane_visible?tr("Skrýt rovinu řezu"):tr("Zobrazit rovinu řezu"));plane->setObjectName("sectionPlaneVisibilityAction");
@@ -332,9 +429,9 @@ bool AssemblyWorkspaceWindow::section_context_menu(QTreeWidgetItem* item,const Q
     if(chosen==create)show_section_properties();else if(chosen==edit)show_section_properties(id);else if(chosen==draw)show_parameter_dimensions(id);
     else if(chosen==activate||chosen==remove||chosen==plane){
         try {
-            if(chosen==plane)static_cast<void>(workspace::set_section_plane_visible(workspace_,workspace_.displayed_document_id(),id,!plane_visible));
-            else if(chosen==remove)static_cast<void>(workspace::remove_section(workspace_,workspace_.displayed_document_id(),id));
-            else static_cast<void>(workspace::activate_section(workspace_,workspace_.displayed_document_id(),id));
+            if(chosen==plane)static_cast<void>(workspace::set_section_plane_visible(workspace_,owner,id,!plane_visible));
+            else if(chosen==remove)static_cast<void>(workspace::remove_section(workspace_,owner,id));
+            else static_cast<void>(workspace::activate_section(workspace_,owner,id));
             preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
         }catch(const std::exception& error){state_->setText(tr(error.what()));}
     }return true;

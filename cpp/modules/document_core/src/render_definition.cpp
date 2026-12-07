@@ -39,7 +39,8 @@ void validate_render_object(const RenderObject& value) {
             p.rotation_offset_x,p.rotation_offset_y,p.rotation_offset_z})
         if(!std::isfinite(n))invalid();
     for(const auto& r:p.references)
-        if(r.owner_id.empty()||r.semantic_key.empty()||!r.instance_path.empty()||
+        if(r.owner_id.empty()||r.semantic_key.empty()||
+                (r.external_source?r.instance_path!=external_placement_instance_key(*r.external_source):!r.instance_path.empty())||
                 r.owner_id==value.id||r.owner_id==value.id+":origin"||!std::isfinite(r.offset))invalid();
     if(!range(value.field_of_view_degrees,1,175)||!range(value.orthographic_height_mm,1e-6,1e12)||
             !color(value.color)||!range(value.intensity,0,1e15)||

@@ -77,7 +77,7 @@ void AssemblyWorkspaceWindow::show_cam_body_properties(const std::string& id) {
     if(id.empty()&&!graph.active_body_id().empty())return;
     workspace::BodyGraphEdit edit;std::vector<std::string> stocks,material;
     try{edit=workspace::prepare_cam_edit(doc,id);stocks=workspace::cam_source_candidates(part->session,edit,true);
-        material=workspace::cam_source_candidates(part->session,edit,false);primitive_reference_geometry_=workspace::cam_placement_geometry(part->session,edit);}
+        material=workspace::cam_source_candidates(part->session,edit,false);set_primitive_reference_geometry(workspace::cam_placement_geometry(part->session,edit));}
     catch(const std::exception& e){state_->setText(tr(e.what()));return;}
     if(id.empty()&&(stocks.empty()||material.empty())){state_->setText(tr("CAM requires valid calculated stock and target Bodies. Regenerate the sources first."));return;}
     document::BodyHistory initial;
@@ -240,7 +240,7 @@ void AssemblyWorkspaceWindow::show_cam_body_properties(const std::string& id) {
     };
     connect(dialog,&QDialog::finished,this,[this]{
         set_local_origin_selection_mode(false);
-        properties_dialog_=nullptr;primitive_reference_dialog_=nullptr;primitive_reference_geometry_={};primitive_parameter_owner_id_.clear();construction_dimension_object_id_.clear();body_dialog_step_id_.clear();cam_setup_input_.reset();cam_setup_preview_.reset();
+        properties_dialog_=nullptr;primitive_reference_dialog_=nullptr;set_primitive_reference_geometry({});primitive_parameter_owner_id_.clear();construction_dimension_object_id_.clear();body_dialog_step_id_.clear();cam_setup_input_.reset();cam_setup_preview_.reset();
         pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;feature_reference_pick_={};feature_reference_end_={};
         viewer_->set_transient_context_mesh({});viewer_->set_transient_edges({});viewer_->set_constraint_reference_highlights({},{});viewer_->set_original_container_selection(false);
         viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();tree_->setProperty("commandSelectionActive",false);

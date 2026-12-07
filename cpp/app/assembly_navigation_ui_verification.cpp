@@ -232,6 +232,14 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
         NavigationPaintCounter paint_counter;view->installEventFilter(&paint_counter);
         const auto finish=[&]{view->makeCurrent();check(view->context(),"Missing GL context");view->context()->functions()->glFinish();view->doneCurrent();};
         const auto render_frame=[&] {
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_UNPRESENTED_RENDER")) {
+                // Correctness diagnostics may run while the user covers the
+                // test window. These timings are explicitly not presentation
+                // latency; normal performance gates still require frameSwapped.
+                const auto paints=paint_counter.paints;
+                check(!view->grabFramebuffer().isNull(),"Unpresented diagnostic could not render the View");
+                finish();return paint_counter.paints-paints;
+            }
             // QWidget::repaint can be coalesced by the backing store. Wait for
             // both an actual View paint and presentation of that updated FBO.
             const auto paints=paint_counter.paints;
@@ -239,7 +247,11 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             const auto connection=QObject::connect(view,&QOpenGLWidget::frameSwapped,&frame,[&] {
                 if(paint_counter.paints>paints){presented=true;frame.quit();}
             });
-            QTimer::singleShot(5000,&frame,&QEventLoop::quit);
+            // A diagnostic large-viewport run must report a slow presented
+            // frame rather than abort before reaching the command under test.
+            // This changes only the watchdog, never the measured elapsed time.
+            QTimer::singleShot(qEnvironmentVariableIsSet("ZIMA_VERIFY_SLOW_FRAME_DIAGNOSTIC")?30000:5000,
+                &frame,&QEventLoop::quit);
             view->update();frame.exec();QObject::disconnect(connection);
             check(presented,"Navigation timing did not paint and present the requested View frame");
             finish();
@@ -300,7 +312,44 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                         view->property("gpuMeshUploadCount").toULongLong()==uploads,
                         "Unmoved component reference entry rebuilt the scene");
             };
+            const bool verify_shading_prefix=qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_INSERT_SHADING_PREFIX");
+            if(verify_shading_prefix)qputenv("ZIMA_CPP_VERIFY_GPU_UPLOAD","1");
+            const auto shading_reuses=view->property("gpuShadingPrefixReuseCount").toULongLong();
             measure("open",[&]{window.insert_component(source_id);});
+            if(verify_shading_prefix) {
+                {
+                    const auto complete=window.workspace_.authoritative_viewer_mesh(window.workspace_.displayed_document_id());
+                    std::set<std::string> paths;
+                    for(const auto& face:complete.triangle_references)
+                        if(!face.instance_path.empty())paths.insert(face.instance_path);
+                    for(const auto& edge:complete.edges)
+                        if(!edge.reference.instance_path.empty())paths.insert(edge.reference.instance_path);
+                    check(window.appearance_preview_paths_&&window.appearance_preview_paths_->paths==paths,
+                        "Appearance inventory omitted or merged an exact occurrence");
+                    std::cout<<"Component insertion appearance: complete occurrence inventory passed count="<<paths.size()<<'\n';
+                }
+                check(view->property("gpuShadingPrefixReuseCount").toULongLong()>shading_reuses,
+                    "Insertion did not reuse the completed shading prefix");
+                const auto digest=view->property("gpuMeshUploadDigest").toByteArray();
+                const auto frame=view->grabFramebuffer().convertToFormat(QImage::Format_RGBA8888);
+                const auto camera=view->camera_state();
+                view->setProperty("forceFullSilhouetteAdjacency",true);
+                view->setProperty("forceAdjacencyBuild",true);view->setProperty("forceMeshUpload",true);
+                view->repaint();flush();
+                const auto fresh=view->grabFramebuffer().convertToFormat(QImage::Format_RGBA8888);
+                check(!digest.isEmpty()&&view->property("gpuMeshUploadDigest").toByteArray()==digest,
+                    "Retained shading differs from complete GPU preparation");
+                check(frame.size()==fresh.size()&&camera==view->camera_state(),
+                    "Fresh shading verification changed the view");
+                int difference{};
+                for(qsizetype i=0;i<frame.sizeInBytes();++i)
+                    difference=std::max(difference,std::abs(int(frame.constBits()[i])-int(fresh.constBits()[i])));
+                check(difference<=1,"Retained shading changed rendered pixels");
+                view->setProperty("forceFullSilhouetteAdjacency",false);
+                view->setProperty("forceAdjacencyBuild",false);
+                std::cout<<"Component insertion shading prefix: exact GPU data, maximum channel difference="
+                    <<difference<<" passed\n";
+            }
             auto* dialog=window.component_placement_dialog_;check(dialog,"Inserted component editor is missing");
             const auto occurrence=dialog->occurrence_id(),path=assembly::InstancePath{}.child(occurrence).encoded();
             const auto staged_placement=dialog->pending_value().placement;

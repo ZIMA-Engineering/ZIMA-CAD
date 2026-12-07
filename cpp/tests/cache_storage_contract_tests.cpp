@@ -1,5 +1,7 @@
 #include <zima/document/cache_storage.hpp>
 #include <zima/document/viewer_packet_json.hpp>
+#include <zima/kernel/exact_surface.hpp>
+#include <zima/kernel/exact_surface_json.hpp>
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
@@ -121,9 +123,12 @@ void check_readers(const json& storage) {
 #include "cache_body_array_contract.inc"
 #include "cache_body_reuse_contract.inc"
 #include "cache_json_parser_contract.inc"
+#include "cache_deferred_source_contract.inc"
+#include "cache_geometry_reuse_contract.inc"
 int main() {
     try {
         cache_json_contract::verify();
+        verify_deferred_geometry_equivalence();
         zima::kernel::BodyResult body;
         body.kernel_shape=std::string(8192,'B');
         body.source_fingerprint="stable-input";
@@ -150,6 +155,7 @@ int main() {
         body.mesh.edges.push_back(edge);
         body.mesh.points.push_back({{.25,.5,.75},{"body","vertex:middle",{}}});
         body.mesh.points.back().surface_result=true;
+        verify_deferred_cache_sources(body);
         const auto body_packet=zima::document::serialize_body_result(body,false,false);
         require(body_packet.at("viewer_binary_encoding")=="f64le-u32le-base64-v2"&&
             body_packet.at("face_references").size()==1&&

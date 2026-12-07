@@ -2,18 +2,19 @@
 #include "assembly_scene_reference.hpp"
 #include <zima/assembly/scene_composition.hpp>
 #include <zima/document/component_source.hpp>
+#include <zima/kernel/exact_surface.hpp>
 
 namespace zima::app {
-inline bool assembly_point_annotation(const assembly::AssemblyCut& cut) {
+inline bool assembly_reference_annotation(const assembly::AssemblyCut& cut) {
     return cut.definition.feature_kind==document::FeatureKind::Feature&&
-        cut.definition.feature.type==document::FeatureType::Point&&
-        !cut.definition.feature.shows_sketch();
+        ((cut.definition.feature.type==document::FeatureType::Point&&!cut.definition.feature.shows_sketch())||
+         cut.definition.feature.type==document::FeatureType::Sketch);
 }
 inline bool supports_assembly_sketch_layer(const assembly::AssemblyDocument& doc) {
     return std::ranges::all_of(doc.constructions,[](const auto& object) {
             return object.kind==document::ConstructionKind::Point||object.kind==document::ConstructionKind::Axis||
                 object.kind==document::ConstructionKind::Curve3D;
-        })&&std::ranges::all_of(doc.cuts,assembly_point_annotation)&&doc.symbol_annotations.empty()&&
+        })&&std::ranges::all_of(doc.cuts,assembly_reference_annotation)&&doc.symbol_annotations.empty()&&
         doc.effective_history_cursor()==doc.complete_history_order().size()&&
         std::ranges::all_of(doc.components,[](const auto& component) {
             return !component.derived_copy&&component.placement_references.empty();
@@ -22,7 +23,7 @@ inline bool supports_assembly_sketch_layer(const assembly::AssemblyDocument& doc
         })&&std::ranges::all_of(doc.sketches,[&](const auto& sketch) {
             if(doc.find_sketch_container(sketch.owner_container_id))return true;
             const auto* cut=doc.find_cut(sketch.owner_container_id);
-            return cut&&assembly_point_annotation(*cut);
+            return cut&&assembly_reference_annotation(*cut);
         });
 }
 inline const document::PartDocument* annotation_part_source(const workspace::Workspace& live,
@@ -39,10 +40,14 @@ inline std::filesystem::path annotation_source_file(const assembly::PartOccurren
         const std::filesystem::path& parent) {
     return item.source_path.is_relative()?parent.parent_path()/item.source_path:item.source_path;
 }
+inline bool part_sketch_annotation(const document::HistoryContainer& feature) {
+    return feature.feature_kind==document::FeatureKind::Sketch||
+        (feature.feature_kind==document::FeatureKind::Feature&&feature.feature.type==document::FeatureType::Sketch);
+}
 inline std::optional<document::BodyHistory> annotation_part_material_scope(const document::PartDocument& doc) {
     if(doc.body_history.bodies().size()!=1||!doc.constructions.empty()||!doc.symbol_annotations.empty()||
             !std::ranges::all_of(doc.history,[](const auto& feature) {
-                return feature.feature_kind==document::FeatureKind::ImportedStep||feature.feature_kind==document::FeatureKind::Sketch;
+                return feature.feature_kind==document::FeatureKind::ImportedStep||part_sketch_annotation(feature);
             }))return {};
     auto body=doc.body_history.bodies().front();
     if(!body.visible||body.suppressed||body.derived_copy||body.scale||body.link||body.kind()!=document::BodyKind::Material||
@@ -63,10 +68,41 @@ struct DescendantAnnotationSource {
 };
 inline std::vector<DescendantAnnotationSource::MaterialFrame> annotation_material_frames(const document::PartDocument& doc) {
     std::vector<DescendantAnnotationSource::MaterialFrame> result;
-    for(const auto& feature:doc.history)if(feature.feature_kind!=document::FeatureKind::Sketch)
+    for(const auto& feature:doc.history)if(!part_sketch_annotation(feature))
         result.emplace_back(feature.id,feature.container_origin,feature.placement,feature.suppressed,
             feature.origin_point_visible,feature.origin_text_visible);
     return result;
+}
+template<class Reference> bool same_annotation_material_reference(const Reference& a,const Reference& b) {
+    if(a!=b)return false;
+    if constexpr(requires{a.display_owner_id;})if(a.display_owner_id!=b.display_owner_id)return false;
+    if constexpr(requires{a.surface;}) {
+        const auto same_value=[](const auto& x,const auto& y){return x==y||(x&&y&&*x==*y);};
+        return same_value(a.surface,b.surface)&&same_value(a.contour_surface,b.contour_surface)&&
+            kernel::same_exact_surface(a.exact_surface,b.exact_surface)&&
+            same_value(a.continuation_group,b.continuation_group)&&a.surface_result==b.surface_result&&
+            a.sheet_role==b.sheet_role&&a.sheet_thickness==b.sheet_thickness&&a.sheet_owner==b.sheet_owner;
+    }
+    return true;
+}
+inline bool retained_annotation_material(const kernel::BodySnapshot& before,const kernel::BodySnapshot& after) {
+    if(before.shares_with(after))return true;
+    const auto& a=before.get();const auto& b=after.get();
+    // Appended reference-only history may own a new packet while retaining the
+    // exact immutable solid and bindings. Display tessellation must also match;
+    // changing import/display precision is not an annotation-only edit.
+    const auto same_bindings=[](const auto& x,const auto& y) {
+        return x.shares_with(y)||(x.size()==y.size()&&std::equal(x.begin(),x.end(),y.begin(),[](const auto& p,const auto& q) {
+            return p.locator==q.locator&&same_annotation_material_reference(p.reference,q.reference);
+        }));
+    };
+    return !a.kernel_shape.empty()&&a.kernel_shape.shares_with(b.kernel_shape)&&
+        a.kernel_placements==b.kernel_placements&&same_bindings(a.kernel_faces,b.kernel_faces)&&
+        same_bindings(a.kernel_edges,b.kernel_edges)&&same_bindings(a.kernel_vertices,b.kernel_vertices)&&
+        a.calculation_errors==b.calculation_errors&&a.mesh.vertices==b.mesh.vertices&&
+        a.mesh.triangles==b.mesh.triangles&&a.mesh.triangle_references.size()==b.mesh.triangle_references.size()&&
+        std::equal(a.mesh.triangle_references.begin(),a.mesh.triangle_references.end(),b.mesh.triangle_references.begin(),
+            same_annotation_material_reference<kernel::FaceReference>);
 }
 inline std::vector<DescendantAnnotationSource> capture_descendant_annotation_sources(const workspace::Workspace& live,
         const assembly::AssemblyDocument& doc,const std::filesystem::path& parent_file,bool separate_existing=false) {
@@ -107,12 +143,22 @@ inline bool current_descendant_annotation_material(const workspace::Workspace& l
                     node.material_frames!=annotation_material_frames(*part))return false;
             const auto& before=node.source.scene_independent_data();
             const auto& after=item.calculated_source.scene_independent_data();
-            if(before.source_fingerprint.empty()||before.source_fingerprint!=after.source_fingerprint||
-                    before.calculation_errors!=after.calculation_errors||before.body_outputs.empty()||
+            if(before.calculation_errors!=after.calculation_errors||before.body_outputs.empty()||
                     before.body_outputs.size()!=after.body_outputs.size())return false;
             for(const auto& [id,body]:before.body_outputs) {
                 const auto found=after.body_outputs.find(id);
-                if(found==after.body_outputs.end()||!found->second.shares_with(body))return false;
+                if(found==after.body_outputs.end()||!retained_annotation_material(body,found->second)) {
+                    if(found!=after.body_outputs.end()&&qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_ANNOTATION_REFERENCE_ORACLE")) {
+                        const auto& a=body.get();const auto& b=found->second.get();
+                        std::fprintf(stderr,"Part annotation material proof: shape=%d placements=%d faces=%d edges=%d points=%d vertices=%d triangles=%d identities=%d sizes=%zu/%zu\n",
+                            a.kernel_shape.shares_with(b.kernel_shape),a.kernel_placements==b.kernel_placements,
+                            a.kernel_faces.shares_with(b.kernel_faces),a.kernel_edges.shares_with(b.kernel_edges),
+                            a.kernel_vertices.shares_with(b.kernel_vertices),a.mesh.vertices==b.mesh.vertices,
+                            a.mesh.triangles==b.mesh.triangles,a.mesh.triangle_references==b.mesh.triangle_references,
+                            a.mesh.vertices.size(),b.mesh.vertices.size());
+                    }
+                    return false;
+                }
             }
         } else if(item.source_kind==assembly::ComponentSourceKind::Assembly) {
             const auto* source=annotation_assembly_source(live,item,file);
@@ -122,8 +168,16 @@ inline bool current_descendant_annotation_material(const workspace::Workspace& l
     }
     return true;
 }
-inline kernel::ViewerMesh part_sketch_annotation_delta(const document::PartDocument& doc) {
-    auto mesh=document::component_source(doc,{}).mesh;
+inline kernel::ViewerMesh part_sketch_annotation_delta(const document::PartDocument& doc,
+        const kernel::BodySnapshot& source) {
+    const bool calculated_sketch=std::ranges::any_of(doc.history,[](const auto& feature) {
+        return feature.feature_kind==document::FeatureKind::Feature&&feature.feature.type==document::FeatureType::Sketch;
+    });
+    // Feature Sketch references are already present in its native calculated
+    // packet. Consume those exact authored identities instead of generating a
+    // second reference representation for the annotation layer.
+    auto mesh=calculated_sketch?source.get().mesh:document::component_source(doc,{}).mesh;
+    mesh.vertices.clear();mesh.triangles.clear();mesh.triangle_references.clear();
     std::unordered_set<std::string> owners;
     for(const auto& sketch:doc.sketches) {
         owners.insert(sketch.id);owners.insert(sketch.owner_container_id);
@@ -163,7 +217,7 @@ inline kernel::ViewerMesh descendant_annotation_delta(const workspace::Workspace
         if(item.source_kind==assembly::ComponentSourceKind::Part) {
             const auto& part=*annotation_part_source(live,item,file);
             if(part.sketches.empty())continue;
-            local=part_sketch_annotation_delta(part);
+            local=part_sketch_annotation_delta(part,item.calculated_source);
         } else {
             const auto& source=*annotation_assembly_source(live,item,file);
             local=descendant_annotation_delta(live,node.children,source,file);

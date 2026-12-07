@@ -82,7 +82,7 @@ void imported_datums(const fs::path& path,const fs::path& directory,bool large_p
     using document::FeatureType;
     for(const auto [type,profile]:std::array<std::pair<FeatureType,int>,6>{{
             {FeatureType::Point,0},{FeatureType::Axis,0},{FeatureType::Plane,0},
-            {FeatureType::Sketch,0},{FeatureType::Sketch,1},{FeatureType::Sketch,2}}}) {
+            {FeatureType::Sketch,0},{FeatureType::Sketch,1},{FeatureType::Sketch,2}}}) for(const bool attached:{false,true}) {
         if(large_probe && !(profile==0&&(type==FeatureType::Point||type==FeatureType::Sketch)))continue;
         kernel::OcctKernel cold;
         Fixture f(cold,directory);
@@ -103,12 +103,25 @@ void imported_datums(const fs::path& path,const fs::path& directory,bool large_p
         }
         auto feature=document::PartDocument::create_feature_container(sketch.id);
         feature.feature.type=type;feature.placement.x=2;feature.placement.y=3;feature.placement.z=4;
+        if(attached) {
+            const auto& faces=before.mesh.original_references.triangle_references;
+            const auto face=std::ranges::find_if(faces,[](const auto& value) {
+                return value.surface&&value.surface->kind==kernel::SurfaceGeometry::Kind::Plane;
+            });
+            require(face!=faces.end(),"Imported datum fixture has no exact planar support");
+            feature.placement.references={document::ConstructionReference{
+                {},face->owner_id,face->semantic_key,3.,true,"front",true}};
+        }
         sketch.owner_container_id=feature.id;
         const auto started=std::chrono::steady_clock::now();
         workspace::commit_profile(f.live,cold,document_id,feature,workspace::ProfileEditMode::Create,sketch);
-        std::cout<<"Cold imported datum type="<<int(type)<<" profile="<<profile<<" OK_ms="
+        std::cout<<"Cold imported datum type="<<int(type)<<" profile="<<profile<<" attached="<<attached<<" OK_ms="
             <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count()<<std::endl;
         const auto& after=f.part().session.calculated_boundaries().back().body_boundaries.at(body_id).back();
+        std::cout<<"Datum material equality: volume="<<(after.volume==before.volume)
+            <<" area="<<(after.surface_area==before.surface_area)<<" shape="<<(after.kernel_shape==before.kernel_shape)
+            <<" vertices="<<(after.mesh.vertices==before.mesh.vertices)<<" triangles="<<(after.mesh.triangles==before.mesh.triangles)
+            <<" properties="<<(after.physical_properties_current==before.physical_properties_current)<<std::endl;
         require(after.volume==before.volume&&after.surface_area==before.surface_area&&after.kernel_shape==before.kernel_shape&&
             after.mesh.vertices==before.mesh.vertices&&after.mesh.triangles==before.mesh.triangles&&
             after.physical_properties_current==before.physical_properties_current,"Datum recalculated or changed imported material");
@@ -129,7 +142,7 @@ void imported_datums(const fs::path& path,const fs::path& directory,bool large_p
             reopened_cache.back().body_boundaries.at(body_id).back().volume==before.volume,"Datum native reopening lost definition or imported body");
         if(type==FeatureType::Plane) {
             auto profile_sketch=sketcher::Sketch::create_default();profile_sketch.plane_auto=false;
-            static_cast<void>(profile_sketch.add_rectangle(1,1,4,3));
+            static_cast<void>(profile_sketch.add_rectangle(8,1,14,3));
             auto material=document::PartDocument::create_feature_container(profile_sketch.id);
             material.feature.sides[0].length=5;profile_sketch.owner_container_id=material.id;
             workspace::commit_profile(f.live,cold,document_id,material,workspace::ProfileEditMode::Create,profile_sketch);
@@ -137,7 +150,56 @@ void imported_datums(const fs::path& path,const fs::path& directory,bool large_p
             kernel::OcctKernel fresh;
             const auto rebuilt=fresh.evaluate_history(f.doc().kernel_operations());
             const auto& expected=rebuilt.back().body_boundaries.at(body_id).back();
-            require(document::serialize_body_result(incremental)==document::serialize_body_result(expected),
+            auto measured_actual=incremental,measured_expected=expected;
+            cold.ensure_body_properties(measured_actual);fresh.ensure_body_properties(measured_expected);
+            // Incremental and complete evaluation may compact source vertices
+            // differently. Compare oriented triangles by exact source identity
+            // and coordinates before normalizing those storage arrays below.
+            const auto source_triangles=[](const kernel::ViewerReferenceGeometry& geometry) {
+                using Identity=std::tuple<std::string,std::string,std::string>;
+                std::map<Identity,std::vector<std::array<double,9>>> result;
+                for(std::size_t i=0;i<geometry.triangle_references.size();++i) {
+                    const auto& ref=geometry.triangle_references[i];
+                    std::array<std::array<double,3>,3> vertices;
+                    for(int j=0;j<3;++j) {
+                        const auto& p=geometry.vertices.at(geometry.triangles.at(3*i+j));
+                        vertices[j]={p.x,p.y,p.z};
+                    }
+                    const auto start=std::min_element(vertices.begin(),vertices.end())-vertices.begin();
+                    std::array<double,9> oriented;
+                    for(int j=0;j<3;++j)for(int c=0;c<3;++c)oriented[j*3+c]=vertices[(start+j)%3][c];
+                    result[{ref.instance_path,ref.owner_id,ref.semantic_key}].push_back(oriented);
+                }
+                for(auto& [identity,triangles]:result)std::ranges::sort(triangles);
+                return result;
+            };
+            require(source_triangles(incremental.mesh.original_references)==source_triangles(expected.mesh.original_references),
+                "Material after a cold datum changed original oriented reference geometry");
+            near(measured_actual.volume,6040);near(measured_expected.volume,6040);
+            auto actual_packet=document::serialize_body_result(measured_actual);
+            auto expected_packet=document::serialize_body_result(measured_expected);
+            for(auto* packet:{&actual_packet,&expected_packet}) {
+                packet->erase("incremental_history");packet->erase("measurement_sources");
+                auto& originals=packet->at("original_references");
+                originals.erase("vertices_binary");originals.erase("triangles_binary");
+                for(auto& reference:originals.at("references"))reference.erase("measured_area");
+            }
+            if(actual_packet!=expected_packet) {
+                std::cerr<<"Datum continuation material: shape="<<(incremental.kernel_shape==expected.kernel_shape)
+                    <<" vertices="<<(incremental.mesh.vertices==expected.mesh.vertices)
+                    <<" triangles="<<(incremental.mesh.triangles==expected.mesh.triangles)
+                    <<" faces="<<(incremental.mesh.triangle_references==expected.mesh.triangle_references)
+                    <<" measured_volumes="<<exact_volume(cold,incremental)<<','<<exact_volume(fresh,expected)<<std::endl;
+                for(const auto& difference:Json::diff(actual_packet,expected_packet)) {
+                    std::cerr<<difference.at("op")<<' '<<difference.at("path");
+                    if(difference.contains("value")) {
+                        const auto value=difference.at("value").dump();
+                        std::cerr<<" value="<<(value.size()<300?value:"["+std::to_string(value.size())+" bytes]");
+                    }
+                    std::cerr<<std::endl;
+                }
+            }
+            require(actual_packet==expected_packet,
                 "Material operation after a cold datum reused incomplete OCCT ancestry");
         }
     }

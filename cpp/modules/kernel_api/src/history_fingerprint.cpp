@@ -1088,8 +1088,8 @@ std::string encode_history_fingerprint(
                 // Do not reuse derived Shell topology which treated unowned
                 // spherical seams/poles as persistent reference entities.
                 u64(1); // Shell topology schema.
-                u64(primitive.removed_faces.size());
-                for (const auto& face : primitive.removed_faces) {
+                u64(primitive.selected_faces.size());
+                for (const auto& face : primitive.selected_faces) {
                     u64(face.owner_id.size());
                     for (const unsigned char value : face.owner_id) byte(value);
                     u64(face.semantic_key.size());

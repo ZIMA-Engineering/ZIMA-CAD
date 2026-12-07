@@ -103,6 +103,8 @@ void connectivity_probe(QApplication& app) {
     using namespace zima;
     qputenv("ZIMA_CPP_VERIFY_GPU_UPLOAD","1");
     viewer::MeshView view;view.resize(800,600);view.show();app.processEvents();
+    view.setProperty("forceFullSilhouetteAdjacency",true);
+    viewer::MeshView rendered;rendered.resize(800,600);rendered.show();app.processEvents();
     // Wayland acknowledges the initial window size asynchronously. Let that
     // configure settle before comparing two otherwise identical framebuffers.
     QEventLoop exposed;QTimer::singleShot(200,&exposed,&QEventLoop::quit);exposed.exec();
@@ -149,7 +151,32 @@ void connectivity_probe(QApplication& app) {
             "Forced fresh upload could not subsequently reuse adjacency");
         require(view.property("gpuMeshUploadDigest").toByteArray()==digest&&view.camera_state()==camera,
             "Repeated adjacency changed GPU data or camera");
+        // A separate View preserves the complete oracle's two-scene cache and
+        // all its invalidation assertions above. Exercise the normal selective
+        // path against that oracle for every geometry/identity/topology case.
+        rendered.set_mesh(mesh,false);rendered.set_display_mode(view.display_mode());
+        rendered.set_camera_state(camera);rendered.setProperty("forceMeshUpload",true);
+        rendered.repaint();app.processEvents();
+        const auto selective=rendered.grabFramebuffer().convertToFormat(QImage::Format_RGBA8888);
+        require(rendered.property("gpuMeshUploadDigest").toByteArray()==digest,
+            "Selective adjacency differs from the complete rendering inputs");
+        require(rendered.property("gpuSilhouetteAdjacencyCandidateCount")==
+                rendered.property("gpuSilhouetteFacetedCandidateCount"),
+            "Selective adjacency retained unused smooth-face candidates");
+        require(selective.size()==fresh.size(),"Selective adjacency changed frame dimensions");
+        int selective_difference=0;
+        for(qsizetype i=0;i<fresh.sizeInBytes();++i)
+            selective_difference=std::max(selective_difference,
+                std::abs(int(selective.constBits()[i])-int(fresh.constBits()[i])));
+        if(selective_difference>1)std::cerr<<"Selective rendering case="<<name<<" difference="<<selective_difference<<std::endl;
+        require(selective_difference<=1,"Selective adjacency changed rendering");
+        const auto selective_reuses=rendered.property("gpuAdjacencyReuseCount").toULongLong();
+        rendered.setProperty("forceMeshUpload",true);rendered.repaint();app.processEvents();
+        require(rendered.property("gpuAdjacencyReuseCount").toULongLong()>selective_reuses&&
+                rendered.property("gpuMeshUploadDigest").toByteArray()==digest,
+            "Selective adjacency could not reuse identical actual inputs");
         std::cout<<"connectivity case="<<name<<" exact_gpu=1 maximum_channel_difference="<<difference
+                 <<" selective_difference="<<selective_difference
                  <<" sha256="<<digest.constData()<<std::endl;
     };
     check("initial",base,0);
@@ -284,6 +311,9 @@ void connectivity_probe(QApplication& app) {
     folded.vertices={{-1,0,0},{1,0,0},{0,1,1},{0,-1,1}};
     folded.triangles={0,1,2,1,0,3};folded.triangle_references.resize(2);
     view.set_mesh(folded);view.set_display_mode(viewer::DisplayMode::ShadedWithEdges);
+    // Fit establishes a model-space center in addition to camera_state().
+    // Both independent Views must consume this same fixture transition.
+    rendered.set_mesh(folded);
     auto ridge_camera=view.camera_state();const auto ridge_rotation=QQuaternion::fromAxisAndAngle(1,0,0,90);
     ridge_camera[0]=ridge_rotation.scalar();ridge_camera[1]=ridge_rotation.x();
     ridge_camera[2]=ridge_rotation.y();ridge_camera[3]=ridge_rotation.z();view.set_camera_state(ridge_camera);
@@ -294,6 +324,22 @@ void connectivity_probe(QApplication& app) {
     require(view.property("gpuSilhouetteFacetedCandidateCount").toULongLong()==0,"Native reference retained a faceted outline");
     folded.triangle_references.assign(2,{});check("native-to-faceted",folded,2);
     require(view.property("gpuSilhouetteVertexCount").toULongLong()==2,"Restored faceted ridge retained stale classification");
+    auto mixed=folded;
+    for(auto point:folded.vertices){point.x+=4;mixed.vertices.push_back(point);}
+    for(auto index:folded.triangles)mixed.triangles.push_back(index+4);
+    mixed.triangle_references.insert(mixed.triangle_references.end(),2,{"native","smooth-face","assembly/part"});
+    for(const auto mode:{viewer::DisplayMode::ShadedWithEdges,viewer::DisplayMode::Shaded,
+            viewer::DisplayMode::Wire,viewer::DisplayMode::HiddenEdges,viewer::DisplayMode::NoHiddenEdges}) {
+        view.set_display_mode(mode);check("mixed-native-faceted",mixed,-1);
+        auto excluded=mixed;
+        kernel::ViewerEdge boundary;boundary.reference={"","boundary"};
+        boundary.points={mixed.vertices[0],mixed.vertices[1]};excluded.edges.push_back(boundary);
+        check("faceted-topological-exclusion",excluded,-1);
+        excluded.edges.front().reference.owner_id="native";
+        check("faceted-different-topology-owner",excluded,-1);
+        excluded.edges.front().reference.owner_id.clear();excluded.edges.front().overlay=true;
+        check("faceted-overlay-not-exclusion",excluded,-1);
+    }
     qunsetenv("ZIMA_CPP_VERIFY_GPU_UPLOAD");
 }
 void exercise(QApplication& app,const std::string& name,const zima::kernel::ViewerMesh& mesh) {

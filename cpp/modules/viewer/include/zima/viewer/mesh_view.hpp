@@ -224,6 +224,11 @@ public:
     // painted with the same 6 px purple marker as Part manipulators.
     void set_component_origin_handle(std::optional<EdgeKey> reference);
     void set_selection_contract(std::vector<CandidateKind> allowed_kinds);
+    // Command-scoped visible reference picking; reset by a new contract.
+    void set_visible_reference_selection(bool enabled, bool prefer_faces = false);
+    // Temporarily gate the current picker without rebuilding its scene or
+    // discarding command filters. Installing a new contract ends suspension.
+    void set_selection_suspended(bool suspended);
     void set_placement_route_offers(bool enabled);
     void set_placement_midpoint_offers(bool enabled);
     void set_selection_filter(SelectionFilter filter);
@@ -435,6 +440,15 @@ public:
         std::map<std::string, QColor> face_colors = {});
     // Transient analysis presentation; never changes mesh/reference identity.
     // Empty values clear it. Publishing a different scene also clears it.
+    // A solved mesh can occupy one contiguous part of an Assembly scene.
+    // Fields, displacements and ResultHit indices remain local to that range;
+    // surrounding geometry retains ordinary material, depth and picking rules.
+    struct ResultMeshRange {
+        std::size_t first_triangle{},triangle_count{},first_vertex{},vertex_count{};
+        bool operator==(const ResultMeshRange&) const = default;
+    };
+    void set_result_mesh_range(ResultMeshRange);
+    [[nodiscard]] ResultMeshRange result_mesh_range() const;
     void set_triangle_scalar_field(std::vector<double> values,QString label={},double minimum=0,double maximum=0);
     [[nodiscard]] const std::vector<double>& triangle_scalar_field() const;
     // Analysis-only deformation of the already solved mesh (base positions
@@ -515,7 +529,9 @@ private:
     void retire_scene(std::unique_ptr<Impl> scene);
     std::function<std::optional<bool>(const zima::kernel::EdgeReference&)> dimension_lock_query_;
     void upload_mesh();
-    void update_candidates(const QPointF& position);
+    [[nodiscard]] std::vector<ViewerCandidate> selection_candidates_at_impl(
+        const QPointF& position, bool first_only, bool* complete = nullptr) const;
+    void update_candidates(const QPointF& position, bool complete = false);
     void notify_confirmation();
     void animate_orientation_to(const QQuaternion& target, bool preserve_pan = false, int duration_ms = 850);
     // Animates a full camera-state restore (orientation, pan, zoom),

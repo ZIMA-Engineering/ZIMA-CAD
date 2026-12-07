@@ -273,15 +273,16 @@ std::set<zima::viewer::EdgeKey> highlighted_reference_edge_keys(
     const auto& dialog) {
     std::set<zima::viewer::EdgeKey> keys;
     for (const auto& reference : dialog.highlighted_reference_entries()) {
+        const auto& scene_path=reference.external_source?reference.external_source->source_instance_path:reference.instance_path;
         keys.insert(zima::viewer::EdgeKey{
-            reference.owner_id, reference.semantic_key, reference.instance_path});
+            reference.owner_id, reference.semantic_key, scene_path});
         // A standalone Plane persists its semantic entity as "plane", while
         // its only visible/pickable geometry is the rectangular "border".
         // They are one object, so reference highlighting must address that
         // border without broad owner-only matching.
         if (reference.semantic_key == "plane") {
             keys.insert(zima::viewer::EdgeKey{
-                reference.owner_id, "border", reference.instance_path});
+                reference.owner_id, "border", scene_path});
         }
     }
     return keys;

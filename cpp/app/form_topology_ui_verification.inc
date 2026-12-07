@@ -216,7 +216,7 @@ if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FORM_TOPOLOGY")) {
         std::cout<<"FORM GUI Surface commit="<<commit<<std::endl;
         surfaces->trigger();flush();QPointer<PrimitivePropertiesDialog> pending=dialog();
         select(viewer::CandidateKind::Face,face.owner_id,face.semantic_key);
-        check(pending->pending_value().shell.removed_faces==std::vector<kernel::FaceReference>{face},
+        check(pending->pending_value().shell.selected_faces==std::vector<kernel::FaceReference>{face},
             "FORM mouse selected a different front face");
         finish(commit);
         if(pending&&pending->isVisible()) {
@@ -228,7 +228,7 @@ if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FORM_TOPOLOGY")) {
         const auto loaded=document::PartDocument::load(path,&saved);
         check(loaded.history.size()==(commit?5:4),"FORM surface GUI OK/Cancel changed the wrong history");
         if(commit) {
-            check(loaded.history.back().shell.removed_faces==std::vector<kernel::FaceReference>{face}&&
+            check(loaded.history.back().shell.selected_faces==std::vector<kernel::FaceReference>{face}&&
                 std::abs(saved.back().volume)<1e-7,"FORM GUI did not persist the selected surface opening");
             run("undo");run("redo");run("undo");
         }

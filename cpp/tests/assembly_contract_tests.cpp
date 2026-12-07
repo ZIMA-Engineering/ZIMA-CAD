@@ -8,8 +8,11 @@
 #include <zima/kernel/edge_midpoint_reference.hpp>
 #include <zima/assembly/scene_reference_geometry.hpp>
 #include <zima/assembly/scene_composition.hpp>
+#include <zima/assembly/reference_instance_index.hpp>
+#include <zima/document/placement_reference_geometry.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/document/component_source.hpp>
+#include <zima/document/native_read_capture.hpp>
 #include <nlohmann/json.hpp>
 #include <zima/viewer/picking.hpp>
 
@@ -22,6 +25,7 @@
 #include <limits>
 #include <set>
 #include <stdexcept>
+#include <thread>
 
 namespace {
 void require(bool condition, const char* message) {
@@ -46,13 +50,17 @@ zima::assembly::AssemblyDocument::SourceResolver fixture_sources(const zima::ass
 #include "assembly_surface_frame_tests.inc"
 #include "assembly_sketch_input_tests.inc"
 #include "assembly_deferred_scene_tests.inc"
+#include "reference_instance_index_tests.inc"
 #include "assembly_mate_input_tests.inc"
+#include "assembly_native_read_tests.inc"
 }
 
 #include "assembly_transform_contract.inc"
 #include "assembly_scene_validation_contract.inc"
-int main() {
+int main(int argc,char** argv) {
     try {
+        if(argc==3&&std::string(argv[1])=="--reference-instance-profile")
+            return profile_reference_instances(std::filesystem::u8path(argv[2]));
         verify_assembly_scene_validation();
         const auto start_assembly_template =
             zima::assembly::AssemblyDocument::load(
@@ -70,11 +78,13 @@ int main() {
                     start_assembly_template.relations == "mass = model.mass\n",
                 "Start Assembly template is stale or incomplete");
         zima::kernel::OcctKernel kernel;
+        verify_assembly_native_reads(kernel);
         const auto fixture_body=kernel.evaluate_history({
             {"fixture-source",zima::test::ProfilePrism{4,5,6},zima::kernel::BooleanOperation::Add}}).back();
         verify_repeated_assembly_surface_frames(fixture_body);
         verify_assembly_sketch_inputs(fixture_body);
         verify_assembly_deferred_scene(fixture_body);
+        verify_reference_instance_index(fixture_body);
         verify_assembly_mate_input_preparation(fixture_body);
         {
             using namespace zima::assembly;
@@ -524,7 +534,7 @@ int main() {
         const std::string assembly_text(
             std::istreambuf_iterator<char>(assembly_file), {});
         require(assembly_text.find("[Document]\n") != std::string::npos &&
-                    assembly_text.find("format_version=39\n") != std::string::npos &&
+                    assembly_text.find("format_version=40\n") != std::string::npos &&
                     assembly_text.find("[DocumentUnits]\n") != std::string::npos &&
                     assembly_text.find("[DocumentPrecision]\n") != std::string::npos &&
                     assembly_text.find("[Material]\n") == std::string::npos &&

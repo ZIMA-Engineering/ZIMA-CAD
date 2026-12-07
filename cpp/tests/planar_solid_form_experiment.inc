@@ -19,14 +19,14 @@ int corner_surface_form_experiment(const std::filesystem::path& path) {
     }
     const auto closed=engine.evaluate_history(operations);valid(closed.back());
     auto surface_operations=operations;
-    surface_operations.push_back({"corner-surface",kernel::ShellRequest{definition.solid_opening_faces,0.}});
+    surface_operations.push_back({"corner-surface",kernel::ShellRequest{test::retained_solid_faces(closed.back(),definition.solid_opening_faces),0.}});
     const auto converted=engine.evaluate_history_incremental(surface_operations,closed);
     check(!converted.empty()&&converted.back().calculation_errors.empty()&&converted.back().volume==0.,"Corner surface conversion failed");
     const auto anchor=converted.back().mesh.triangle_references.front();
     // Preserve the independent native source and show its zero-thickness Shell
     // as an ordinary editable feature in a separate inspection document.
     auto graph=part.body_history;graph.activate(shape_id);part.set_body_history(std::move(graph));
-    auto shell=document::PartDocument::create_shell_container(definition.solid_opening_faces);shell.shell.thickness=0.;
+    auto shell=document::PartDocument::create_shell_container(test::retained_solid_faces(closed.back(),definition.solid_opening_faces));shell.shell.thickness=0.;
     part.insert_history_entry(document::PartHistoryKind::Feature,shell.id);part.history.push_back(shell);
     const auto native=workspace::calculate_part_with_resolved_references(engine,part);
     check(!native.empty()&&native.back().calculation_errors.empty(),"Native corner surface preparation failed");
@@ -169,22 +169,22 @@ int planar_solid_form_experiment(const std::filesystem::path& path) {
                 current_planes.emplace(std::pair{face.owner_id,face.semantic_key},face);
         kernel::ShellRequest shell;shell.thickness=thickness;
         for(const auto& [key,face]:current_planes)if(std::abs(face.surface->axis.z)>1.-1e-10&&
-            std::abs(face.surface->origin.z)<1e-8)shell.removed_faces.push_back(face);
-        check(shell.removed_faces.size()==1,"Expected one planar base closing face");
+            std::abs(face.surface->origin.z)<1e-8)shell.selected_faces.push_back(face);
+        check(shell.selected_faces.size()==1,"Expected one planar base closing face");
         if(cut) {
-            const auto& base=shell.removed_faces.front();
+            const auto& base=shell.selected_faces.front();
             for(const auto& [key,face]:current_planes) {
                 if(face==base)continue;
                 const auto distance=[&](double x,double y) {
                     return kernel::sheet_material::dot(kernel::sheet_material::sub(kernel::Vec3{x,y,0},face.surface->origin),face.surface->axis);
                 };
                 if(std::abs(distance(first->x,first->y))<1e-8&&std::abs(distance(last->x,last->y))<1e-8)
-                    shell.removed_faces.push_back(face);
+                    shell.selected_faces.push_back(face);
             }
-            check(shell.removed_faces.size()==2,"Cutting line needs exactly one supported wall");
+            check(shell.selected_faces.size()==2,"Cutting line needs exactly one supported wall");
         }
         auto probe=input_operations;
-        if(mode==1)shell.thickness=0.;
+        if(mode==1){shell.thickness=0.;shell.selected_faces=test::retained_solid_faces(input.back(),shell.selected_faces);}
         probe.push_back({"planar-solid-shell",shell});
         const auto start=std::chrono::steady_clock::now();
         nlohmann::json row{{"mode",mode},{"cut",cut},{"thickness",thickness}};

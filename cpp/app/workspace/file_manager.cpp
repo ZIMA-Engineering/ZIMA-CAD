@@ -1,6 +1,7 @@
 #include "workspace_internal.hpp"
 #include "../file_manager_tab.hpp"
 #include "../model_preview_tab.hpp"
+#include "../component_source_file.hpp"
 
 #include <zima/document/file_path.hpp>
 #include <zima/document/part_document.hpp>
@@ -68,6 +69,57 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
     page->preview_file_requested=[this](const QString& path){open_model_preview(path);};
     page->open_file_requested=[this](const QString& path){static_cast<void>(open_document_path(path));};
     page->new_tab_requested=[this](const QString& path){open_file_manager(path);};
+    page->component_menu_requested=[this](QMenu* menu,const QString& file) {
+        if(properties_dialog_||!active_sketch_id_.empty())return;
+        struct Target {QString label;std::string root,path;};
+        std::vector<Target> targets;
+        const auto displayed=workspace_.displayed_document_id();
+        const auto active_path=workspace_.active_occurrence_path();
+        if(!active_path.empty()&&workspace_.open_assembly(workspace_.active_document_id())) {
+            QStringList names;
+            auto owner_id=displayed;
+            if(const auto* root=workspace_.open_assembly(owner_id))names<<QString::fromStdString(root->session.document().name);
+            for(const auto& occurrence:assembly::InstancePath::decode(active_path).occurrence_ids) {
+                const auto* owner=workspace_.open_assembly(owner_id);if(!owner)break;
+                const auto& components=owner->session.document().components;
+                const auto item=std::ranges::find(components,occurrence,&assembly::PartOccurrence::occurrence_id);
+                if(item==components.end())break;
+                names<<QString::fromStdString(item->name);owner_id=item->source_document_id;
+            }
+            targets.push_back({names.join(" / "),displayed,active_path});
+        }
+        std::vector<Target> roots;
+        for(int i=0;i<tabs_->count();++i) {
+            const auto id=tabs_->tabData(i).toString().toStdString();
+            if(workspace_.open_assembly(id))roots.push_back({tabs_->tabText(i),id,{}});
+        }
+        std::stable_sort(roots.begin(),roots.end(),[&](const auto& a,const auto& b){
+            return a.root==displayed&&b.root!=displayed;
+        });
+        targets.insert(targets.end(),roots.begin(),roots.end());
+        if(targets.empty())return;
+        auto* insert=menu->addMenu(resource_icon("assembly"),tr("Insert into Assembly"));
+        insert->setObjectName("fileManagerInsertAssemblyMenu");
+        for(const auto& target:targets) {
+            auto* action=insert->addAction(resource_icon("assembly"),target.label);
+            action->setObjectName("fileManagerInsertAssemblyTarget");
+            action->setData(QString::fromStdString(target.root));
+            if(const auto* owner=workspace_.open_assembly(target.root))
+                action->setToolTip(QString::fromStdString(document::path_to_utf8(owner->path)));
+            connect(action,&QAction::triggered,this,[this,target,file] {
+                if(properties_dialog_||!active_sketch_id_.empty())return;
+                int tab=-1;
+                for(int i=0;i<tabs_->count();++i)if(tabs_->tabData(i).toString().toStdString()==target.root){tab=i;break;}
+                if(tab<0)return;
+                tabs_->setCurrentIndex(tab);
+                if(workspace_.displayed_document_id()!=target.root)return;
+                if(!target.path.empty()&&!activate_occurrence_for_test(target.path))return;
+                if(!workspace_.open_assembly(workspace_.active_document_id()))return;
+                try {choose_component_variant(open_component_source_file(workspace_,native_path(file)));}
+                catch(const std::exception& error){report_operation_error(tr("Vložení selhalo"),QString::fromUtf8(error.what()));}
+            });
+        }
+    };
     page->working_directory_requested=[this](const QString& path){
         const auto target=std::filesystem::u8path(path.toStdString());
         if(!std::filesystem::is_directory(target)){report_operation_error(tr("Neplatný adresář"),tr("Vybraná cesta není existující adresář."));return;}

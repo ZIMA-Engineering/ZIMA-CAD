@@ -35,8 +35,17 @@
 #include <sstream>
 #include <iomanip>
 #include <source_location>
+#include <cstdlib>
 namespace {
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+void require_volume(double actual,double expected,const char* message) {
+    // The scheduling-only baseline retains bitwise ordered GK equality.
+    // The default algorithm removes repeated integration and is compared at
+    // the combined original 1e-12 tolerances, in addition to analytic tests.
+    if(!std::getenv("ZIMA_CPP_TEST_EXTRUSION_GK_BASELINE"))
+        require(std::abs(actual-expected)<=2e-12*std::max(1.,std::abs(expected)),message);
+    else require(actual==expected,message);
+}
 void near(double actual,double expected,std::source_location where=std::source_location::current()){
     if(std::abs(actual-expected)>1e-8*std::max(1.,std::abs(expected))) {
         std::ostringstream detail;detail<<std::setprecision(17)<<"Rational STEP analytic mismatch at line "<<where.line()<<": "<<actual<<" vs "<<expected;
@@ -97,7 +106,7 @@ int main(){try {
         for(TopExp_Explorer it(frozen,TopAbs_SOLID);it.More();it.Next())builder.Add(solid,it.Current());
         GProp_GProps sequential;const auto error=BRepGProp::VolumePropertiesGK(solid,sequential,1e-12,false,true);
         require(std::isfinite(error)&&error>=0,"Long-trim serial GK integration failed");
-        require(result.volume==sequential.Mass(),"Long-trim scheduling changed the exact serial volume");near(result.volume,2.);
+        require_volume(result.volume,sequential.Mass(),"Long-trim volume exceeds the original integration contract");near(result.volume,2.);
         GProp_GProps tensor;BRepGProp::VolumeProperties(solid,tensor,1e-12);
         const auto center=tensor.CentreOfMass();const auto matrix=tensor.MatrixOfInertia();
         require(result.volume_integrals.has_value()&&result.volume_integrals->centroid==kernel::Vec3{center.X(),center.Y(),center.Z()},"Long-trim scheduling changed the exact centroid");
@@ -106,7 +115,7 @@ int main(){try {
         std::vector<kernel::BodyResult> reopened;const auto restored=document::PartDocument::load(native,&reopened);
         require(restored.serialized()==imported.document.serialized()&&reopened.size()==imported.calculated.size(),"Long-trim native reopen changed its definition");
         for(std::size_t index=0;index<reopened.size();++index)require(document::serialize_body_result(reopened[index]).dump()==document::serialize_body_result(imported.calculated[index]).dump(),"Long-trim native reopen changed geometry, properties, references or sides");
-        std::cout<<"long-trim intervals="<<intervals<<" perturbed="<<perturbed<<" moved="<<moved<<" complex_faces="<<complex_faces<<" exact serial properties and persistence passed\n";
+        std::cout<<"long-trim intervals="<<intervals<<" perturbed="<<perturbed<<" moved="<<moved<<" complex_faces="<<complex_faces<<" volume tolerance, exact tensor and persistence passed\n";
     }
     for(bool torus:{false,true})for(bool moved:{false,true}) {
         TopoDS_Shape shape=torus?BRepPrimAPI_MakeTorus(20,5).Shape():BRepPrimAPI_MakeCylinder(5,20).Shape();
@@ -123,7 +132,7 @@ int main(){try {
         for(TopExp_Explorer it(frozen,TopAbs_SOLID);it.More();it.Next())builder.Add(solid,it.Current());
         GProp_GProps sequential;const double error=BRepGProp::VolumePropertiesGK(solid,sequential,1e-12,false,true);
         require(std::isfinite(error)&&error>=0,"Sequential reference integration failed");
-        require(result.volume==sequential.Mass(),"Parallel STEP integration changed the exact ordered GK result");
+        require_volume(result.volume,sequential.Mass(),"STEP volume exceeds the original integration contract");
         GProp_GProps unchanged_tensor;BRepGProp::VolumeProperties(solid,unchanged_tensor,1e-12);
         const double pi=std::numbers::pi,volume=torus?2*pi*pi*20*25:pi*25*20;
         near(result.volume,volume);require(result.volume_integrals.has_value(),"Rational STEP lost its full tensor");
@@ -173,7 +182,7 @@ int main(){try {
         const auto error=BRepGProp::VolumePropertiesGK(solids,volume,1e-12,false,true);
         require(std::isfinite(error)&&error>=0,"Compound serial volume integration failed");
         if(slot==0)near(result.volume,volume.Mass());
-        else require(result.volume==volume.Mass(),"Compound local Body changed exact ordered volume integration");
+        else require_volume(result.volume,volume.Mass(),"Compound local volume exceeds the original integration contract");
         BRepGProp::VolumeProperties(solids,tensor,1e-12);BRepGProp::SurfaceProperties(shape,area);
         require(result.volume_integrals.has_value(),"Compound STEP lost inertia");
         if(slot==0)near(result.surface_area,area.Mass());

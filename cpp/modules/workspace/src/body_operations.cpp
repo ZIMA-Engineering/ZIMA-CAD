@@ -1,5 +1,6 @@
 #include <zima/workspace/body_operations.hpp>
 #include <zima/workspace/history_deletion.hpp>
+#include <zima/workspace/part_transactions.hpp>
 #include <zima/document/body_origin_attachment.hpp>
 #include <algorithm>
 #include <chrono>
@@ -19,7 +20,7 @@ PartState& checked(Workspace& workspace,const BodyGraphEdit& edit) {
         throw BodyOperationError("body_history_changed","Body history changed while properties were open.");
     return state;
 }
-bool calculate_and_commit(PartState& state,const kernel::OcctKernel& kernel,
+bool calculate_and_commit(Workspace& live,PartState& state,const kernel::OcctKernel& kernel,
     document::BodyHistoryGraph graph,bool exact_final_pass,
     const std::string& edited_body = {}) {
     if(graph==state.session.document().body_history)return false;
@@ -52,7 +53,7 @@ bool calculate_and_commit(PartState& state,const kernel::OcctKernel& kernel,
             calculated=calculate_part(kernel,next,&calculated,policy);
     }
     phase("exact fingerprint calculation");
-    state.session.commit(std::move(next),std::move(calculated));phase("transaction");return true;
+    commit_part_document(live,state.session.document().document_id,std::move(next),std::move(calculated));phase("transaction");return true;
 }
 }
 BodyGraphEdit prepare_body_edit(const document::PartDocument& document,const std::string& id,std::string name) {
@@ -81,7 +82,7 @@ bool commit_body_edit(Workspace& workspace,const kernel::OcctKernel& kernel,
     auto graph=edit.pending;graph.update_body(std::move(value));
     if(active)graph.activate(edit.object_id);
     else if(graph.active_body_id()==edit.object_id)graph.activate({});
-    return calculate_and_commit(state,kernel,std::move(graph),true,edit.object_id);
+    return calculate_and_commit(workspace,state,kernel,std::move(graph),true,edit.object_id);
 }
 bool commit_body_boolean_edit(Workspace& workspace,const kernel::OcctKernel& kernel,
     const BodyGraphEdit& edit,document::BodyBoolean value) {
@@ -89,7 +90,7 @@ bool commit_body_boolean_edit(Workspace& workspace,const kernel::OcctKernel& ker
     if(!edit.pending.find_boolean(edit.object_id) || value.id!=edit.object_id)
         throw BodyOperationError("boolean_identity_changed","Boolean properties cannot replace its identity.");
     auto graph=edit.pending;graph.update_boolean(std::move(value));graph.activate({});
-    return calculate_and_commit(state,kernel,std::move(graph),false);
+    return calculate_and_commit(workspace,state,kernel,std::move(graph),false);
 }
 bool set_part_body_visibility(Workspace& workspace,const std::string& id,const std::string& body_id,bool visible) {
     auto& state=part(workspace,id);
@@ -123,7 +124,7 @@ bool set_part_body_suppressed(Workspace& workspace,const kernel::OcctKernel& ker
         if(operation->suppressed==suppressed)return false;
         auto value=*operation;value.suppressed=suppressed;graph.update_boolean(std::move(value));
     } else throw BodyOperationError("body_not_found","The requested Body does not exist.");
-    return calculate_and_commit(state,kernel,std::move(graph),false);
+    return calculate_and_commit(workspace,state,kernel,std::move(graph),false);
 }
 HistoryCursorChange set_body_history_cursor(Workspace& workspace,
         const kernel::OcctKernel& kernel,const std::string& id,

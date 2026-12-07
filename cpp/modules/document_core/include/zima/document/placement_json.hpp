@@ -7,6 +7,11 @@ namespace zima::document {
 inline void to_json(nlohmann::json& j,const ConstructionReference& v) {
     j={{"instance_path",v.instance_path},{"owner_id",v.owner_id},{"semantic_key",v.semantic_key},{"offset",v.offset},{"supports_offset",v.supports_offset},{"orientation_role",v.orientation_role},{"orientation_drives_rotation",v.orientation_drives_rotation},{"orientation_only",v.orientation_only},{"flip",v.flip},{"offset_locked",v.offset_locked},{"use_axis",v.use_axis},{"solution_branch",v.solution_branch},{"branch_sources",v.branch_sources}};
     j["use_angle"]=v.use_angle;
+    if(v.external_source) {
+        if(v.instance_path!=external_placement_instance_key(*v.external_source))
+            throw std::invalid_argument("Invalid Feature definition.");
+        j["external_source"]=serialize_external_placement_source(*v.external_source);
+    }
     if(v.perpendicular_distance) {
         const auto& d=*v.perpendicular_distance;
         j["perpendicular_distance"]={{"tangent",d.tangent},{"direction",d.direction},{"plane_side",d.plane_side}};
@@ -42,6 +47,12 @@ inline void from_json(const nlohmann::json& j,ConstructionReference& v) {
     v.station_mode=station=="distance" ? PlacementStationMode::Distance :
         station=="fraction" ? PlacementStationMode::Fraction : PlacementStationMode::None;
     v.offset_locked=j.value("offset_locked",false);v.measured_offset.reset();v.use_axis=j.value("use_axis",false);
+    v.external_source.reset();
+    if(const auto source=j.find("external_source");source!=j.end()) {
+        v.external_source=load_external_placement_source(*source);
+        if(v.instance_path!=external_placement_instance_key(*v.external_source))
+            throw std::invalid_argument("Invalid Feature definition.");
+    }
 }
 inline void to_json(nlohmann::json& j,const Placement& v) {
     j={{"x",v.x},{"y",v.y},{"z",v.z},{"rotation_x",v.rotation_x},{"rotation_y",v.rotation_y},{"rotation_z",v.rotation_z},{"absolute_rotation_x",v.absolute_rotation_x},{"absolute_rotation_y",v.absolute_rotation_y},{"absolute_rotation_z",v.absolute_rotation_z},{"orientation_back",v.orientation_back},{"orientation_quarter_turns",v.orientation_quarter_turns},{"rotation_offset_x",v.rotation_offset_x},{"rotation_offset_y",v.rotation_offset_y},{"rotation_offset_z",v.rotation_offset_z},{"references",v.references},{"reference_valid",v.reference_valid},{"value_locks",v.value_locks}};

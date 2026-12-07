@@ -317,7 +317,7 @@ void AssemblyWorkspaceWindow::show_sheet_from_body(const std::string& container_
             const auto pick=feature_reference_pick_;const auto end=feature_reference_end_;
             if(const auto* part=workspace_.open_part(document_id)) {
                 auto local=sketcher::Sketch::create_default();local.owner_container_id=part->session.document().body_history.active_body_id();
-                primitive_reference_geometry_=part->session.document().sketch_reference_geometry_for(local,geometry);
+                set_primitive_reference_geometry(part->session.document().sketch_reference_geometry_for(local,geometry));
             }
             QPointer<SheetFromBodyDialog> guard(dialog);
             const auto draft_id=found->sketch_feature->feature.sketch_id;

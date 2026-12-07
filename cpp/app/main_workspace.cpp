@@ -1,4 +1,6 @@
 #include "documentation.hpp"
+#include <zima/kernel/surface_texture.hpp>
+#include "appearance_dialog.hpp"
 #include <QContextMenuEvent>
 #include "sketch_tangent_test_equations.hpp"
 #include "../tests/double_circle_tangent_study.hpp"
@@ -16,6 +18,7 @@
 #include <zima/sketcher/sketch_trim.hpp>
 #include <zima/sketcher/curve_geometry.hpp>
 #include <zima/sketcher/curve_fillet.hpp>
+#include <zima/sketcher/three_point_arc.hpp>
 #include <zima/kernel/curve_evaluation.hpp>
 #include <zima/kernel/edge_midpoint_reference.hpp>
 #include <zima/sketcher/external_curve_center.hpp>
@@ -116,6 +119,7 @@
 #include <QFileDialog>
 #include <QImage>
 #include "file_manager_tab.hpp"
+#include "component_file_dialog.hpp"
 #include "file_entry_geometry.hpp"
 #include <QPainter>
 #include <QCheckBox>
@@ -128,6 +132,7 @@
 #include <QEvent>
 #include <QEventLoop>
 #include <QAbstractAnimation>
+#include <QVariantAnimation>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QFile>
@@ -181,6 +186,9 @@ namespace zima::app { int verify_body_scale(QApplication&,AssemblyWorkspaceWindo
 namespace zima::app { int verify_cam_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&); }
 namespace zima::app { int verify_fem_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&); }
 namespace zima::app { int verify_body_link(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&); }
+namespace zima::app { int verify_external_placement_ui(QApplication&,const std::filesystem::path&); }
+namespace zima::app { int verify_linked_sketch_ui(QApplication&,const std::filesystem::path&); }
+namespace zima::app { int verify_rotation_axis_ui(QApplication&,const std::filesystem::path&); }
 namespace zima::app { int verify_pattern_exclusion_ui(QApplication&,const std::filesystem::path&); }
 namespace zima::app { void verify_bend_side_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&); }
 namespace zima::app { int verify_sheet_revolution_anchors_ui(QApplication&,const std::filesystem::path&); }
@@ -8132,6 +8140,7 @@ int verify_rectangle_external_contact_ui(QApplication& application,const std::fi
 #include "inspection_history_ui_verification.inc"
 #include "sketch_corner_chain_ui_verification.inc"
 #include "rolled_l_dimension_ui_verification.inc"
+#include "stock_section_ui_verification.inc"
 #include "sketch_external_dimension_ui_verification.inc"
 #include "multisolid_shell_ui_verification.inc"
 #include "sketch_entry_view_ui_verification.inc"
@@ -9044,6 +9053,7 @@ int verify_standalone_trim_preview(QApplication& application, const std::filesys
 }
 
 #include "refresh_scope_ui_verification.inc"
+#include "surface_texture_ui_verification.inc"
 #include "sketch_mirror_ui_verification.inc"
 #include "sketch_view_memory_ui_verification.inc"
 #include "sketch_edit_recovery_ui_verification.inc"
@@ -12902,6 +12912,7 @@ int verify_startup_contract(
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_MULTISOLID_SHELL_UI_FILE")) return verify_multisolid_shell_ui(application,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_EXTERNAL_DIMENSION_FILE")) return verify_sketch_external_dimension_ui(application,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_ROLLED_L_FILE")) return verify_rolled_l_dimension_ui(application,test_directory);
+    if (qEnvironmentVariableIsSet("ZIMA_VERIFY_STOCK_SECTION_FILE")) return verify_stock_section_ui(application,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_ENTRY_VIEW_ONLY")) return verify_sketch_entry_view_ui(application,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_CORNER_CHAIN_FILE") || qEnvironmentVariableIsSet("ZIMA_VERIFY_CORNER_CHAIN_ONLY")) return verify_sketch_corner_chain_ui(application,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_EXTERNAL_CONSTRAINTS_ONLY")) return verify_sketch_external_constraints_ui(application,test_directory);
@@ -12938,6 +12949,9 @@ int verify_startup_contract(
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_SOURCES_ONLY"))return verify_component_source_ui(application,test_directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SKELETON_LIMIT_ONLY"))return verify_skeleton_limit_ui(application,test_directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_NESTED_ACTIVATION_MENU_ONLY"))return verify_nested_activation_menu(application,test_directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_EXTERNAL_PLACEMENT_ONLY"))return zima::app::verify_external_placement_ui(application,test_directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_LINKED_SKETCH_ONLY"))return zima::app::verify_linked_sketch_ui(application,test_directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ROTATION_AXIS_ONLY"))return zima::app::verify_rotation_axis_ui(application,test_directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_REFERENCE_PICK_ONLY"))return verify_reference_pick_performance_ui(application,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_OPEN_ONLY") || qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_FRAMES_ONLY") || qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_DRAG_ONLY")) return verify_owned_profile_frames(application,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_ON_SHEET_FILE") || qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_ON_SHEET_ONLY")) return verify_profile_on_sheet(application,test_directory);
@@ -12946,6 +12960,7 @@ int verify_startup_contract(
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_BEND_ATTACHMENT_ONLY")) return verify_sketch_return_frames(application,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_MEASUREMENT_INSPECTOR_ONLY")) return zima::app::verify_measurement_inspector(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_REFRESH_SCOPE_ONLY")) return verify_refresh_scope(application,window,test_directory);
+    if (qEnvironmentVariableIsSet("ZIMA_VERIFY_TEXTURE_SCENE_ONLY")) return verify_surface_texture_scene(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_REFRESH_ONLY")) return verify_assembly_refresh_view(application,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_VISIBILITY_ONLY")) return verify_assembly_visibility_view(application,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE")) return zima::app::verify_assembly_navigation_ui(application,window,test_directory);

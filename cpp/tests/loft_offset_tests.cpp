@@ -135,7 +135,7 @@ int main(int argc, char** argv) { try {
     if (shell_mode) {
         k::ShellRequest shell;
         shell.thickness = 1.;
-        shell.removed_faces = {{"loft", "loft:cap:from:profile-0", {}},
+        shell.selected_faces = {{"loft", "loft:cap:from:profile-0", {}},
             {"loft", "loft:cap:from:profile-2", {}}};
         straight_wall = kernel.evaluate_history({{"loft", straight}, {"shell", shell}}).back();
     } else {
@@ -164,7 +164,7 @@ int main(int argc, char** argv) { try {
                     k::ShellRequest shell;
                     shell.thickness = thickness;
                     for (unsigned end = 0; end < 2; ++end)
-                        if (variant & (1u << end)) shell.removed_faces.push_back({
+                        if (variant & (1u << end)) shell.selected_faces.push_back({
                             "loft", "loft:cap:from:profile-" +
                                 std::to_string(end ? 2 : 0), {}});
                     body = kernel.evaluate_history({{"loft", request},

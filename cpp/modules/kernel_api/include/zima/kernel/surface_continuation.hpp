@@ -59,14 +59,28 @@ inline std::vector<FaceReference> viewer_surface_references(const ViewerMesh& me
     using Key=std::tuple<std::string_view,std::string_view,std::string_view>;
     const auto key=[](const FaceReference& face){return Key{face.owner_id,face.semantic_key,face.instance_path};};
     std::map<Key,std::size_t> index;std::vector<FaceReference> faces;
-    for(const auto& face:mesh.triangle_references)
-        if((!allowed||allowed(face))&&index.try_emplace(key(face),faces.size()).second)faces.push_back(face);
+    const FaceReference* previous=nullptr;
+    for(const auto& face:mesh.triangle_references) {
+        if(allowed&&!allowed(face))continue;
+        // Face triangles are normally consecutive. Retain the identity of the
+        // last accepted tag, avoiding a tree search for every triangle while
+        // preserving first-occurrence order for interleaved packets as well.
+        if(previous&&*previous==face)continue;
+        previous=&face;
+        if(index.try_emplace(key(face),faces.size()).second)faces.push_back(face);
+    }
     // Native display tags omit repeated analytic descriptors. Recover only
     // the exact identity's metadata; keep the current triangles and adjacency.
     // Historical reference triangles never extend the selected target domain.
+    previous=nullptr;std::size_t previous_index=faces.size();
     for(const auto& source:mesh.original_references.triangle_references) {
-        const auto found=index.find(key(source));if(found==index.end())continue;
-        auto& face=faces[found->second];
+        if(!previous||!(*previous==source)) {
+            const auto found=index.find(key(source));
+            previous_index=found==index.end()?faces.size():found->second;
+            previous=&source;
+        }
+        if(previous_index==faces.size())continue;
+        auto& face=faces[previous_index];
         if(!face.surface&&!face.contour_surface) {
             face.surface=source.surface;face.contour_surface=source.contour_surface;
         }
@@ -74,12 +88,12 @@ inline std::vector<FaceReference> viewer_surface_references(const ViewerMesh& me
     return faces;
 }
 
-inline std::vector<FaceReference> continued_viewer_surfaces(const ViewerMesh& mesh,
-        const std::vector<FaceReference>& selected,double tolerance,
-        const std::function<bool(const FaceReference&)>& allowed={}) {
+// Reuse a filtered, current face list within one preview calculation. It is
+// never retained across packet changes and never adds historical face domains.
+inline std::vector<FaceReference> continued_viewer_surfaces_from_faces(const ViewerMesh& mesh,
+        const std::vector<FaceReference>& faces,const std::vector<FaceReference>& selected,double tolerance) {
     using Key=std::tuple<std::string,std::string,std::string>;
     const auto key=[](const FaceReference& face){return Key{face.owner_id,face.semantic_key,face.instance_path};};
-    const auto faces=viewer_surface_references(mesh,allowed);
     std::map<Key,std::size_t> index;
     for(std::size_t i=0;i<faces.size();++i)index.emplace(key(faces[i]),i);
     std::vector<std::pair<std::size_t,std::size_t>> adjacent;
@@ -97,5 +111,11 @@ inline std::vector<FaceReference> continued_viewer_surfaces(const ViewerMesh& me
     for(const auto i:surface_continuation_indices(faces,adjacent,selected,tolerance))
         if(std::ranges::find(result,faces[i])==result.end())result.push_back(faces[i]);
     return result;
+}
+
+inline std::vector<FaceReference> continued_viewer_surfaces(const ViewerMesh& mesh,
+        const std::vector<FaceReference>& selected,double tolerance,
+        const std::function<bool(const FaceReference&)>& allowed={}) {
+    return continued_viewer_surfaces_from_faces(mesh,viewer_surface_references(mesh,allowed),selected,tolerance);
 }
 }

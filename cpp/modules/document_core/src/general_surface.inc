@@ -175,6 +175,10 @@ kernel::ViewerMesh general_surface_place_definition_mesh(const Placement& placem
     return body_placed_mesh(std::move(mesh),BodyPlacement{{},placement});
 }
 kernel::BoundarySurfaceRequest general_surface_request(const PartDocument& part,const HistoryContainer& source) {
+    for(const auto& boundary:source.general_surface.boundaries)
+        if(boundary.sketch_feature&&boundary.sketch_feature->feature.linked_sketch&&
+            !boundary.sketch_feature->feature.linked_sketch->available)
+            throw std::runtime_error("The source Sketch is unavailable.");
     validate_general_surface(source);auto feature=source;reframe_general_surface(feature);
     // Small operation-local carrier: only owned definitions, no copied body,
     // cached mesh or history. The existing exact adapter never calculates OCCT.

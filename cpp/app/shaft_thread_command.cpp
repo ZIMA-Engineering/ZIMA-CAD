@@ -38,10 +38,10 @@ void AssemblyWorkspaceWindow::show_shaft_thread_properties(const std::string& id
     }
     // Reference packets are compacted into the last boundary. Offer only
     // owners preceding this edit/insertion while displaying the rollback body.
-    primitive_reference_geometry_=workspace::shaft_thread_input_references(*part,id);
+    set_primitive_reference_geometry(workspace::shaft_thread_input_references(*part,id));
     if (id.empty() && std::ranges::none_of(primitive_reference_geometry_.triangle_references,
             [](const auto& reference) { return static_cast<bool>(reference.surface); })) {
-        primitive_reference_geometry_={};part_rollback_.reset();
+        set_primitive_reference_geometry({});part_rollback_.reset();
         state_->setText(tr("Pro výběr ploch závitu chybí uložená geometrie. Nejprve regenerujte Part."));
         return;
     }
@@ -79,7 +79,7 @@ void AssemblyWorkspaceWindow::show_shaft_thread_properties(const std::string& id
         shaft_thread_dialog_=nullptr;properties_dialog_=nullptr;
         properties_dialog_instance_path_.clear();
         parameter_dimension_preview_.reset();primitive_parameter_owner_id_.clear();
-        construction_dimension_object_id_.clear();primitive_reference_geometry_={};
+        construction_dimension_object_id_.clear();set_primitive_reference_geometry({});
         part_rollback_.reset();
         tree_->setProperty("commandSelectionActive",false);
         viewer_->set_transient_edges({});viewer_->set_transient_dimensions({});

@@ -1,5 +1,6 @@
 #include <zima/workspace/fem_operations.hpp>
 #include <zima/workspace/calculated_body_source.hpp>
+#include <zima/workspace/part_transactions.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <algorithm>
 
@@ -41,7 +42,7 @@ bool commit_fem(Workspace& live,const BodyGraphEdit& edit,document::BodyHistory 
     else static_cast<void>(graph.create_fem(std::move(value)));
     if(graph==next.body_history)return false;
     next.set_body_history(std::move(graph));
-    session.commit_metadata(std::move(next));
+    commit_part_document_metadata(live,edit.document_id,std::move(next));
     return true;
 }
 } // namespace zima::workspace

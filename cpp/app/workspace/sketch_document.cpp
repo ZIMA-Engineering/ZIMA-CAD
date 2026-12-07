@@ -348,7 +348,7 @@ void AssemblyWorkspaceWindow::align_active_sketch_view(bool fit_view) {
     // Own the entry transition here: a profile dialog can request alignment
     // before its deferred close publishes the new active Sketch to the View.
     viewer_->set_view_direction(direction, static_cast<float>(
-        frame_roll + sketch_view_quarter_turns_ * 90.0 + (sketch->drawing_template ? 180.0 : 0.0)),assembly_context&&!fit_view,250);
+        frame_roll + sketch_view_quarter_turns_ * 90.0 + (sketch->drawing_template ? 180.0 : 0.0)),assembly_context&&!fit_view);
     if(fit_view) {
         // Fit the actual editing subject, not helper Origins or a distant
         // passive body. A genuinely empty Sketch starts at monitor-based
@@ -599,7 +599,7 @@ void AssemblyWorkspaceWindow::show_sketch_drag_preview(const zima::sketcher::Ske
         if (!sketch_drag_overlay_active_) {
             zima::kernel::ViewerMesh base;
             if (section_dialog_ && sweep_profile_sketch_draft_) {
-                base = section_preview_source_;
+                base = section_display_scene(section_preview_source_,section_document_id_);
             } else if (const auto* part =
                            workspace_.open_part(workspace_.active_document_id())) {
                 base = sketch_input_mesh(part->session);
@@ -643,7 +643,7 @@ void AssemblyWorkspaceWindow::show_sketch_drag_preview(const zima::sketcher::Ske
         return;
     }
     zima::kernel::ViewerMesh display;
-    if(section_dialog_&&sweep_profile_sketch_draft_){display=section_preview_source_;append_mesh(display,sketch.viewer_mesh());}
+    if(section_dialog_&&sweep_profile_sketch_draft_){display=section_preview_source_;append_mesh(display,sketch.viewer_mesh());display=section_display_scene(std::move(display),section_document_id_);}
     else if (const auto* part = workspace_.open_part(workspace_.active_document_id())) {
         display = sketch_input_mesh(part->session);
         append_mesh(display, place_sketch_mesh(sketch, sketch.viewer_mesh()));

@@ -1,3 +1,87 @@
+static void verify_centerline_arc_placement_ui(QApplication& application,const std::filesystem::path& directory) {
+    using namespace zima;
+    const auto check=[](bool ok,const char* text){if(!ok)throw std::runtime_error(text);};
+    const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
+    auto sketch=sketcher::Sketch::create_default();
+    const auto arc=sketcher::add_three_point_arc(sketch,{-30,10},{40,10},{5,40});
+    sketch.set_geometry_centerline(arc.arc_id,true);sketch.set_geometry_visible_in_3d(arc.arc_id,true);
+    auto part=test::mechanism::part(sketch);sketch=part.sketches.front();
+    const auto path=directory/"centerline-arc-placement.prtz";part.save(path);
+    app::AssemblyWorkspaceWindow window(QString::fromStdString(directory.string()));
+    window.setAttribute(Qt::WA_DontShowOnScreen);window.resize(1800,1000);window.show();flush();
+    check(window.open_document_path(QString::fromStdString(path.string())),"Centerline Arc fixture open failed");flush();
+    check(activate_test_body(application,window,part.body_owner_for_object(sketch.owner_container_id)->scope.id),"Centerline Arc Body activation failed");
+    auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>());check(view,"Centerline Arc View missing");
+    auto* filter=window.findChild<QComboBox*>("selectionFilterCombo");
+    auto* views=window.findChild<QComboBox*>("standardViewCombo");
+    check(filter&&views,"View toolbar choices missing");
+    for(auto* combo:{filter,views})for(int i=0;i<combo->count();++i)
+        check(!combo->itemIcon(i).isNull(),"A View toolbar choice has no icon");
+    view->set_view_direction({0,0,-1});view->fit_points({{-50,-35,0},{60,60,0}});flush();
+    QEventLoop settle;QTimer::singleShot(950,&settle,&QEventLoop::quit);settle.exec();
+    const auto screen=[&](const kernel::Vec3& p) {
+        const auto local=[&](QPointF at){const auto ray=view->ray_at(at);check(ray.has_value(),"Centerline Arc ray missing");return *sketch.intersect_ray(ray->first,ray->second);};
+        const auto a=local({0,0}),b=local({100,0}),c=local({0,100});
+        const double ux=(b[0]-a[0])/100,uy=(b[1]-a[1])/100,vx=(c[0]-a[0])/100,vy=(c[1]-a[1])/100,det=ux*vy-uy*vx;
+        const auto q=sketch.local_point(p);
+        return QPointF(((q[0]-a[0])*vy-(q[1]-a[1])*vx)/det,(ux*(q[1]-a[1])-uy*(q[0]-a[0]))/det);
+    };
+    const auto mouse=[&](QPointF at,QEvent::Type type,Qt::MouseButton button) {
+        QMouseEvent event(type,at,QPointF(view->mapToGlobal(at.toPoint())),button,type==QEvent::MouseButtonPress?button:Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(view,&event);flush();
+    };
+    const auto& source_arc=sketch.arcs.front();
+    const std::array ids{source_arc.center_point_id,arc.start_point_id,arc.end_point_id,arc.through_point_id};
+    for(const auto& id:ids)check(std::ranges::any_of(view->mesh().points,[&](const auto& p) {
+        return p.reference.owner_id==sketch.id&&p.reference.semantic_key=="point:"+id&&p.construction;
+    }),"Inactive Part discarded an Arc center/endpoint/through-point reference");
+    const auto native_before=document::PartDocument::load(path);
+    const bool undo_before=window.findChild<QAction*>("undoAction")->isEnabled();
+    for(int category:{0,2})for(const auto& id:ids) {
+        auto* create=window.findChild<QAction*>("extrusionAction");check(create&&create->isEnabled(),"Feature creation unavailable");create->trigger();flush();
+        app::PrimitivePropertiesDialog* dialog{};
+        for(auto* candidate:window.findChildren<QDialog*>())if(auto* p=dynamic_cast<app::PrimitivePropertiesDialog*>(candidate);p&&p->isVisible())dialog=p;
+        check(dialog,"Feature Properties missing");
+        auto* table=dialog->findChild<QTableWidget*>("primitiveReferenceTable");
+        check(table&&table->item(0,1),"Feature placement input missing");
+        const auto input=QPointF(table->visualItemRect(table->item(0,1)).center());
+        for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+            QMouseEvent event(type,input,QPointF(table->viewport()->mapToGlobal(input.toPoint())),Qt::LeftButton,
+                type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(table->viewport(),&event);flush();
+        }
+        filter->setCurrentIndex(category);flush();
+        const auto* source=sketch.find_point(id);const auto at=screen(sketch.world_point(source->x,source->y));
+        const auto wanted=[&](const auto& c){return c.kind==viewer::CandidateKind::SketchPoint&&c.owner_id==sketch.id&&c.semantic_key=="point:"+id;};
+        mouse(at,QEvent::MouseMove,Qt::NoButton);
+        const auto candidates=view->selection_candidates_at(at);
+        check(std::ranges::any_of(candidates,wanted),"Feature reference entry does not offer a centerline Arc point");
+        for(std::size_t n=0;n<candidates.size()&&(!view->offered_candidate()||!wanted(*view->offered_candidate()));++n) {
+            mouse(at,QEvent::MouseButtonPress,Qt::RightButton);mouse(at,QEvent::MouseButtonRelease,Qt::RightButton);
+        }
+        check(view->offered_candidate()&&wanted(*view->offered_candidate()),"Arc point cannot be reached through the reference cycle");
+        const auto calculations=kernel::body_calculation_count.load();
+        mouse(at,QEvent::MouseButtonPress,Qt::LeftButton);mouse(at,QEvent::MouseButtonRelease,Qt::LeftButton);
+        const auto refs=dialog->references_without(4);
+        check(refs.size()==1&&refs.front().owner_id==sketch.id&&refs.front().semantic_key=="point:"+id,
+            "Arc point click did not populate the exact placement reference");
+        const auto placed=dialog->placement_seed();
+        check(std::hypot(placed.x-source->x,placed.y-source->y,placed.z)<1e-8,"Arc point placement lost exact coordinates");
+        check(kernel::body_calculation_count.load()==calculations,"Arc point entry calculated material");
+        dialog->reject();flush();
+        check(window.findChild<QAction*>("undoAction")->isEnabled()==undo_before,"Cancelled Arc placement created an Undo entry");
+        window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+        const auto saved=document::PartDocument::load(path);
+        check(saved.history==native_before.history&&saved.sketches.size()==native_before.sketches.size()&&
+            std::equal(saved.sketches.begin(),saved.sketches.end(),native_before.sketches.begin(),
+                [](const auto& a,const auto& b){return a.serialized()==b.serialized();}),
+            "Cancelling Arc point placement modified the source document");
+    }
+    filter->setCurrentIndex(0);flush();
+    window.grab().save(QString::fromStdString((directory/"centerline-arc-idle.png").string()));
+    std::cout<<"Centerline Arc: exact center, both endpoints and through point in Part View and actual All/Points placement entry, reference identity, Cancel and zero material calculations passed\n";
+}
+
 static int verify_three_point_arc_ui(QApplication& application,const std::filesystem::path& directory) {
     using namespace zima;
     const auto check=[](bool ok,const char* text){if(!ok)throw std::runtime_error(text);};
@@ -101,6 +185,7 @@ static int verify_three_point_arc_ui(QApplication& application,const std::filesy
             properties->buttons()->button(QDialogButtonBox::Ok)->click();flush();window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
             const auto saved=document::PartDocument::load(path);check(saved.sketches.front().arcs==result.arcs&&saved.sketches.front().constraints==result.constraints,"Arc save/reopen lost native contacts");
         }
+        verify_centerline_arc_placement_ui(application,directory);
         std::cout<<"Three-point arc GUI: both sides, actual mouse creation/preview, collinear rejection, point dragging, radius entry and repeated value edits, Escape, Undo/Redo, native reopen and zero OCCT passed\n";
         return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}

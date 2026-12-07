@@ -1,4 +1,6 @@
 #include <zima/workspace/part_transactions.hpp>
+#include <zima/document/linked_sketch_visit.hpp>
+#include <zima/document/placement_reference_visit.hpp>
 #include <zima/workspace/history_deletion.hpp>
 #include <zima/workspace/document_dependencies.hpp>
 #include <zima/workspace/sketch_operations.hpp>
@@ -31,6 +33,18 @@ Signatures signatures(const document::PartDocument& doc) {
             const auto& source=*target.external_source;
             result.emplace(source.context_assembly_id,source.dependent_instance_path,source.document_id,source.source_instance_path);
         }});
+    document::visit_part_placement_references(doc,[&](const auto& reference) {
+        if(!reference.external_source)return;
+        const auto& source=*reference.external_source;
+        if(source.dependent_document_id!=doc.document_id||reference.instance_path!=document::external_placement_instance_key(source))
+            throw DocumentDependencyError("invalid_dependency","Document dependency identities are required.");
+        result.emplace(source.context_assembly_id,source.dependent_instance_path,source.document_id,source.source_instance_path);
+    });
+    for(const auto& parent:doc.history)document::visit_linked_sketch_definitions(parent,[&](const auto& feature,auto*) {
+        const auto& source=*feature.feature.linked_sketch;
+        if(source.document_id!=doc.document_id)
+            result.emplace(source.context_assembly_id,source.dependent_instance_path,source.document_id,source.source_instance_path);
+    });
     return result;
 }
 struct Scope { std::string owner;Path owner_path;Pair branches; };
@@ -53,8 +67,9 @@ std::optional<Scope> scope(const Workspace& live,const Signature& reference,
     }
     return result;
 }
-void validate_new_references(const Workspace& live,const std::string& id,
+void validate_new_references(const Workspace& live,const document::PartDocument& next,
     const Signatures& before,const Signatures& after,bool history) {
+    const auto& id=next.document_id;
     std::optional<Pair> context;
     for(const auto& signature:after) {
         const auto& [top,dependent,source,prerequisite]=signature;
@@ -74,7 +89,26 @@ void validate_new_references(const Workspace& live,const std::string& id,
                 target->source_document_id!=id||origin->source_document_id!=source||!scope(live,signature))
                 throw DocumentDependencyError("invalid_dependency","External Sketch dependency requires two exact Part occurrences");
         }
-        require_acyclic_document_dependency(live,id,source);
+        // A standalone Undo can restore the only binding to a closed source.
+        // Resolve its native file from the candidate, not the current document
+        // from which the user has just removed that binding.
+        std::filesystem::path source_file;
+        for(const auto& parent:next.history)document::visit_linked_sketch_definitions(parent,[&](const auto& feature,auto*) {
+            if(feature.feature.linked_sketch->document_id==source)source_file=feature.feature.linked_sketch->source_file;
+        });
+        document::visit_part_placement_references(next,[&](const auto& reference) {
+            if(reference.external_source&&reference.external_source->document_id==source)
+                source_file=reference.external_source->source_file;
+        });
+        if(source_file.empty())for(const auto& feature:next.history)
+            if(feature.feature_kind==document::FeatureKind::Feature)
+                document::visit_feature_targets(feature.feature,[&](const auto& target) {
+                    if(target.external_source&&target.external_source->document_id==source)
+                        source_file=target.external_source->source_file;
+                });
+        if(!source_file.empty()&&source_file.is_relative())
+            source_file=live.open_part(id)->path.parent_path()/source_file;
+        require_acyclic_document_dependency(live,id,source,source_file);
     }
 }
 struct NativeAssembly {assembly::AssemblyDocument document;std::filesystem::path path;};
@@ -283,7 +317,7 @@ void commit_part_document(Workspace& live,const std::string& document_id,documen
     if(!part)throw std::invalid_argument("Part document is not open");
     const auto before=signatures(part->session.document()),after=signatures(next);
     if(before==after){live.open_part(id)->session.commit(std::move(next),std::move(calculated));return;}
-    validate_new_references(live,id,before,after,false);
+    validate_new_references(live,next,before,after,false);
     Publication publication(live,&next);prepare_change(publication,before,after,false);
     live.open_part(id)->session.commit(std::move(next),std::move(calculated));publication.publish();
 }
@@ -294,7 +328,7 @@ void commit_part_document_metadata(Workspace& live,const std::string& document_i
     if(!part)throw std::invalid_argument("Part document is not open");
     const auto before=signatures(part->session.document()),after=signatures(next);
     if(before==after){live.open_part(id)->session.commit_metadata(std::move(next));return;}
-    validate_new_references(live,id,before,after,false);
+    validate_new_references(live,next,before,after,false);
     Publication publication(live,&next);prepare_change(publication,before,after,false);
     live.open_part(id)->session.commit_metadata(std::move(next));publication.publish();
 }
@@ -302,7 +336,7 @@ bool step_part_document_history(Workspace& live,const std::string& document_id,b
     const auto id=document_id;const auto* part=live.open_part(id);if(!part)return false;
     const auto* candidate=part->session.history_document(redo);if(!candidate)return false;
     const auto before=signatures(part->session.document()),after=signatures(*candidate);
-    validate_new_references(live,id,before,after,true);
+    validate_new_references(live,*candidate,before,after,true);
     Publication publication(live,candidate);prepare_change(publication,before,after,true);
     auto& session=live.open_part(id)->session;const bool changed=redo?session.redo():session.undo();
     if(changed)publication.publish();return changed;

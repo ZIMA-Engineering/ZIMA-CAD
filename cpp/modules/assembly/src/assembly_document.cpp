@@ -19,6 +19,7 @@
 #include <zima/document/document_copy_json.hpp>
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/assembly/scene_reference_geometry.hpp>
+#include <zima/assembly/reference_instance_index.hpp>
 #include <zima/assembly/scene_composition.hpp>
 #include <zima/assembly/physical_properties.hpp>
 #include <zima/document/versioned_file.hpp>
@@ -35,11 +36,13 @@
 #include <iomanip>
 #include <iterator>
 #include <fstream>
+#include <future>
 #include <random>
 #include <optional>
 #include <numbers>
 #include <sstream>
 #include <tuple>
+#include <thread>
 #include <stdexcept>
 #include <unordered_set>
 #include <unordered_map>
@@ -1342,6 +1345,12 @@ zima::kernel::ViewerMesh AssemblyDocument::origin_viewer_mesh(
 }
 
 #include "selected_occurrence_references.inc"
+#include "reference_instance_index.inc"
+
+kernel::ViewerReferenceGeometry selected_scene_reference_geometry(const AssemblyDocument& source,
+        const std::vector<document::ConstructionReference>& references) {
+    return ReferenceInstanceIndex(source).select(references,true);
+}
 
 namespace {
 kernel::ViewerMesh placement_reference_scene(const AssemblyDocument& document,
@@ -2355,9 +2364,14 @@ void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const 
         if(!file.empty())file=std::filesystem::absolute(file).lexically_normal();
         return file;
     };
+    struct PartRead {
+        LoadedPartSource source;
+        double read_ms{},source_ms{};
+    };
     const auto read_part=[&,retain=bool(retain_part)](const SourceKey& key) {
         const auto read_started=now();
-        LoadedPartSource result;result.path=key.first;
+        PartRead measured;
+        auto& result=measured.source;result.path=key.first;
         if(retain)result.modified=std::filesystem::last_write_time(key.first);
         result.document=document::PartDocument::load(key.first,&result.boundaries,retain?&result.native_cache:nullptr);
         auto& part=result.document;
@@ -2371,17 +2385,52 @@ void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const 
         }
         if(result.boundaries.empty()&&!part.kernel_operations().empty())
             throw std::runtime_error("Native Part source has no saved calculated geometry: "+document::path_to_utf8(key.first));
-        part_read_ms+=milliseconds(read_started);
+        measured.read_ms=milliseconds(read_started);
         const auto source_started=now();
         auto body=document::component_source(part,result.boundaries);
         body.body_boundaries.clear();body.body_inputs.clear();result.geometry=std::move(body);
-        part_source_ms+=milliseconds(source_started);
-        return result;
+        measured.source_ms=milliseconds(source_started);
+        return measured;
+    };
+    // Bound both concurrent parsing and completed-but-unconsumed documents.
+    // Open-document resolution, native read capture and ownership transfer stay
+    // on the caller. Workers only read independent closed native Part files.
+    unsigned read_count=std::clamp(std::thread::hardware_concurrency()/2,1u,4u);
+    if(const auto* value=std::getenv("ZIMA_NATIVE_SOURCE_READ_THREADS")) {
+        const auto requested=std::strtol(value,nullptr,10);
+        if(requested>=1&&requested<=4)read_count=static_cast<unsigned>(requested);
+    }
+    struct PendingPart { PartOccurrence occurrence;std::future<PartRead> read; };
+    std::map<SourceKey,PendingPart> pending_parts;
+    const auto prefetch_parts=[&](const AssemblyDocument& owner,
+            const std::filesystem::path& owner_path,std::size_t first) {
+        for(auto i=first;i<owner.components.size()&&pending_parts.size()<read_count;++i) {
+            const auto& component=owner.components[i];
+            // Do not read ahead across a subassembly's depth-first dependency
+            // traversal. Each batch contains at most read_count unique Parts.
+            if(component.source_kind!=ComponentSourceKind::Part)break;
+            if(component.derived_copy)continue;
+            const auto file=source_file(component,owner_path);
+            const SourceKey key{file,component.source_document_id};
+            if(sources.contains(key)||pending_parts.contains(key))continue;
+            document::NativeReadCapture::observe(file);
+            auto source=component;source.source_path=file;source.source_missing=false;
+            if(resolver&&resolver(source)) {
+                sources.emplace(key,std::move(source));continue;
+            }
+            if(file.empty()||!std::filesystem::is_regular_file(file)) {
+                source.calculated_source={};source.nested_snapshot.clear();source.source_missing=true;
+                sources.emplace(key,std::move(source));continue;
+            }
+            pending_parts.emplace(key,PendingPart{std::move(source),
+                std::async(read_count>1?std::launch::async:std::launch::deferred,read_part,key)});
+        }
     };
     const auto hydrate=[&](const auto& self,AssemblyDocument& owner,const std::filesystem::path& owner_path)->void {
         if(visiting.size()>=256 || !visiting.insert(owner.document_id).second)
             throw std::runtime_error("Cyclic Assembly source dependency");
-        for(auto& component:owner.components) {
+        for(std::size_t component_index=0;component_index<owner.components.size();++component_index) {
+            auto& component=owner.components[component_index];
             const auto file=source_file(component,owner_path);
             document::NativeReadCapture::observe(file);
             const bool preserve_result = owner.owns_component_result(component.occurrence_id);
@@ -2391,15 +2440,22 @@ void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const 
                 continue;
             }
             const auto key=std::pair{file,component.source_document_id};
+            if(component.source_kind==ComponentSourceKind::Part&&
+                    !sources.contains(key)&&!pending_parts.contains(key))
+                prefetch_parts(owner,owner_path,component_index);
             if(!sources.contains(key)) {
-                auto source=component;
+                const auto pending=pending_parts.find(key);
+                auto source=pending!=pending_parts.end()?std::move(pending->second.occurrence):component;
                 source.source_path=file;
                 source.source_missing=false;
-                if(!(resolver && resolver(source))) {
-                    if(file.empty() || !std::filesystem::is_regular_file(file)) {
+                if(pending!=pending_parts.end()||!(resolver && resolver(source))) {
+                    if(pending==pending_parts.end()&&(file.empty() || !std::filesystem::is_regular_file(file))) {
                         source.calculated_source={};source.nested_snapshot.clear();source.source_missing=true;
                     } else if(component.source_kind==ComponentSourceKind::Part) {
-                        auto loaded=read_part(key);
+                        auto measured=pending!=pending_parts.end()?pending->second.read.get():read_part(key);
+                        if(pending!=pending_parts.end())pending_parts.erase(pending);
+                        part_read_ms+=measured.read_ms;part_source_ms+=measured.source_ms;
+                        auto loaded=std::move(measured.source);
                         const auto& part=loaded.document;
                         source.calculated_source=loaded.geometry;
                         source.source_name=part.name;
@@ -2446,13 +2502,20 @@ void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const 
             component.body_color=source.body_color;component.face_colors=source.face_colors;
             component.appearance=source.appearance;component.density_kg_mm3=source.density_kg_mm3;
             component.mass_volume_mm3=source.mass_volume_mm3;component.nested_mass_kg=source.nested_mass_kg;
+            // An unmodified occurrence's input is its current native source,
+            // shared by all reference-only history boundaries. The saved input
+            // map retains boundary membership, not another copy of that source.
+            for(auto& cut:owner.cuts)
+                if(auto input=cut.input_component_bodies.find(component.occurrence_id);
+                        input!=cut.input_component_bodies.end())
+                    input->second=component.calculated_source;
         }
         visiting.erase(owner.document_id);
     };
     hydrate(hydrate,*this,path);
     if(profile)std::fprintf(stderr,
-        "Native IO Assembly hydration total=%.3f ms part_read=%.3f ms part_source=%.3f ms nested_read=%.3f ms nested_scene=%.3f ms sources=%zu\n",
-        milliseconds(started),part_read_ms,part_source_ms,nested_read_ms,nested_scene_ms,sources.size());
+        "Native IO Assembly hydration total=%.3f ms part_read=%.3f ms part_source=%.3f ms nested_read=%.3f ms nested_scene=%.3f ms sources=%zu read_threads=%u\n",
+        milliseconds(started),part_read_ms,part_source_ms,nested_read_ms,nested_scene_ms,sources.size(),read_count);
     native_source_path=path;
 }
 
@@ -2460,7 +2523,7 @@ AssemblyDocument AssemblyDocument::load(const std::filesystem::path& path, const
         bool resolve_sources, const LoadedPartSink& retain_part, const LoadedAssemblySink& retain_assembly) {
     document::NativeReadCapture::observe(path);
     const auto ini = read_ini(path);
-    if (ini_value(ini, "Document", "format_version") != "39" ||
+    if (ini_value(ini, "Document", "format_version") != "40" ||
         ini_value(ini, "Document", "type") != "assembly") {
         throw std::runtime_error("Unsupported ZIMA-CAD Assembly document format");
     }
@@ -2483,7 +2546,7 @@ AssemblyDocument AssemblyDocument::load(const std::filesystem::path& path, const
     return document;
 }
 AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
-    if (root.value("format", "") != "zima-cad-cpp" || root.at("format_version") != 51 ||
+    if (root.value("format", "") != "zima-cad-cpp" || root.at("format_version") != 52 ||
         root.value("type", "") != "assembly") {
         throw std::runtime_error("Invalid Assembly Container data");
     }
@@ -2599,6 +2662,7 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
         zima::document::deserialize_construction_objects(
             root.at("constructions").dump());
     std::unordered_set<std::string> occurrence_ids;
+    const auto appearance_images=zima::document::deserialize_surface_images(root.value("appearance_images",std::string("{}")));
     for (const auto& source : root.at("components")) {
         PartOccurrence component;
         component.occurrence_id = source.at("occurrence_id").get<std::string>();
@@ -2681,8 +2745,8 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
         }
         component.body_color =
             source.value("body_color", std::string("#B9C2CC"));
-        component.appearance = zima::document::deserialize_appearance(source.value("appearance",std::string("{}")));
-        if(source.contains("appearance_override") && !source.at("appearance_override").is_null()) component.appearance_override=zima::document::deserialize_appearance(source.at("appearance_override").get<std::string>());
+        component.appearance = zima::document::deserialize_appearance(source.value("appearance",std::string("{}")),&appearance_images);
+        if(source.contains("appearance_override") && !source.at("appearance_override").is_null()) component.appearance_override=zima::document::deserialize_appearance(source.at("appearance_override").get<std::string>(),&appearance_images);
         component.face_colors = source.value("face_colors",
             std::map<std::string, std::string>{});
         document.components.push_back(std::move(component));
@@ -2759,6 +2823,7 @@ nlohmann::json AssemblyDocument::serialized(
     auto constructions_json = nlohmann::json::parse(
         zima::document::serialize_construction_objects(constructions));
     nlohmann::json components_json = nlohmann::json::array();
+    zima::document::SurfaceImages appearance_images;
     for (const auto& component : components) {
         validate_snapshot_list(component.nested_snapshot);
         nlohmann::json nested_snapshot = nlohmann::json::array();
@@ -2800,8 +2865,8 @@ nlohmann::json AssemblyDocument::serialized(
                 ? nlohmann::json(*component.body_color_override)
                 : nlohmann::json(nullptr)},
             {"body_color", component.body_color},
-            {"appearance", zima::document::serialize_appearance(component.appearance)},
-            {"appearance_override",component.appearance_override ? nlohmann::json(zima::document::serialize_appearance(*component.appearance_override)) : nlohmann::json(nullptr)},
+            {"appearance", owns_component_result(component.occurrence_id)?zima::document::serialize_appearance(component.appearance,&appearance_images):std::string("{}")},
+            {"appearance_override",component.appearance_override ? nlohmann::json(zima::document::serialize_appearance(*component.appearance_override,&appearance_images)) : nlohmann::json(nullptr)},
             {"face_colors", component.face_colors},
         });
         if(!owns_component_result(component.occurrence_id)) {
@@ -2836,8 +2901,14 @@ nlohmann::json AssemblyDocument::serialized(
         }
         nlohmann::json input_bodies = nlohmann::json::object();
         for (const auto& [occurrence_id, body] : cut.input_component_bodies) {
+            // Only Assembly-owned material needs an independent historical
+            // packet. Ordinary Part/subassembly geometry is already durable in
+            // its native source, and hydration restores this shared input.
+            // Keep the occurrence key: it records presence at this boundary.
             input_bodies[occurrence_id] =
-                zima::document::serialize_body_result(body.get());
+                owns_component_result(occurrence_id)
+                    ?zima::document::serialize_body_result(body.get())
+                    :zima::document::serialize_body_result(zima::kernel::BodyResult{});
         }
         if (feature.feature_parent_id != feature.id) {
             throw std::runtime_error("Assembly cut feature parent is invalid");
@@ -2865,7 +2936,7 @@ nlohmann::json AssemblyDocument::serialized(
         history_json.push_back({{"kind",kind},{"id",entry.id}});
     }
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 51},
+        {"format", "zima-cad-cpp"}, {"format_version", 52},
         {"history_order",std::move(history_json)},{"history_cursor",effective_history_cursor()},
         {"type", "assembly"}, {"document_id", document_id}, {"name", name},
         {"user_parameters", user_parameters},
@@ -2892,6 +2963,7 @@ nlohmann::json AssemblyDocument::serialized(
         {"operation_geometries",std::move(operation_geometries)},
         {"dependencies", std::move(dependencies_json)},
     };
+    if(!appearance_images.empty())root["appearance_images"]=zima::document::serialize_surface_images(appearance_images);
     zima::document::apply_document_copy_identity(root, copy);
     return root;
 }
@@ -2906,7 +2978,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "39"},
+        {"format_version", "40"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

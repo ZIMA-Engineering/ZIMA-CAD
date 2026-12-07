@@ -1,18 +1,34 @@
 #include <zima/workspace/document_dependencies.hpp>
+#include <zima/document/linked_sketch_visit.hpp>
 #include <zima/workspace/sketch_operations.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/drawing_operations.hpp>
+#include <zima/document/placement_reference_visit.hpp>
 #include <map>
 #include <set>
+#include <cctype>
 namespace zima::workspace {
 namespace {
 struct SourceFile {std::filesystem::path path;assembly::ComponentSourceKind kind;};
+SourceFile native_source_file(std::filesystem::path path) {
+    auto extension=path.extension().string();
+    std::ranges::transform(extension,extension.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
+    return {std::move(path),extension==".asmz"?assembly::ComponentSourceKind::Assembly:assembly::ComponentSourceKind::Part};
+}
 class DocumentDependencies {
 public:
     DocumentDependencies(const Workspace& live,std::string owner,const std::string& source,const std::filesystem::path& path):live_(live),owner_(std::move(owner)) {
-        if(!path.empty())files_.try_emplace(source,SourceFile{path,assembly::ComponentSourceKind::Part});
+        if(!path.empty())files_.try_emplace(source,native_source_file(path));
         for(const auto& state:live.documents()) {
-            if(const auto* part=std::get_if<PartState>(&state))files_.try_emplace(part->session.document().document_id,SourceFile{part->path,assembly::ComponentSourceKind::Part});
+            if(const auto* part=std::get_if<PartState>(&state)) {
+                files_.try_emplace(part->session.document().document_id,SourceFile{part->path,assembly::ComponentSourceKind::Part});
+                document::visit_part_placement_references(part->session.document(),[&](const auto& reference) {
+                    if(!reference.external_source)return;
+                    const auto& source=*reference.external_source;
+                    auto file=source.source_file;if(file.is_relative())file=part->path.parent_path()/file;
+                    files_.try_emplace(source.document_id,SourceFile{file,assembly::ComponentSourceKind::Part});
+                });
+            }
             if(const auto* assembly=std::get_if<AssemblyState>(&state)) {
                 files_.try_emplace(assembly->session.document().document_id,SourceFile{assembly->path,assembly::ComponentSourceKind::Assembly});
                 register_components(assembly->session.document(),assembly->path);
@@ -49,6 +65,25 @@ public:
             for(const auto& reference:sketch.external_references)if(!reference.source_document_id.empty() && reference.source_document_id!=id)dependencies.push_back(reference.source_document_id);
             return true;
         });
+        const auto linked_sketch=[&](const auto& parent,const auto& file) {
+            document::visit_linked_sketch_definitions(parent,[&](const auto& feature,auto*) {
+                const auto& source=*feature.feature.linked_sketch;
+                if(source.document_id==id)return;
+                auto path=source.source_file;if(path.is_relative())path=file.parent_path()/path;
+                files_.try_emplace(source.document_id,native_source_file(path));
+                dependencies.push_back(source.document_id);
+            });
+        };
+        if(const auto* part=workspace.open_part(id))for(const auto& feature:part->session.document().history)linked_sketch(feature,part->path);
+        if(const auto* assembly=workspace.open_assembly(id))for(const auto& cut:assembly->session.document().cuts)linked_sketch(cut.definition,assembly->path);
+        if(const auto* part=workspace.open_part(id))document::visit_part_placement_references(
+            part->session.document(),[&](const auto& reference) {
+                if(!reference.external_source)return;
+                const auto& source=*reference.external_source;
+                auto path=source.source_file;if(path.is_relative())path=part->path.parent_path()/path;
+                files_.try_emplace(source.document_id,SourceFile{path,assembly::ComponentSourceKind::Part});
+                dependencies.push_back(source.document_id);
+            });
         if (const auto* part=workspace.open_part(id); part && assembly::is_skeleton_file(part->path) && !dependencies.empty())
             throw DocumentDependencyError("skeleton_dependency", "Skeleton geometry cannot depend on another document.");
         // Recursion may grow the private document vector. Keep no borrowed state

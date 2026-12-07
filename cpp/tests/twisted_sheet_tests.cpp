@@ -533,7 +533,7 @@ int main(int argc,char** argv) {
             return 0;
         }
         if(argc==2&&std::string(argv[1])=="--dimensions") {verify_parameter_annotations();return 0;}
-        verify();verify_chain();
+        if(argc!=2||std::string(argv[1])!="--fixture") {verify();verify_chain();}
         kernel::OcctKernel kernel;
         auto part=document::PartDocument::load("cpp/tests/fixtures/sheet/profile-side-twist.prtz");
         const auto parameter_value=[&](std::string_view name) {
@@ -557,15 +557,25 @@ int main(int argc,char** argv) {
                 std::to_string(part.user_parameter_values.size())+
                 ", mass="+parameter_value("mass")+
                 ", material="+parameter_value("material")+")");
+        std::cout<<"Profile-side fixture: calculate current attachments"<<std::endl;
         auto formed=workspace::calculate_part_with_resolved_references(kernel,part);
         check(formed.back().calculation_errors.empty(),"Profile-side fixture cannot calculate");
+        check(std::ranges::all_of(part.history,[](const auto& feature){return feature.placement.reference_valid;}),
+            "Profile-side fixture retained an unresolved input-boundary attachment");
         const auto twist=std::ranges::find_if(part.history,[](const auto& f){return f.feature_kind==document::FeatureKind::TwistedSheet;});
         check(part.history.size()==4&&std::ranges::none_of(part.history,[](const auto& f){return f.suppressed;}),
             "Profile-side fixture lost an active source feature");
         check(twist!=part.history.end()&&twist->twisted_sheet.attachment_material_side==1&&
             twist->placement.references.at(2).flip,
             "Profile-side fixture lost the directed Flat attachment");
-        const auto source_geometry=workspace::construction_reference_source_geometry(formed);
+        // Inspect the exact input boundary. A joined thickness face can retain
+        // an earlier owner's identity while extending beyond its creation face.
+        // Authored/final reference geometry is not the joining region here.
+        static_cast<void>(workspace::complete_part_history_boundary(
+            kernel,part,formed,2,{},0));
+        static_cast<void>(workspace::complete_part_history_boundary(
+            kernel,part,formed,3,{},0));
+        const auto source_geometry=document::sheet_attachment_reference_geometry(formed[2].mesh);
         verify_join(part,*twist,source_geometry);
         const auto* continuation=part.find_container(twist->placement.references.front().owner_id);
         check(continuation&&continuation->feature_kind==document::FeatureKind::Flat&&continuation->flat.sheet_attachment&&
@@ -575,10 +585,6 @@ int main(int argc,char** argv) {
         // Ordinary regeneration intentionally publishes only the final Body.
         // This assertion inspects two earlier states, so request those exact
         // prefixes through the same on-demand history path used by the editor.
-        static_cast<void>(workspace::complete_part_history_boundary(
-            kernel,part,formed,2,{},0));
-        static_cast<void>(workspace::complete_part_history_boundary(
-            kernel,part,formed,3,{},0));
         const double continuation_after=formed.size()==4?analyzed_volume(kernel,formed[2]):0.;
         const double continuation_before=formed.size()==4?analyzed_volume(kernel,formed[1]):0.;
         const double continuation_volume=continuation_after-continuation_before;
@@ -616,13 +622,14 @@ int main(int argc,char** argv) {
         });
         check(opposite!=source_geometry.edges.end(),"Rebuilt continuation lost its opposite surface boundary");
         for(const auto& endpoint:opposite->edge_treatment_endpoint_references) {
+            std::cout<<"Profile-side fixture: opposite endpoint "<<endpoint.semantic_key<<std::endl;
             auto other=part;const auto twist_id=twist->id;
             other.find_container(twist_id)->placement.references=document::bend_sheet_references(*opposite,endpoint);
             auto calculated=workspace::calculate_part_with_resolved_references(kernel,other);
             check(calculated.back().calculation_errors.empty(),"Opposite-side fixture attachment cannot calculate");
             check(other.find_container(twist_id)->twisted_sheet.attachment_material_side==-1,
                 "Opposite-side fixture attachment lost its negative material side");
-            verify_join(other,*other.find_container(twist_id),workspace::construction_reference_source_geometry(calculated));
+            verify_join(other,*other.find_container(twist_id),source_geometry);
             const auto saved=*other.find_container(twist_id);
             other=document::PartDocument::from_serialized(other.serialized(calculated));
             calculated=workspace::calculate_part_with_resolved_references(kernel,other);

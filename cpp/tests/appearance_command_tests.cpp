@@ -2,6 +2,7 @@
 #include <zima/workspace/appearance_operations.hpp>
 #include <zima/workspace/placement_edit.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/document/appearance.hpp>
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/drawing_sources.hpp>
 #include <zima/workspace/drawing_projection.hpp>
@@ -74,6 +75,8 @@ void closed_nested_appearance(const fs::path& dir) {
             const auto value=live.occurrence_appearance(root.document_id,parent.child(child.occurrence_id));
             require(value.has_value(),"Closed nested Part appearance was skipped");
             require(value->bodies.at(body).color==(i==0?"#AA2200":inherited),"Closed nested Body style or occurrence override was lost");
+            require(value->bodies.at(body).texture==part.appearance.bodies.at(body).texture,
+                "Closed repeated nested Part lost its embedded texture or authored mapping");
             require(!value->owner_bodies.empty()&&!value->groups.empty(),"Closed nested face groups or Body owners were lost");
         }
         require(live.open_assembly(root.document_id)->session.revision()==revision&&
@@ -131,6 +134,8 @@ void open_nested_appearance_reuse(const fs::path& dir,const kernel::OcctKernel& 
                     assembly::InstancePath{}.child(occurrence.occurrence_id).child(nested.components[i].occurrence_id));
                 require(appearance&&appearance->bodies.at(body).color==(i==0?"#AA2200":color),
                     "Shared geometry kept an obsolete style or lost an occurrence override");
+                require(appearance->bodies.at(body).texture==part.appearance.bodies.at(body).texture,
+                    "Open repeated nested Part lost its texture");
             }
         }
     }
@@ -168,6 +173,8 @@ void open_nested_appearance_reuse(const fs::path& dir,const kernel::OcctKernel& 
     double height=0;for(auto vertex:live.open_assembly(root.document_id)->session.document().components.front().calculated_source->mesh.vertices)
         height=std::max(height,std::abs(vertex.z));
     require(std::abs(height-15)<1e-8,"Part Undo did not restore nested material height");
+    require(live.open_part(part.document_id)->session.document().appearance==part.appearance,
+        "Geometry edit/Undo changed texture assignment or face reference identities");
     std::cout<<"Open repeated nested Assembly: appearance reuses exact source packets; datum/geometry edits and Undo/Redo invalidate them\n";
 }
 void inspect_user_assembly() {
@@ -316,7 +323,11 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     auto measured=original_body;kernel.ensure_body_properties(measured);
     require(std::abs(measured.volume-6000)<1e-8,"Appearance fixture has the wrong physical volume");
     require(part->session.revision()==revision&&part->session.calculated_boundaries().data()==allocation,"Appearance queries calculated geometry");
-    const auto blue=Json{{"color","#225FC2"},{"roughness",.123456789},{"metallic",.75}};
+    kernel::SurfaceStyle blue_style{"#225FC2",.123456789,.75};
+    blue_style.texture.emplace();
+    blue_style.texture->image=document::make_surface_image(2,2,{255,0,0,0,255,0,0,0,255,255,255,255});
+    blue_style.texture->size_mm={17,29};blue_style.texture->rotation_degrees=23;
+    const auto blue=Json::parse(document::serialize_surface_style(blue_style));
     const auto stale=workspace::prepare_appearance_edit(live,source);
     run(host,"appearance.set",{{"style",blue}});
     require(part->session.calculated_boundaries().data()==allocation,
@@ -363,6 +374,26 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     require(first_value.calculated_source.shares_with(snapshot),"Appearance copied or recalculated component geometry");
     run(host,"save");const auto saved=assembly::AssemblyDocument::load(dir/"paint-assembly.asmz");
     require(saved.find_occurrence(first)->appearance_override==first_value.appearance_override,"Native Assembly lost override");
+    {
+        auto many=assembly::AssemblyDocument::create_default();
+        for(int repeat=0;repeat<256;++repeat) {
+            auto item=assembly::AssemblyDocument::create_part_occurrence("Textured repeat",source,dir/"paint-source.prtz",first_value.calculated_source);
+            item.appearance_override=first_value.appearance_override;many.components.push_back(std::move(item));
+        }
+        const auto start=std::chrono::steady_clock::now();
+        const auto data=many.serialized();
+        require(Json::parse(data.at("appearance_images").get<std::string>()).size()==1,"Assembly duplicated its embedded texture image");
+        for(const auto& item:data.at("components")) {
+            require(!item.contains("appearance"),"Ordinary component persisted unnecessary source appearance");
+            require(item.at("appearance_override").get<std::string>().find("rgb_zlib_base64")==std::string::npos,
+                "Occurrence override embedded the image again");
+        }
+        const auto reopened=assembly::AssemblyDocument::from_serialized(data);
+        for(const auto& item:reopened.components)require(item.appearance_override==first_value.appearance_override,
+            "Shared Assembly texture table changed an occurrence appearance");
+        std::cout<<"256 textured occurrence overrides: one persisted image, native roundtrip ms="
+            <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
+    }
     require(!host.execute({{"command","appearance.set"},{"arguments",{{"instance_path",assembly::InstancePath{}.child(first).child(second).encoded()},{"style",blue}}}}).ok,"Nested occurrence bypassed its owning Assembly");
     run(host,"appearance.reset",{{"instance_path",path},{"body",body}});
     require(!owner->session.document().find_occurrence(first)->appearance_override->bodies.contains(body),"Occurrence body reset failed");

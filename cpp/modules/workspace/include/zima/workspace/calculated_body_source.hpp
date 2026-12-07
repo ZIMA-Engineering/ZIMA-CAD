@@ -12,4 +12,8 @@ void validate_body_graph_edit(const document::DocumentSession&,const BodyGraphEd
     const document::BodyHistoryGraph&,std::string source_id);
 [[nodiscard]] kernel::ViewerReferenceGeometry material_source_placement_geometry(
     const document::PartDocument&,const kernel::BodySnapshot&,const std::string& source_id);
+// Analysis definitions use Part coordinates. Pending external supports are
+// immutable native inputs, and need no material evaluation or source loading.
+void append_analysis_placement_inputs(const std::string& document_id,
+    const std::vector<document::ConstructionReference>&,kernel::ViewerReferenceGeometry&);
 } // namespace zima::workspace

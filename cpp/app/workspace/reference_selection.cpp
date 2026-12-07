@@ -3,10 +3,14 @@
 #include "../confirmed_face_hit.hpp"
 #include "../work_plane_selection.hpp"
 #include "../construction_constraint_inputs.hpp"
+#include "../visible_reference_selection.hpp"
 #include "../derived_copy_dialog.hpp"
+#include "../external_placement_entry.hpp"
+#include "../feature_axis_input.hpp"
 #include <zima/document/placement_surface.hpp>
 #include <zima/document/placement_exact_surface.hpp>
 #include <zima/document/placement_reference_geometry.hpp>
+#include <zima/ui/equal_button_row.hpp>
 #include <QElapsedTimer>
 #include <QScopeGuard>
 #include <cstdio>
@@ -23,6 +27,17 @@ bool placement_reference_path_allowed(const assembly::InstancePath& path,
     // explicit external-reference entry owns its separate dependency rules.
     return part ? path==active : path.occurrence_ids.size()>=active.occurrence_ids.size() &&
         std::equal(active.occurrence_ids.begin(),active.occurrence_ids.end(),path.occurrence_ids.begin());
+}
+
+std::string primitive_entry_frame_owner(const document::PartDocument* part,
+        const PlacementReferenceDialog* dialog,const std::string& owner,const std::string& sketch_body) {
+    if(!part||dynamic_cast<const BodyPropertiesDialog*>(dialog))return {};
+    // Analysis scenes and their condition/object frames are already in Part
+    // coordinates. An active analysis Body does not add a material Body frame.
+    if(const auto* active=part->body_history.find(part->body_history.active_body_id());
+            active&&active->kind()!=document::BodyKind::Material)return {};
+    if(const auto* body=part->body_owner_for_object(owner))return body->scope.id;
+    return sketch_body.empty()?part->body_history.active_body_id():sketch_body;
 }
 
 void order_whole_origin_rows(PlacementReferenceDialog* reference_dialog) {
@@ -513,6 +528,66 @@ zima::kernel::ViewerMesh AssemblyWorkspaceWindow::selected_container_origins(
 }
 
 void AssemblyWorkspaceWindow::bind_local_origin_selection(QDialog* dialog) {
+    if(auto* profile=dynamic_cast<PrimitivePropertiesDialog*>(dialog);profile&&profile->rotation_axis_input(0)&&
+            !profile->property("rotationAxisBound").toBool()) {
+        profile->setProperty("rotationAxisBound",true);
+        const QPointer<PrimitivePropertiesDialog> guard(profile);
+        profile->resolve_rotation_axis_preview=[this,guard](document::HistoryContainer& pending) {
+            if(!guard)return;
+            std::vector<document::ConstructionReference> refs;
+            for(const auto& side:pending.feature.sides)if(side.rotation_axis)refs.push_back(side.rotation_axis->reference);
+            if(refs.empty())return;
+            const auto* open=workspace_.open_part(workspace_.active_document_id());
+            const auto* part=open?&open->session.document():nullptr;
+            const auto frame_owner=primitive_entry_frame_owner(part,guard.data(),primitive_parameter_owner_id_,sketch_properties_body_id_);
+            const auto geometry=select_placement_entry_geometry(*primitive_reference_index(),refs,part,frame_owner,
+                external_placement_entry_frame(guard.data()));
+            document::PartDocument::resolve_feature_rotation_axes(pending,geometry);
+        };
+        for(std::size_t side=0;side<2;++side) {
+            auto* input=profile->rotation_axis_input(side);
+            input->on_pick([this,guard,input,side] {
+                if(!guard||properties_dialog_!=guard.data())return;
+                static_cast<void>(finish_active_reference_selection());
+                input->begin_entry(false);tree_->setProperty("commandSelectionActive",true);
+                enable_visible_reference_selection(*viewer_);viewer_->set_original_face_selection(true);
+                viewer_->set_selection_contract({viewer::CandidateKind::Axis,viewer::CandidateKind::SketchAxis,
+                    viewer::CandidateKind::Edge,viewer::CandidateKind::SketchSegment,viewer::CandidateKind::SketchCurve,viewer::CandidateKind::Face});
+                const auto resolve=[this,guard,side](const viewer::ViewerCandidate& offered)->std::optional<document::FeatureRotationAxis> {
+                    if(!guard)return {};
+                    const auto candidate=placement_reference_source_candidate(offered);
+                    if(candidate.instance_path==properties_dialog_instance_path_&&guard->owns_reference_owner(candidate.owner_id))return {};
+                    try {
+                        const auto ref=placement_entry_reference(workspace_,guard.data(),viewer_->base_mesh_revision(),
+                            {candidate.instance_path,candidate.owner_id,candidate.semantic_key});
+                        if(!ref)return {};
+                        auto pending=guard->pending_value();
+                        pending.feature.sides[side].rotation_axis=document::FeatureRotationAxis{*ref};
+                        guard->resolve_rotation_axis_preview(pending);
+                        const auto& axis=pending.feature.sides[side].rotation_axis;
+                        return axis&&axis->available?axis:std::nullopt;
+                    }catch(const std::exception&){return {};}
+                };
+                viewer_->set_candidate_filter([resolve](const auto& candidate){return resolve(candidate).has_value();});
+                const auto finish=[this,guard,input] {
+                    feature_reference_pick_={};feature_reference_end_={};
+                    if(!guard)return;
+                    input->finish_entry();set_primitive_properties_dimension_selection();
+                };
+                feature_reference_end_=finish;
+                feature_reference_pick_=[this,guard,input,resolve,finish](const auto& candidate) {
+                    if(!guard)return;
+                    if(auto axis=resolve(candidate)) {
+                        const auto label=placement_reference_hover_label(candidate);
+                        finish();input->assign(std::move(*axis),label);viewer_->clear_selection();
+                    }
+                };
+            });
+            connect(dialog,&QDialog::finished,input,[this,input] {
+                if(input->active()){feature_reference_pick_={};feature_reference_end_={};input->finish_entry(true);}
+            });
+        }
+    }
     // Picking an owned datum selects the same local plane as XY/XZ/YZ.
     // It must never create a self-referencing placement constraint. External
     // supports continue through the command's established validation/solver.
@@ -532,6 +607,12 @@ void AssemblyWorkspaceWindow::bind_local_origin_selection(QDialog* dialog) {
                 const auto previous_filter=viewer_->candidate_filter();
                 const auto previous_pick=feature_reference_pick_;
                 const auto previous_end=feature_reference_end_;
+                auto* profile=dynamic_cast<PrimitivePropertiesDialog*>(guard.data());
+                const bool sketch_input=profile&&profile->profile_source_candidate&&
+                    profile->pending_value().feature.uses_sketch();
+                const auto accepts_sketch=[guard,profile,sketch_input](const auto& candidate) {
+                    return guard&&sketch_input&&profile->profile_source_candidate(candidate,false);
+                };
                 const auto construction_index=pending_construction_reference_index_;
                 // Construction entry normally precedes feature callbacks in the
                 // dispatcher. Preserve its index for the external-support route.
@@ -550,26 +631,37 @@ void AssemblyWorkspaceWindow::bind_local_origin_selection(QDialog* dialog) {
                     const int by_key=selector->combo->findData(key);
                     return by_key>=0?by_key:selector->combo->findText(key.toUpper(),Qt::MatchExactly);
                 };
-                const auto finish=[this,guard,selector,previous_end] {
+                const auto finish=[this,guard,selector,previous_end,sketch_input] {
                     selector->set_entry_active(false);
+                    if(sketch_input)viewer_->set_original_container_selection(false);
                     feature_reference_pick_={};feature_reference_end_={};
                     if(!guard)return;
                     if(previous_end)previous_end();
                     else static_cast<void>(finish_active_reference_selection());
                 };
                 selector->set_entry_active(true);tree_->setProperty("commandSelectionActive",true);
-                viewer_->set_selection_contract({viewer::CandidateKind::Plane,viewer::CandidateKind::Face});
-                viewer_->set_candidate_filter([local_index,previous_filter](const auto& candidate) {
-                    return local_index(candidate)>=0||(previous_filter&&previous_filter(candidate));
+                auto kinds=std::vector{viewer::CandidateKind::Plane,viewer::CandidateKind::Face};
+                if(sketch_input) {
+                    kinds.insert(kinds.end(),{viewer::CandidateKind::Container,viewer::CandidateKind::SketchSegment,viewer::CandidateKind::SketchCurve});
+                    viewer_->set_original_container_selection(true);
+                }
+                viewer_->set_selection_contract(std::move(kinds));
+                viewer_->set_candidate_filter([local_index,previous_filter,accepts_sketch](const auto& candidate) {
+                    return accepts_sketch(candidate)||local_index(candidate)>=0||(previous_filter&&previous_filter(candidate));
                 });
                 feature_reference_end_=finish;
-                feature_reference_pick_=[this,guard,selector,local_index,previous_filter,previous_pick,previous_end,construction_index,finish](const auto& candidate) {
+                feature_reference_pick_=[this,guard,selector,local_index,previous_filter,previous_pick,previous_end,construction_index,finish,accepts_sketch,profile,sketch_input](const auto& candidate) {
                     if(!guard)return;
+                    if(accepts_sketch(candidate)) {
+                        if(profile->profile_source_candidate(candidate,true)){finish();viewer_->clear_selection();}
+                        return;
+                    }
                     if(const int index=local_index(candidate);index>=0) {
                         finish();selector->combo->setCurrentIndex(index);viewer_->clear_selection();return;
                     }
                     if(!previous_filter||!previous_filter(candidate))return;
                     selector->set_entry_active(false);
+                    if(sketch_input)viewer_->set_original_container_selection(false);
                     feature_reference_pick_=previous_pick;feature_reference_end_=previous_end;
                     pending_construction_reference_index_=construction_index;
                     if(previous_pick)previous_pick(candidate);
@@ -658,7 +750,7 @@ void AssemblyWorkspaceWindow::bind_local_origin_selection(QDialog* dialog) {
             section->set_surface_resolver([this,dialog](const auto& reference) {
                 return zima::document::placement_surface(reference,
                     dialog==dynamic_cast<QDialog*>(construction_reference_dialog_)
-                        ? construction_reference_geometry_:primitive_reference_geometry_);
+                        ? construction_reference_geometry_:primitive_placement_geometry());
             });
             section->set_reference_label_resolver([this, dialog](const auto& reference) {
                 ReferencePickProfile profile;
@@ -682,7 +774,11 @@ void AssemblyWorkspaceWindow::bind_local_origin_selection(QDialog* dialog) {
         const auto insert = [&](const auto& self, QLayout* layout) -> bool {
             if (auto* row = dynamic_cast<QHBoxLayout*>(layout)) {
                 const int index = row->indexOf(button);
-                if (index >= 0) { row->insertWidget(index, default_button); return true; }
+                if (index >= 0) {
+                    row->insertWidget(index, default_button);
+                    if(row->objectName()=="containerPlacementActionRow")zima::ui::equalize_button_row(row);
+                    return true;
+                }
             }
             for (int i = 0; i < layout->count(); ++i)
                 if (auto* child = layout->itemAt(i)->layout(); child && self(self, child)) return true;
@@ -955,7 +1051,12 @@ void AssemblyWorkspaceWindow::start_construction_reference_selection(
         construction_reference_dialog_->references_without(index);
     const auto geometry_index=std::make_shared<document::PlacementReferenceGeometryIndex>(construction_reference_geometry_);
     const auto geometry_revision=std::make_shared<std::size_t>(viewer_->base_mesh_revision());
-    const auto baseline_geometry=geometry_index->select(baseline_references);
+    const auto* active_part_document=workspace_.open_part(workspace_.active_document_id());
+    const auto* part_document=active_part_document?&active_part_document->session.document():nullptr;
+    const auto frame_owner=primitive_entry_frame_owner(part_document,construction_reference_dialog_,
+        construction_reference_dialog_->construction_id(),{});
+    const auto baseline_geometry=select_placement_entry_geometry(*geometry_index,baseline_references,
+        part_document,frame_owner,curve_point_reference_from_document_);
     const zima::kernel::Vec3 orientation_origin =
         construction_parameter_preview_
             ? construction_parameter_preview_->origin : zima::kernel::Vec3{};
@@ -1013,10 +1114,13 @@ void AssemblyWorkspaceWindow::start_construction_reference_selection(
     }
     pending_construction_reference_index_ = index;
     tree_->setProperty("commandSelectionActive", true);
-    // Every container consumes the same complete persisted candidate universe.
-    // The active container contract interprets a candidate after hover/RMB
-    // cycling instead of prematurely hiding valid placement references here.
+    // Reference entry consumes visible supports; ordinary component selection
+    // retains its independent whole-to-detail candidate cycle.
     viewer_->set_selection_contract(placement_reference_candidate_kinds());
+    viewer_->set_visible_reference_selection(true,true);
+    viewer_->set_candidate_priority([this](const auto& candidate) {
+        return visible_reference_pick_priority(candidate,viewer_->selection_filter());
+    });
     viewer_->set_placement_midpoint_offers(true);
     viewer_->set_placement_route_offers(index==0);
     const auto prefix = workspace_.active_occurrence_path().empty()
@@ -1044,7 +1148,7 @@ void AssemblyWorkspaceWindow::start_construction_reference_selection(
     viewer_->set_candidate_filter([this, prefix, active_part, index,
             orientation_reference, direction_reference, orientation_origin,
             baseline_references, baseline_dof, axis_extent_row,
-            unavailable_construction_owners, auto_advance,geometry_index,geometry_revision](const auto& offered) {
+            unavailable_construction_owners, auto_advance,geometry_index,geometry_revision,frame_owner](const auto& offered) {
         const auto candidate=placement_reference_source_candidate(offered);
         if (construction_reference_dialog_ == nullptr ||
             !placement_origin_allowed(candidate.owner_id)) return false;
@@ -1057,34 +1161,22 @@ void AssemblyWorkspaceWindow::start_construction_reference_selection(
             candidate.semantic_key.starts_with("parameter:")) return true;
         if (!construction_reference_candidate_passes_static_filters(candidate,
                 orientation_reference || direction_reference,
-                construction_reference_dialog_->owns_reference_owner(
+                candidate.instance_path==workspace_.active_occurrence_path() && construction_reference_dialog_->owns_reference_owner(
                     candidate.owner_id),
-                unavailable_construction_owners.contains(candidate.owner_id))) {
+                candidate.instance_path==workspace_.active_occurrence_path() && unavailable_construction_owners.contains(candidate.owner_id))) {
             return false;
         }
-        auto local_path = candidate.instance_path;
-        try {
-            auto path = zima::assembly::InstancePath::decode(
-                candidate.instance_path);
-            const bool allowed_path=placement_reference_path_allowed(path,prefix,active_part);
-            if (!allowed_path) return false;
-            if (!prefix.occurrence_ids.empty()) {
-                path.occurrence_ids.erase(path.occurrence_ids.begin(),
-                    path.occurrence_ids.begin() + static_cast<std::ptrdiff_t>(
-                        prefix.occurrence_ids.size()));
-                local_path = path.encoded();
-            }
-        } catch (const std::invalid_argument&) {
-            return false;
-        }
+        const auto bound=placement_entry_reference(workspace_,dynamic_cast<QObject*>(construction_reference_dialog_),
+            viewer_->base_mesh_revision(),{candidate.instance_path,candidate.owner_id,candidate.semantic_key,0.,candidate_supports_offset(candidate)});
+        if(!bound)return false;
         if(*geometry_revision!=viewer_->base_mesh_revision()) {
             *geometry_index=document::PlacementReferenceGeometryIndex(construction_reference_geometry_);
             *geometry_revision=viewer_->base_mesh_revision();
         }
-        if (!geometry_index->contains(document::ConstructionReference{local_path,candidate.owner_id,candidate.semantic_key})) return false;
-        auto candidate_reference = zima::document::ConstructionReference{
-            std::move(local_path), candidate.owner_id, candidate.semantic_key, 0.0,
-            candidate_supports_offset(candidate)};
+        if(!bound->external_source&&!geometry_index->contains(*bound))return false;
+        const auto* active=workspace_.open_part(workspace_.active_document_id());
+        const auto* part=active?&active->session.document():nullptr;
+        auto candidate_reference=*bound;
         if(const auto* profile_dialog=dynamic_cast<const PrimitivePropertiesDialog*>(primitive_reference_dialog_)) {
             if(!profile_dialog->sheet_reference_allowed(index,candidate_reference))return false;
             if(index==0&&profile_dialog->is_sheet_edge_feature()) {
@@ -1105,7 +1197,7 @@ void AssemblyWorkspaceWindow::start_construction_reference_selection(
         proposed.push_back(std::move(candidate_reference));
         // The shared solvers need only the exact supports of these rows, not
         // another scan of every face and edge in the displayed Assembly.
-        const auto proposed_geometry=geometry_index->select(proposed);
+        const auto proposed_geometry=select_placement_entry_geometry(*geometry_index,proposed,part,frame_owner,curve_point_reference_from_document_);
         proposed.back()=prepare_placement_pick(construction_reference_dialog_,index,
             std::move(proposed.back()),proposed_geometry,orientation_origin);
         const int proposed_dof = orientation_reference || direction_reference
@@ -1153,28 +1245,23 @@ void AssemblyWorkspaceWindow::accept_construction_reference(
     const zima::kernel::Vec3 orientation_origin =
         construction_parameter_preview_
             ? construction_parameter_preview_->origin : zima::kernel::Vec3{};
-    auto local_path = candidate.instance_path;
-    if (!workspace_.active_occurrence_path().empty()) {
-        auto path = zima::assembly::InstancePath::decode(candidate.instance_path);
-        const auto prefix =
-            zima::assembly::InstancePath::decode(workspace_.active_occurrence_path());
-        if (path.occurrence_ids.size() < prefix.occurrence_ids.size() ||
-            !std::equal(prefix.occurrence_ids.begin(), prefix.occurrence_ids.end(),
-                path.occurrence_ids.begin())) return;
-        path.occurrence_ids.erase(path.occurrence_ids.begin(),
-            path.occurrence_ids.begin() +
-                static_cast<std::ptrdiff_t>(prefix.occurrence_ids.size()));
-        local_path = path.encoded();
-    }
-    if (!placement_reference_exists(candidate,construction_reference_geometry_,local_path)) return;
+    const auto bound=placement_entry_reference(workspace_,dynamic_cast<QObject*>(construction_reference_dialog_),
+        viewer_->base_mesh_revision(),{candidate.instance_path,candidate.owner_id,candidate.semantic_key,0.,candidate_supports_offset(candidate)});
+    if(!bound)return;
+    const auto& local_path=bound->instance_path;
+    if(!bound->external_source&&!placement_reference_exists(candidate,construction_reference_geometry_,local_path))return;
+    const auto* active=workspace_.open_part(workspace_.active_document_id());
+    const auto* part_document=active?&active->session.document():nullptr;
+    const auto frame_owner=primitive_entry_frame_owner(part_document,construction_reference_dialog_,
+        construction_reference_dialog_->construction_id(),{});
     std::optional<kernel::ViewerReferenceGeometry> selected_geometry;
-    if(construction_reference_dialog_->construction_kind()==document::ConstructionKind::Curve3D &&
+    if(bound->external_source || (construction_reference_dialog_->construction_kind()==document::ConstructionKind::Curve3D &&
             construction_parameter_preview_ && construction_parameter_preview_->curve_points.empty() &&
-            !candidate.semantic_key.starts_with("origin:")) {
+            !candidate.semantic_key.starts_with("origin:"))) {
         auto requested=construction_reference_dialog_->references_without(std::numeric_limits<std::size_t>::max());
-        requested.push_back({local_path,candidate.owner_id,candidate.semantic_key});
-        selected_geometry=document::PlacementReferenceGeometryIndex(
-            construction_reference_geometry_,requested).select(requested);
+        requested.push_back(*bound);
+        const document::PlacementReferenceGeometryIndex index(construction_reference_geometry_,requested);
+        selected_geometry=select_placement_entry_geometry(index,requested,part_document,frame_owner,curve_point_reference_from_document_);
     }
     const auto& confirmation_geometry=selected_geometry?*selected_geometry:construction_reference_geometry_;
     const ScopedConstructionConstraintInputs widget_inputs(
@@ -1204,14 +1291,14 @@ void AssemblyWorkspaceWindow::accept_construction_reference(
     };
     const auto active_document_id = workspace_.active_document_id();
     if (const auto* part = workspace_.open_part(active_document_id)) {
-        if (references_current_or_later_construction(part->session.document())) return;
+        if (!bound->external_source && references_current_or_later_construction(part->session.document())) return;
     } else if (const auto* assembly = workspace_.open_assembly(active_document_id)) {
         if (references_current_or_later_construction(
                 assembly->session.document())) return;
     }
     if (!construction_reference_candidate_passes_static_filters(candidate,
             orientation_reference || direction_reference,
-            construction_reference_dialog_->owns_reference_owner(candidate.owner_id),
+            !bound->external_source && construction_reference_dialog_->owns_reference_owner(candidate.owner_id),
             false)) {
         return;
     }
@@ -1237,9 +1324,7 @@ void AssemblyWorkspaceWindow::accept_construction_reference(
             orientation_origin)
         : zima::document::point_constraint_remaining_dof(
             baseline_references, confirmation_geometry, orientation_origin);
-    auto proposed_reference = zima::document::ConstructionReference{
-        local_path, candidate.owner_id, candidate.semantic_key, 0.0,
-        candidate_supports_offset(candidate)};
+    auto proposed_reference=*bound;
     if (orientation_reference || direction_reference) {
         proposed_reference.orientation_drives_rotation = true;
         proposed_reference.orientation_role = direction_reference
@@ -1339,9 +1424,7 @@ void AssemblyWorkspaceWindow::accept_construction_reference(
             if (!cap_label.empty()) reference_label=QString::fromStdString(owner->name+" — "+cap_label);
         }
     }
-    auto committed_reference = zima::document::ConstructionReference{
-        std::move(local_path), candidate.owner_id, candidate.semantic_key, 0.0,
-        candidate_supports_offset(candidate)};
+    auto committed_reference=*bound;
     if (direction_reference) {
         committed_reference.orientation_drives_rotation = true;
         committed_reference.orientation_role = "direction";
@@ -1386,6 +1469,9 @@ void AssemblyWorkspaceWindow::accept_construction_reference(
     }
     const bool auto_advance = construction_reference_auto_advance_;
     profile.phase("construction confirmation solve and label");
+    if(bound->external_source && !document::PlacementReferenceGeometryIndex(construction_reference_geometry_,{*bound}).contains(*bound))
+        append_reference_geometry(construction_reference_geometry_,external_placement_local_geometry(
+            *part_document,frame_owner,*bound,curve_point_reference_from_document_));
     if (!construction_reference_dialog_->set_reference(
         selected_index, committed_reference, reference_label, definition)) {
         state_->setText(tr("Stejná reference už je pro tento objekt zadaná."));
@@ -1417,6 +1503,13 @@ void AssemblyWorkspaceWindow::accept_construction_reference(
     profile.phase("construction confirmation selection restore");
 }
 
+std::shared_ptr<const document::PlacementReferenceGeometryIndex>
+AssemblyWorkspaceWindow::primitive_reference_index() {
+    if(!primitive_reference_geometry_index_)
+        primitive_reference_geometry_index_=std::make_shared<document::PlacementReferenceGeometryIndex>(primitive_reference_geometry_);
+    return primitive_reference_geometry_index_;
+}
+
 void AssemblyWorkspaceWindow::start_primitive_reference_selection(
     std::size_t index, bool auto_advance) {
     if(properties_dialog_)for(auto* widget:properties_dialog_->findChildren<QWidget*>())
@@ -1437,8 +1530,13 @@ void AssemblyWorkspaceWindow::start_primitive_reference_selection(
     const auto* body_dialog=dynamic_cast<const BodyPropertiesDialog*>(primitive_reference_dialog_);
     const bool fixed_body_source=body_dialog&&body_dialog->reference_geometry_index();
     const auto geometry_index=fixed_body_source?body_dialog->reference_geometry_index():
-        std::make_shared<document::PlacementReferenceGeometryIndex>(primitive_reference_geometry_);
-    const auto baseline_geometry=geometry_index->select(baseline_references);
+        primitive_reference_index();
+    const auto* active_part_document=workspace_.open_part(workspace_.active_document_id());
+    const auto* part_document=active_part_document?&active_part_document->session.document():nullptr;
+    const auto frame_owner=primitive_entry_frame_owner(part_document,primitive_reference_dialog_,
+        primitive_parameter_owner_id_,sketch_properties_body_id_);
+    const auto entry_frame=external_placement_entry_frame(dynamic_cast<QObject*>(primitive_reference_dialog_));
+    const auto baseline_geometry=select_placement_entry_geometry(*geometry_index,baseline_references,part_document,frame_owner,entry_frame);
     auto baseline_placement = primitive_reference_dialog_->placement_seed();
     baseline_placement.references = baseline_references;
     static_cast<void>(zima::document::resolve_placement(
@@ -1472,9 +1570,17 @@ void AssemblyWorkspaceWindow::start_primitive_reference_selection(
     // when validating/storing the placement reference.
     viewer_->set_original_face_selection(false);
     viewer_->set_selection_contract(placement_reference_candidate_kinds());
-    viewer_->set_placement_midpoint_offers(true);
     const auto* route_dialog=dynamic_cast<const PrimitivePropertiesDialog*>(primitive_reference_dialog_);
     const auto* route_sketch=dynamic_cast<const SketchPropertiesDialog*>(primitive_reference_dialog_);
+    const bool sheet_attachment=(route_dialog&&route_dialog->is_sheet_edge_feature())||
+        (route_sketch&&route_sketch->is_sheet_edge_feature());
+    viewer_->set_visible_reference_selection(!sheet_attachment,!sheet_attachment);
+    if(!sheet_attachment)viewer_->set_candidate_priority([this](const auto& candidate) {
+        // Prefer the nearest current face for unfiltered placement entry;
+        // preserve other eligible references for the ordinary RMB cycle.
+        return visible_reference_pick_priority(candidate,viewer_->selection_filter());
+    });
+    viewer_->set_placement_midpoint_offers(true);
     viewer_->set_placement_route_offers(index==0 &&
         !(route_dialog && (route_dialog->is_sheet_form() || route_dialog->is_sheet_edge_feature())) &&
         !(route_sketch && route_sketch->is_sheet_edge_feature()));
@@ -1491,10 +1597,21 @@ void AssemblyWorkspaceWindow::start_primitive_reference_selection(
     using ValidationKey=std::tuple<viewer::CandidateKind,std::string,std::string,std::string>;
     const auto validation_cache=std::make_shared<std::map<ValidationKey,PlacementPickValidation>>();
     const auto validation_revision=std::make_shared<std::size_t>(viewer_->base_mesh_revision());
+    const auto validation_source=std::make_shared<std::size_t>(primitive_reference_geometry_generation_);
+    const QPointer<QWidget> entry_dialog(dynamic_cast<QWidget*>(primitive_reference_dialog_));
+    const auto current_geometry_index=[this,entry_dialog,geometry_index,fixed_body_source,
+            validation_cache,validation_revision,validation_source]() -> std::shared_ptr<const document::PlacementReferenceGeometryIndex> {
+        if(!entry_dialog || entry_dialog.data()!=dynamic_cast<QWidget*>(primitive_reference_dialog_))return {};
+        if(*validation_revision!=viewer_->base_mesh_revision()||*validation_source!=primitive_reference_geometry_generation_) {
+            validation_cache->clear();*validation_revision=viewer_->base_mesh_revision();
+            *validation_source=primitive_reference_geometry_generation_;
+        }
+        return fixed_body_source?geometry_index:primitive_reference_index();
+    };
     viewer_->set_candidate_filter([this, prefix, active_part, index,
             orientation_reference, direction_reference, orientation_origin,
             baseline_references, baseline_placement, baseline_dof, auto_advance,
-            validation_cache,validation_revision,geometry_index,fixed_body_source](
+            validation_cache,current_geometry_index,frame_owner,entry_frame](
                 const auto& offered) {
         ReferencePickProfile profile;
         const auto candidate=placement_reference_source_candidate(offered);
@@ -1504,7 +1621,8 @@ void AssemblyWorkspaceWindow::start_primitive_reference_selection(
         if (!placement_origin_allowed(candidate.owner_id)) return false;
         if (!placement_reference_candidate_has_stable_geometry(candidate)) return false;
         if (primitive_reference_dialog_ == nullptr ||
-            primitive_reference_dialog_->owns_reference_owner(candidate.owner_id))
+            (candidate.instance_path==workspace_.active_occurrence_path() &&
+            primitive_reference_dialog_->owns_reference_owner(candidate.owner_id)))
             return false;
         if(active_part)
             if(const auto* part=workspace_.open_part(
@@ -1513,30 +1631,16 @@ void AssemblyWorkspaceWindow::start_primitive_reference_selection(
                         part->session.document(),primitive_reference_dialog_,
                         index,candidate.owner_id))
                 return false;
-        auto local_path = candidate.instance_path;
-        try {
-            auto path = zima::assembly::InstancePath::decode(
-                candidate.instance_path);
-            const bool allowed_path=placement_reference_path_allowed(path,prefix,active_part);
-            if (!allowed_path) return false;
-            if (!prefix.occurrence_ids.empty()) {
-                path.occurrence_ids.erase(path.occurrence_ids.begin(),
-                    path.occurrence_ids.begin() + static_cast<std::ptrdiff_t>(
-                        prefix.occurrence_ids.size()));
-                local_path = path.encoded();
-            }
-        } catch (const std::invalid_argument&) {
-            return false;
-        }
-        if(*validation_revision!=viewer_->base_mesh_revision()) {
-            validation_cache->clear();*validation_revision=viewer_->base_mesh_revision();
-            if(!fixed_body_source)*geometry_index=document::PlacementReferenceGeometryIndex(primitive_reference_geometry_);
-        }
-        if (!geometry_index->contains(document::ConstructionReference{local_path,candidate.owner_id,candidate.semantic_key})) return false;
+        const auto bound=placement_entry_reference(workspace_,dynamic_cast<QObject*>(primitive_reference_dialog_),
+            viewer_->base_mesh_revision(),{candidate.instance_path,candidate.owner_id,candidate.semantic_key,0.,candidate_supports_offset(candidate)});
+        if(!bound)return false;
+        const auto geometry_index=current_geometry_index();
+        if(!geometry_index)return false;
+        if(!bound->external_source&&!geometry_index->contains(*bound))return false;
+        const auto* active=workspace_.open_part(workspace_.active_document_id());
+        const auto* part=active?&active->session.document():nullptr;
         profile.phase("source lookup");
-        auto candidate_reference = zima::document::ConstructionReference{
-            std::move(local_path), candidate.owner_id, candidate.semantic_key, 0.0,
-            candidate_supports_offset(candidate)};
+        auto candidate_reference=*bound;
         if(const auto* form=dynamic_cast<const PrimitivePropertiesDialog*>(primitive_reference_dialog_);form&&form->is_sheet_form())
             return form->sheet_reference_allowed(index,candidate_reference);
         if(const auto* sketch_dialog=dynamic_cast<const SketchPropertiesDialog*>(primitive_reference_dialog_)) {
@@ -1588,7 +1692,7 @@ void AssemblyWorkspaceWindow::start_primitive_reference_selection(
         auto proposed = baseline_references;
         proposed.push_back(candidate_reference);
         std::optional<kernel::ViewerReferenceGeometry> proposed_geometry;
-        if(!measured)proposed_geometry=geometry_index->select(proposed);
+        if(!measured)proposed_geometry=select_placement_entry_geometry(*geometry_index,proposed,part,frame_owner,entry_frame);
         profile.phase("geometry selection");
         candidate_reference=prepare_placement_pick(primitive_reference_dialog_,index,
             std::move(candidate_reference),proposed_geometry?*proposed_geometry:primitive_reference_geometry_,orientation_origin,measured);
@@ -1608,7 +1712,7 @@ void AssemblyWorkspaceWindow::start_primitive_reference_selection(
             validation_cache->insert_or_assign(validation_key,PlacementPickValidation{source_reference,candidate_reference,allowed});return allowed;
         };
         proposed.back()=candidate_reference;
-        if(!proposed_geometry)proposed_geometry=geometry_index->select(proposed);
+        if(!proposed_geometry)proposed_geometry=select_placement_entry_geometry(*geometry_index,proposed,part,frame_owner,entry_frame);
         auto proposed_placement = baseline_placement;
         proposed_placement.references = proposed;
         if (index==0 && candidate.semantic_key.starts_with(kernel::placement_route_prefix)) {
@@ -1678,6 +1782,10 @@ void AssemblyWorkspaceWindow::start_component_placement_reference_selection(
     viewer_->set_selection_contract({zima::viewer::CandidateKind::Vertex,
         zima::viewer::CandidateKind::Axis, zima::viewer::CandidateKind::Plane,
         zima::viewer::CandidateKind::Face});
+    viewer_->set_visible_reference_selection(true,true);
+    viewer_->set_candidate_priority([this](const auto& candidate) {
+        return visible_reference_pick_priority(candidate,viewer_->selection_filter());
+    });
     viewer_->set_candidate_filter([this](const auto& candidate) {
         return component_placement_reference_candidate_allowed(candidate);
     });
@@ -1781,25 +1889,26 @@ void AssemblyWorkspaceWindow::accept_primitive_reference(
     if (primitive_reference_dialog_ == nullptr ||
         !pending_primitive_reference_index_ || candidate.owner_id.empty() ||
         candidate.semantic_key.empty() ||
-        primitive_reference_dialog_->owns_reference_owner(candidate.owner_id) ||
+        (candidate.instance_path==workspace_.active_occurrence_path() &&
+        primitive_reference_dialog_->owns_reference_owner(candidate.owner_id)) ||
         !placement_reference_candidate_has_stable_geometry(candidate)) return;
-    auto local_path = candidate.instance_path;
-    if (!workspace_.active_occurrence_path().empty()) {
-        auto path = zima::assembly::InstancePath::decode(candidate.instance_path);
-        const auto prefix =
-            zima::assembly::InstancePath::decode(workspace_.active_occurrence_path());
-        if (path.occurrence_ids.size() < prefix.occurrence_ids.size() ||
-            !std::equal(prefix.occurrence_ids.begin(), prefix.occurrence_ids.end(),
-                path.occurrence_ids.begin())) return;
-        path.occurrence_ids.erase(path.occurrence_ids.begin(),
-            path.occurrence_ids.begin() +
-                static_cast<std::ptrdiff_t>(prefix.occurrence_ids.size()));
-        local_path = path.encoded();
-    }
+    const auto bound=placement_entry_reference(workspace_,dynamic_cast<QObject*>(primitive_reference_dialog_),
+        viewer_->base_mesh_revision(),{candidate.instance_path,candidate.owner_id,candidate.semantic_key,0.,candidate_supports_offset(candidate)});
+    if(!bound)return;
+    const auto& local_path=bound->instance_path;
     const auto* body_dialog=dynamic_cast<const BodyPropertiesDialog*>(primitive_reference_dialog_);
     const auto* body_index=body_dialog?body_dialog->reference_geometry_index().get():nullptr;
-    if (body_index ? !body_index->contains(document::ConstructionReference{local_path,candidate.owner_id,candidate.semantic_key})
-                   : !placement_reference_exists(candidate,primitive_reference_geometry_,local_path)) return;
+    const auto entry_index=body_index?std::shared_ptr<const document::PlacementReferenceGeometryIndex>{}:primitive_reference_index();
+    const auto* source_index=body_index?body_index:entry_index.get();
+    if(!bound->external_source&&!source_index->contains(*bound))return;
+    const auto* active=workspace_.open_part(workspace_.active_document_id());
+    const auto* part_document=active?&active->session.document():nullptr;
+    const auto frame_owner=primitive_entry_frame_owner(part_document,primitive_reference_dialog_,
+        primitive_parameter_owner_id_,sketch_properties_body_id_);
+    const auto select_geometry=[&](const auto& index,const auto& references) {
+        return select_placement_entry_geometry(index,references,part_document,frame_owner,
+            external_placement_entry_frame(dynamic_cast<QObject*>(primitive_reference_dialog_)));
+    };
     const std::size_t selected_index = *pending_primitive_reference_index_;
     if(const auto* part=workspace_.open_part(
             workspace_.active_document_id());part&&
@@ -1813,7 +1922,6 @@ void AssemblyWorkspaceWindow::accept_primitive_reference(
     const bool orientation_reference = selected_index >= 3;
     auto baseline_references =
         primitive_reference_dialog_->references_without(selected_index);
-    std::optional<document::PlacementReferenceGeometryIndex> datum_index;
     std::optional<kernel::ViewerReferenceGeometry> datum_confirmation_geometry;
     const auto* copy_dialog=dynamic_cast<const DerivedCopyDialog*>(primitive_reference_dialog_);
     const auto* sketch_dialog=dynamic_cast<const SketchPropertiesDialog*>(primitive_reference_dialog_);
@@ -1822,7 +1930,7 @@ void AssemblyWorkspaceWindow::accept_primitive_reference(
         (copy_dialog->derived_copy.reference.owner_id.empty() ||
             document::is_derived_copy_origin_reference(copy_dialog->derived_copy.reference,
                 copy_dialog->pending.id,copy_dialog->derived_copy.pattern.has_value()));
-    if(placement_only_copy || (sketch_dialog&&!sketch_dialog->is_sheet_edge_feature()) ||
+    if(bound->external_source || placement_only_copy || (sketch_dialog&&!sketch_dialog->is_sheet_edge_feature()) ||
             (form_dialog && form_dialog->feature_kind()==document::FeatureKind::Feature &&
             (form_dialog->pending_value().feature.type==document::FeatureType::Point ||
              form_dialog->pending_value().feature.type==document::FeatureType::Axis ||
@@ -1831,15 +1939,14 @@ void AssemblyWorkspaceWindow::accept_primitive_reference(
         // Replacement may measure an angle against the old row before the
         // shared assignment removes it. Include that support as well.
         auto requested=primitive_reference_dialog_->references_without(std::numeric_limits<std::size_t>::max());
-        requested.push_back({local_path,candidate.owner_id,candidate.semantic_key});
-        datum_index.emplace(primitive_reference_geometry_,requested);
-        datum_confirmation_geometry=datum_index->select(requested);
+        requested.push_back(*bound);
+        datum_confirmation_geometry=select_geometry(*source_index,requested);
     }
-    const auto* confirmation_index=body_index?body_index:datum_index?&*datum_index:nullptr;
+    const auto* confirmation_index=body_index?body_index:datum_confirmation_geometry?source_index:nullptr;
     auto baseline_placement = primitive_reference_dialog_->placement_seed();
     baseline_placement.references = baseline_references;
     std::optional<kernel::ViewerReferenceGeometry> baseline_subset;
-    if(confirmation_index)baseline_subset=confirmation_index->select(baseline_references);
+    if(confirmation_index)baseline_subset=select_geometry(*confirmation_index,baseline_references);
     const auto& baseline_geometry=baseline_subset?*baseline_subset:primitive_reference_geometry_;
     static_cast<void>(zima::document::resolve_placement(
         baseline_placement, baseline_geometry));
@@ -1867,9 +1974,7 @@ void AssemblyWorkspaceWindow::accept_primitive_reference(
         viewer_->clear_selection();
         return;
     }
-    auto proposed_reference = zima::document::ConstructionReference{
-        local_path, candidate.owner_id, candidate.semantic_key, 0.0,
-        candidate_supports_offset(candidate)};
+    auto proposed_reference=*bound;
     if (orientation_reference || direction_reference) {
         proposed_reference.orientation_drives_rotation = true;
         proposed_reference.orientation_role = direction_reference
@@ -1883,7 +1988,7 @@ void AssemblyWorkspaceWindow::accept_primitive_reference(
     std::optional<kernel::ViewerReferenceGeometry> proposed_subset;
     if(confirmation_index) {
         auto references=baseline_references;references.push_back(proposed_reference);
-        proposed_subset=confirmation_index->select(references);
+        proposed_subset=select_geometry(*confirmation_index,references);
     }
     const auto& proposed_geometry=proposed_subset?*proposed_subset:primitive_reference_geometry_;
     profile.phase("confirm geometry selection");
@@ -2009,6 +2114,12 @@ void AssemblyWorkspaceWindow::accept_primitive_reference(
     std::optional<QScopedValueRollback<decltype(primitive_confirmation_geometry_)>> confirmation_geometry;
     if(datum_confirmation_geometry && !candidate.semantic_key.starts_with("origin:"))
         confirmation_geometry.emplace(primitive_confirmation_geometry_, &*datum_confirmation_geometry);
+    if(bound->external_source&&!source_index->contains(*bound)) {
+        append_reference_geometry(primitive_reference_geometry_,
+            external_placement_local_geometry(*part_document,frame_owner,*bound,
+                external_placement_entry_frame(dynamic_cast<QObject*>(primitive_reference_dialog_))));
+        primitive_reference_geometry_index_.reset();++primitive_reference_geometry_generation_;
+    }
     if (!primitive_reference_dialog_->set_reference(
         selected_index, std::move(committed_reference), reference_label)) {
         state_->setText(tr("Stejná reference už je pro toto umístění zadaná."));
@@ -2082,7 +2193,8 @@ bool AssemblyWorkspaceWindow::accept_primitive_tree_reference(
         item_kind == QStringLiteral("body-properties-origin")) {
         const auto origin_id = item->data(0, Qt::UserRole).toString().toStdString();
         if (!placement_origin_allowed(origin_id)) return false;
-        if (primitive_reference_dialog_->owns_reference_owner(origin_id)) return false;
+        if (item->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path() &&
+                primitive_reference_dialog_->owns_reference_owner(origin_id)) return false;
         if (*pending_primitive_reference_index_ >= 3) return false;
         const auto origin_entry = primitive_reference_dialog_->whole_origin_entry_scope();
         const auto placement_entry = whole_origin_placement_scope(primitive_reference_dialog_);
@@ -2398,7 +2510,7 @@ bool AssemblyWorkspaceWindow::accept_construction_tree_reference(
         const bool active_part =
             workspace_.open_part(workspace_.active_document_id()) != nullptr;
         const bool in_scope=placement_reference_path_allowed(path,prefix,active_part);
-        if (!in_scope) return false;
+        if (!in_scope && !(active_part && !prefix.occurrence_ids.empty())) return false;
     } catch (const std::invalid_argument&) {
         return false;
     }
@@ -2470,7 +2582,7 @@ bool AssemblyWorkspaceWindow::accept_origin_reference_value(
         const bool active_part =
             workspace_.open_part(workspace_.active_document_id()) != nullptr;
         const bool in_scope=placement_reference_path_allowed(path,prefix,active_part);
-        if (!in_scope) return false;
+        if (!in_scope && !(active_part && !prefix.occurrence_ids.empty())) return false;
     } catch (const std::invalid_argument&) {
         return false;
     }

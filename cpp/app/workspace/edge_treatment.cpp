@@ -899,7 +899,7 @@ void AssemblyWorkspaceWindow::start_shell(bool surface_only) {
             shell_dialog_->set_shell_source_selection_active(false);
             shell_face_selection_active_ = true;
             refresh_shell_selection_ui();
-            state_->setText(shell_dialog_->pending_value().shell.thickness==0.?tr("Vyberte plochy k odstranění. MMB výběr ukončí."):
+            state_->setText(shell_dialog_->pending_value().shell.thickness==0.?tr("Vyberte plochy k ponechání. MMB výběr ukončí."):
                 tr("Vyberte plochy, které mají Shell otevřít."));
         });
     configure_shell_source_entry(dialog);
@@ -917,12 +917,25 @@ void AssemblyWorkspaceWindow::start_shell(bool surface_only) {
         refresh_scene({},true,retain_creation_scene);
     });
     dialog->show();
-    state_->setText(dialog->shell_source_selection_active()?tr("Vyberte zdrojové těleso. MMB výběr ukončí."):surface_only?tr("Vyberte plochy k odstranění. MMB výběr ukončí."):
+    state_->setText(dialog->shell_source_selection_active()?tr("Vyberte zdrojové těleso. MMB výběr ukončí."):surface_only?tr("Vyberte plochy k ponechání. MMB výběr ukončí."):
         tr("Vyberte plochy, které mají Shell otevřít. MMB výběr ukončí."));
 }
 
 void AssemblyWorkspaceWindow::configure_shell_source_entry(PrimitivePropertiesDialog* dialog) {
     if(dialog->pending_value().shell.thickness!=0.)return;
+    connect(dialog->findChild<QPushButton*>("shellSelectAll"),&QPushButton::clicked,dialog,[this,dialog] {
+        const auto* part=workspace_.open_part(workspace_.active_document_id());
+        if(!part)return;
+        const auto pending=dialog->pending_value();
+        try {
+            auto faces=zima::workspace::shell_input_faces(*part,
+                part->session.document().find_container(pending.id)?pending.id:std::string{},pending.shell.source_body);
+            std::erase_if(faces,[](const auto& face){return face.surface_result;});
+            pending_shell_faces_=std::move(faces);
+            dialog->set_shell_source_selection_active(false);shell_face_selection_active_=true;
+            refresh_shell_selection_ui();
+        } catch(const std::exception& error) {state_->setText(tr(error.what()));}
+    });
     const auto* part=workspace_.open_part(workspace_.active_document_id());
     const auto& source=dialog->pending_value().shell.source_body;
     const auto* body=part?part->session.document().body_history.find(source):nullptr;
@@ -963,9 +976,16 @@ void AssemblyWorkspaceWindow::accept_shell_face(
     if(shell_dialog_->shell_source_selection_active()) {
         const auto* body=part->session.document().body_owner_for_object(candidate.owner_id);
         if(!body)return;
-        shell_dialog_->set_shell_source(body->scope.id,QString::fromStdString(body->name));
+        const auto& document=part->session.document();
+        const auto pending=shell_dialog_->pending_value();
+        const auto* target=document.find_container(pending.id)?document.body_owner_for_object(pending.id):
+            document.body_history.find(document.body_history.active_body_id());
+        // The current Body's pre-operation input is represented by an empty
+        // source. An explicit Body id denotes an earlier, independent source.
+        shell_dialog_->set_shell_source(target&&target->scope.id==body->scope.id?std::string{}:body->scope.id,
+            QString::fromStdString(body->name));
         pending_shell_faces_.clear();shell_dialog_->set_shell_source_selection_active(false);
-        refresh_shell_selection_ui();state_->setText(tr("Vyberte plochy k odstranění. MMB výběr ukončí."));return;
+        refresh_shell_selection_ui();state_->setText(tr("Vyberte plochy k ponechání. MMB výběr ukončí."));return;
     }
     const zima::kernel::FaceReference face{
         candidate.owner_id, candidate.semantic_key, {}};
@@ -977,7 +997,7 @@ void AssemblyWorkspaceWindow::accept_shell_face(
         pending_shell_faces_.erase(found);
     }
     refresh_shell_selection_ui();
-    state_->setText((shell_dialog_->pending_value().shell.thickness==0.?tr("Vybrané plochy k odstranění: %1."):
+    state_->setText((shell_dialog_->pending_value().shell.thickness==0.?tr("Vybrané plochy k ponechání: %1."):
         tr("Vybrané plochy Shellu: %1.")).arg(pending_shell_faces_.size()));
 }
 
@@ -1030,6 +1050,8 @@ void AssemblyWorkspaceWindow::refresh_shell_selection_ui() {
         }
         };
         if(shell_dialog_->shell_source_selection_active()) {
+            try {collect(zima::workspace::shell_source_input(*part,container,{}));}
+            catch(const std::exception&){}
             for(const auto& body:part->session.document().body_history.bodies())try {
                 collect(zima::workspace::shell_source_input(*part,container,body.scope.id));
             }catch(const std::exception&){}

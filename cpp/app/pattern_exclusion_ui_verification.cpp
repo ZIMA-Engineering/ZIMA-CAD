@@ -43,7 +43,10 @@ int verify_pattern_exclusion_ui(QApplication& application,const std::filesystem:
             const auto path=directory/(language.toStdString()+(circular?"-circular.prtz":"-linear.prtz"));
             part.save(path,engine.evaluate_history(part.kernel_operations()));
             app::AssemblyWorkspaceWindow window(QString::fromStdString(directory.string()));
-            window.setAttribute(Qt::WA_DontShowOnScreen);window.resize(1440,1000);window.show();
+            // Leave actual mouse access beside the longest translated form.
+            // The former 1440px fixture put its first grip behind the German
+            // dialog; points covered by a properties window are not clickable.
+            window.setAttribute(Qt::WA_DontShowOnScreen);window.resize(2200,1000);window.show();
             check(window.open_document_path(QString::fromStdString(path.string())),"Cannot open Pattern exclusion fixture");flush();
             check(window.execute_console_command(QString::fromStdString(commands::Json{{"command","body.activate"},{"arguments",{{"body",body}}}}.dump())).ok,
                 "Pattern source Body cannot be activated");flush();
@@ -78,6 +81,12 @@ int verify_pattern_exclusion_ui(QApplication& application,const std::filesystem:
                     if(dialog->geometry().contains(view->mapTo(&window,QPoint(x,y))))continue;
                     for(const auto& offer:view->selection_candidates_at(QPointF(x,y)))
                         if(offer.owner_id==id&&offer.semantic_key==semantic&&offer.distance<closest){result=QPointF(x,y);closest=offer.distance;}
+                }
+                if(!result) {
+                    window.grab().save(QString::fromStdWString((directory/(language.toStdString()+"-grip-missing.png")).wstring()));
+                    std::cerr<<"Missing grip language="<<language.toStdString()<<" circular="<<circular
+                        <<" input="<<dialog->active_input()<<" view="<<view->width()<<'x'<<view->height()
+                        <<" dialog="<<dialog->width()<<'x'<<dialog->height()<<std::endl;
                 }
                 check(result.has_value(),"Common picker does not offer a Pattern copy grip");return *result;
             };
@@ -151,7 +160,13 @@ int verify_pattern_exclusion_ui(QApplication& application,const std::filesystem:
             window.findChild<QAction*>("redoAction")->trigger();flush();check(row(id),"Pattern creation Redo failed");
             window.show_tree_item_properties(row(id));flush();dialog=find_dialog();
             check(dialog&&dialog->derived_copy.pattern->excluded_copies.contains(key),"Reopened Pattern lost exclusion");
-            dialog->toggle_occurrence(key);dialog->reject();flush();save->trigger();flush();
+            dialog->move(8,8);
+            view->set_camera_frame({circular?-20.:35.,0,100},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,150,45);flush();
+            toggle(locate());
+            check(!dialog->derived_copy.pattern->excluded_copies.contains(key),"Reopened Pattern mouse click did not restore its copy");
+            toggle(locate());
+            check(dialog->derived_copy.pattern->excluded_copies.contains(key),"Reopened Pattern mouse click did not exclude its copy");
+            toggle(locate());dialog->reject();flush();save->trigger();flush();
             saved=document::PartDocument::load(path);
             check(saved.find_container(id)->derived_copy.pattern->excluded_copies.contains(key),"Cancel committed a pending inclusion");
             window.show_tree_item_properties(row(id));flush();dialog=find_dialog();

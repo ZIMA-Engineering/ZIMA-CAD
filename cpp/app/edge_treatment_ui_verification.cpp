@@ -1407,7 +1407,7 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
                     const auto saved=run("shell.get",{{"container",owner}});
                     auto* pending=edit(owner);
                     pick(viewer::CandidateKind::Face,extrusion.id,{});
-                    check(pending->pending_value().shell.removed_faces.size()==1,"Shell View selection did not retain one face");
+                    check(pending->pending_value().shell.selected_faces.size()==1,"Shell View selection did not retain one face");
                     pending->findChild<QDoubleSpinBox*>("shellThickness")->setValue(1);finish(false);
                     check(run("shell.get",{{"container",owner}})==saved&&packet()==original,"Shell Cancel changed faces or geometry");
                     pending=edit(owner);pending->findChild<QDoubleSpinBox*>("shellThickness")->setValue(1);finish(true);

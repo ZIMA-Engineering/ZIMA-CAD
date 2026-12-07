@@ -1036,10 +1036,13 @@ int verify_surface_shell_source_ui(QApplication& application,
         flush();
         check(activate_test_body(application,window,destination),
             "Surface extraction destination Body could not activate");
+        const auto source_faces=window.execute_console_command(QString::fromStdString(commands::Json{
+            {"command","shell.faces"},{"arguments",{{"source_body",source_body}}}}.dump()));
+        check(source_faces.ok,"Surface extraction input faces could not be enumerated");
         const auto created=window.execute_console_command(
             QString::fromStdString(commands::Json{
                 {"command","surface_shell.create"},
-                {"arguments",{{"source_body",source_body}}}}.dump()));
+                {"arguments",{{"source_body",source_body},{"faces",source_faces.data.at("items")}}}}.dump()));
         check(created.ok,"Surface extraction could not be created");
         flush();
         auto* view=dynamic_cast<viewer::MeshView*>(

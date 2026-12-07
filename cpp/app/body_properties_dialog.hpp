@@ -77,7 +77,7 @@ public:
     }
     auto references_without(std::size_t index) const -> std::vector<zima::document::ConstructionReference> override { return placement_->references_without(index); }
     bool set_reference(std::size_t index,zima::document::ConstructionReference reference,const QString& label) override {
-        if (owns_reference_owner(reference.owner_id)) return false;
+        if (!reference.external_source && owns_reference_owner(reference.owner_id)) return false;
         QString error;
         const bool accepted=placement_->set_reference(index,std::move(reference),label,&error);
         placement_->reference_status_label()->setText(error);

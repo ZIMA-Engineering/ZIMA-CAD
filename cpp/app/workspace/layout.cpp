@@ -11,6 +11,7 @@
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include "workspace_internal.hpp"
+#include "../assembly_visibility_action.hpp"
 #include <zima/ui/operation_elapsed.hpp>
 #include "../work_plane_selection.hpp"
 #include <zima/workspace/sheet_exchange_operations.hpp>
@@ -2006,7 +2007,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         if(browser_stack_)browser_stack_->hide();
         if(file_manager_stack_)file_manager_stack_->hide();
         if(measurement_dialog_)measurement_dialog_->reject();
-        if(section_dialog_){QSignalBlocker block(tabs_);for(int i=0;i<tabs_->count();++i)if(tabs_->tabData(i).toString().toStdString()==section_document_id_)tabs_->setCurrentIndex(i);return;}
+        if(section_dialog_){QSignalBlocker block(tabs_);for(int i=0;i<tabs_->count();++i)if(tabs_->tabData(i).toString().toStdString()==workspace_.displayed_document_id())tabs_->setCurrentIndex(i);return;}
         remember_document_camera();
         const std::string id = tabs_->tabData(index).toString().toStdString();
         workspace_.activate(id);
@@ -2025,8 +2026,10 @@ void AssemblyWorkspaceWindow::create_layout() {
         refresh_document_display();
     });
     const auto section_expansion=[this](QTreeWidgetItem* item,bool expanded) {
-        if(item->data(0,Qt::UserRole+3)=="document-sections")
-            section_tree_expanded_[workspace_.displayed_document_id()]=expanded;
+        if(item->data(0,Qt::UserRole+3)=="document-sections") {
+            section_tree_expanded_[section_tree_key(item)]=expanded;
+            if(expanded)populate_section_tree_group(item);
+        }
     };
     connect(tree_,&QTreeWidget::itemExpanded,this,[section_expansion](auto* item){section_expansion(item,true);});
     connect(tree_,&QTreeWidget::itemCollapsed,this,[section_expansion](auto* item){section_expansion(item,false);});
@@ -2051,8 +2054,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                 viewer_->set_constraint_reference_highlights({},{});
                 if(!refreshing_scene_){assembly_dimension_path_.clear();update_assembly_dimension_visibility();}
                 viewer_->clear_selection();
-                if(item->data(0,Qt::UserRole+3)=="document-section"&&!properties_dialog_&&active_sketch_id_.empty())
-                    viewer_->confirm_container(item->data(0,Qt::UserRole).toString().toStdString());
+                if(item->data(0,Qt::UserRole+3)=="document-section"&&section_tree_editable(item)&&!properties_dialog_&&active_sketch_id_.empty())
+                    viewer_->confirm_reference(item->data(0,Qt::UserRole).toString().toStdString(),{},item->data(0,Qt::UserRole+1).toString().toStdString(),viewer::CandidateKind::Container);
                 return;
             }
             if (workspace_.open_drawing(workspace_.displayed_document_id())) {
@@ -2628,6 +2631,7 @@ void AssemblyWorkspaceWindow::create_layout() {
             const auto role=item->data(0,Qt::UserRole+3).toString();
             auto owner=item->data(0,Qt::UserRole).toString().toStdString();
             const auto path=item->data(0,Qt::UserRole+1).toString().toStdString();
+            if(role.startsWith("document-section")&&!section_tree_editable(item))return;
             if(role=="assembly-model-group"||role=="assembly-mechanisms-group") {
                 activate_assembly_group(item);return;
             }
@@ -2730,6 +2734,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                 QMenu menu(this);
                 auto* activate=menu.addAction(resource_icon("assembly"),tr("Aktivovat"));
                 activate->setObjectName("activateTopAssemblyAction");
+                add_assembly_show_all_action(menu,workspace_,workspace_.displayed_document_id(),{},[this] {
+                    preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+                });
                 activate->setEnabled(!workspace_.active_occurrence_path().empty()&&active_sketch_id_.empty());
                 auto* insert = menu.addAction(resource_icon("skeleton"), tr("Vložit Skeleton…"));
                 insert->setObjectName("insertSkeletonAction");

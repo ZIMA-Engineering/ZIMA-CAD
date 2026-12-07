@@ -3,6 +3,7 @@
 #include <zima/render/spot_cone.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/document/appearance.hpp>
 #include <QImage>
 #include <chrono>
 #include <filesystem>
@@ -170,7 +171,25 @@ void spotlight_contracts(const render::SceneInput& fixture) {
     require(kernel::body_calculation_count.load()==calculations,"Photometry recalculated CAD geometry");
 }
 }
-int main(int argc,char** argv){try{camera_equations();const auto input=fixture();image_contracts(input);spotlight_contracts(input);
+void texture_image_contract(const render::SceneInput& fixture) {
+    auto input=fixture;const auto calculations=kernel::body_calculation_count.load();
+    const auto source=input.sources.front().body;
+    const auto image=document::make_surface_image(2,2,{210,30,20,20,200,30,30,20,220,220,220,220});
+    for(auto& [id,style]:input.appearance.bodies) {
+        style.color="#FFFFFF";style.texture.emplace();style.texture->image=image;style.texture->size_mm={25,40};
+    }
+    const auto textured=render::Scene(input).render({}, {},1);
+    require(textured.rgba==render::Scene(input).render({}, {},4).rgba,"Texture sampling is not deterministic across workers");
+    input.appearance=document::deserialize_appearance(document::serialize_appearance(input.appearance));
+    require(textured.rgba==render::Scene(input).render({}, {},1).rgba,"Native image roundtrip changed CPU shading");
+    for(auto& [id,style]:input.appearance.bodies)style.texture->rotation_degrees=90;
+    require(textured.rgba!=render::Scene(input).render({}, {},1).rgba,"CPU texture rotation was ignored");
+    for(auto& [id,style]:input.appearance.bodies)style.texture.reset();
+    require(textured.rgba!=render::Scene(input).render({}, {},1).rgba,"CPU renderer ignored texture colors");
+    require(input.sources.front().body.shares_with(source)&&kernel::body_calculation_count.load()==calculations,"Texture shading rebuilt source geometry");
+    std::cout<<"CPU textures: repeat, rotation, native roundtrip, deterministic workers and unchanged geometry passed\n";
+}
+int main(int argc,char** argv){try{camera_equations();const auto input=fixture();image_contracts(input);spotlight_contracts(input);texture_image_contract(input);
     if(argc>1)write_image(input,std::filesystem::u8path(argv[1]));
     std::cout<<"Render camera, multi-Body image, lighting, deterministic workers, cancellation and private snapshots passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

@@ -21,6 +21,7 @@
 #include <zima/kernel/exact_surface.hpp>
 #include <zima/document/placement_reference_geometry.hpp>
 #include <zima/document/feature_rotation_span.hpp>
+#include <zima/document/feature_rotation_axis.hpp>
 #include <zima/document/native_read_capture.hpp>
 #include <zima/document/holes.hpp>
 #include <zima/document/bend.hpp>
@@ -1060,12 +1061,12 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
     auto ini = read_ini(path);
     profile.phase("INI scan");
     const auto native_format=ini_value(ini, "Document", "format_version");
-    if (native_format != "57") {
+    if (native_format != "58") {
         throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
     }
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 80},
+        {"format_version", 81},
         {"document_id", ini_required(ini, "Document", "document_id")},
         {"type", ini_value(ini, "Document", "type", "part")},
         {"name", ini_value(ini, "Document", "name", "Nový díl")},
@@ -1261,11 +1262,11 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
 NativeCalculatedCachePtr write_part_ini(
     nlohmann::json root, const std::filesystem::path& path,
     NativeCalculatedCachePtr reuse = {},std::size_t operation_count = 0,
-    std::string final_source_fingerprint = {}) {
+    std::string final_source_fingerprint = {}, const CacheStorageSources* cache_sources = nullptr) {
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "57"},
+        {"format_version", "58"},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
         {"type", "part"},
         {"document_id", root.at("document_id").get<std::string>()},
@@ -1483,7 +1484,7 @@ NativeCalculatedCachePtr write_part_ini(
         cache["encoding"]=root.at("calculated_boundaries").is_object()
             ?final_body_cache_format:"zima-shared-body-results-v2";
         cache["definition_fingerprint"]=root.at("calculation_definition_fingerprint").get<std::string>();
-        auto storage=pack_cache_storage(std::move(root.at("calculated_boundaries")));profile.phase("cache packing");
+        auto storage=pack_cache_storage(std::move(root.at("calculated_boundaries")),cache_sources);profile.phase("cache packing");
         cache["data"]=storage.dump();profile.phase("cache text encoding");
         written_cache=std::make_shared<const NativeCalculatedCache>(
             NativeCalculatedCache{cache["encoding"],cache["definition_fingerprint"],
@@ -3054,7 +3055,8 @@ zima::kernel::RevolutionRequest revolution_request(
     const zima::sketcher::Sketch& sketch,
     const std::string& axis_segment_id, double angle_degrees,
     ProfileResultType result_type = ProfileResultType::Solid,
-    double thickness = 1.0, ThinMode thin_mode = ThinMode::OneSide) {
+    double thickness = 1.0, ThinMode thin_mode = ThinMode::OneSide,
+    const zima::kernel::ViewerAxis* referenced_axis = nullptr) {
     if (!std::isfinite(angle_degrees) || angle_degrees <= 0.0 ||
         angle_degrees > 360.0) {
         throw std::runtime_error("Revolution angle must be in (0, 360] degrees");
@@ -3076,6 +3078,11 @@ zima::kernel::RevolutionRequest revolution_request(
     request.wall = source.wall;
     request.surface_result = source.surface_result;
     request.open_profile_end_id = source.open_profile_end_id;
+    request.angle_degrees = angle_degrees;
+    if(referenced_axis) {
+        request.axis_point=referenced_axis->point;request.axis_direction=referenced_axis->direction;
+        return request;
+    }
     auto axis = sketch.segments.end();
     if (!axis_segment_id.empty()) {
         axis = std::find_if(sketch.segments.begin(), sketch.segments.end(),
@@ -4877,6 +4884,11 @@ ContainerOrigin create_container_origin(const std::string& parent_id) {
 
 bool resolve_construction(ConstructionObject& object,
     const zima::kernel::ViewerReferenceGeometry& geometry) {
+    if(std::ranges::any_of(object.references,[](const auto& reference){
+            return reference.external_source&&!reference.external_source->available;})) {
+        object.reference_valid=false;
+        return false;
+    }
     initialize_placement_solution_branch(object.references,geometry,object.origin);
     if (object.kind == ConstructionKind::Plane && object.base_plane_auto) {
         const auto first_plane = std::ranges::find_if(object.references, [](const auto& ref) {
@@ -5605,6 +5617,11 @@ bool resolve_placement(
     Placement& placement, const zima::kernel::ViewerReferenceGeometry& geometry,
     zima::kernel::Vec3* base_rotation,
     bool* orientation_from_reference) {
+    if(std::ranges::any_of(placement.references,[](const auto& reference){
+            return reference.external_source&&!reference.external_source->available;})) {
+        placement.reference_valid=false;
+        return false;
+    }
     initialize_placement_solution_branch(placement.references,geometry,{placement.x,placement.y,placement.z});
     // Resolution is transactional. A missing persisted reference is a
     // diagnostic state, not permission to replace the last calculated frame
@@ -6430,6 +6447,7 @@ zima::kernel::ViewerReferenceGeometry
 PartDocument::construction_reference_geometry_for(
     const std::string& object_id,
     zima::kernel::ViewerReferenceGeometry source_geometry) const {
+    append_cached_external_placement_geometry(*this,source_geometry);
     if (const auto* body = body_owner_for_object(object_id)) {
         append_reference_geometry(source_geometry, body_origin_reference_geometry());
         source_geometry = transform_reference_geometry(std::move(source_geometry),
@@ -7041,7 +7059,15 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
                             samples.push_back({u*u*u*p[0].x+3*u*u*t*p[1].x+3*u*t*t*p[2].x+t*t*t*p[3].x,
                                 u*u*u*p[0].y+3*u*u*t*p[1].y+3*u*t*t*p[2].y+t*t*t*p[3].y,
                                 u*u*u*p[0].z+3*u*u*t*p[1].z+3*u*t*t*p[2].z+t*t*t*p[3].z});}
-                    }else samples={segment.start,segment.end};
+                    }else {
+                        samples={segment.start,segment.end};
+                        // Straight authored route segments have an exact line
+                        // independent of their display samples, just as native
+                        // Sketch segments do. Midpoint references consume it.
+                        exact=zima::kernel::BSplineGeometry{1,
+                            {world_point(segment.start),world_point(segment.end)},
+                            {0,0,1,1},{1,1}};
+                    }
                     zima::kernel::ViewerEdge edge;
                     edge.exact_spline = std::move(exact);
                     for(const auto& point:samples)edge.points.push_back(world_point(point));
@@ -7291,6 +7317,50 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
 }
 
 namespace {
+// A freshly resolved datum replaces its previous packet. Keeping both frames
+// makes one persisted plane identity describe two different planes after a
+// source edit. Match the complete identity and geometry kind so unrelated
+// material faces and repeated external occurrences retain their inputs.
+void remove_republished_references(kernel::ViewerReferenceGeometry& geometry,
+        const kernel::ViewerReferenceGeometry& published) {
+    using Key=std::tuple<std::string_view,std::string_view,std::string_view>;
+    const auto key=[](const auto& reference) {
+        return Key{reference.owner_id,reference.semantic_key,reference.instance_path};
+    };
+    const auto remove=[&](auto& values,const auto& replacements) {
+        if(values.empty()||replacements.empty())return;
+        std::set<Key> identities;
+        for(const auto& item:replacements)identities.insert(key(item.reference));
+        std::erase_if(values,[&](const auto& item){return identities.contains(key(item.reference));});
+    };
+    remove(geometry.edges,published.edges);
+    remove(geometry.points,published.points);
+    remove(geometry.axes,published.axes);
+    if(published.triangle_references.empty())return;
+    std::set<Key> faces;
+    for(const auto& reference:published.triangle_references)faces.insert(key(reference));
+    std::size_t kept{};
+    for(std::size_t i=0;i<geometry.triangle_references.size();++i) {
+        if(faces.contains(key(geometry.triangle_references[i])))continue;
+        if(i!=kept) {
+            geometry.triangle_references[kept]=std::move(geometry.triangle_references[i]);
+            for(std::size_t c=0;c<3;++c)geometry.triangles[kept*3+c]=geometry.triangles[i*3+c];
+        }
+        ++kept;
+    }
+    if(kept==geometry.triangle_references.size())return;
+    geometry.triangle_references.resize(kept);geometry.triangles.resize(kept*3);
+    std::vector<std::uint32_t> remap(geometry.vertices.size(),std::numeric_limits<std::uint32_t>::max());
+    std::vector<kernel::Vec3> vertices;vertices.reserve(std::min(geometry.vertices.size(),geometry.triangles.size()));
+    for(auto& index:geometry.triangles) {
+        auto& target=remap.at(index);
+        if(target==std::numeric_limits<std::uint32_t>::max()) {
+            target=static_cast<std::uint32_t>(vertices.size());vertices.push_back(geometry.vertices.at(index));
+        }
+        index=target;
+    }
+    geometry.vertices=std::move(vertices);
+}
 // Re-solving the same persisted references can round a derived Euler angle
 // differently even with the exact saved input packet. Keep the prior frame
 // within floating-point roundoff, only with independently proven unchanged
@@ -7328,6 +7398,25 @@ void retain_unchanged_reference_frame(Placement& resolved,const Placement& previ
 }
 }
 
+void PartDocument::resolve_feature_rotation_axes(HistoryContainer& feature,
+        const kernel::ViewerReferenceGeometry& geometry,double tolerance) {
+    if(feature.feature_kind!=FeatureKind::Feature)return;
+    const auto& placement=feature.placement;
+    const auto rotation=placement_rotation_matrix_from_euler_degrees({placement.rotation_x,placement.rotation_y,placement.rotation_z});
+    const kernel::Vec3 translation{placement.x,placement.y,placement.z};
+    for(auto& side:feature.feature.sides)if(side.rotation_axis) {
+        auto& axis=*side.rotation_axis;const auto& source=axis.reference;
+        if(source.instance_path.empty()&&(source.owner_id==feature.id||source.owner_id==feature.feature_id||source.owner_id==feature.feature.sketch_id)) {
+            axis.available=false;continue;
+        }
+        const auto resolved=feature_rotation_axis_source(source,geometry,tolerance);
+        axis.available=resolved.has_value();
+        if(!resolved)continue;
+        axis.point=placement_inverse_transform_point(rotation,translation,resolved->point);
+        axis.direction=placement_inverse_transform_direction(rotation,resolved->direction);
+    }
+}
+
 void PartDocument::resolve_constructions(
     zima::kernel::ViewerReferenceGeometry source_geometry) {
     resolve_constructions(std::move(source_geometry),{});
@@ -7335,6 +7424,7 @@ void PartDocument::resolve_constructions(
 
 void PartDocument::resolve_constructions(
     zima::kernel::ViewerReferenceGeometry source_geometry,const HistoryReferenceViews& boundary_views) {
+    append_cached_external_placement_geometry(*this,source_geometry);
     // Never accept a stale or future centroid supplied by a display packet.
     // Publish eligible frames again at their own history boundary below.
     remove_body_properties_references(*this,source_geometry);
@@ -7424,6 +7514,8 @@ void PartDocument::resolve_constructions(
             };
             for (const auto& feature : carrier.history) {
                 for (const auto& reference : feature.placement.references) dependency(reference);
+                if(feature.feature_kind==FeatureKind::Feature)
+                    for(const auto& side:feature.feature.sides)if(side.rotation_axis)dependency(side.rotation_axis->reference);
                 if(feature.feature_kind==FeatureKind::DerivedCopy) {
                     dependency(feature.derived_copy.reference);
                     if(feature.derived_copy.pattern&&feature.derived_copy.pattern->path&&feature.derived_copy.path_plane)
@@ -7507,8 +7599,8 @@ void PartDocument::resolve_constructions(
             // resolved definitions are already stored in next; do not assemble
             // an unused full reference packet solely to discard it on return.
             if(final_body)continue;
-            // Publish freshly resolved datum frames for the next branch.
-            // They precede older snapshots of the same frame during lookup.
+            // Publish freshly resolved datum frames for the next branch,
+            // replacing older snapshots of exactly those reference identities.
             auto resolved = next.body_document(body.scope.id);
             auto published = resolved.origin_viewer_mesh().original_references;
             append_reference_geometry(published,resolved.history_origin_reference_geometry_before({}));
@@ -7516,6 +7608,7 @@ void PartDocument::resolve_constructions(
             append_reference_geometry(published, resolved.sketch_placement_reference_geometry());
             published = transform_reference_geometry(std::move(published),
                 body.scope.translation(), body.scope.rotation_degrees(), false);
+            remove_republished_references(source_geometry,published);
             append_reference_geometry(published, source_geometry);
             source_geometry = std::move(published);
         }
@@ -7943,6 +8036,7 @@ void PartDocument::resolve_constructions(
         if(previous_placement)
             retain_unchanged_reference_frame(container.placement,*previous_placement);
         if (!container.placement.reference_valid) return;
+        resolve_feature_rotation_axes(container,source_geometry);
         if(container.feature_kind==FeatureKind::DerivedCopy) {
             try {
                 resolve_copy_reference(container.derived_copy,container.id,
@@ -9205,6 +9299,21 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::thread_edges(
 #include "projection_preview.inc"
 #include "wrapping_preview.inc"
 
+namespace {
+std::optional<kernel::ViewerAxis> feature_axis_in_profile(const HistoryContainer& feature,
+        const sketcher::Sketch& sketch,const FeatureSideParameters& side) {
+    if(!side.rotation_axis)return {};
+    kernel::ViewerAxis axis{side.rotation_axis->point,side.rotation_axis->direction};
+    if(sketch.owner_container_id==feature.id) {
+        const auto& placement=feature.placement;
+        const auto rotation=placement_rotation_matrix_from_euler_degrees({placement.rotation_x,placement.rotation_y,placement.rotation_z});
+        axis.point=placement_transform_point(rotation,{placement.x,placement.y,placement.z},axis.point);
+        axis.direction=placement_transform_direction(rotation,axis.direction);
+    }
+    return axis;
+}
+}
+
 std::vector<zima::kernel::ViewerEdge> PartDocument::feature_preview_edges(
         const HistoryContainer& container,const zima::kernel::ViewerMesh& input,
         const PartDocument* reference_document) const {
@@ -9217,6 +9326,7 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::feature_preview_edges(
     validate_feature_parameters(definition);
     if(feature_up_to_requires_exact_preview(definition))return {};
     std::array<double,2> rotation_angles{};
+    std::array<std::optional<kernel::ViewerAxis>,2> resolved_rotation_axes;
     const auto sketch=std::ranges::find(sketches,definition.sketch_id,&zima::sketcher::Sketch::id);
     if(sketch==sketches.end())return {};
     std::vector<zima::kernel::ViewerEdge> wire;
@@ -9276,7 +9386,9 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::feature_preview_edges(
             p.angle_degrees=settings.rotation_extent==FeatureRotationExtent::Full?360:settings.angle_degrees;
             p.direction=definition.side_direction_reversed(side)?ExtrusionDirection::Reverse:ExtrusionDirection::Forward;
             p.result_type=definition.result_type;p.thin_mode=definition.thin_mode;p.thin_thickness=definition.thin_thickness;
-            auto request=revolution_request(sketch->evaluated_profile_sketch(),p.axis_segment_id,1.,p.result_type,p.thin_thickness,p.thin_mode);
+            const auto referenced_axis=feature_axis_in_profile(container,*sketch,settings);
+            auto request=revolution_request(sketch->evaluated_profile_sketch(),p.axis_segment_id,1.,p.result_type,p.thin_thickness,p.thin_mode,
+                referenced_axis?&*referenced_axis:nullptr);
             const bool reverse=zima::kernel::feature_rotation_reversed(request)!=definition.side_direction_reversed(side);
             p.direction=reverse?ExtrusionDirection::Reverse:ExtrusionDirection::Forward;
             std::optional<ExtrusionParameters::EndTarget> angular_target;
@@ -9290,9 +9402,13 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::feature_preview_edges(
                 else {angular_target=target;p.angle_degrees=360.;}
             }
             rotation_angles[side]=angular_target?0.:p.angle_degrees;
+            resolved_rotation_axes[side]=kernel::ViewerAxis{request.axis_point,request.axis_direction};
             if(definition.symmetric)rotation_angles[1]=rotation_angles[side];
-            validate_feature_rotation_span(rotation_angles[0],rotation_angles[1]);
-            edges=revolution_preview_edges(operand,angular_target?&*angular_target:nullptr);
+            if(feature_sides_share_rotation_axis(definition)||(resolved_rotation_axes[0]&&resolved_rotation_axes[1]&&
+                same_rotation_axis(resolved_rotation_axes[0]->point,resolved_rotation_axes[0]->direction,
+                    resolved_rotation_axes[1]->point,resolved_rotation_axes[1]->direction)))
+                validate_feature_rotation_span(rotation_angles[0],rotation_angles[1]);
+            edges=revolution_preview_edges(operand,angular_target?&*angular_target:nullptr,referenced_axis?&*referenced_axis:nullptr);
             if(definition.symmetric) {
                 p.direction=reverse?ExtrusionDirection::Forward:ExtrusionDirection::Reverse;
                 if(angular_target) {
@@ -9304,7 +9420,7 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::feature_preview_edges(
                         dimension_scale(n,2*dimension_dot(angular_target->fallback_normal,n)));
                     for(auto& point:angular_target->fallback_triangles)point=reflect(point);
                 }
-                auto reverse=revolution_preview_edges(operand,angular_target?&*angular_target:nullptr);
+                auto reverse=revolution_preview_edges(operand,angular_target?&*angular_target:nullptr,referenced_axis?&*referenced_axis:nullptr);
                 edges.insert(edges.end(),reverse.begin(),reverse.end());
             }
         }
@@ -9314,7 +9430,8 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::feature_preview_edges(
 }
 
 std::vector<zima::kernel::ViewerEdge> PartDocument::revolution_preview_edges(
-    const HistoryContainer& container,const ExtrusionParameters::EndTarget* target) const {
+    const HistoryContainer& container,const ExtrusionParameters::EndTarget* target,
+    const zima::kernel::ViewerAxis* referenced_axis) const {
     if (container.feature_kind != FeatureKind::Revolution) return {};
     const auto sketch = std::find_if(sketches.begin(), sketches.end(),
         [&](const auto& value) { return value.id == container.revolution.sketch_id; });
@@ -9328,7 +9445,7 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::revolution_preview_edges(
     auto request = revolution_request(
         evaluated_profile, parameters.axis_segment_id,
         parameters.angle_degrees + reverse, parameters.result_type,
-        parameters.thin_thickness, parameters.thin_mode);
+        parameters.thin_thickness, parameters.thin_mode,referenced_axis);
     if (parameters.direction == ExtrusionDirection::Reverse) {
         request.axis_direction.x = -request.axis_direction.x;
         request.axis_direction.y = -request.axis_direction.y;
@@ -9532,7 +9649,7 @@ HistoryContainer PartDocument::create_shell_container(
     container.container_origin = create_container_origin(container.id);
     container.name = "Shell";
     container.feature_kind = FeatureKind::Shell;
-    container.shell.removed_faces = std::move(removed_faces);
+    container.shell.selected_faces = std::move(removed_faces);
     return container;
 }
 
@@ -11190,6 +11307,7 @@ HistoryContainer PartDocument::create_imported_step_container(
 }
 
 void PartDocument::validate_body_ownership() const {
+    validate_linked_sketch_sources(*this);
     body_history.validate();
     if (body_history.bodies().empty()) return;
     std::map<std::string, PartHistoryKind> expected;
@@ -12021,6 +12139,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
     bool allow_persisted_external_target, bool recover_errors) const {
     std::vector<zima::kernel::HistoryOperation> operations;
     operations.reserve(history.size());
+    std::map<std::string,std::size_t> sheet_carriers;
     const double boolean_tolerance = std::max(1.0e-7,
         precision_value(document_precision, "linear_tolerance", 0.001));
     const double mesh_deflection = precision_value(document_precision, "mesh_deflection", 0.1);
@@ -12041,6 +12160,8 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
         }
     }
     for (const auto* ordered_container : ordered_history) {
+        if(!operations.empty()&&operations.back().sheet_material)
+            sheet_carriers.emplace(operations.back().owner_id,operations.size()-1);
         const auto& container = *ordered_container;
         if (container.feature_kind == FeatureKind::Sketch ||
             container.feature_kind == FeatureKind::SheetProfile ||
@@ -12533,12 +12654,18 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                 container.drill_point.included_angle_degrees;
             primitive = point;
         } else if (container.feature_kind == FeatureKind::Feature && container.feature.type==FeatureType::Projection) {
+            if(container.feature.linked_sketch&&!container.feature.linked_sketch->available)
+                throw std::runtime_error("The source Sketch is unavailable.");
             primitive=projection_request(*this,container,boolean_tolerance);
         } else if (container.feature_kind == FeatureKind::Feature && container.feature.type==FeatureType::Wrapping) {
+            if(container.feature.linked_sketch&&!container.feature.linked_sketch->available)
+                throw std::runtime_error("The source Sketch is unavailable.");
             primitive=wrapping_request(*this,container,boolean_tolerance);
         } else if (container.feature_kind == FeatureKind::Feature) {
             const auto& p=container.feature;
             validate_feature_parameters(p);
+            if(p.uses_sketch()&&p.linked_sketch&&!p.linked_sketch->available)
+                throw std::runtime_error("The source Sketch is unavailable.");
             if(p.type==FeatureType::Axis && feature_result_mesh(container).original_references.axes.empty())
                 throw std::invalid_argument("Axis end target is missing or outside the selected direction.");
             const auto sketch=std::ranges::find_if(sketches,[&](const auto& item){return item.id==p.sketch_id;});
@@ -12546,6 +12673,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             zima::kernel::FeatureGroupRequest group;
             group.allow_empty=p.sketch_only();
             std::array<double,2> rotation_angles{};
+            std::array<std::optional<kernel::ViewerAxis>,2> resolved_rotation_axes;
             const auto status=(group.allow_empty||p.planar_surface())?
                 profile_status(*sketch):ProfileStatus::Closed;
             const auto prepare=[&](auto request,std::size_t side) {
@@ -12741,9 +12869,12 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                         append_region(std::move(region));
                     }
                 } else if(settings.operation==FeatureSideOperation::Revolution) {
+                    if(settings.rotation_axis&&!settings.rotation_axis->available)
+                        throw std::runtime_error("The rotation axis reference is unavailable.");
+                    const auto referenced_axis=feature_axis_in_profile(container,*sketch,settings);
                     auto request=revolution_request(*sketch,p.axis_segment_id,
                         settings.rotation_extent==FeatureRotationExtent::Full?360.:settings.angle_degrees,
-                        p.result_type,p.thin_thickness,p.thin_mode);
+                        p.result_type,p.thin_thickness,p.thin_mode,referenced_axis?&*referenced_axis:nullptr);
                     request.feature_direction_reversed=p.reversed_sides;
                     if(side==1) {
                         request.first_cap_is_start=false;
@@ -12780,7 +12911,11 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                         }
                     }
                     rotation_angles[side]=(prepared.end_limit||prepared.ordered_end_limit)?0.:prepared.angle_degrees;
-                    validate_feature_rotation_span(rotation_angles[0],rotation_angles[1]);
+                    resolved_rotation_axes[side]=kernel::ViewerAxis{prepared.axis_point,prepared.axis_direction};
+                    if(feature_sides_share_rotation_axis(p)||(resolved_rotation_axes[0]&&resolved_rotation_axes[1]&&
+                        same_rotation_axis(resolved_rotation_axes[0]->point,resolved_rotation_axes[0]->direction,
+                            resolved_rotation_axes[1]->point,resolved_rotation_axes[1]->direction)))
+                        validate_feature_rotation_span(rotation_angles[0],rotation_angles[1]);
                     group.children.push_back(std::move(prepared));
                 } else {
                     const bool inactive=settings.operation==FeatureSideOperation::None;
@@ -13194,7 +13329,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
         } else if (container.feature_kind == FeatureKind::Shell) {
             require_default_sketch_feature_placement(container.placement);
             primitive = zima::kernel::ShellRequest{
-                container.shell.removed_faces, container.shell.thickness,container.shell.source_body};
+                container.shell.selected_faces, container.shell.thickness,container.shell.source_body};
         } else {
             throw std::logic_error("Unsupported Part history feature");
         }
@@ -13335,6 +13470,47 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                 }
             }
             operations.back().sheet_material=std::move(material);
+        }
+        else if(!sheet_carriers.empty()&&operations.back().operation==kernel::BooleanOperation::Add&&
+                !container.is_surface_result()&&
+                ((container.feature_kind==FeatureKind::Feature&&container.feature.type==FeatureType::Modeling)||
+                 container.feature_kind==FeatureKind::Extrusion||container.feature_kind==FeatureKind::Revolution)) {
+            // Ordinary material attached to a sheet region follows that
+            // region rigidly during Unbend/Bend Back. Derive this disposable
+            // carrier from the resolved placement and native reference; do
+            // not re-solve or rewrite the authored container placement.
+            std::string parent;
+            for(const auto& reference:container.placement.references) {
+                if(!reference.instance_path.empty())continue;
+                auto carrier=sheet_carriers.find(reference.owner_id);
+                if(carrier==sheet_carriers.end()) {
+                    const auto* source=find_container(reference.owner_id);
+                    if(source&&is_sheet_state(source->feature_kind)) {
+                        carrier=std::ranges::find_if(sheet_carriers,[&](const auto& entry) {
+                            return reference.semantic_key.starts_with("sheet-state:from:"+entry.first+":");
+                        });
+                    }
+                }
+                if(carrier!=sheet_carriers.end()) {
+                    const auto& previous=operations[carrier->second];
+                    if(!previous.suppressed&&previous.input_error.empty()&&
+                            body_history.owner(previous.owner_id)==body_history.owner(container.id))
+                        parent=previous.sheet_material->owner_id;
+                }
+                if(!parent.empty())break;
+            }
+            if(!parent.empty()) {
+                kernel::SheetMaterialDefinition material;
+                material.kind=kernel::SheetMaterialDefinition::Kind::Rigid;
+                material.owner_id=container.id;material.parent_owner_id=std::move(parent);
+                material.origin={container.placement.x,container.placement.y,container.placement.z};
+                const kernel::Vec3 rotation{container.placement.rotation_x,
+                    container.placement.rotation_y,container.placement.rotation_z};
+                material.along=rotated_vector({1,0,0},rotation);
+                material.tangent=rotated_vector({0,1,0},rotation);
+                material.radial=rotated_vector({0,0,1},rotation);
+                operations.back().sheet_material=std::move(material);
+            }
         }
         } catch (const std::exception& error) {
             if (!recover_errors) throw;
@@ -13945,7 +14121,7 @@ PartDocument PartDocument::load(
 }
 PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     std::vector<zima::kernel::BodyResult>* calculated_boundaries) {
-    if (root.value("format","")!="zima-cad-cpp" || root.at("format_version")!=80 || root.value("type","")!="part")
+    if (root.value("format","")!="zima-cad-cpp" || root.at("format_version")!=81 || root.value("type","")!="part")
         throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
     NativeIoProfile profile("Part reconstruction");
     const auto& calculated_cache=root.at("calculated_boundaries");
@@ -14813,8 +14989,8 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
         } else if (container.feature_kind == FeatureKind::Shell) {
             container.shell.thickness = source.at("thickness").get<double>();
             container.shell.source_body = source.value("source_body",std::string{});
-            for (const auto& face : source.at("removed_faces")) {
-                container.shell.removed_faces.push_back({
+            for (const auto& face : source.at(container.shell.thickness==0.?"retained_faces":"removed_faces")) {
+                container.shell.selected_faces.push_back({
                     face.at("owner").get<std::string>(),
                     face.at("key").get<std::string>(), {}});
             }
@@ -14822,8 +14998,8 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             if (!std::isfinite(container.shell.thickness) ||
                 container.shell.thickness < 0.0 ||
                 (container.shell.thickness!=0.&&!container.shell.source_body.empty()) ||
-                std::any_of(container.shell.removed_faces.begin(),
-                    container.shell.removed_faces.end(), [&](const auto& face) {
+                std::any_of(container.shell.selected_faces.begin(),
+                    container.shell.selected_faces.end(), [&](const auto& face) {
                         return !face.valid() || !face.instance_path.empty() ||
                             !unique_faces.emplace(
                                 face.owner_id, face.semantic_key).second;
@@ -15186,7 +15362,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
 nlohmann::json PartDocument::serialized(
     const std::vector<zima::kernel::BodyResult>& calculated_boundaries,
     const zima::document::DocumentCopyIdentity& copy,
-    bool compact_cache) const {
+    bool compact_cache, CacheStorageSources* cache_sources) const {
     validate_general_surface_document_ownership(*this);
     validate_sheet_from_body();
     validate_sheet_profiles();
@@ -15549,8 +15725,8 @@ nlohmann::json PartDocument::serialized(
             std::set<std::pair<std::string, std::string>> unique_faces;
             if (!std::isfinite(container.shell.thickness) ||
                 container.shell.thickness < 0.0 ||
-                std::any_of(container.shell.removed_faces.begin(),
-                    container.shell.removed_faces.end(), [&](const auto& face) {
+                std::any_of(container.shell.selected_faces.begin(),
+                    container.shell.selected_faces.end(), [&](const auto& face) {
                         return !face.valid() || !face.instance_path.empty() ||
                             !unique_faces.emplace(
                                 face.owner_id, face.semantic_key).second;
@@ -16186,9 +16362,10 @@ nlohmann::json PartDocument::serialized(
         } else if (container.feature_kind == FeatureKind::Shell) {
             serialized["thickness"] = container.shell.thickness;
             if(!container.shell.source_body.empty())serialized["source_body"] = container.shell.source_body;
-            serialized["removed_faces"] = nlohmann::json::array();
-            for (const auto& face : container.shell.removed_faces) {
-                serialized["removed_faces"].push_back({
+            const auto face_key=container.shell.thickness==0.?"retained_faces":"removed_faces";
+            serialized[face_key] = nlohmann::json::array();
+            for (const auto& face : container.shell.selected_faces) {
+                serialized[face_key].push_back({
                     {"owner", face.owner_id}, {"key", face.semantic_key}});
             }
         } else {
@@ -16274,7 +16451,7 @@ nlohmann::json PartDocument::serialized(
     if(final_cache) {
         serialized_boundaries={{"format",final_body_cache_format},
             {"operation_count",calculated_boundaries.size()},
-            {"final",serialize_body_result(calculated_boundaries.back())}};
+            {"final",serialize_body_result(calculated_boundaries.back(),true,true,nullptr,true,cache_sources)}};
     } else serialized_boundaries=nlohmann::json::array();
     const zima::kernel::ViewerReferenceGeometry empty_references;
     const zima::kernel::ViewerReferenceGeometry* previous_references =
@@ -16319,7 +16496,7 @@ nlohmann::json PartDocument::serialized(
             ? nlohmann::json{{"body_source", "previous_boundary"},
                   {"source_fingerprint", boundary.source_fingerprint}}
             : serialize_body_result(boundary,true,true,
-                  full_references?nullptr:&delta);
+                  full_references?nullptr:&delta,true,cache_sources);
         if (reuses_previous_body) {
             serialized_boundaries.push_back(std::move(serialized));
             previous_references = &boundary.mesh.original_references;
@@ -16388,7 +16565,7 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 80},
+        {"format_version", 81},
         {"reference_errors", reference_errors},
         {"removed_reference_states",removed_reference_states},
         {"document_id", document_id},
@@ -16451,12 +16628,13 @@ NativeCalculatedCachePtr PartDocument::save_with_native_cache(
     const NativeCalculatedCacheReuse reuse_policy) const {
     if(!family.parent_id.empty()&&copy.document_id.empty())throw std::invalid_argument("Save the owning family document instead of an instance.");
     NativeIoProfile profile("Part save");
+    CacheStorageSources cache_sources;
     if(reuse&&(reuse->operation_count!=calculated.size()||calculated.empty()||
             reuse->final_source_fingerprint!=calculated.back().source_fingerprint))
         reuse.reset();
     auto root=reuse
         ?serialized({},copy,true)
-        :serialized(calculated,copy,true);
+        :serialized(calculated,copy,true,&cache_sources);
     profile.phase("document serialization");
     if(reuse&&reuse->definition_fingerprint!=
             root.at("calculation_definition_fingerprint").get<std::string>()) {
@@ -16474,12 +16652,12 @@ NativeCalculatedCachePtr PartDocument::save_with_native_cache(
     if(!reuse&&root.at("calculated_boundaries").empty()&&!calculated.empty()) {
         // A definition mismatch invalidates reuse; serialize and validate the
         // current immutable packet through the ordinary exact path.
-        root=serialized(calculated,copy,true);
+        root=serialized(calculated,copy,true,&cache_sources);
         profile.phase("cache fallback serialization");
     }
     auto written=write_part_ini(std::move(root),path,std::move(reuse),
         calculated.size(),calculated.empty()?std::string{}:
-            calculated.back().source_fingerprint);
+            calculated.back().source_fingerprint,&cache_sources);
     profile.phase("write and commit");
     return written;
 }

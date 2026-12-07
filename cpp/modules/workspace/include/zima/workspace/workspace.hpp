@@ -238,10 +238,11 @@ public:
     [[nodiscard]] bool refresh_context_external_references(
         zima::document::PartDocument& document) const;
     void synchronize_external_sketch_dependencies();
+    struct SceneOverrideOffset { std::size_t first_vertex{},first_triangle{}; };
     [[nodiscard]] zima::kernel::ViewerMesh build_scene_with_part_override(
         const std::string& top_assembly_document_id,
         const zima::assembly::InstancePath& instance_path,
-        zima::kernel::BodyResult calculated_source) const;
+        zima::kernel::BodyResult calculated_source,SceneOverrideOffset* offset=nullptr) const;
     [[nodiscard]] zima::kernel::ViewerMesh build_scene_with_assembly_override(
         const std::string& top_assembly_document_id,
         const zima::assembly::InstancePath& instance_path,

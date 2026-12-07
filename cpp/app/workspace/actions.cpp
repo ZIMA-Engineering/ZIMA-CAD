@@ -3,6 +3,7 @@
 #include "../sketch_geometry_roles.hpp"
 #include "../file_manager_tab.hpp"
 #include "ordinary_selection.hpp"
+#include "../ordinary_occurrence_pick.hpp"
 #include <zima/workspace/document_operations.hpp>
 #include "tool_button_style.hpp"
 #include "toolbar_style.hpp"
@@ -187,6 +188,10 @@ void AssemblyWorkspaceWindow::create_actions() {
     selection_action_->setChecked(true);
     connect(selection_action_, &QAction::toggled, this, [this](bool enabled) {
         if (viewer_ == nullptr) return;
+        if(active_sketch_id_.empty()) {
+            viewer_->set_selection_suspended(!enabled);
+            return;
+        }
         if (enabled) refresh_scene();
         else viewer_->set_selection_contract({});
     });
@@ -1163,7 +1168,7 @@ void AssemblyWorkspaceWindow::create_actions() {
         {tr("Bottom – XY opačně"), zima::viewer::StandardView::Bottom},
     }};
     for (const auto& [text, mode] : standard_views_data) {
-        standard_view_combo_->addItem(text, static_cast<int>(mode));
+        standard_view_combo_->addItem(resource_icon("plane"), text, static_cast<int>(mode));
     }
     connect(standard_view_combo_, &QComboBox::currentIndexChanged, this,
         [this](int index) {
@@ -1183,9 +1188,14 @@ void AssemblyWorkspaceWindow::create_actions() {
     selection_filter_combo_ = new QComboBox(view_toolbar_);
     selection_filter_combo_->setObjectName("selectionFilterCombo");
     selection_filter_combo_->setToolTip(tr("Filtr prvků vybíraných ve 3D pohledu"));
-    for (const auto& filter : {tr("Vše"), tr("Plochy"), tr("Body"),
-                               tr("Osy"), tr("Roviny"), tr("Hrany/křivky"), tr("Počátky")}) {
-        selection_filter_combo_->addItem(filter);
+    const std::array<std::pair<QString, const char*>, 7> selection_filters{{
+        {tr("Vše"), "select"}, {tr("Plochy"), "surface"},
+        {tr("Body"), "point"}, {tr("Osy"), "axis"},
+        {tr("Roviny"), "plane"}, {tr("Hrany/křivky"), "sketch-3d"},
+        {tr("Počátky"), "origin"},
+    }};
+    for (const auto& [text, icon] : selection_filters) {
+        selection_filter_combo_->addItem(resource_icon(QString::fromLatin1(icon)), text);
     }
     connect(selection_filter_combo_, &QComboBox::currentIndexChanged, this,
         [this] {
@@ -1214,6 +1224,15 @@ void AssemblyWorkspaceWindow::create_actions() {
             // Clearing a feature-dimension inspection can already rebuild the
             // scene in the empty-selection callback. Do not publish it twice.
             if (viewer_->base_mesh_revision() != revision) return;
+            if (pending_primitive_reference_index_ || pending_construction_reference_index_ ||
+                    pending_component_placement_index_) {
+                // Reference entry already owns the exact input scene and its
+                // eligibility predicate. A category filter changes neither.
+                // Rebuilding here also invalidates the command's retained
+                // scene and makes Cancel rebuild that unchanged input again.
+                preserve_view_on_refresh_=previous_preserve_view;
+                return;
+            }
             if (ordinary) {
                 preserve_view_on_refresh_=previous_preserve_view;
                 // Preserve the exact active Body/occurrence predicate. Only the
@@ -1222,6 +1241,9 @@ void AssemblyWorkspaceWindow::create_actions() {
                 const bool advance = viewer_->advances_selection_on_hover();
                 viewer_->set_selection_contract(ordinary_selection_kinds(viewer_->selection_filter(), part));
                 viewer_->set_candidate_filter(std::move(predicate), advance);
+                if(!part)viewer_->set_candidate_priority([this](const auto& candidate) {
+                    return visible_occurrence_pick_priority(candidate,viewer_->mesh());
+                });
                 return;
             }
             if (workspace_.size() != 0) refresh_scene();

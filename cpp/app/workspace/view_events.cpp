@@ -1,5 +1,6 @@
 #include "workspace_internal.hpp"
 #include "../reference_repair_dialog.hpp"
+#include "../appearance_history_scene.hpp"
 #include <zima/ui/operation_activity.hpp>
 #include <zima/workspace/document_operations.hpp>
 #include <zima/document/relation_program.hpp>
@@ -423,9 +424,13 @@ void AssemblyWorkspaceWindow::regenerate_active_part() {
 void AssemblyWorkspaceWindow::undo() {
     if (properties_dialog_ != nullptr) return;
     if(section_sketch_history(false))return;
+    QElapsedTimer preparation_timer;preparation_timer.start();
     cancel_sketch_segment();
     const bool retain_drag=component_drag_history_scene_matches(false);
+    const auto retain_appearance=retain_appearance_history_scene(workspace_,*viewer_,false);
     if(!retain_drag)discard_component_drag_history_scene();
+    if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+        "Workspace Undo preparation: %.3f ms\n",preparation_timer.nsecsElapsed()/1e6);
     QElapsedTimer timer;timer.start();
     try {
         if (workspace::step_document_history(workspace_, workspace_.active_document_id(),
@@ -433,13 +438,21 @@ void AssemblyWorkspaceWindow::undo() {
             if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
                 "Workspace Undo history/dependencies: %.3f ms\n",timer.nsecsElapsed()/1e6);
             timer.restart();
-            if(workspace_.open_assembly(workspace_.displayed_document_id()))
-                preserve_view_on_refresh_ = true;
-            refresh_scene({},true,retain_drag?restore_component_drag_history_scene(false):std::function<bool()>{});
+            if(retain_appearance&&retain_appearance()) {
+                update_viewer_body_colors();
+                undo_action_->setEnabled(workspace::can_step_document_history(workspace_,workspace_.active_document_id(),workspace::HistoryDirection::Undo));
+                redo_action_->setEnabled(workspace::can_step_document_history(workspace_,workspace_.active_document_id(),workspace::HistoryDirection::Redo));
+                update_body_color_actions();
+            } else {
+                if(workspace_.open_assembly(workspace_.displayed_document_id()))preserve_view_on_refresh_=true;
+                refresh_scene({},true,retain_drag?restore_component_drag_history_scene(false):std::function<bool()>{});
+            }
             if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
                 "Workspace Undo scene: %.3f ms\n",timer.nsecsElapsed()/1e6);
         }
-        refresh_tabs();
+        timer.restart();refresh_tabs();
+        if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+            "Workspace Undo tabs: %.3f ms\n",timer.nsecsElapsed()/1e6);
     } catch (const std::exception& error) {
         report_operation_error(tr("Zpět"), tr(error.what()));
     }
@@ -448,9 +461,13 @@ void AssemblyWorkspaceWindow::undo() {
 void AssemblyWorkspaceWindow::redo() {
     if (properties_dialog_ != nullptr) return;
     if(section_sketch_history(true))return;
+    QElapsedTimer preparation_timer;preparation_timer.start();
     cancel_sketch_segment();
     const bool retain_drag=component_drag_history_scene_matches(true);
+    const auto retain_appearance=retain_appearance_history_scene(workspace_,*viewer_,true);
     if(!retain_drag)discard_component_drag_history_scene();
+    if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+        "Workspace Redo preparation: %.3f ms\n",preparation_timer.nsecsElapsed()/1e6);
     QElapsedTimer timer;timer.start();
     try {
         if (workspace::step_document_history(workspace_, workspace_.active_document_id(),
@@ -458,13 +475,21 @@ void AssemblyWorkspaceWindow::redo() {
             if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
                 "Workspace Redo history/dependencies: %.3f ms\n",timer.nsecsElapsed()/1e6);
             timer.restart();
-            if(workspace_.open_assembly(workspace_.displayed_document_id()))
-                preserve_view_on_refresh_ = true;
-            refresh_scene({},true,retain_drag?restore_component_drag_history_scene(true):std::function<bool()>{});
+            if(retain_appearance&&retain_appearance()) {
+                update_viewer_body_colors();
+                undo_action_->setEnabled(workspace::can_step_document_history(workspace_,workspace_.active_document_id(),workspace::HistoryDirection::Undo));
+                redo_action_->setEnabled(workspace::can_step_document_history(workspace_,workspace_.active_document_id(),workspace::HistoryDirection::Redo));
+                update_body_color_actions();
+            } else {
+                if(workspace_.open_assembly(workspace_.displayed_document_id()))preserve_view_on_refresh_=true;
+                refresh_scene({},true,retain_drag?restore_component_drag_history_scene(true):std::function<bool()>{});
+            }
             if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
                 "Workspace Redo scene: %.3f ms\n",timer.nsecsElapsed()/1e6);
         }
-        refresh_tabs();
+        timer.restart();refresh_tabs();
+        if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+            "Workspace Redo tabs: %.3f ms\n",timer.nsecsElapsed()/1e6);
     } catch (const std::exception& error) {
         report_operation_error(tr("Znovu"), tr(error.what()));
     }

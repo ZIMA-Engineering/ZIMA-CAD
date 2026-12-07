@@ -1,5 +1,6 @@
 #include <zima/workspace/cam_operations.hpp>
 #include <zima/workspace/calculated_body_source.hpp>
+#include <zima/workspace/part_transactions.hpp>
 #include <zima/document/placement_json.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <openssl/evp.h>
@@ -156,6 +157,7 @@ kernel::ViewerReferenceGeometry cam_placement_geometry(const document::DocumentS
         geometry.points.insert(geometry.points.end(),add.points.begin(),add.points.end());
         geometry.axes.insert(geometry.axes.end(),add.axes.begin(),add.axes.end());
     }
+    document::append_cached_external_placement_geometry(session.document(),geometry);
     return geometry;
 }
 std::vector<std::string> cam_clamping_candidates(const document::DocumentSession& session,const BodyGraphEdit& edit) {
@@ -195,7 +197,9 @@ bool commit_cam(Workspace& live,const BodyGraphEdit& edit,document::BodyHistory 
         if(!accepts(sketches,id))invalid();
     }
     auto resolved=value.cam->work_frame;
-    if(document::resolve_placement(resolved,cam_placement_geometry(session,edit)))value.cam->work_frame=std::move(resolved);
+    auto placement_geometry=cam_placement_geometry(session,edit);
+    append_analysis_placement_inputs(edit.document_id,resolved.references,placement_geometry);
+    if(document::resolve_placement(resolved,placement_geometry))value.cam->work_frame=std::move(resolved);
     else {
         if(!initial)invalid();
         value.cam->work_frame=initial->cam->work_frame;
@@ -204,7 +208,7 @@ bool commit_cam(Workspace& live,const BodyGraphEdit& edit,document::BodyHistory 
     auto next=session.document();auto graph=next.body_history;
     if(initial)graph.update_body(std::move(value));else static_cast<void>(graph.create_cam(std::move(value)));
     if(graph==next.body_history)return false;
-    next.set_body_history(std::move(graph));next.validate_body_ownership();session.commit_metadata(std::move(next));return true;
+    next.set_body_history(std::move(graph));next.validate_body_ownership();commit_part_document_metadata(live,edit.document_id,std::move(next));return true;
 }
 CamCalculationInput prepare_cam_calculation(const Workspace& live,const std::string& document_id,const std::string& body_id) {
     const auto* state=live.open_part(document_id);if(!state)invalid();

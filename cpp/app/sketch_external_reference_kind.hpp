@@ -2,6 +2,8 @@
 #include <zima/viewer/picking.hpp>
 #include <zima/sketcher/sketch.hpp>
 #include <zima/sketcher/face_curve_reference.hpp>
+#include <zima/document/placement_reference_geometry.hpp>
+#include <memory>
 #include "construction_reference_candidate_policy.hpp"
 
 namespace zima::app {
@@ -47,12 +49,53 @@ inline bool sketch_external_reference_has_stable_geometry(
             });
         return reference!=mesh->original_references.triangle_references.end();
     }
+    // Visible reference picking offers the current display fragment, not a
+    // duplicate of its untrimmed source wire. Admit that fragment's persisted
+    // identity in constant time; prepare_sketch_external_reference still
+    // resolves the authored exact support before committing the reference.
+    // Profile and Intersection retain their distinct outline semantics.
+    if(!profile&&mesh&&candidate.geometry==viewer::CandidateGeometry::Display&&
+       placement_reference_candidate_has_stable_geometry(candidate)) {
+        const auto matches=[&](const auto& reference) {
+            return reference.owner_id==candidate.owner_id&&
+                reference.semantic_key==candidate.semantic_key&&
+                reference.instance_path==candidate.instance_path;
+        };
+        using Kind=viewer::CandidateKind;
+        if(candidate.kind==Kind::Edge||candidate.kind==Kind::SketchSegment||candidate.kind==Kind::SketchCurve)
+            return candidate.geometry_index<mesh->edges.size()&&matches(mesh->edges[candidate.geometry_index].reference);
+        if(candidate.kind==Kind::Vertex||candidate.kind==Kind::SketchPoint)
+            return candidate.geometry_index<mesh->points.size()&&matches(mesh->points[candidate.geometry_index].reference);
+    }
     return candidate.kind!=viewer::CandidateKind::Face&&
         (candidate.geometry==viewer::CandidateGeometry::OriginalReference||
          (candidate.kind==viewer::CandidateKind::Edge&&
           candidate.geometry==viewer::CandidateGeometry::Display&&
           sketcher::is_edge_treatment_body_edge_key(candidate.semantic_key)));
 }
+
+// Reuse the native source lookup for the complete entry session. A visible
+// result fragment is selectable only if its authored support still exists;
+// anonymous operational edges must not start failing later on confirmation.
+class SketchExternalReferenceGeometryCheck {
+    std::unique_ptr<document::PlacementReferenceGeometryIndex> source_;
+    std::size_t generation_{};
+public:
+    bool operator()(const viewer::ViewerCandidate& candidate,bool profile,bool intersection,
+            const kernel::ViewerMesh& mesh,std::size_t generation) {
+        if(!sketch_external_reference_has_stable_geometry(candidate,profile,intersection,&mesh))return false;
+        using Kind=viewer::CandidateKind;
+        if(profile||intersection||candidate.geometry!=viewer::CandidateGeometry::Display||
+            (candidate.kind!=Kind::Edge&&candidate.kind!=Kind::SketchSegment&&candidate.kind!=Kind::SketchCurve&&
+             candidate.kind!=Kind::Vertex&&candidate.kind!=Kind::SketchPoint)||
+            sketcher::is_edge_treatment_body_edge_key(candidate.semantic_key))return true;
+        if(!source_||generation_!=generation) {
+            source_=std::make_unique<document::PlacementReferenceGeometryIndex>(mesh.original_references);
+            generation_=generation;
+        }
+        return source_->contains({candidate.instance_path,candidate.owner_id,candidate.semantic_key});
+    }
+};
 
 // The clicked persisted descendant is the modeling reference. Its encoded
 // parent chain supplies analytic support only; it never replaces this identity.

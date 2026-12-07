@@ -1,5 +1,7 @@
+#include <zima/document/feature_rotation_axis.hpp>
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/assembly_history_operations.hpp>
+#include <zima/workspace/linked_sketch_profiles.hpp>
 #include <zima/document/profile_targets.hpp>
 #include <zima/document/feature_up_to.hpp>
 #include <algorithm>
@@ -128,10 +130,10 @@ void commit_assembly_profile(Workspace& live, const kernel::OcctKernel& kernel,
     const auto source=feature?value.feature.profile_source:
         extrusion?value.extrusion.profile_source:value.revolution.profile_source;
     if(feature) {
-        if(value.feature.effective_side(0).operation==document::FeatureSideOperation::Revolution ||
-            value.feature.effective_side(1).operation==document::FeatureSideOperation::Revolution) {
+        if(document::feature_requires_sketch_rotation_axis(value.feature)) {
             const bool newly_selected=!existing ||
                 existing->definition.feature_kind!=document::FeatureKind::Feature ||
+                !document::feature_requires_sketch_rotation_axis(existing->definition.feature) ||
                 (existing->definition.feature.effective_side(0).operation!=document::FeatureSideOperation::Revolution &&
                  existing->definition.feature.effective_side(1).operation!=document::FeatureSideOperation::Revolution) ||
                 existing->definition.feature.axis_segment_id!=value.feature.axis_segment_id;
@@ -162,7 +164,8 @@ void commit_assembly_profile(Workspace& live, const kernel::OcctKernel& kernel,
         return definition.feature_kind==document::FeatureKind::Feature &&
             (definition.feature.type==document::FeatureType::Point ||
              definition.feature.type==document::FeatureType::Axis ||
-             definition.feature.type==document::FeatureType::Plane);
+             definition.feature.type==document::FeatureType::Plane ||
+             definition.feature.type==document::FeatureType::Sketch);
     };
     const bool reference_only=datum(value)&&std::ranges::all_of(before.cuts,
         [&](const auto& cut){return datum(cut.definition);});
@@ -171,7 +174,7 @@ void commit_assembly_profile(Workspace& live, const kernel::OcctKernel& kernel,
         if(!reference_only)return live.prepare_assembly_calculation(id);
         // A reference-only edit consumes current calculated source geometry.
         // Re-solving every nested Assembly (including its material operations)
-        // belongs to explicit Regenerate, not to creating a datum here. Keep
+        // belongs to explicit Regenerate, not to creating a datum or Sketch here. Keep
         // the refresh private so a rejected definition changes no live state.
         return live.prepare_assembly_reference_input(id);
     }();
@@ -225,10 +228,12 @@ void commit_assembly_profile(Workspace& live, const kernel::OcctKernel& kernel,
         std::erase_if(next.sketch_containers, [&](const auto& container) { return container.id == value.id; });
         for(auto& entry:next.history_order)if(entry.id==value.id)entry.kind=assembly::AssemblyDocument::HistoryKind::Cut;
     } else if(!existing)next.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Cut,value.id);
+    const auto edited_id=value.id;
     assembly::AssemblyCut cut{std::move(value), std::move(targets)};
     if (existing) *next.find_cut(cut.definition.id) = std::move(cut);
     else next.cuts.push_back(std::move(cut));
     next.synchronize_history();
+    refresh_linked_sketch_profiles(live,next,edited_id);
     validate_assembly_history_order(next);
     next.validate_sketch_containers();
     phase("history validation");

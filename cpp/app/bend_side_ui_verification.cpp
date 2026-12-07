@@ -201,6 +201,8 @@ void verify_bend_side_ui(QApplication& application,AssemblyWorkspaceWindow& wind
     view->set_selection_filter(viewer::SelectionFilter::All);flush();
     check(dialog->pending_value().second.references.size()==3&&dialog->pending_value().second.references[1].owner_id==base,
         "Side Bend mouse selection lost its joining face");
+    check(dialog->findChild<QWidget*>("bendWidthControls")->isHidden(),
+        "Sheet-edge Bend must derive width from the edge rather than show general width controls");
     dialog->findChild<QPushButton*>("bendOtherEndpoint")->click();flush();
     dialog->findChild<QPushButton*>("bendMidpoint")->click();flush();
     check(document::sheet_attachment_at_midpoint(dialog->pending_value().second.references),"Side Bend midpoint did not activate");

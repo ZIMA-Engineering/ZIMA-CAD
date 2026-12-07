@@ -211,14 +211,14 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
             initial_child->findChild<QPushButton*>("containerDefaultOriginButton")->click();flush();
             auto* input=initial_child->findChild<QTableWidget*>("featureProfilePlaneView");check(input,"Owned Sketch View-plane field missing");
             const auto inherited=initial_child->pending_value().placement;
-            field(input,0,1);check(initial_child->pending_value().placement==inherited,"Arming View-plane entry changed inherited placement");
+            field(input,0,2);check(initial_child->pending_value().placement==inherited,"Arming View-plane entry changed inherited placement");
             initial_child->findChild<QPushButton*>("containerDefaultOriginButton")->click();flush();
-            check(!dynamic_cast<ui::ReferenceCellItem*>(input->item(0,1))->is_active_input(),"Default Origin left View-plane entry active");
+            check(!dynamic_cast<ui::ReferenceCellItem*>(input->item(0,2))->is_active_input(),"Default Origin left View-plane entry active");
             check(!dynamic_cast<WorkPlaneSelector*>(input->parentWidget())->entry_active,"Default Origin left the work-plane command armed");
-            field(input,0,1);
+            field(input,0,2);
             click(view,view->rect().center(),Qt::MiddleButton);
             check(initial_child->pending_value().placement==inherited,"Cancelling View-plane entry removed inherited placement");
-            field(input,0,1);view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
+            field(input,0,2);view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
             QEventLoop camera;QTimer::singleShot(950,&camera,&QEventLoop::quit);camera.exec();
             std::optional<QPoint> hit;
             const auto owner=dialog->pending.container_origin.id;const auto semantic=std::string("origin:plane:")+key;
@@ -463,7 +463,7 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
         std::string previous_face;
         for(unsigned pass=0;pass<2;++pass) {
             child->findChild<QPushButton*>("containerDefaultOriginButton")->click();flush();
-            field(child->findChild<QTableWidget*>("featureProfilePlaneView"),0,1);
+            field(child->findChild<QTableWidget*>("featureProfilePlaneView"),0,2);
             view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
             QEventLoop camera;QTimer::singleShot(950,&camera,&QEventLoop::quit);camera.exec();
             std::optional<QPoint> hit;viewer::ViewerCandidate face;std::vector<kernel::Vec3> triangles;

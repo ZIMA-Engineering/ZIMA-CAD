@@ -117,14 +117,18 @@ AssemblyWorkspaceWindow::~AssemblyWorkspaceWindow() {
     // heap (observed as a double free on exit). Deleting the dialog here,
     // while the destructor body is still executing and every member is
     // still valid, guarantees its `destroyed` handler runs safely.
-    const QPointer<QDialog> outer_dialog = tree_edit_dialog_;
-    delete properties_dialog_;
-    // A nested Point can restore its hidden parent during its destroyed
-    // callback. Retire that outer transaction while members are still alive.
-    if (outer_dialog) delete outer_dialog.data();
-    delete orientation_dialog_;
-    delete rename_document_dialog_;
-    delete global_settings_dialog_;
+    // Embedded Sketcher clears properties_dialog_, whereas tree_edit_dialog_
+    // deliberately retains the outer transaction, not its hidden child editor.
+    // All internal dialogs are direct window children. Destroy them in reverse
+    // creation order so the child cleanup can still restore its living parent.
+    // Refresh the list after each deletion because cleanup may retire siblings.
+    for(;;) {
+        const auto dialogs=findChildren<QDialog*>(QString{},Qt::FindDirectChildrenOnly);
+        if(dialogs.empty())break;
+        delete dialogs.back();
+    }
+    properties_dialog_=nullptr;tree_edit_dialog_.clear();
+    orientation_dialog_=nullptr;rename_document_dialog_=nullptr;global_settings_dialog_=nullptr;
 }
 
 bool AssemblyWorkspaceWindow::confirm_application_close() {

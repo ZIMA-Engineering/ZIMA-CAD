@@ -147,7 +147,7 @@ struct HistoryDependencyCollector {
             for (const auto& ref : feature.edge_treatment.route_start_vertices) reference(root,ref);
             break;
         case FeatureKind::Shell:
-            for (const auto& ref : feature.shell.removed_faces) reference(root,ref);
+            for (const auto& ref : feature.shell.selected_faces) reference(root,ref);
             break;
         case FeatureKind::DrillPoint:
             for (const auto& ref : feature.drill_point.bottom_faces) reference(root,ref);

@@ -175,6 +175,9 @@
     <file alias="icons/protrusion.svg">../../resources/icons/protrusion.svg</file>
     <file alias="icons/revolve.svg">../../resources/icons/revolve.svg</file>
     <file alias="icons/extent-length.svg">../../resources/icons/extent-length.svg</file>
+    <file alias="icons/direction-first.svg">../../resources/icons/direction-first.svg</file>
+    <file alias="icons/direction-second.svg">../../resources/icons/direction-second.svg</file>
+    <file alias="icons/direction-symmetric.svg">../../resources/icons/direction-symmetric.svg</file>
     <file alias="icons/extent-angle.svg">../../resources/icons/extent-angle.svg</file>
     <file alias="icons/extent-up-to.svg">../../resources/icons/extent-up-to.svg</file>
     <file alias="icons/extent-through-all.svg">../../resources/icons/extent-through-all.svg</file>
@@ -182,6 +185,8 @@
     <file alias="icons/sweep2d.svg">../../resources/icons/sweep2d.svg</file>
     <file alias="icons/helical-sweep.svg">../../resources/icons/helical-sweep.svg</file>
     <file alias="icons/helical-curve.svg">../../resources/icons/helical-curve.svg</file>
+    <file alias="icons/helical-right.svg">../../resources/icons/helical-right.svg</file>
+    <file alias="icons/helical-left.svg">../../resources/icons/helical-left.svg</file>
     <file alias="icons/loft.svg">../../resources/icons/loft.svg</file>
     <file alias="icons/sweep.svg">../../resources/icons/sweep.svg</file>
     <file alias="icons/thread.svg">../../resources/icons/thread.svg</file>

@@ -1,9 +1,32 @@
 #pragma once
 #include <nlohmann/json_fwd.hpp>
 #include <memory>
+#include <functional>
 #include <string>
 #include <vector>
+namespace zima::kernel { struct ExactSurfaceGeometry; }
 namespace zima::document {
+// Save-local immutable inputs. A source is serialized and packed once, when
+// first reached in ordinary traversal order. Handles are transient and must
+// never leave pack_cache_storage; the resulting native bytes are unchanged.
+// Registration is thread-safe. Finish all registration before packing. One
+// identity must always denote the same immutable value and serialization.
+class CacheStorageSources {
+public:
+    CacheStorageSources();
+    ~CacheStorageSources();
+    [[nodiscard]] nlohmann::json add(std::shared_ptr<const void> identity,
+        std::function<nlohmann::json()> serialize);
+    // Equal loaded surfaces need not share an address. Compare their complete
+    // immutable definitions before constructing another expanded JSON tree.
+    [[nodiscard]] nlohmann::json add_exact_surface(
+        std::shared_ptr<const kernel::ExactSurfaceGeometry> surface);
+    [[nodiscard]] std::size_t size() const;
+    [[nodiscard]] nlohmann::json serialize(std::size_t index) const;
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 using CacheStorageSharedStrings =
     std::vector<std::shared_ptr<const std::string>>;
 using CacheStorageSharedArrays =
@@ -14,6 +37,8 @@ using CacheStorageSharedArrays =
 // Consume an exclusively owned temporary with identical bytes/block order.
 // Calculated model packets themselves are never moved into this function.
 [[nodiscard]] nlohmann::json pack_cache_storage(nlohmann::json&& value);
+[[nodiscard]] nlohmann::json pack_cache_storage(
+    nlohmann::json&& value, const CacheStorageSources* sources);
 [[nodiscard]] nlohmann::json unpack_cache_storage(const nlohmann::json& storage);
 // Consume parsed storage, expanding shared blocks once and moving their final use.
 [[nodiscard]] nlohmann::json unpack_cache_storage(nlohmann::json&& storage);

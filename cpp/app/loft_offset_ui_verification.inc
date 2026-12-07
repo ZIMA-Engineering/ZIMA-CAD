@@ -87,15 +87,15 @@ for(unsigned end=0;end<2;++end) {
         for(const auto& candidate:offered_faces)std::cerr<<candidate<<std::endl;
     }
     check(hit.has_value(),"Mixed Loft cap cannot be selected for Shell in View");click(view,*hit);
-    check(shell_dialog()->pending_value().shell.removed_faces.size()==end+1,
+    check(shell_dialog()->pending_value().shell.selected_faces.size()==end+1,
         "Shell mouse selection did not populate its reference table");
 }
-check(shell_dialog()->pending_value().shell.removed_faces==caps&&kernel::body_calculation_count.load()==shell_preview_count,
+check(shell_dialog()->pending_value().shell.selected_faces==caps&&kernel::body_calculation_count.load()==shell_preview_count,
     "Shell cap picking changed reference identity or calculated preview geometry");
 shell_dialog()->findChild<QDoubleSpinBox*>("shellThickness")->setValue(1.);flush();
 const auto shell_id=shell_dialog()->pending_value().id;
 shell_dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!shell_dialog(),"Mixed Loft Shell OK failed");
-const auto shelled=verify_result(false);check(shelled.find_container(shell_id)->shell.removed_faces==caps,"Shell GUI lost selected end caps");
+const auto shelled=verify_result(false);check(shelled.find_container(shell_id)->shell.selected_faces==caps,"Shell GUI lost selected end caps");
 view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();window.grab().save(QString::fromStdU16String((directory/"mixed-shell.png").u16string()));
 const auto shell_state=state();window.show_tree_item_properties(row(shell_id));flush();check(shell_dialog(),"Mixed Shell edit missing");
 shell_dialog()->findChild<QDoubleSpinBox*>("shellThickness")->setValue(2.);

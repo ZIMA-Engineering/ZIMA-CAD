@@ -3,6 +3,8 @@
 #include "body_measurement_fixture.hpp"
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/component_properties.hpp>
+#include <zima/workspace/component_visibility.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <iostream>
 #include <algorithm>
 #include <array>
@@ -46,6 +48,23 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     require(current(second).name=="Druhý šroub"&&!current(second).visible&&current(first).visible,"Occurrence properties leaked to another instance");
     require(current(second).calculated_source.shares_with(original),"Properties recalculated source geometry");
     run(host,"undo");require(current(second).visible,"Property patch did not undo together");run(host,"redo");
+    {
+        const auto before=live.open_assembly(id)->session.document().serialized();
+        const auto calls=kernel::body_calculation_count.load();
+        require(workspace::show_all_components(live,id),"Show all did not restore a hidden component");
+        require(current(first).visible&&current(second).visible&&current(second).calculated_source.shares_with(original),
+            "Show all did not retain the shared source");
+        const auto shown=live.open_assembly(id)->session.document().serialized();
+        const auto shown_revision=live.open_assembly(id)->session.revision();
+        require(!workspace::show_all_components(live,id)&&live.open_assembly(id)->session.revision()==shown_revision,
+            "Repeated Show all created an Undo step");
+        run(host,"undo");require(live.open_assembly(id)->session.document().serialized()==before,"Show all Undo lost definition data");
+        run(host,"redo");require(live.open_assembly(id)->session.document().serialized()==shown,"Show all Redo lost definition data");
+        const auto file=dir/"show-all.asmz";live.open_assembly(id)->session.document().save(file);
+        require(assembly::AssemblyDocument::load(file).find_occurrence(second)->visible,"Show all did not survive native reopen");
+        run(host,"undo");
+        require(kernel::body_calculation_count.load()==calls,"Show all calculated geometry");
+    }
     const auto revision=live.open_assembly(id)->session.revision(),generation=live.open_assembly(id)->session.data_generation();
     require(!set(second,{{"name","Druhý šroub"}}).data.at("changed").get<bool>()&&live.open_assembly(id)->session.revision()==revision&&
         live.open_assembly(id)->session.data_generation()==generation,"No-op properties changed history");

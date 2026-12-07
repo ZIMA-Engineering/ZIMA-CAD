@@ -6,6 +6,9 @@
 #include <stdexcept>
 #include <cctype>
 #include <type_traits>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 
 namespace zima::workspace {
 DocumentSave prepare_document_save(const Workspace& workspace,
@@ -90,9 +93,20 @@ std::optional<DocumentSave> prepare_document_save_if_needed(
 }
 
 SavedDocument DocumentSave::write() const {
+    const bool profiling=std::getenv("ZIMA_CPP_PROFILE_DOCUMENT_SAVE")!=nullptr;
+    auto started=std::chrono::steady_clock::now(),previous=started;
+    const auto phase=[&](const char* name) {
+        if(!profiling)return;
+        const auto now=std::chrono::steady_clock::now();
+        std::fprintf(stderr,"Document Save %s %s %.3f ms total %.3f ms\n",receipt_.id_.c_str(),name,
+            std::chrono::duration<double,std::milli>(now-previous).count(),
+            std::chrono::duration<double,std::milli>(now-started).count());
+        previous=now;
+    };
     auto result=receipt_;
     // A source failure prevents publication of its dependent document.
     for(const auto& source:sources_)result.sources_.push_back(source.write());
+    phase("edited sources");
     std::visit([&](const auto& snapshot) {
         using Snapshot=std::decay_t<decltype(snapshot)>;
         if constexpr(std::is_same_v<Snapshot, Part>) {
@@ -112,15 +126,19 @@ SavedDocument DocumentSave::write() const {
             // shares already calculated data and preserves Assembly-owned cuts;
             // it does not calculate geometry or solve component placements.
             context.refresh_source_geometry();
+            phase("current source publication");
             const auto* current=context.open_assembly(receipt_.id_);
             auto candidate=current->session.document();
             std::map<std::string,assembly::AssemblyDocument> members;
             const bool sources_changed=current->session.data_generation()!=receipt_.generation_;
             const bool changed=refresh_save_properties(candidate,context,receipt_.original_path_,&members)||sources_changed;
+            phase("physical analysis");
             candidate.save(receipt_.target_);
+            phase("serialization and native write");
             if(changed)result.analysis_=SavedAssemblyAnalysis{std::move(candidate),std::move(members)};
         } else snapshot.save(receipt_.target_);
     },snapshot_);
+    phase("complete");
     return result;
 }
 

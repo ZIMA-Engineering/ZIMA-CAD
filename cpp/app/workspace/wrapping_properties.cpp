@@ -57,19 +57,29 @@ void AssemblyWorkspaceWindow::install_wrapping_properties(PrimitivePropertiesDia
         // Classify the immutable input packet once per reference-entry session.
         // Mouse hover then performs only an identity lookup, with no OCCT work.
         analytic_faces->clear();
-        for(const auto* faces:{&viewer_->mesh().triangle_references,&viewer_->mesh().original_references.triangle_references})
+        for(const auto* faces:{&viewer_->mesh().triangle_references,&viewer_->mesh().original_references.triangle_references}) {
+            const kernel::FaceReference* previous=nullptr;
             for(const auto& face:*faces) {
                 const auto support=face.surface?face.surface:face.contour_surface;
-                if(support&&(support->kind==kernel::SurfaceGeometry::Kind::Cylinder||support->kind==kernel::SurfaceGeometry::Kind::Cone||support->kind==kernel::SurfaceGeometry::Kind::Sphere||support->kind==kernel::SurfaceGeometry::Kind::Plane))
+                if(support&&(support->kind==kernel::SurfaceGeometry::Kind::Cylinder||support->kind==kernel::SurfaceGeometry::Kind::Cone||support->kind==kernel::SurfaceGeometry::Kind::Sphere||support->kind==kernel::SurfaceGeometry::Kind::Plane)) {
+                    if(previous&&*previous==face)continue;
                     analytic_faces->emplace(face.owner_id,face.semantic_key,face.instance_path);
+                    previous=&face;
+                }
             }
+        }
         std::set<FaceKey> examined;
         // Boolean ancestry cannot cross an occurrence. Avoid comparing every
         // face with every analytic support in the entire displayed Assembly.
         std::map<std::string,std::vector<kernel::FaceReference>> supports;
         for(const auto& [owner,semantic,occurrence]:*analytic_faces)
             supports[occurrence].push_back({owner,semantic,occurrence});
+        const kernel::FaceReference* previous=nullptr;
         for(const auto& face:viewer_->mesh().triangle_references) {
+            // A run of display triangles has the same eligibility. Inspect its
+            // identity once, retaining the examined set for interleaved faces.
+            if(previous&&*previous==face)continue;
+            previous=&face;
             const FaceKey key{face.owner_id,face.semantic_key,face.instance_path};
             if(analytic_faces->contains(key)||!examined.insert(key).second)continue;
             const auto group=supports.find(face.instance_path.get());

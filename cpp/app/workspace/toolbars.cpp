@@ -77,7 +77,7 @@ void AssemblyWorkspaceWindow::update_document_area_visibility() {
 
 void AssemblyWorkspaceWindow::update_application_actions() {
     if(section_action_)section_action_->setText(tr("Create section"));
-    if(section_action_)section_action_->setEnabled(workspace_.active_document_id()==workspace_.displayed_document_id()&&!workspace_.open_drawing(workspace_.displayed_document_id())&&!properties_dialog_&&active_sketch_id_.empty()&&!template_sketch());
+    if(section_action_)section_action_->setEnabled((workspace_.active_document_id()==workspace_.displayed_document_id()||workspace_.open_assembly(workspace_.active_document_id()))&&!workspace_.open_drawing(workspace_.displayed_document_id())&&!properties_dialog_&&active_sketch_id_.empty()&&!template_sketch());
     for (auto* action : application_actions_) action->setEnabled(false);
     if(application_mode_selector_)application_mode_selector_->hide();
     if (workspace_.size() == 0 || active_browser_ || active_file_manager_ || active_preview_ || active_render_page_) return;

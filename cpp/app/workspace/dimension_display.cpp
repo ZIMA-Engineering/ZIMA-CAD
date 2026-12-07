@@ -130,10 +130,17 @@ void AssemblyWorkspaceWindow::show_parameter_dimensions(
     const auto* active_assembly=workspace_.open_assembly(workspace_.active_document_id());
     const auto* sketch_container=active_part?active_feature:
         active_assembly?active_assembly->session.document().find_sketch_container(owner_id):nullptr;
+    if(!sketch_container&&active_assembly)
+        if(const auto* feature=active_assembly->session.document().find_cut(owner_id);
+                feature&&feature->definition.feature_kind==document::FeatureKind::Feature&&
+                feature->definition.feature.type==document::FeatureType::Sketch)
+            sketch_container=&feature->definition;
     if(component.empty()&&!properties_dialog_&&active_sketch_id_.empty()&&
             !part_rollback_&&!assembly_cut_rollback_&&!derived_copy_assembly_preview_&&
             viewer_->mesh().dimensions.empty()&&sketch_container&&!sketch_container->suppressed&&
-            sketch_container->feature_kind==document::FeatureKind::Sketch)
+            (sketch_container->feature_kind==document::FeatureKind::Sketch||
+                (active_assembly&&sketch_container->feature_kind==document::FeatureKind::Feature&&
+                    sketch_container->feature.type==document::FeatureType::Sketch)))
         retain_inspection_scene=retain_active_assembly_input(workspace_,*viewer_);
     construction_dimension_object_id_ = owner_id;
     opening_component_edit_={owner_id,component};

@@ -86,6 +86,9 @@ public:
         }
         auto* result=new QComboBox(this);result->setObjectName("helicalResultType");
         result->addItems({tr("Těleso"),tr("Tenkostěnný prvek"),tr("Plocha")});
+        result->setItemIcon(0,resource_foreground_icon("result-body"));
+        result->setItemIcon(1,resource_foreground_icon("shell"));
+        result->setItemIcon(2,resource_foreground_icon("surface"));
         result->setCurrentIndex(pending.helical.result_type==document::ProfileResultType::Surface?2:pending.helical.result_type==document::ProfileResultType::Thin?1:0);
         form->addRow(tr("Typ výsledku"),result);
         auto* thickness=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);thickness->setObjectName("helicalThickness");
@@ -133,7 +136,10 @@ public:
         auto* pitch=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);pitch->setObjectName("helicalPitch");pitch->set_display_decimals(zima::ui::numeric_decimal_places(this,4));pitch->setRange(.0001,1000000);pitch->setValue(pending.helical.pitch);form->addRow(tr("Stoupání"),pitch);
         ui::bind_numeric_value_lock(pitch,"pitch",pending.value_locks,[this]{notify();});
         connect(pitch,&QDoubleSpinBox::valueChanged,this,[this](double p){pending.helical.pitch=p;notify();});
-        auto* hand=new QComboBox(this);hand->setObjectName("helicalHandedness");hand->addItems({tr("Pravý"),tr("Levý")});hand->setCurrentIndex(pending.helical.left_handed?1:0);form->addRow(tr("Směr vinutí"),hand);
+        auto* hand=new QComboBox(this);hand->setObjectName("helicalHandedness");
+        hand->addItem(resource_foreground_icon("helical-right"),tr("Pravý"));
+        hand->addItem(resource_foreground_icon("helical-left"),tr("Levý"));
+        hand->setCurrentIndex(pending.helical.left_handed?1:0);form->addRow(tr("Směr vinutí"),hand);
         connect(hand,&QComboBox::currentIndexChanged,this,[this](int i){pending.helical.left_handed=i!=0;notify();});
         status_=new QLabel(this);status_->setWordWrap(true);form->addRow(status_);content_layout()->addLayout(form);install_operation_buttons();update_thin();refresh_choices();
     }

@@ -4,6 +4,7 @@
 #include <zima/viewer/sweep_axis_route.hpp>
 #include <zima/viewer/infinite_line.hpp>
 #include <zima/viewer/shading.hpp>
+#include <zima/viewer/shading_prefix.hpp>
 #include "shading_reference.hpp"
 #include "inspected_face_reference.hpp"
 #include <zima/viewer/silhouette.hpp>
@@ -17,12 +18,15 @@
 #include <iostream>
 #include <numbers>
 #include <stdexcept>
+#include <chrono>
 
 namespace {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 }
+
+#include "visible_reference_picking.inc"
 
 static void verify_infinite_reference_viewport() {
     // A planar face projects to an infinite Sketch support. Its original seed
@@ -426,6 +430,7 @@ static void verify_smooth_silhouettes() {
 
 static void verify_shading_group_reuse() {
     std::size_t cases{};
+    std::size_t prefix_cases{};
     for(int reference_mode=0;reference_mode<6;++reference_mode)
     for(bool duplicate_vertices:{false,true})
     for(bool reverse:{false,true})
@@ -481,6 +486,20 @@ static void verify_shading_group_reuse() {
         const auto now=zima::viewer::shaded_triangle_vertices(mesh);
         require(old.size()==now.size()&&(old.empty()||std::memcmp(old.data(),now.data(),old.size()*sizeof(float))==0),
             "Shading group reuse changed exact vertex/normal bytes");
+        const auto smooth=zima::viewer::smooth_silhouette_triangles(mesh,now);
+        if(!invalid&&!smooth.empty()) {
+            auto extended=mesh;
+            extended.triangle_references.resize(extended.triangles.size()/3);
+            const auto offset=static_cast<std::uint32_t>(extended.vertices.size());
+            extended.vertices.insert(extended.vertices.end(),{{1,2,3},{4,5,6},{7,8,10}});
+            extended.triangles.insert(extended.triangles.end(),{offset,offset+1,offset+2});
+            extended.triangle_references.push_back({"appended","new-face","new-occurrence"});
+            const auto reused=zima::viewer::shaded_triangle_vertices_with_prefix(extended,mesh,smooth);
+            const auto fresh=zima::test::reference_shaded_triangle_vertices(extended);
+            require(reused&&reused->size()==fresh.size()&&std::memcmp(reused->data(),fresh.data(),fresh.size()*sizeof(float))==0,
+                "Curved/mirrored/duplicate-vertex shading prefix changed exact GPU bytes");
+            ++prefix_cases;
+        }
         ++cases;
     }
     for(const std::vector<std::uint32_t> indices : {
@@ -498,9 +517,81 @@ static void verify_shading_group_reuse() {
     const zima::kernel::ViewerMesh empty;
     require(zima::viewer::shaded_triangle_vertices(empty).empty(),"Empty shading emitted vertices");
     std::cout<<"Shading group reuse: "<<cases<<" byte-exact matrix cases passed\n";
+    std::cout<<"Shading prefix curved matrix: "<<prefix_cases<<" byte-exact cases passed\n";
+}
+
+static void verify_shading_prefix() {
+    using namespace zima;
+    kernel::ViewerMesh base;
+    base.vertices={{0,0,0},{1,0,0},{0,1,.2},{0,-1,.3}};
+    base.triangles={0,1,2,1,0,3};
+    base.triangle_references.assign(2,{"body","face","first"});
+    const auto shaded=viewer::shaded_triangle_vertices(base);
+    const auto smooth=viewer::smooth_silhouette_triangles(base,shaded);
+    std::size_t cases{};
+    for(bool shared_vertices:{false,true})for(bool referenced:{false,true})
+    for(bool reversed:{false,true})for(bool invalid_suffix:{false,true}) {
+        auto mesh=base;
+        const auto offset=shared_vertices?0U:static_cast<unsigned>(mesh.vertices.size());
+        if(!shared_vertices)mesh.vertices.insert(mesh.vertices.end(),base.vertices.begin(),base.vertices.end());
+        mesh.triangles.insert(mesh.triangles.end(),{offset,offset+1,offset+2,offset+1,offset,offset+3});
+        if(reversed)std::swap(mesh.triangles[6],mesh.triangles[7]);
+        mesh.triangle_references.insert(mesh.triangle_references.end(),2,
+            referenced?kernel::FaceReference{"body","face","second"}:kernel::FaceReference{});
+        if(invalid_suffix){mesh.triangles.insert(mesh.triangles.end(),{0,999,1});mesh.triangles.push_back(1);}
+        const auto reused=viewer::shaded_triangle_vertices_with_prefix(mesh,base,smooth);
+        const auto fresh=test::reference_shaded_triangle_vertices(mesh);
+        require(reused&&reused->size()==fresh.size()&&std::memcmp(reused->data(),fresh.data(),fresh.size()*sizeof(float))==0,
+            "Independent shading suffix changed exact GPU bytes");
+        ++cases;
+    }
+    for(int missing_mode=0;missing_mode<4;++missing_mode)for(bool shared_vertices:{false,true})
+    for(bool referenced:{false,true}) {
+        auto mixed=base;mixed.triangle_references[0]={};
+        if(missing_mode==1)mixed.triangles.insert(mixed.triangles.end(),{0,0,0});
+        if(missing_mode==2)mixed.triangles.insert(mixed.triangles.end(),{0,99,1});
+        if(missing_mode==3)mixed.triangles.insert(mixed.triangles.end(),{1,0,2});
+        const auto mixed_shading=viewer::shaded_triangle_vertices(mixed);
+        const auto mixed_smooth=viewer::smooth_silhouette_triangles(mixed,mixed_shading);
+        auto mesh=mixed;
+        const auto offset=shared_vertices?0U:static_cast<unsigned>(mesh.vertices.size());
+        if(!shared_vertices)mesh.vertices.insert(mesh.vertices.end(),base.vertices.begin(),base.vertices.end());
+        mesh.triangle_references.resize(mesh.triangles.size()/3);
+        mesh.triangles.insert(mesh.triangles.end(),{offset,offset+3,offset+2});
+        mesh.triangle_references.push_back(referenced?kernel::FaceReference{"body","face","second"}:kernel::FaceReference{});
+        const auto reused=viewer::shaded_triangle_vertices_with_prefix(mesh,mixed,mixed_smooth);
+        const auto fresh=test::reference_shaded_triangle_vertices(mesh);
+        require(reused&&reused->size()==fresh.size()&&std::memcmp(reused->data(),fresh.data(),fresh.size()*sizeof(float))==0,
+            "Mixed referenced/faceted prefix changed exact GPU bytes");
+        ++cases;
+    }
+    auto extended=base;extended.triangles.insert(extended.triangles.end(),{0,1,3});
+    extended.triangle_references.push_back({"body","face","second"});
+    const auto reject=[&](auto mesh,const auto& previous,const auto& cache) {
+        require(!viewer::shaded_triangle_vertices_with_prefix(mesh,previous,cache),
+            "Changed shading input incorrectly reused a retained prefix");++cases;
+    };
+    auto changed=extended;changed.vertices[0].x=-0.;reject(changed,base,smooth);
+    changed=extended;changed.vertices[1].z=.01;reject(changed,base,smooth);
+    changed=extended;std::swap(changed.triangles[0],changed.triangles[1]);reject(changed,base,smooth);
+    changed=extended;changed.triangle_references[0].instance_path="different";reject(changed,base,smooth);
+    changed=extended;changed.triangle_references.back()=base.triangle_references.front();reject(changed,base,smooth);
+    changed=extended;changed.triangle_references[0]={};reject(changed,base,smooth);
+    reject(base,base,smooth);
+    auto cache=smooth;cache.pop_back();reject(extended,base,cache);
+    cache=smooth;cache[0].source_triangle=1;reject(extended,base,cache);
+    auto unreferenced=base;unreferenced.triangle_references.clear();
+    const auto unreferenced_shading=viewer::shaded_triangle_vertices(unreferenced);
+    const auto unreferenced_smooth=viewer::smooth_silhouette_triangles(unreferenced,unreferenced_shading);
+    reject(extended,unreferenced,unreferenced_smooth);
+    std::cout<<"Shading prefix: "<<cases<<" exact reuse/invalidation cases passed\n";
 }
 
 int main() {
+    if(std::getenv("ZIMA_VERIFY_VISIBLE_REFERENCE_PICKING")) {
+        try {verify_visible_reference_picking();return 0;}
+        catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
+    }
     if(std::getenv("ZIMA_VERIFY_PICKING_REGION_CONTRACT")) {
         try {verify_picking_acceleration();verify_face_region_picking();return 0;}
         catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
@@ -548,6 +639,7 @@ int main() {
             std::cout<<"Inspection lookup: "<<requests.size()*4<<" full-oracle comparisons passed\n";
         }
         verify_picking_acceleration();
+        verify_visible_reference_picking();
         verify_picking_tree_reuse();
         verify_face_region_picking();
         verify_adaptive_picking_sizes();
@@ -555,6 +647,7 @@ int main() {
         verify_treatment_surface_selection();
         verify_smooth_silhouettes();
         verify_shading_group_reuse();
+        verify_shading_prefix();
         {
             using namespace zima::kernel;
             using namespace zima::viewer;
@@ -1534,6 +1627,38 @@ int main() {
             require(!zima::app::sketch_external_reference_has_stable_geometry(
                 {zima::viewer::CandidateKind::Edge,0,0,"anonymous-result","edge",{},zima::viewer::CandidateGeometry::Display},false),
                 "Ordinary Sketch references admitted an operational result edge");
+            {
+                zima::kernel::ViewerMesh visible;
+                zima::kernel::ViewerEdge edge;edge.reference={"extrusion","start:segment:1","nested"};
+                edge.points={{0,0,0},{10,0,0}};visible.edges.push_back(edge);
+                zima::viewer::ViewerCandidate candidate{zima::viewer::CandidateKind::Edge,0,0,
+                    edge.reference.owner_id,edge.reference.semantic_key,edge.reference.instance_path,
+                    zima::viewer::CandidateGeometry::Display};
+                require(zima::app::sketch_external_reference_has_stable_geometry(candidate,false,false,&visible),
+                    "Visible authored rim fragment was rejected by ordinary Sketch reference entry");
+                zima::app::SketchExternalReferenceGeometryCheck check_source;
+                require(!check_source(candidate,false,false,visible,0),
+                    "Sketch reference admitted a displayed edge without authored support");
+                visible.original_references.edges.push_back(edge);
+                require(check_source(candidate,false,false,visible,1)&&check_source(candidate,false,false,visible,1),
+                    "Sketch reference source index did not follow its source generation");
+                visible.original_references.edges.clear();
+                require(!check_source(candidate,false,false,visible,2),
+                    "Sketch reference retained a removed authored support");
+                require(!zima::app::sketch_external_reference_has_stable_geometry(candidate,false,true,&visible),
+                    "Ordinary visible-edge admission changed Intersection source semantics");
+                candidate.instance_path="another-occurrence";
+                require(!zima::app::sketch_external_reference_has_stable_geometry(candidate,false,false,&visible),
+                    "Visible Sketch reference accepted an identity from another occurrence");
+                candidate.instance_path=edge.reference.instance_path;candidate.geometry_index=1;
+                require(!zima::app::sketch_external_reference_has_stable_geometry(candidate,false,false,&visible),
+                    "Visible Sketch reference accepted an absent fragment");
+                zima::kernel::ViewerPoint point;point.reference={"extrusion","start:point:1","nested"};
+                visible.points.push_back(point);candidate.kind=zima::viewer::CandidateKind::Vertex;
+                candidate.geometry_index=0;candidate.semantic_key=point.reference.semantic_key;
+                require(zima::app::sketch_external_reference_has_stable_geometry(candidate,false,false,&visible),
+                    "Visible authored vertex was rejected by ordinary Sketch reference entry");
+            }
             require(zima::app::sketch_external_reference_has_stable_geometry(
                 {zima::viewer::CandidateKind::Edge,0,0,"round","fillet:edge:from:source",{},
                     zima::viewer::CandidateGeometry::Display},false)&&

@@ -51,6 +51,16 @@ separately; shared source alone is not evidence of execution on both platforms.
 
 ## Current evidence
 
+The 2026-12-06 ordinary-material follower candidate adds
+`zima_cpp_bend_downstream_material_contract` and
+`zima_cpp_bend_downstream_material_ui_contract`. The native prerequisite checks
+an ordinary tube attached downstream of a Bend, changed lengths/angles/K factors,
+exact transformed material, current endpoint identity and independent branches
+through Unbend/Bend Back. The GUI gate exercises real confirmation, endpoint
+mouse selection, cancellation without calculation, native saving and Undo/Redo.
+See the [candidate evidence and execution status](verification/20261206-bend-downstream-material.md).
+Registering these gates does not establish that they pass.
+
 The 2026-11-29 Bend/Sheet Revolution conversion adds two required gates:
 `zima_cpp_sheet_transform_tests` and `zima_cpp_sheet_transform_ui_contract`.
 They exercise conversion in both directions in a Bend–Flat–Bend chain,

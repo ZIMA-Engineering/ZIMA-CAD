@@ -266,7 +266,7 @@ dependencies beside CLI.
 ### Modeling command overview
 
 `surface_shell.create/set` converts the active Body's input solid into exact
-zero-volume surface pieces with optional face removal. It uses `shell.faces/get`
+zero-volume surface pieces from an explicit nonempty selection of retained faces. It uses `shell.faces/get`
 for input inspection and has no thickness argument. See
 [Shell and surface-skin commands](SHELL_COMMANDS.md).
 

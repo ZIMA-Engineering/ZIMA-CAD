@@ -1,4 +1,5 @@
 #pragma once
+#include "resource_icon.hpp"
 #include <zima/document/groove_catalog.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include <QComboBox>
@@ -23,7 +24,8 @@ public:
         form_=new QFormLayout(this);form_->setContentsMargins(0,0,0,0);
         side_=new QLabel(this);add(QT_TR_NOOP("Support"),side_);
         profile_=new QComboBox(this);profile_->setObjectName("mechGrooveProfile");
-        profile_->addItems({tr("Rectangular groove"),tr("Circular groove")});
+        profile_->addItem(resource_foreground_icon("sketch-rectangle"),tr("Rectangular groove"));
+        profile_->addItem(resource_foreground_icon("sketch-circle"),tr("Circular groove"));
         profile_->setCurrentIndex(static_cast<int>(pending_.profile));add(QT_TR_NOOP("Groove profile"),profile_);
         catalogue_=new QComboBox(this);catalogue_->setObjectName("mechGrooveCatalogue");
         add(QT_TR_NOOP("Standard / series"),catalogue_);

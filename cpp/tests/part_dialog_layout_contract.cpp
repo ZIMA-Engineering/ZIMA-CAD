@@ -20,10 +20,12 @@
 #include "sketch_dimension_properties_dialog.hpp"
 #include "drawing_dimension_dialog.hpp"
 #include <zima/document/sheet_form_definition.hpp>
+#include <zima/document/bend.hpp>
 #include <QApplication>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QScrollArea>
+#include <QHBoxLayout>
 #include <QScrollBar>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -166,6 +168,8 @@ int verify_part_dialog_layout(QApplication& application, QWidget& parent) {
             config.setValue("Application/Theme","dark");
             config.setValue("Application/UseISOFont",false);
         }
+        const auto theme=qEnvironmentVariable("ZIMA_VERIFY_DIALOG_THEME");
+        if(theme=="light"||theme=="dark")config.setValue("Application/Theme",theme);
         config.setValue("Paths/Localization",QString::fromStdString((root/"config/localization").generic_string()));config.sync();
         auto settings=app::ApplicationSettings::load(temporary.path());
         app::apply_application_translations(application,settings);app::apply_application_font(application,settings);
@@ -178,6 +182,23 @@ int verify_part_dialog_layout(QApplication& application, QWidget& parent) {
                 if(!dialog_filter.isEmpty()&&!name.contains(dialog_filter))return;
                 dialog->show();flush();++count;
                 QStringList errors;
+                if(auto* row=dialog->findChild<QHBoxLayout*>("containerPlacementActionRow")) {
+                    const auto check_row=[&] {
+                        int width=-1,right=-1,gap=-1;
+                        for(int i=0;i<row->count();++i)if(auto* button=qobject_cast<QPushButton*>(row->itemAt(i)->widget())) {
+                            if(width>=0&&std::abs(button->width()-width)>1)errors<<"placement action widths differ";
+                            if(right>=0) {
+                                const int current=button->geometry().left()-right-1;
+                                if(gap>=0&&std::abs(current-gap)>1)errors<<"placement action spacing differs";
+                                gap=current;
+                            }
+                            width=button->width();right=button->geometry().right();
+                        }
+                    };
+                    check_row();const auto size=dialog->size();
+                    dialog->resize(std::min(available.width(),size.width()+160),size.height());flush();check_row();
+                    dialog->resize(size);flush();
+                }
                 for(auto* scroll:dialog->findChildren<QScrollArea*>())
                     if(scroll->isVisible()&&scroll->verticalScrollBar()->maximum()>0&&dialog->height()<available.height()-30)
                         errors<<scroll->objectName()+": initial command height hides content while parent space is available";
@@ -522,7 +543,9 @@ int verify_part_dialog_layout(QApplication& application, QWidget& parent) {
             }
             for(int mode=0;mode<4;++mode) {
                 std::set<std::string> locks;
-                auto* dialog=new app::SketchPropertiesDialog(sketcher::Sketch::create_default(),{},false,{},[](auto,auto,auto){},&parent);
+                auto sketch=sketcher::Sketch::create_default();
+                if(mode==1)document::initialize_bend_start_profile(sketch,40);
+                auto* dialog=new app::SketchPropertiesDialog(sketch,{},false,{},[](auto,auto,auto){},&parent);
                 if(mode==0)dialog->set_holes_mode(5,locks,[](double){},[]{});
                 if(mode==1)dialog->set_bend_mode({}, {},locks,[](auto){},[]{});
                 if(mode==2)dialog->set_flat_mode({}, {},locks,[](auto){},[]{});

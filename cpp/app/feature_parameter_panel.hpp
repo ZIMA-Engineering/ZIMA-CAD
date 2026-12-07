@@ -4,6 +4,7 @@
 #include <functional>
 #include "work_plane_selection.hpp"
 #include "profile_plane_controls.hpp"
+#include "profile_sketch_input.hpp"
 #include "feature_type_control.hpp"
 #include <zima/ui/container_placement_section.hpp>
 #include <zima/ui/numeric_value_lock.hpp>
@@ -14,6 +15,7 @@
 #include <zima/document/feature_rotation_span.hpp>
 #include "numeric_expression_edit.hpp"
 #include "feature_limit_table.hpp"
+#include "feature_axis_input.hpp"
 #include "projection_parameter_panel.hpp"
 #include "wrapping_parameter_panel.hpp"
 #include <QScopedValueRollback>
@@ -58,6 +60,8 @@ public:
         plane_group_=plane_controls->plane_group;sketch_group_=plane_controls->sketch_group;
         auto* sketch_form=plane_controls->rows;
         plane_=plane_controls->plane;plane_label_=plane_controls->plane_label;plane_selector_=plane_controls->selector;
+        profile_input_=new ProfileSketchInput(static_cast<WorkPlaneSelector*>(plane_selector_));
+        if(initial_.linked_sketch)profile_input_->set_source(QString::fromStdString(initial_.linked_sketch->sketch_id),!initial_.linked_sketch->available);
         axis_direction_=new QComboBox(this);axis_direction_->setObjectName("featureAxisDirection");
         axis_direction_->addItem("X",static_cast<int>(sketcher::SketchPlane::YZ));
         axis_direction_->addItem("Y",static_cast<int>(sketcher::SketchPlane::XZ));
@@ -170,6 +174,9 @@ public:
             auto* rows=new QFormLayout(s.box);s.rows=rows;
             s.mode=new QComboBox(s.box);s.mode->setObjectName(QString("featureSideMode%1").arg(i));
             s.mode->addItems({tr("Bez operace"),tr("Tažení"),tr("Rotace")});rows->addRow(tr("Typ"),s.mode);
+            s.axis=new FeatureAxisInput(s.pending,s.box);s.axis->table()->setObjectName(QString("featureSideAxis%1").arg(i));
+            rows->addRow(tr("Osa"),s.axis);
+            s.axis->on_change([this,i]{normalize_rotations(i);if(change_requested_)change_requested_();});
             s.mode->setItemIcon(0,resource_foreground_icon("media-stop"));
             s.mode->setItemIcon(1,resource_foreground_icon("protrusion"));
             s.mode->setItemIcon(2,resource_foreground_icon("revolve"));
@@ -341,6 +348,13 @@ public:
         return row;
     }
     QComboBox* plane_control() const { return plane_; }
+    ProfileSketchInput* profile_input()const{return profile_input_;}
+    void set_linked_sketch(std::optional<document::LinkedSketchSource> source,const QString& label) {
+        initial_.linked_sketch=std::move(source);
+        // The target owns its copied profile and frame. The binding alone identifies its read-only source.
+        initial_.profile_source=document::ProfileSource::Internal;
+        profile_input_->set_source(initial_.linked_sketch?label:QString{},initial_.linked_sketch&&!initial_.linked_sketch->available);
+    }
     QComboBox* axis_direction_control() const { return axis_direction_; }
     QDoubleSpinBox* offset_control() const { return offset_; }
     void set_axis_plane_offset_available(bool available) {
@@ -401,6 +415,7 @@ public:
     QLineEdit* target_control(std::size_t side) const { return sides_.at(side).target; }
     QHBoxLayout* target_layout(std::size_t side) const { return sides_.at(side).target_layout; }
     FeatureLimitTable* limit_table(std::size_t side) const {return sides_.at(side).limits;}
+    FeatureAxisInput* rotation_axis_input(std::size_t side) const {return sides_.at(side).axis;}
     std::vector<document::ExtrusionParameters::EndTarget>& targets(std::size_t side){return sides_.at(side).pending.targets;}
     const std::vector<document::ExtrusionParameters::EndTarget>& targets(std::size_t side)const{return sides_.at(side).pending.targets;}
     void set_single_target(std::size_t side,std::optional<document::ExtrusionParameters::EndTarget> target) {
@@ -492,7 +507,7 @@ private:
     struct Side {
         QGroupBox* box{};QComboBox* mode{};QComboBox* end{};ui::UnitDoubleSpinBox* value{};ui::UnitDoubleSpinBox* draft{};QLabel* label{};QLineEdit* target{};QHBoxLayout* target_layout{};
         QFormLayout* rows{};QWidget* target_row{};bool displayed_axis{};
-        FeatureLimitTable* limits{};ui::UnitDoubleSpinBox* correction{};
+        FeatureLimitTable* limits{};FeatureAxisInput* axis{};ui::UnitDoubleSpinBox* correction{};
         QWidget* correction_row{};QCheckBox* from_target_surface{};
         bool correction_angular{};double displayed_correction{},authored_correction{};
         document::FeatureSideParameters pending;
@@ -509,6 +524,7 @@ private:
     ProjectionParameterPanel* projection_{};
     WrappingParameterPanel* wrapping_{};
     QWidget *plane_selector_{}, *axis_direction_selector_{};
+    ProfileSketchInput* profile_input_{};
     QCheckBox* symmetric_control_{};
     QWidget* options_row_{};
     QLabel* draft_notice_{};std::function<void()> notice_changed_;
@@ -687,6 +703,8 @@ private:
     void refresh_limit_controls(int index) {
         auto& side=sides_[index];if(!side.limits||!side.correction)return;
         const bool modeling=selected_type()==document::FeatureType::Modeling;
+        const bool axis_visible=modeling&&!extent_only_&&side.mode->currentIndex()==2&&(!symmetric_||index==0);
+        side.rows->setRowVisible(side.axis,axis_visible);if(!axis_visible)side.axis->finish_entry(true);
         const int mode=side.mode->currentIndex();const bool up_to=mode==1?side.end->currentIndex()==1:mode==2&&side.end->currentIndex()==2;
         const bool visible=modeling&&up_to&&(!symmetric_||index==0);
         side.rows->setRowVisible(side.target_row,extent_only_&&!extent_multiple_targets_?visible:

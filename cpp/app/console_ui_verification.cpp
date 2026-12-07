@@ -4027,7 +4027,7 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
             check(get().at("faces").size()==2,"Shell opening removal committed before OK");
             dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();run("save");
             saved=zima::test::load_part_with_properties(file,&calculated);
-            check(saved.history.back().shell.removed_faces==std::vector<kernel::FaceReference>{{box,test::profile_key(saved,box,"x_max"),{}}}&&std::abs(calculated.back().volume-424)<1e-6,"GUI Shell removed the wrong opening face");
+            check(saved.history.back().shell.selected_faces==std::vector<kernel::FaceReference>{{box,test::profile_key(saved,box,"x_max"),{}}}&&std::abs(calculated.back().volume-424)<1e-6,"GUI Shell removed the wrong opening face");
             json_run("close",{{"discard",true}});json_run("activate",{{"document",previous_document}});flush();
         }
         for(const bool fillet:{true,false}) {

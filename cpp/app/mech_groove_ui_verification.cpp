@@ -137,11 +137,15 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
                 auto* panel=dialog->mech_groove_panel();
                 auto* origin_button=dialog->findChild<QPushButton*>("containerOriginSelectionButton");
                 auto* default_button=dialog->findChild<QPushButton*>("containerDefaultOriginButton");
+                auto* numeric=dialog->findChild<QPushButton*>("numericPlacementToggle");
                 auto* reference_table=dialog->findChild<QTableWidget*>("primitiveReferenceTable");
                 check(origin_button&&default_button&&reference_table&&
                     origin_button->mapTo(dialog,QPoint{}).y()>reference_table->mapTo(dialog,reference_table->rect().bottomLeft()).y()&&
                     default_button->mapTo(dialog,QPoint{}).y()==origin_button->mapTo(dialog,QPoint{}).y(),
                     "Groove Origin actions are not below the reference table");
+                check(numeric&&numeric->mapTo(dialog,QPoint{}).y()==default_button->mapTo(dialog,QPoint{}).y()&&
+                    numeric->mapTo(dialog,QPoint{}).x()<default_button->mapTo(dialog,QPoint{}).x(),
+                    "Groove numeric placement is not immediately before Default Origin");
                 check_catalogues(panel);
                 panel->findChild<QComboBox*>("mechGrooveProfile")->setCurrentIndex(circular?1:0);flush();
                 const auto pick_plane=[&] {
@@ -394,7 +398,10 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
                         }
                     }
                 }
-                window.resize(1100,620);flush();
+                // The compact controls now fit at 620 px. Exercise overflow
+                // in a viewport smaller than the measured content instead.
+                const auto constrained_height=std::min(500,dialog->height()-80);
+                window.resize(1100,constrained_height);flush();
                 check(scroll->verticalScrollBar()->maximum()>0&&dialog->buttons()->isVisible()&&
                     window.rect().contains(dialog->geometry()),"Small workspaces lost scrolling, confirmation or internal window bounds");
                 window.resize(1500,1050);flush();

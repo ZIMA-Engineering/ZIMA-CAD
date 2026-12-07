@@ -34,7 +34,9 @@ double precise_volume(const k::BodyResult& result) {
     return properties.Mass();
 }
 #include "wrapping_chain_contract.inc"
+#include "viewer_surface_inventory_contract.inc"
 int main(){try {
+    viewer_surface_inventory_contract();
     wrapping_chain_contract();
     if(std::getenv("ZIMA_VERIFY_WRAP_CHAIN"))return 0;
     // Native circle Extrusion uses an indirect cylindrical support. A nonzero

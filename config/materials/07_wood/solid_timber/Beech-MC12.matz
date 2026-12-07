@@ -1,0 +1,32 @@
+[Material]
+Name = European beech (Fagus sylvatica)
+
+[Properties]
+MASS_DENSITY = 710
+CONDITION = u=12%
+SOURCE_URL = https://cites.org/sites/default/files/timber_id_materials/files/E-TMT-SDP-010-12-R1-M-Tropical%20Timber%20Atlas.pdf
+
+[PropertyUnits]
+MASS_DENSITY = kg/m^3
+
+[ParameterDescriptions]
+MATERIAL_NAME\cs = Materiál
+MATERIAL_NAME\en = Material
+MATERIAL_NAME\de = Material
+MATERIAL_NAME\fr = Matériau
+MATERIAL_NAME\ru = Материал
+MASS_DENSITY\cs = Hustota
+MASS_DENSITY\en = Mass density
+MASS_DENSITY\de = Massendichte
+MASS_DENSITY\fr = Masse volumique
+MASS_DENSITY\ru = Плотность
+SOURCE_URL\cs = Podklad hustoty
+SOURCE_URL\en = Density reference
+SOURCE_URL\de = Dichtequelle
+SOURCE_URL\fr = Source de la masse volumique
+SOURCE_URL\ru = Источник плотности
+CONDITION\cs = Vlhkost dřeva; průměrná hustota pro odhad hmotnosti. Mechanické vlastnosti závisejí na směru vláken a nejsou zadány.
+CONDITION\en = Wood moisture content; mean density for mass estimation. Mechanical properties depend on grain direction and are not specified.
+CONDITION\de = Holzfeuchte; mittlere Dichte zur Massenschätzung. Mechanische Eigenschaften sind richtungsabhängig und nicht angegeben.
+CONDITION\fr = Humidité du bois ; masse volumique moyenne pour estimer la masse. Les propriétés mécaniques dépendent du fil et ne sont pas définies.
+CONDITION\ru = Влажность древесины; средняя плотность для оценки массы. Механические свойства зависят от направления волокон и не заданы.

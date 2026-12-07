@@ -116,6 +116,37 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     require(!host.execute({{"command","section.set"},{"arguments",{{"document",doc},{"object",id},{"name","inactive"}}}}).ok,
         "Section properties edited an inactive source document");
 
+    const auto parent_revision=owner->session.revision();
+    require(live.activate_occurrence(assembly_id,assembly::InstancePath{}.child(one)).has_value(),"Cannot activate Section source Assembly");
+    auto nested_edit=workspace::prepare_section_edit(live,sub);
+    static_cast<void>(nested_edit.initial.sketch.add_segment(-20,0,20,0));
+    document::reframe_section(nested_edit.initial);
+    const auto stale_occurrence=nested_edit;
+    require(live.activate_occurrence(assembly_id,assembly::InstancePath{}.child(two)).has_value(),"Cannot activate repeated Assembly");
+    const auto nested_revision=live.open_assembly(sub)->session.revision();
+    bool occurrence_rejected=false;
+    try {static_cast<void>(workspace::commit_section(live,stale_occurrence,stale_occurrence.initial));}
+    catch(const workspace::SectionOperationError& error){occurrence_rejected=std::string(error.code)=="stale_edit";}
+    require(occurrence_rejected&&live.open_assembly(sub)->session.revision()==nested_revision,
+        "A Section draft followed a different occurrence of the same source");
+    require(live.activate_occurrence(assembly_id,assembly::InstancePath{}.child(one)).has_value(),"Cannot restore Section owner");
+    require(workspace::commit_section(live,nested_edit,nested_edit.initial),"Nested Section was not committed");
+    require(live.displayed_document_id()==assembly_id&&live.active_document_id()==sub&&
+        live.open_assembly(assembly_id)->session.revision()==parent_revision&&live.open_part(doc)->session.revision()==source_revision,
+        "Nested Section changed a parent or passive Part");
+    auto unchanged_edit=workspace::prepare_section_edit(live,sub,nested_edit.initial.id);
+    require(!workspace::commit_section(live,unchanged_edit,unchanged_edit.initial),"Unchanged nested Section added history");
+    run(host,"undo");require(live.open_assembly(sub)->session.document().sections.empty(),"Nested Section Undo used parent history");
+    run(host,"redo");run(host,"save");
+    require(document::serialize_sections(assembly::AssemblyDocument::load(dir/"section-subassembly.asmz").sections)==
+        document::serialize_sections(live.open_assembly(sub)->session.document().sections),"Nested Section did not survive native reopen");
+    require(live.activate_occurrence(assembly_id,assembly::InstancePath::decode(one_path)).has_value(),"Cannot activate nested Part for ownership rejection");
+    bool part_context_rejected=false;
+    try {static_cast<void>(workspace::prepare_section_edit(live,doc,id));}
+    catch(const workspace::SectionOperationError& error){part_context_rejected=std::string(error.code)=="unsupported_context";}
+    require(part_context_rejected&&live.open_part(doc)->session.revision()==source_revision,
+        "Assembly Section extension changed the existing nested-Part authoring scope");
+
 }
 }
 int main(){try{kernel::OcctKernel kernel;const auto parent=fs::canonical(fs::temp_directory_path());

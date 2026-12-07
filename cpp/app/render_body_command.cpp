@@ -289,7 +289,7 @@ void AssemblyWorkspaceWindow::show_render_object_properties(document::RenderObje
     if(properties_dialog_||!active_render_body())return;
     const auto* part=workspace_.open_part(workspace_.active_document_id());const auto& doc=part->session.document();const auto body_id=doc.body_history.active_body_id();
     workspace::BodyGraphEdit edit;
-    try{edit=workspace::prepare_render_edit(doc,body_id);primitive_reference_geometry_=workspace::render_placement_geometry(part->session,body_id);}
+    try{edit=workspace::prepare_render_edit(doc,body_id);set_primitive_reference_geometry(workspace::render_placement_geometry(part->session,body_id));}
     catch(const std::exception& e){state_->setText(tr(e.what()));return;}
     document::RenderObject initial;
     if(!id.empty()){const auto* found=active_render_object(id);if(!found)return;initial=*found;}
@@ -353,7 +353,7 @@ void AssemblyWorkspaceWindow::show_render_object_properties(document::RenderObje
     connect(dialog,&QDialog::finished,this,[this,dialog,restore_view] {
         if(properties_dialog_!=dialog)return;
         restore_view();
-        properties_dialog_=nullptr;primitive_reference_dialog_=nullptr;primitive_reference_geometry_={};primitive_parameter_owner_id_.clear();construction_dimension_object_id_.clear();
+        properties_dialog_=nullptr;primitive_reference_dialog_=nullptr;set_primitive_reference_geometry({});primitive_parameter_owner_id_.clear();construction_dimension_object_id_.clear();
         pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;render_object_preview_.reset();
         viewer_->set_transient_context_mesh({});viewer_->set_constraint_reference_highlights({},{});viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();
         tree_->setProperty("commandSelectionActive",false);preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();

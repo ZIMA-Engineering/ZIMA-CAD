@@ -1,5 +1,7 @@
 #include <zima/document/material_library.hpp>
 #include <zima/document/part_document.hpp>
+#include <zima/document/physical_properties.hpp>
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -17,7 +19,32 @@ void verify(const fs::path& directory) {
         write(roundtrip,document::serialize_material_library(data));
         require(document::load_material_library(roundtrip)==data,"Material serialization changed properties, units or descriptions");
     }
-    require(count==49,"Bundled material coverage incomplete");
+    require(count==64,"Bundled material coverage incomplete");
+    for(const auto& [relative,density]:std::initializer_list<std::pair<const char*,double>>{
+        {"07_wood/solid_timber/Spruce-MC12.matz",440},
+        {"07_wood/solid_timber/Pine-MC12.matz",470},
+        {"07_wood/solid_timber/Oak-MC12-15.matz",710},
+        {"07_wood/solid_timber/Beech-MC12.matz",710},
+        {"07_wood/wood_based_panels/OSB3-EN300-rho600.matz",600},
+        {"04_plastics/polystyrenes/EPS-rho015.matz",15},
+        {"04_plastics/polystyrenes/EPS-rho020.matz",20},
+        {"04_plastics/polystyrenes/EPS-rho025.matz",25},
+        {"04_plastics/polystyrenes/EPS-rho030.matz",30},
+        {"04_plastics/polystyrenes/XPS-rho030.matz",30},
+        {"04_plastics/polystyrenes/XPS-rho037.matz",37}}) {
+        const auto data=document::load_material_library(fs::path("config/materials")/relative);
+        require(data.units.at("MASS_DENSITY")=="kg/m^3"&&std::stod(data.properties.at("MASS_DENSITY"))==density,
+            "Wood/polystyrene reference density or units changed");
+        require(!data.properties.contains("YOUNG_MODULUS")&&!data.properties.contains("STRESS_LIMIT_FOR_COMPRESSION"),
+            "A mass-only material acquired unsupported mechanical properties");
+        auto part=document::PartDocument::create_default();
+        part.physical_parameters=data.properties;part.physical_parameter_units=data.units;
+        const auto converted=document::material_density_kg_mm3(part);
+        require(converted&&std::abs(*converted*1e9-density)<1e-10,
+            "Material density did not convert to native mass units");
+        for(const auto& [key,value]:data.properties)for(const auto* language:{"cs","en","de","fr","ru"})
+            require(!data.descriptions.at(key).at(language).empty(),"New material description is not localized");
+    }
     const auto unicode=directory/fs::path(u8"Český materiál.MATZ");
     const std::string material="[Material]\r\nName = Český materiál\r\n[Properties]\r\nMASS_DENSITY = 2700\r\nCONDITION = A=B;C # literal\r\n[PropertyUnits]\r\nMASS_DENSITY = kg/m^3\r\n[ParameterDescriptions]\r\nMASS_DENSITY\\cs = Hustota\r\nMASS_DENSITY\\en = Mass density\r\n";
     write(unicode,std::string("\xef\xbb\xbf")+material);

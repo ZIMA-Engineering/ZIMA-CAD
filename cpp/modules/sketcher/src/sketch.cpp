@@ -3385,6 +3385,19 @@ void Sketch::set_segment_centerline(const std::string& id,bool enabled) {
     if (std::none_of(segments.begin(), segments.end(), [&](const auto& value) { return value.id == id; })) throw std::invalid_argument("Sketch segment not found");
     set_geometry_centerline(id,enabled);
 }
+namespace {
+// Real C contacts participate in a curve's presentation just like its native
+// endpoints. In particular a three-point Arc's through point must follow its
+// centerline role. This changes neither authored point roles nor constraints.
+std::unordered_multimap<std::string,std::string> presentation_curve_contacts(const Sketch& sketch) {
+    std::unordered_multimap<std::string,std::string> result;
+    for(const auto& contact:sketch.constraints)
+        if(!contact.suppressed && (contact.kind==ConstraintKind::PointOnCircle ||
+                contact.kind==ConstraintKind::PointOnLine))
+            result.emplace(contact.geometry_id,contact.first_point_id);
+    return result;
+}
+}
 void Sketch::filter_hidden_3d_geometry(zima::kernel::ViewerMesh& mesh, bool construction_only) const {
     std::erase_if(mesh.edges,[&](const auto& edge){
         if(!edge.construction)return construction_only;
@@ -3393,9 +3406,15 @@ void Sketch::filter_hidden_3d_geometry(zima::kernel::ViewerMesh& mesh, bool cons
         return !geometry_is_centerline(curve)||!geometry_visible_in_3d(curve);
     });
     std::set<std::string> shown_points, owned_points;
-    const auto include=[&](const auto& values,auto ids){for(const auto& v:values)for(const auto& p:ids(v)) {
-        owned_points.insert(p);
-        if((!construction_only&&!v.construction)||(v.centerline&&v.visible_in_3d))shown_points.insert(p);
+    const auto contacts=presentation_curve_contacts(*this);
+    const auto include=[&](const auto& values,auto ids){for(const auto& v:values) {
+        const auto append=[&](const auto& p) {
+            owned_points.insert(p);
+            if((!construction_only&&!v.construction)||(v.centerline&&v.visible_in_3d))shown_points.insert(p);
+        };
+        for(const auto& p:ids(v))append(p);
+        const auto [first,last]=contacts.equal_range(v.id);
+        for(auto it=first;it!=last;++it)append(it->second);
     }};
     include(segments,[](const auto& v){return std::vector{v.first_point_id,v.second_point_id};});
     include(circles,[](const auto& v){return std::vector{v.center_point_id};});
@@ -14568,6 +14587,21 @@ SolveResult Sketch::solve_impl(
                         // its old support on every iteration. Carry only local
                         // movable supports; external geometry remains read-only.
                         auto translated=directional_translation_closure(point->id,dimension.kind);
+                        // Moving a curve centre also moves its native frame and
+                        // contacts. Keep their H/V incidence, just as a centre
+                        // drag does, before validating the curve equations.
+                        bool expanded=true;
+                        while(expanded) {
+                            const auto previous=translated;
+                            for(const auto& id:previous) {
+                                const auto owned=point_translation_closure(*this,id);
+                                for(const auto& owned_id:owned) {
+                                    const auto connected=directional_translation_closure(owned_id,dimension.kind);
+                                    translated.insert(connected.begin(),connected.end());
+                                }
+                            }
+                            expanded=translated.size()!=previous.size();
+                        }
                         const auto contacts=translated;
                         for(const auto& support:constraints) {
                             if(support.suppressed||!contacts.contains(support.first_point_id))continue;
@@ -16044,9 +16078,14 @@ zima::kernel::ViewerMesh Sketch::viewer_mesh(
         {origin, {id, "external_point:sketch_origin", {}}, {}, true});
     const auto hidden_derived_poles=hidden_derived_control_points(*this);
     std::set<std::string> auxiliary_points,profile_points;
+    const auto contacts=presentation_curve_contacts(*this);
     const auto point_roles=[&](const auto& values,auto ids) {
-        for(const auto& value:values)for(const auto& point:ids(value))
-            (value.construction?auxiliary_points:profile_points).insert(point);
+        for(const auto& value:values) {
+            auto& target=value.construction?auxiliary_points:profile_points;
+            for(const auto& point:ids(value))target.insert(point);
+            const auto [first,last]=contacts.equal_range(value.id);
+            for(auto it=first;it!=last;++it)target.insert(it->second);
+        }
     };
     point_roles(segments,[](const auto& v){return std::vector{v.first_point_id,v.second_point_id};});
     point_roles(circles,[](const auto& v){return std::vector{v.center_point_id};});

@@ -3,6 +3,8 @@
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/document/feature_sketches.hpp>
+#include <zima/document/bend.hpp>
+#include <zima/kernel/sheet_reference_aliases.hpp>
 #include <zima/document/cache_storage.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/document/relation_program.hpp>
@@ -478,7 +480,7 @@ nlohmann::json compare_semantic_reference_contracts(
 std::string format_migration_calculated_contract_error(
         const std::vector<zima::kernel::BodyResult>& before,
         const std::vector<zima::kernel::BodyResult>& after,
-        bool added_exact_surface_data=false) {
+        bool added_exact_surface_data=false,bool allow_compact_prefix_properties=false) {
     if(before.size()!=after.size())return "boundary count "+
         std::to_string(before.size())+" -> "+std::to_string(after.size());
     for(std::size_t index=0;index<before.size();++index) {
@@ -530,8 +532,11 @@ std::string format_migration_calculated_contract_error(
             return std::abs(a-b)<=std::max(1.0e-6,
                 1.0e-8*std::max(std::abs(a),std::abs(b)));
         };
-        if(!same_property(before[index].volume,after[index].volume)||
-                !same_property(before[index].surface_area,after[index].surface_area))
+        const bool omitted_prefix_properties=allow_compact_prefix_properties&&index+1<before.size()&&
+            !before[index].physical_properties_current&&before[index].kernel_shape.empty()&&
+            before[index].kernel_compound_bodies.empty();
+        if(!omitted_prefix_properties&&(!same_property(before[index].volume,after[index].volume)||
+                !same_property(before[index].surface_area,after[index].surface_area)))
             return "boundary "+std::to_string(index)+
                 " changed volume "+nlohmann::json(before[index].volume).dump()+" -> "+
                 nlohmann::json(after[index].volume).dump()+" or surface area "+
@@ -1621,8 +1626,14 @@ void attach_verified_legacy_part_cache(
 #include "exact_surface_verification_upgrade.inc"
 #include "native_geometry_comparison.inc"
 #include "pattern_asset_conversion.inc"
+#include "surface_selection_asset_conversion.inc"
 
 int main(int argc,char** argv){try{
+    if(argc==5&&std::string_view(argv[1])=="--prepare-surface-selection-oracle") {
+        prepare_surface_selection_oracle(std::filesystem::u8path(argv[2]),
+            std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));
+        return 0;
+    }
     if(argc==2&&std::string_view(argv[1])=="--verify-pattern-prefix-comparison") {
         verify_pattern_prefix_comparison();
         std::cout<<"Pattern prefix audit preserves saved curves, points, identities, final geometry and mass\n";
@@ -1688,15 +1699,22 @@ int main(int argc,char** argv){try{
         compare_retained_native_geometry(std::filesystem::u8path(argv[2]),
             std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));return 0;
     }
+    if(argc==5&&std::string_view(argv[1])=="--compare-native-surface-samples") {
+        compare_native_surface_samples(std::filesystem::u8path(argv[2]),
+            std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));return 0;
+    }
     using namespace zima;
-    if(argc==5&&std::string_view(argv[1])=="--prepare-exact-surface-verification-part") {
+    if((argc==5||argc==6)&&std::string_view(argv[1])=="--prepare-exact-surface-verification-part") {
         prepare_exact_surface_verification_part(std::filesystem::u8path(argv[2]),
-            std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));
+            std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]),
+            argc==6?std::filesystem::u8path(argv[5]):std::filesystem::path{});
         return 0;
     }
-    if(argc==5 && std::string_view(argv[1])=="--upgrade-angular-native-asset") {
+    if(argc==5 && (std::string_view(argv[1])=="--upgrade-angular-native-asset"||
+            std::string_view(argv[1])=="--upgrade-angular-sheet-attachment-fixture")) {
         upgrade_angular_native_asset(std::filesystem::u8path(argv[2]),
-            std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));
+            std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]),
+            std::string_view(argv[1])=="--upgrade-angular-sheet-attachment-fixture");
         std::cout<<"Angular native asset calculated, compared, saved and reopened\n";return 0;
     }
     if(argc==5&&std::string_view(argv[1])==
@@ -2146,8 +2164,10 @@ int main(int argc,char** argv){try{
             {"calculated_boundaries",cached.size()}}.dump(2)<<'\n';
         return report?0:1;
     }
-    if(argc==5&&std::string_view(argv[1])==
+    if((argc==5||argc==6)&&std::string_view(argv[1])==
             "--recalculate-native-asset") {
+        if(argc==6&&std::string_view(argv[5])!="--final-properties")
+            throw std::runtime_error("Unknown native calculation verification option");
         const auto source=std::filesystem::u8path(argv[2]);
         const auto output=std::filesystem::u8path(argv[3]);
         const auto report=std::filesystem::u8path(argv[4]);
@@ -2158,6 +2178,11 @@ int main(int argc,char** argv){try{
         const auto authored=document::PartDocument::load(source);
         const auto definition=authored.serialized();
         kernel::OcctKernel engine;
+        // Recovery can compare exact geometry and reference history separately
+        // while analyzing only the final material. This explicit option avoids
+        // integrating unchanged spline faces at every intermediate boundary.
+        kernel::AggregatePropertyScope analysis(argc==6?
+            kernel::AggregatePropertyDemand::Final:kernel::AggregatePropertyDemand::All);
         auto calculated=engine.evaluate_history(authored.kernel_operations());
         for(const auto& boundary:calculated)
             if(!boundary.calculation_errors.empty())
@@ -2520,7 +2545,17 @@ int main(int argc,char** argv){try{
             std::ifstream second(readback,std::ios::binary);const std::string restored((std::istreambuf_iterator<char>(second)),{});second.close();
             std::filesystem::remove(readback);
             if(restored!=original)throw std::runtime_error("Drawing native readback changed its saved definition");
-        } else throw std::runtime_error("Expected Assembly or Drawing asset");
+        } else if(source.extension()==".prtz"||source.extension()==".frmz"||
+                source.extension()==".tblz"||source.extension()==".symz") {
+            std::vector<kernel::BodyResult> cached,restored;
+            document::NativeCalculatedCachePtr native;
+            const auto value=document::PartDocument::load(source,&cached,&native);
+            const auto expected=value.serialized(cached);
+            static_cast<void>(value.save_with_native_cache(output,cached,native));
+            const auto reopened=document::PartDocument::load(output,&restored);
+            if(reopened.serialized(restored)!=expected)
+                throw std::runtime_error("Part authoring or calculated data changed during native rewrite");
+        } else throw std::runtime_error("Expected native Part, Assembly or Drawing asset");
         std::ofstream report(std::filesystem::u8path(argv[4]));
         report<<nlohmann::json{{"native_readback_exact",true}}.dump(2)<<'\n';
         return report?0:1;

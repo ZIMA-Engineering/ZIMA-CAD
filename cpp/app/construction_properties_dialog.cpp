@@ -387,12 +387,12 @@ ConstructionPropertiesDialog::ConstructionPropertiesDialog(
         auto* curve_form = new QFormLayout;
         curve_type_ = new QComboBox(this);
         curve_type_->setObjectName("curve3DType");
-        curve_type_->addItem(tr("Lomená čára"),
+        curve_type_->addItem(resource_foreground_icon("sketch-polyline"),tr("Lomená čára"),
             static_cast<int>(zima::document::Curve3DType::Polyline));
-        curve_type_->addItem(tr("Interpolační spline"),
+        curve_type_->addItem(resource_foreground_icon("sketch-spline"),tr("Interpolační spline"),
             static_cast<int>(
                 zima::document::Curve3DType::InterpolatingSpline));
-        curve_type_->addItem(tr("Oblouk"),static_cast<int>(zima::document::Curve3DType::Arc));
+        curve_type_->addItem(resource_foreground_icon("sketch-arc"),tr("Oblouk"),static_cast<int>(zima::document::Curve3DType::Arc));
         curve_type_->setCurrentIndex(curve_type_->findData(
             static_cast<int>(initial.curve_type)));
         curve_form->addRow(tr("Typ celé 3D křivky"), curve_type_);
@@ -591,6 +591,9 @@ void ConstructionPropertiesDialog::initialize_sweep_ui() {
     sweep_result_type_ = new QComboBox(this);
     sweep_result_type_->setObjectName("sweep3DResultType");
     sweep_result_type_->addItems({tr("Těleso"),tr("Tenkostěnný prvek"),tr("Plocha")});
+    sweep_result_type_->setItemIcon(0,resource_foreground_icon("result-body"));
+    sweep_result_type_->setItemIcon(1,resource_foreground_icon("shell"));
+    sweep_result_type_->setItemIcon(2,resource_foreground_icon("surface"));
     sweep_result_type_->setCurrentIndex(initial_sweep_->sweep3d.result_type ==
         zima::document::ProfileResultType::Surface ? 2 : initial_sweep_->sweep3d.result_type ==
         zima::document::ProfileResultType::Thin ? 1 : 0);

@@ -1,6 +1,7 @@
 #pragma once
 #include "sweep_placement_dialog.hpp"
 #include "sweep_point_order_dialog.hpp"
+#include "resource_icon.hpp"
 #include <zima/document/loft.hpp>
 #include <zima/document/general_surface.hpp>
 #include <zima/document/sketch_placement.hpp>
@@ -45,6 +46,9 @@ public:
         install_placement();
         result_=new QComboBox(this);result_->setObjectName("loftResultType");
         result_->addItems({tr("Těleso"),tr("Tenkostěnný prvek"),tr("Plocha")});
+        result_->setItemIcon(0,resource_foreground_icon("result-body"));
+        result_->setItemIcon(1,resource_foreground_icon("shell"));
+        result_->setItemIcon(2,resource_foreground_icon("surface"));
         result_->setCurrentIndex(pending.loft.result_type==document::ProfileResultType::Surface?2:pending.loft.result_type==document::ProfileResultType::Thin?1:0);
         auto* result_form=new QFormLayout;result_form->addRow(tr("Typ výsledku"),result_);
         thin_form_=new QFormLayout;

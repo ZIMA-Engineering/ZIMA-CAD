@@ -47,7 +47,9 @@ static void verify_pattern_exclusion_contexts(QApplication& application,const st
             passive_path=assembly::InstancePath{}.child(passive.occurrence_id).encoded();
         }
         app::AssemblyWorkspaceWindow window(QString::fromStdWString(directory.wstring()));
-        window.setAttribute(Qt::WA_DontShowOnScreen);window.resize(1440,1000);window.show();
+        // Keep the tested grip outside the longest localized properties form,
+        // as in the language matrix above. A covered grip is not mouse input.
+        window.setAttribute(Qt::WA_DontShowOnScreen);window.resize(2200,1000);window.show();
         const auto run=[&](const std::string& command,const commands::Json& arguments=commands::Json::object()) {
             auto result=window.execute_console_command(QString::fromStdString(commands::Json{{"command",command},{"arguments",arguments}}.dump()));
             if(!result.ok)throw std::runtime_error(command+": "+result.message);flush();return result;
@@ -88,6 +90,13 @@ static void verify_pattern_exclusion_contexts(QApplication& application,const st
                 if(offer.owner_id==id&&offer.semantic_key==semantic&&offer.instance_path==prefix&&offer.distance<closest) {
                     hit=QPointF(x,y);closest=offer.distance;
                 }
+        }
+        if(!hit) {
+            window.grab().save(QString::fromStdWString((directory/(context+"-grip-missing.png")).wstring()));
+            std::cerr<<"Missing context grip="<<context<<" planar="<<planar_path
+                <<" input="<<dialog->active_input()<<" path="<<prefix
+                <<" view="<<view->width()<<'x'<<view->height()
+                <<" dialog="<<dialog->width()<<'x'<<dialog->height()<<std::endl;
         }
         check(hit.has_value(),"Context Pattern grip missing or has the wrong occurrence path");
         const auto mouse=[&](QEvent::Type type,Qt::MouseButton button) {

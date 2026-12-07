@@ -2,6 +2,7 @@
 #include <zima/document/body_history.hpp>
 #include <zima/document/file_relocation.hpp>
 #include <zima/document/placement_json.hpp>
+#include <zima/document/placement_reference_visit.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <zima/kernel/scale_geometry.hpp>
 #include <zima/document/viewer_packet_json.hpp>
@@ -14,8 +15,13 @@
 
 namespace zima::document {
 void BodyHistoryGraph::prepare_link_file_rebase(FileRelocationEdits& edits,const std::filesystem::path& owning_file) {
-    for(auto& body:bodies_)if(body.link)
-        edits.source_reference(body.link->document_id,body.link->source_path,owning_file);
+    for(auto& body:bodies_) {
+        if(body.link)edits.source_reference(body.link->document_id,body.link->source_path,owning_file);
+        placement_reference_visit_detail::body(body,[&](auto& reference) {
+            if(reference.external_source)edits.source_reference(reference.external_source->document_id,
+                reference.external_source->source_file,owning_file);
+        });
+    }
 }
 
 const BodyHistory* BodyHistoryGraph::find(const std::string& id) const {

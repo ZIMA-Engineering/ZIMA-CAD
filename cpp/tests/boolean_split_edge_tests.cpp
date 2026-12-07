@@ -1242,10 +1242,10 @@ void form_case(const fs::path& directory) {
     for(const auto& [id,face]:faces) {
         const auto shell=f.run("surface_shell.create",{{"faces",Json::array({Json{{"owner",face.owner_id},{"key",face.semantic_key}}})}}).at("container").get<std::string>();
         near(f.volume(),0);
-        require(f.result().surface_area<input.surface_area,"FORM surface extraction did not remove its selected front face");
+        require(f.result().surface_area<input.surface_area,"FORM surface extraction did not isolate its selected front face");
         f.run("save");std::vector<kernel::BodyResult> saved;
         const auto reopened=document::PartDocument::load(file,&saved);
-        require(reopened.find_container(shell)->shell.removed_faces==std::vector<kernel::FaceReference>{face},"FORM saved the wrong front face");
+        require(reopened.find_container(shell)->shell.selected_faces==std::vector<kernel::FaceReference>{face},"FORM saved the wrong front face");
         const auto area=f.result().surface_area;f.run("undo");near(f.volume(),input.volume);
         f.run("redo");near(f.result().surface_area,area);f.run("undo");
     }

@@ -65,14 +65,18 @@ bool refresh_save_properties(assembly::AssemblyDocument& doc,const Workspace& co
             const auto key=std::pair{component.source_document_id,source_path};
             if(nested_source&&!completed.contains(key)) {
                 const auto* open=context.open_assembly(component.source_document_id);
-                // Closed subassemblies must hydrate their native Part sources
-                // before private physical analysis; otherwise geometry is
-                // available but source density metadata is absent.
-                auto nested=open?open->session.document():read_family_assembly(&context,source_path,component.source_document_id);
+                // Save has already published current source geometry. Reuse
+                // its hydrated definition, including source densities, rather
+                // than loading every descendant again for each nested level.
+                // Changed/missing files and Family sources retain normal reads.
+                const auto* cached=open?nullptr:context.cached_assembly_source_document(
+                    source_path,component.source_document_id);
+                auto nested=open?open->session.document():cached?*cached:
+                    read_family_assembly(&context,source_path,component.source_document_id);
                 self(self,nested,open?open->path:source_path);
                 completed.emplace(key,std::move(nested));
             }
-            if(!component.calculated_source->physical_properties_current&&nested_source) {
+            if(!component.calculated_source.scene_independent_data().physical_properties_current&&nested_source) {
                 // An ordinary subassembly owns shared source snapshots, not a
                 // duplicate B-Rep. Sum its analyzed sources without rebuilding
                 // its mesh, solving placements or manufacturing a solid.
@@ -86,7 +90,7 @@ bool refresh_save_properties(assembly::AssemblyDocument& doc,const Workspace& co
                     body.physical_properties_current=true;
                     component.calculated_source=std::move(body);changed=true;
                 }
-            } else if(!component.calculated_source->physical_properties_current) {
+            } else if(!component.calculated_source.scene_independent_data().physical_properties_current) {
                 const auto* identity=&component.calculated_source.get();
                 if(const auto found=analyzed.find(identity);found!=analyzed.end())component.calculated_source=found->second.second;
                 else {
@@ -137,8 +141,11 @@ bool pending(const document::PartDocument& doc,const std::vector<kernel::BodyRes
     return false;
 }
 bool pending(const assembly::AssemblyDocument& doc,const Workspace& context,const std::filesystem::path& file) {
+    // The dirty marker needs analysis state, not a flattened component scene.
+    // operator-> would materialize every deferred nested display packet here.
     for(const auto& component:doc.components)
-        if(!component.source_missing&&!assembly::is_skeleton(component)&&!component.calculated_source->physical_properties_current)return true;
+        if(!component.source_missing&&!assembly::is_skeleton(component)&&
+                !component.calculated_source.scene_independent_data().physical_properties_current)return true;
     if(physical_relation_parameters_pending(doc,assembly::physical_values(doc)))return true;
     for(const auto& [row,packet]:doc.family.evaluated) {
         auto member=assembly::AssemblyDocument::from_serialized(*packet);

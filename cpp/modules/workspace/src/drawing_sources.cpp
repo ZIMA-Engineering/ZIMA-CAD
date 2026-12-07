@@ -17,6 +17,9 @@ std::vector<zima::document::SectionDefinition> sections_for_part(const zima::doc
 }
 std::vector<zima::document::SectionDefinition> sections_for_assembly(const zima::assembly::AssemblyDocument& doc){return sections_for_assembly(doc,doc.sections);}
 std::vector<zima::document::SectionDefinition> sections_for_assembly(const zima::assembly::AssemblyDocument& doc,std::vector<zima::document::SectionDefinition> result){
+    // Empty Sections are common during ordinary Assembly interaction. There
+    // is no definition to enrich, so do not copy/traverse all occurrences.
+    if(result.empty())return result;
     std::map<std::string,std::string> names;
     const auto visit=[&](auto&& self,const auto& nodes,zima::assembly::InstancePath path,std::string label)->void{
         for(const auto& node:nodes){auto child=path.child(node.occurrence_id);auto text=label.empty()?node.name:label+" / "+node.name;

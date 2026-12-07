@@ -19,7 +19,8 @@ load_viewer_reference_geometry(const nlohmann::json& source);
     const zima::kernel::BodyResult& result, bool include_histories = true,
     bool include_compound_operands = true,
     const zima::kernel::ViewerReferenceGeometry* reference_geometry = nullptr,
-    bool include_measurement_sources = true);
+    bool include_measurement_sources = true,
+    CacheStorageSources* cache_sources = nullptr);
 // Assemblies already store operands in their native, shared geometry table.
 // Resolve those entries before loading/validating the compound recipe.
 [[nodiscard]] zima::kernel::BodyResult load_body_result(

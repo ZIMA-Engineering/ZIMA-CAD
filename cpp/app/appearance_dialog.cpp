@@ -1,5 +1,11 @@
 #include "appearance_dialog.hpp"
 #include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QGroupBox>
+#include <QImage>
+#include <QFile>
+#include <QDir>
+#include <QCryptographicHash>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -21,6 +27,7 @@
 namespace zima::app {
 namespace {
 QString palette_name(const kernel::NamedStyle& value) {
+  if(value.category=="Textury"&&value.id.starts_with("texture-"))return QObject::tr(value.name.c_str());
   return value.id=="skeleton"?QObject::tr("Skeleton"):QString::fromStdString(value.name);
 }
 QString swatch(const kernel::SurfaceStyle &s) {
@@ -28,6 +35,12 @@ QString swatch(const kernel::SurfaceStyle &s) {
          ";border:1px solid #70757a;border-radius:3px;min-width:28px;";
 }
 QIcon style_icon(const kernel::SurfaceStyle &s) {
+  if(s.texture) {
+    const auto& image=*s.texture->image;
+    const QImage source(image.rgb.data(),image.width,image.height,image.width*3,QImage::Format_RGB888);
+    QIcon result(QPixmap::fromImage(source.scaled(44,44,Qt::IgnoreAspectRatio,Qt::SmoothTransformation)));
+    result.addPixmap(result.pixmap(44,44),QIcon::Selected);return result;
+  }
   QPixmap p(44, 44);
   p.fill(Qt::transparent);
   QPainter painter(&p);
@@ -65,6 +78,30 @@ kernel::ViewerMesh sphere_mesh() {
   return mesh;
 }
 } // namespace
+std::vector<kernel::NamedStyle> texture_surface_palette(const QString& folder) {
+  // Only immutable decoded image data are retained. The source bytes are
+  // hashed on opening the palette so changed library content cannot go stale.
+  static std::map<QByteArray,std::shared_ptr<const kernel::SurfaceImage>> cache;
+  std::vector<kernel::NamedStyle> result;
+  for(const auto& [id,name]:{std::pair{"spruce",QT_TR_NOOP("Smrk")},{"oak",QT_TR_NOOP("Dub")},
+      {"beech",QT_TR_NOOP("Buk")},{"osb",QT_TR_NOOP("OSB")}}) {
+    QFile file(QDir(folder).filePath(QString::fromUtf8(id)+".png"));
+    if(!file.open(QIODevice::ReadOnly))throw std::runtime_error(QObject::tr("Nelze načíst texturu: %1").arg(file.fileName()).toStdString());
+    const auto bytes=file.readAll();const auto key=QCryptographicHash::hash(bytes,QCryptographicHash::Sha256);
+    auto found=cache.find(key);
+    if(found==cache.end()) {
+      const auto image=QImage::fromData(bytes,"PNG").convertToFormat(QImage::Format_RGB888);
+      if(image.isNull()||image.width()>2048||image.height()>2048)throw std::runtime_error(QObject::tr("Neplatný obrázek textury: %1").arg(file.fileName()).toStdString());
+      std::vector<std::uint8_t> rgb(std::size_t(image.width())*image.height()*3);
+      for(int y=0;y<image.height();++y)std::copy_n(image.constScanLine(y),image.width()*3,rgb.data()+std::size_t(y)*image.width()*3);
+      if(cache.size()>=8)cache.erase(cache.begin());
+      found=cache.emplace(key,document::make_surface_image(image.width(),image.height(),std::move(rgb))).first;
+    }
+    kernel::SurfaceStyle style{"#FFFFFF",.8,0};style.texture.emplace();style.texture->image=found->second;
+    result.push_back({std::string("texture-")+id,name,"Textury",std::move(style)});
+  }
+  return result;
+}
 AppearanceDialog::AppearanceDialog(
     kernel::Appearance value, std::string body_id,
     std::vector<kernel::NamedStyle> palette, Preview preview,
@@ -84,7 +121,7 @@ AppearanceDialog::AppearanceDialog(
   auto *left = new QVBoxLayout;
   categories_ = new QComboBox(this);
   categories_->setObjectName("appearanceCategory");
-  for (const auto *c : {QT_TR_NOOP("Základní barvy"), QT_TR_NOOP("Plasty"), QT_TR_NOOP("Laky"), QT_TR_NOOP("Kovy"), QT_TR_NOOP("RAL"), QT_TR_NOOP("Vlastní")})
+  for (const auto *c : {QT_TR_NOOP("Základní barvy"), QT_TR_NOOP("Plasty"), QT_TR_NOOP("Laky"), QT_TR_NOOP("Kovy"), QT_TR_NOOP("RAL"), QT_TR_NOOP("Textury"), QT_TR_NOOP("Vlastní")})
     categories_->addItem(tr(c), QString::fromUtf8(c));
   for (const auto &p : palette_)
     if (categories_->findData(QString::fromStdString(p.category)) < 0)
@@ -138,6 +175,28 @@ AppearanceDialog::AppearanceDialog(
   editor->addRow(tr("Lesk: matný → leštěný"), gloss_);
   editor->addRow(tr("Kovový charakter"), metal_);
   content_layout()->addLayout(editor);
+  texture_editor_=new QGroupBox(tr("Textura"),this);
+  auto* texture_form=new QFormLayout(texture_editor_);
+  const auto number=[&](const char* name,double minimum,double maximum,const QString& suffix) {
+    auto* value=new QDoubleSpinBox(texture_editor_);value->setObjectName(name);
+    value->setDecimals(3);value->setRange(minimum,maximum);value->setSuffix(suffix);
+    connect(value,&QDoubleSpinBox::valueChanged,this,[this,value]{texture_changed(value);});return value;
+  };
+  texture_width_=number("textureWidth",.001,1e9," mm");texture_height_=number("textureHeight",.001,1e9," mm");
+  auto* size=new QHBoxLayout;size->addWidget(texture_width_);size->addWidget(new QLabel("×",this));size->addWidget(texture_height_);
+  texture_form->addRow(tr("Velikost vzoru"),size);
+  texture_rotation_=number("textureRotation",-360,360,QString::fromUtf8("°"));
+  texture_plane_=new QComboBox(texture_editor_);texture_plane_->setObjectName("texturePlane");texture_plane_->addItems({"XY","XZ","YZ"});
+  texture_plane_->setToolTip(tr("Rovinné promítání v souřadnicích dílu. Na zakřivené ploše se vzor promítá, nerozbaluje."));
+  connect(texture_plane_,&QComboBox::currentIndexChanged,this,[this]{texture_changed(texture_plane_);});
+  auto* orientation=new QHBoxLayout;orientation->addWidget(texture_rotation_);orientation->addWidget(texture_plane_);
+  texture_form->addRow(tr("Natočení a rovina"),orientation);
+  texture_u_=number("textureOffsetU",-1e9,1e9," mm");texture_v_=number("textureOffsetV",-1e9,1e9," mm");
+  auto* offset=new QHBoxLayout;offset->addWidget(texture_u_);offset->addWidget(texture_v_);
+  texture_form->addRow(tr("Posun U / V"),offset);
+  auto* remove_texture=new QPushButton(tr("Odebrat texturu"),texture_editor_);remove_texture->setObjectName("removeTexture");
+  connect(remove_texture,&QPushButton::clicked,this,[this]{target_style().texture.reset();load_editor();refresh_groups();publish();});
+  texture_form->addRow(remove_texture);content_layout()->addWidget(texture_editor_);
   auto *save_row = new QHBoxLayout;
   save_category_ = new QComboBox(this);
   save_category_->setEditable(true);
@@ -171,6 +230,9 @@ AppearanceDialog::AppearanceDialog(
   groups_->setColumnWidth(1, 60);
   groups_->setColumnWidth(3, 42);
   groups_->setColumnWidth(4, 48);
+  for(const int column:{1,3,4})
+    groups_->setColumnWidth(column,std::max(groups_->columnWidth(column),
+        groups_->fontMetrics().horizontalAdvance(groups_->horizontalHeaderItem(column)->text())+18));
   groups_->setMinimumHeight(120);
   ui::install_reference_cell_delegate(groups_);
   content_layout()->addWidget(groups_);
@@ -299,7 +361,13 @@ void AppearanceDialog::load_editor() {
   transparency_->setValue(qRound((1-color.alphaF())*100));
   gloss_->setValue(qRound((1 - s.roughness) * 100));
   metal_->setValue(qRound(s.metallic * 100));
-  sphere_->set_body_surface_styles(s);
+  texture_editor_->setVisible(s.texture.has_value());
+  if(s.texture) {
+    texture_width_->setValue(s.texture->size_mm[0]);texture_height_->setValue(s.texture->size_mm[1]);
+    texture_rotation_->setValue(s.texture->rotation_degrees);texture_plane_->setCurrentIndex(s.texture->plane);
+    texture_u_->setValue(s.texture->offset_mm[0]);texture_v_->setValue(s.texture->offset_mm[1]);
+  }
+  preview_style();
   body_button_->setIcon(
       style_icon(body_id_.empty() ? value_.body : value_.bodies.at(body_id_)));
   refreshing_ = false;
@@ -322,7 +390,7 @@ void AppearanceDialog::editor_changed() {
     s.roughness = 1-gloss_->value()/100.0;
   if (metal_->value() != qRound(s.metallic*100))
     s.metallic = metal_->value()/100.0;
-  sphere_->set_body_surface_styles(s);
+  preview_style();
   body_button_->setIcon(
       style_icon(body_id_.empty() ? value_.body : value_.bodies.at(body_id_)));
   refresh_groups();
@@ -331,6 +399,22 @@ void AppearanceDialog::editor_changed() {
 void AppearanceDialog::publish() {
   if (preview_)
     preview_(value_);
+}
+void AppearanceDialog::preview_style() {
+  auto style=target_style();
+  if(style.texture)style.texture->frame={150,0,0,0,0,150,0,0,0,0,150,0};
+  sphere_->set_body_surface_styles(std::move(style));
+}
+void AppearanceDialog::texture_changed(QObject* control) {
+  if(refreshing_||!target_style().texture)return;
+  auto& t=*target_style().texture;
+  if(control==texture_width_)t.size_mm[0]=texture_width_->value();
+  if(control==texture_height_)t.size_mm[1]=texture_height_->value();
+  if(control==texture_rotation_)t.rotation_degrees=texture_rotation_->value();
+  if(control==texture_plane_)t.plane=texture_plane_->currentIndex();
+  if(control==texture_u_)t.offset_mm[0]=texture_u_->value();
+  if(control==texture_v_)t.offset_mm[1]=texture_v_->value();
+  preview_style();refresh_groups();publish();
 }
 void AppearanceDialog::refresh_palette() {
   palette_list_->clear();
@@ -362,6 +446,7 @@ void AppearanceDialog::refresh_groups() {
     groups_->setItem(row, 0, label);
     auto *color = new QPushButton(groups_);
     color->setStyleSheet(swatch(g.style));
+    if(g.style.texture)color->setIcon(style_icon(g.style));
     connect(color, &QPushButton::clicked, this, [this, id = g.id] {
       target_ = id;
       armed_ = false;

@@ -1071,13 +1071,8 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
     for(int i=0;i<parent->childCount();++i)shade_wires(shade_wires,parent->child(i));
 }
 
-void AssemblyWorkspaceWindow::add_assembly_tree_children(
-    QTreeWidgetItem* parent,
-    const std::string& assembly_document_id,
-    const zima::assembly::InstancePath& parent_path,
-    bool ancestor_suppressed) {
-    const auto* assembly = workspace_.open_assembly(assembly_document_id);
-    if (assembly == nullptr) return;
+QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetItem* parent,
+        const std::string& assembly_document_id,const zima::assembly::InstancePath& parent_path) {
     // Presentation groups keep the real occurrence path and source ownership.
     // History ordering and insertion remain inside the ordinary Assembly group.
     const auto group=[&](const char* role,const QString& label,const char* icon) {
@@ -1089,10 +1084,28 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
         item->setIcon(0,resource_icon(icon));
         return item;
     };
+    if(!parent_path.occurrence_ids.empty()) {
+        auto* sections=group("document-sections",tr("Řezy"),"sections");
+        sections->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
+        if(section_tree_expanded_[section_tree_key(sections)]) {
+            populate_section_tree_group(sections);sections->setExpanded(true);
+        }
+    }
     auto* mechanisms=group("assembly-mechanisms-group",tr("Mechanisms"),"mech");
     mechanisms->setToolTip(0,tr("No mechanisms yet. Motion tools are being prepared."));
     parent=group("assembly-model-group",tr("Sestava"),"assembly");
     parent->setExpanded(true);
+    return parent;
+}
+
+void AssemblyWorkspaceWindow::add_assembly_tree_children(
+    QTreeWidgetItem* parent,
+    const std::string& assembly_document_id,
+    const zima::assembly::InstancePath& parent_path,
+    bool ancestor_suppressed) {
+    const auto* assembly = workspace_.open_assembly(assembly_document_id);
+    if (assembly == nullptr) return;
+    parent=add_assembly_tree_groups(parent,assembly_document_id,parent_path);
     std::optional<AssemblyTreeReferenceIndex> reference_index;
     const auto references=[&]() -> const AssemblyTreeReferenceIndex& {
         if(!reference_index)reference_index.emplace(assembly->session.document());
@@ -1301,9 +1314,10 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
                 add_assembly_tree_children(item, component.source_document_id, path,
                     suppressed);
             } else {
-                add_origin_tree_item(item, component.source_document_id, true, path);
+                auto* model=add_assembly_tree_groups(item,component.source_document_id,path);
+                add_origin_tree_item(model, component.source_document_id, true, path);
                 add_snapshot_tree_children(
-                    item, component.children, component.source_document_id, path,
+                    model, component.children, component.source_document_id, path,
                     suppressed);
             }
             item->setExpanded(true);

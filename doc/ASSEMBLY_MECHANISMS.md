@@ -4,6 +4,27 @@ Status: navigation preparation exists; motion is a design for the release after
 the current repair release. Updated 2026-12-05. The proposal below does not
 authorize changes to protected placement or native persistence contracts.
 
+## Confirmed next stage (2026-12-07)
+
+The user confirmed the implementation order below and explicitly requested that
+mechanism work start after the verified Windows repair release is published.
+Begin with a planar four-bar linkage, revolute joints, one grounded component
+and one driven input. Reuse calculated rigid geometry and update occurrence
+transforms, retaining the construction state independently of the motion pose.
+The user authorizes creating independent example Assemblies to verify this
+stage and subsequent multi-joint manual dragging; do not modify their robot
+fixture or protected production project to create those examples.
+Verify closed-loop equations, forward/reverse motion, reachable limits and
+solution-branch identity before extending the same primitives to a slider-crank.
+The overall direction is approved; a concrete change to protected placement or
+the native schema still needs its required scoped review before implementation.
+
+Further optimization of the exceptional large Toyota STEP Part is explicitly
+deferred. Its last measured complete Cut confirmation was 31.934 s and first
+Save 89.042 s; these are remaining costs, not accepted responsiveness targets.
+Historical Toyota project recovery remains a separate task and must not overwrite
+the protected originals while geometric equivalence is unresolved.
+
 ## Retained hypoid scope (2026-12-05)
 
 The user reaffirmed that hypoid gears remain on the development list. Keep the
@@ -190,6 +211,41 @@ Show the active mechanism's useful controls by default; do not display every
 underlying placement reference. Selection and inspection remain the ordinary
 shared interaction. All eventual UI text requires cs/en/de/fr/ru and Light/Dark
 verification; this design change adds no runtime UI strings.
+
+### Manual dragging of articulated mechanisms (2026-12-07)
+
+The user explicitly includes manual mouse dragging of a multi-joint robot arm.
+Dragging a selected point/member supplies a transient target; the remaining
+permitted joint coordinates must adapt together. Where several valid poses
+satisfy that target, use a configurable weighted preference for joint movement
+from the previous accepted pose. Larger movement penalties favor retaining that
+joint coordinate. Normalize rotational/translational scales explicitly.
+The user's preferred default is local compliance: the grabbed member and nearby
+effective joints move most readily, while resistance increases through joints
+farther along the kinematic chain. Derive default weights from kinematic graph
+distance to the grabbed member, not screen/world distance, and recompute them
+when the grabbed member changes. For closed loops, evaluate graph-distance
+weights within the simultaneous constraint system rather than sequentially
+moving independent links. A nearby joint that cannot influence the target or
+has reached a hard limit must allow feasible motion through other joints.
+Use a smooth finite weighting progression; verify its feel and continuity on
+the actual mouse-driven robot fixture before choosing the final values.
+Weights select among feasible motions; they must never relax a joint, break
+loop closure or override a hard travel limit. They cannot create mobility in a
+fully constrained mechanism. Preserve the chosen solution branch and use the
+previous accepted pose as the next solve's starting point. Keep orientation
+constraints explicit; dragging a point alone does not constrain every rotation.
+
+Recommended numerical investigation: constrained local inverse kinematics with
+bounded steps and damping near singularities, primary dragged-target tracking
+and secondary weighted posture/movement preference. Retain the last valid pose
+when no feasible step is available and report unreachable targets without
+oscillation or branch jumps. This is a design direction, not a selected dependency
+or a verified solver. References: [Buss and Kim, selectively damped least squares](https://math.ucsd.edu/~sbuss/ResearchWeb/ikmethods/SdlsPaper.pdf)
+and [Drake differential inverse kinematics](https://drake.mit.edu/pydrake/pydrake.multibody.inverse_kinematics.html).
+The first four-bar gates remain required; redundant spatial-arm dragging follows
+with independent joint/closure equations, limits, reversible mouse motion and
+measured input-to-presented-frame cost.
 
 ### Reusing placement without weakening it
 

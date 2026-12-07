@@ -95,7 +95,9 @@ void validate_fem_condition(const FemCondition& value) {
                 !unique.emplace(r.owner_id,r.semantic_key,r.instance_path).second)
             throw std::invalid_argument("Invalid FEM condition geometry reference.");
     for(const auto& r:p.references)
-        if(r.owner_id.empty()||r.semantic_key.empty()||!r.instance_path.empty()||r.owner_id==value.id||!std::isfinite(r.offset))
+        if(r.owner_id.empty()||r.semantic_key.empty()||
+                (r.external_source?r.instance_path!=external_placement_instance_key(*r.external_source):!r.instance_path.empty())||
+                r.owner_id==value.id||!std::isfinite(r.offset))
             throw std::invalid_argument("Invalid FEM condition geometry reference.");
 }
 void to_json(nlohmann::json& j,const FemCondition& v) {

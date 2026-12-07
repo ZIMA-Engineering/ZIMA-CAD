@@ -1,4 +1,5 @@
 #include <zima/document/cache_storage.hpp>
+#include <zima/kernel/exact_surface_json.hpp>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <unordered_map>
@@ -16,6 +17,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <mutex>
+#include <optional>
+#include <limits>
 // Storage compression is compiled here so Part and Assembly use one codec.
 #include "cache_json_parser.hpp"
 #include "cache_compression.inc"
@@ -26,6 +30,35 @@ using Json = nlohmann::json;
 constexpr auto reference_key = "$zima_cache";
 constexpr std::size_t minimum_block_size = 1024;
 constexpr std::size_t maximum_depth = 256;
+constexpr std::uint64_t source_subtype = 0x5a494d4153524345ULL;
+
+Json source_token(std::size_t index) {
+    std::vector<std::uint8_t> bytes(8);
+    for (std::size_t i = 0; i != 8; ++i)
+        bytes[i] = static_cast<std::uint8_t>(std::uint64_t(index) >> (8 * i));
+    return Json::binary(std::move(bytes), source_subtype);
+}
+
+std::optional<std::size_t> source_index(const Json& value) {
+    if (!value.is_binary() || !value.get_binary().has_subtype() ||
+            value.get_binary().subtype() != source_subtype) return {};
+    const auto& bytes = value.get_binary();
+    if (bytes.size() != 8) throw std::runtime_error("Invalid cache reference");
+    std::uint64_t index{};
+    for (std::size_t i = 0; i != 8; ++i) index |= std::uint64_t(bytes[i]) << (8 * i);
+    if (index > std::numeric_limits<std::size_t>::max())
+        throw std::runtime_error("Invalid cache reference");
+    return static_cast<std::size_t>(index);
+}
+
+std::size_t source_height(const Json& value, std::size_t depth = 0) {
+    if (depth > maximum_depth) throw std::runtime_error("Cache nesting is too deep");
+    if (source_index(value)) throw std::runtime_error("Invalid cache reference");
+    std::size_t height{};
+    if (value.is_structured()) for (const auto& child : value)
+        height = std::max(height, 1 + source_height(child, depth + 1));
+    return height;
+}
 
 // Cache block identity is the exact JSON text produced by nlohmann::json.
 // Building that complete text for every parent block made packing a large
@@ -228,6 +261,51 @@ std::size_t serialized_string_size(std::string_view value) {
     return result;
 }
 
+// Exact supports and trim splines recur in display references, kernel bindings
+// and history. Find a small set of possible matches before encoding all their
+// coordinates again. This bounded sample is only a lookup hint: the complete
+// expanded JSON, including signed zero and every trim, is compared below.
+void sample_geometry(std::uint64_t& hash, const Json& value,
+        std::size_t& budget, std::size_t depth = 0) {
+    if (!budget || depth > 8) return;
+    --budget;
+    fingerprint_size(hash, static_cast<std::size_t>(value.type()));
+    if (value.is_array()) {
+        fingerprint_size(hash, value.size());
+        if (!value.empty()) {
+            sample_geometry(hash, value.front(), budget, depth + 1);
+            if (value.size() > 2)
+                sample_geometry(hash, value[value.size() / 2], budget, depth + 1);
+            if (value.size() > 1)
+                sample_geometry(hash, value.back(), budget, depth + 1);
+        }
+    } else if (value.is_object()) {
+        fingerprint_size(hash, value.size());
+        for (auto item = value.begin(); item != value.end() && budget; ++item) {
+            fingerprint_bytes(hash, item.key());
+            sample_geometry(hash, item.value(), budget, depth + 1);
+        }
+    } else if (value.is_string()) {
+        const auto& text = value.get_ref<const Json::string_t&>();
+        fingerprint_size(hash, text.size());
+        fingerprint_bytes(hash, std::string_view(text).substr(0, 64));
+    } else fingerprint_leaf(hash, value);
+}
+
+std::optional<std::uint64_t> geometry_hint(const Json& value) {
+    if (!value.is_object()) return {};
+    const auto poles = value.find("poles");
+    const bool spline = poles != value.end() && poles->is_array() &&
+        poles->size() >= 8 && value.contains("weights");
+    const bool surface = value.contains("domain") && value.contains("support") &&
+        value.contains("trims");
+    if (!spline && !surface) return {};
+    auto hash = fingerprint_offset;
+    std::size_t budget = 96;
+    sample_geometry(hash, value, budget);
+    return hash;
+}
+
 class Writer {
 public:
     struct Encoded {
@@ -243,8 +321,12 @@ public:
         std::size_t equality_checks{};
         std::size_t body_checks{}, body_hits{};
         double body_comparison_ms{};
+        std::size_t deferred_conversions{}, deferred_hits{};
+        std::size_t equivalent_sources{};
     } timings;
     Json values = Json::array();
+    explicit Writer(const CacheStorageSources* sources = nullptr)
+        : sources_(sources), encoded_sources_(sources ? sources->size() : 0) {}
     template<class Source>
     Json encode(Source&& source, std::size_t depth = 0) {
         return encode_node(std::forward<Source>(source), depth).value;
@@ -263,24 +345,38 @@ private:
         return std::min(minimum_block_size,leaf_text_.size());
     }
 
-    bool same_expanded_source(const Json& source,const Json& encoded,std::size_t depth) const {
+    bool same_expanded_source(const Json& source,const Json& encoded,std::size_t depth,
+            bool allow_deferred = true) const {
         if(depth>maximum_depth)throw std::runtime_error("Cache nesting is too deep");
+        if (const auto index = source_index(source)) {
+            if (!allow_deferred || !sources_ || *index >= encoded_sources_.size())
+                throw std::runtime_error("Invalid cache reference");
+            if (const auto& cached = encoded_sources_[*index]) {
+                if (depth + cached->height > maximum_depth)
+                    throw std::runtime_error("Cache nesting is too deep");
+                // Both values use this Writer's one canonical block table.
+                return exact_json_text_equal(cached->encoded.value, encoded);
+            }
+            // Do not construct an as-yet unused value merely for speculative
+            // Body reuse. Ordinary encoding will prepare and validate it once.
+            return false;
+        }
         if(source.is_object()&&source.contains(reference_key))
             throw std::runtime_error("Reserved cache reference key in source data");
         if(encoded.is_object()&&encoded.contains(reference_key))
-            return same_expanded_source(source,values.at(encoded.at(reference_key).get<std::size_t>()),depth);
+            return same_expanded_source(source,values.at(encoded.at(reference_key).get<std::size_t>()),depth,allow_deferred);
         if(source.is_object()!=encoded.is_object()||source.is_array()!=encoded.is_array())return false;
         if(source.is_object()) {
             if(source.size()!=encoded.size())return false;
             auto a=source.begin(),b=encoded.begin();
             for(;a!=source.end();++a,++b)
-                if(a.key()!=b.key()||!same_expanded_source(a.value(),b.value(),depth+1))return false;
+                if(a.key()!=b.key()||!same_expanded_source(a.value(),b.value(),depth+1,allow_deferred))return false;
             return true;
         }
         if(source.is_array()) {
             if(source.size()!=encoded.size())return false;
             for(std::size_t index=0;index<source.size();++index)
-                if(!same_expanded_source(source[index],encoded[index],depth+1))return false;
+                if(!same_expanded_source(source[index],encoded[index],depth+1,allow_deferred))return false;
             return true;
         }
         return exact_json_text_equal(source,encoded);
@@ -294,6 +390,39 @@ private:
     template<class Source>
     Encoded encode_node(Source&& source, std::size_t depth) {
         if (depth > maximum_depth) throw std::runtime_error("Cache nesting is too deep");
+        if (const auto index = source_index(source)) {
+            if (!sources_ || *index >= encoded_sources_.size())
+                throw std::runtime_error("Invalid cache reference");
+            auto& cached = encoded_sources_[*index];
+            if (!cached) {
+                if (profile_) ++timings.deferred_conversions;
+                auto input = sources_->serialize(*index);
+                const auto hint = geometry_hint(input);
+                if (hint) if (const auto found = equivalent_sources_.find(*hint);
+                        found != equivalent_sources_.end()) {
+                    for (const auto& known : found->second) {
+                        if (same_expanded_source(input,known.encoded.value,depth,false)) {
+                            cached = known;
+                            if (profile_) ++timings.equivalent_sources;
+                            return cached->encoded;
+                        }
+                    }
+                }
+                const auto height = source_height(input);
+                if (depth + height > maximum_depth)
+                    throw std::runtime_error("Cache nesting is too deep");
+                cached = EncodedSource{encode_node(std::move(input), depth), height};
+                if (hint) {
+                    auto& bucket = equivalent_sources_[*hint];
+                    if (bucket.size() < 4) bucket.push_back(*cached);
+                }
+            } else {
+                if (profile_) ++timings.deferred_hits;
+                if (depth + cached->height > maximum_depth)
+                    throw std::runtime_error("Cache nesting is too deep");
+            }
+            return cached->encoded;
+        }
         if (source.is_object() && source.contains(reference_key))
             throw std::runtime_error("Reserved cache reference key in source data");
         // Final Parts repeat immutable Body packets in outputs and history.
@@ -444,6 +573,10 @@ private:
     std::unordered_map<std::string,std::vector<std::size_t>> body_indices_;
     std::unordered_map<std::uint64_t, std::vector<std::size_t>> indices;
     std::unordered_map<std::uint64_t, std::vector<std::size_t>> string_indices;
+    struct EncodedSource { Encoded encoded; std::size_t height; };
+    const CacheStorageSources* sources_{};
+    std::vector<std::optional<EncodedSource>> encoded_sources_;
+    std::unordered_map<std::uint64_t,std::vector<EncodedSource>> equivalent_sources_;
 };
 
 #include "cache_body_array_slots.inc"
@@ -565,6 +698,62 @@ private:
 };
 }
 
+#include "cache_exact_surface_sources.inc"
+
+struct CacheStorageSources::Impl {
+    std::mutex mutex;
+    std::unordered_map<const void*,std::size_t> indices;
+    struct Entry {
+        std::shared_ptr<const void> identity;
+        std::function<Json()> serialize;
+    };
+    std::vector<Entry> entries;
+    struct SurfaceEntry {
+        std::shared_ptr<const kernel::ExactSurfaceGeometry> surface;
+        std::size_t index;
+    };
+    std::unordered_map<std::uint64_t,std::vector<SurfaceEntry>> surfaces;
+    // Address keys for equal aliases also retain ownership until packing ends.
+    std::vector<std::shared_ptr<const kernel::ExactSurfaceGeometry>> surface_aliases;
+};
+
+CacheStorageSources::CacheStorageSources() : impl_(std::make_unique<Impl>()) {}
+CacheStorageSources::~CacheStorageSources() = default;
+
+Json CacheStorageSources::add(std::shared_ptr<const void> identity,
+        std::function<Json()> serialize) {
+    if (!identity || !serialize) throw std::runtime_error("Invalid cache reference");
+    std::lock_guard lock(impl_->mutex);
+    const auto [entry, inserted] = impl_->indices.try_emplace(identity.get(), impl_->entries.size());
+    if (inserted) impl_->entries.push_back({std::move(identity),std::move(serialize)});
+    return source_token(entry->second);
+}
+
+Json CacheStorageSources::add_exact_surface(
+        std::shared_ptr<const kernel::ExactSurfaceGeometry> surface) {
+    if (!surface) throw std::runtime_error("Invalid cache reference");
+    std::lock_guard lock(impl_->mutex);
+    if (const auto found=impl_->indices.find(surface.get()); found!=impl_->indices.end())
+        return source_token(found->second);
+    auto& candidates=impl_->surfaces[cache_surface_hint(*surface)];
+    for (const auto& candidate:candidates) if (same_cache_surface(*surface,*candidate.surface)) {
+        impl_->indices.emplace(surface.get(),candidate.index);
+        impl_->surface_aliases.push_back(std::move(surface));
+        return source_token(candidate.index);
+    }
+    const auto index=impl_->entries.size();
+    impl_->indices.emplace(surface.get(),index);
+    impl_->entries.push_back({surface,[surface] { return kernel::exact_surface_json(*surface); }});
+    // Hints only bound candidate work. Complete bit equality above is required.
+    if (candidates.size()<4) candidates.push_back({std::move(surface),index});
+    return source_token(index);
+}
+
+std::size_t CacheStorageSources::size() const { return impl_->entries.size(); }
+Json CacheStorageSources::serialize(std::size_t index) const {
+    return impl_->entries.at(index).serialize();
+}
+
 nlohmann::json pack_cache_storage(const nlohmann::json& value) {
     Writer writer;
     auto root = writer.encode(value);
@@ -576,9 +765,14 @@ nlohmann::json pack_cache_storage(const nlohmann::json& value) {
 }
 
 nlohmann::json pack_cache_storage(nlohmann::json&& value) {
+    return pack_cache_storage(std::move(value),nullptr);
+}
+
+nlohmann::json pack_cache_storage(nlohmann::json&& value,
+        const CacheStorageSources* sources) {
     const bool profile=std::getenv("ZIMA_CPP_PROFILE_NATIVE_IO")!=nullptr;
     const auto started=profile?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
-    Writer writer;
+    Writer writer(sources);
     auto root=writer.encode(std::move(value));
     const auto encoded=profile?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
     Json storage=Json::object();
@@ -592,12 +786,13 @@ nlohmann::json pack_cache_storage(nlohmann::json&& value) {
             return std::chrono::duration<double, std::milli>(to - from).count();
         };
         std::fprintf(stderr,
-            "Native IO cache writer encode: %.3f ms; compression: %.3f ms; strings=%zu/%.3f ms; blocks=%zu fingerprint=%.3f ms; equality=%zu/%.3f ms; bodies=%zu/%zu/%.3f ms\n",
+            "Native IO cache writer encode: %.3f ms; compression: %.3f ms; strings=%zu/%.3f ms; blocks=%zu fingerprint=%.3f ms; equality=%zu/%.3f ms; bodies=%zu/%zu/%.3f ms; deferred=%zu reused=%zu equivalent=%zu\n",
             milliseconds(started, encoded), milliseconds(encoded, finished),
             writer.timings.large_strings,writer.timings.string_lookup_ms,
             writer.timings.compound_blocks,writer.timings.fingerprint_ms,writer.timings.equality_checks,
             writer.timings.equality_ms,writer.timings.body_hits,writer.timings.body_checks,
-            writer.timings.body_comparison_ms);
+            writer.timings.body_comparison_ms,writer.timings.deferred_conversions,
+            writer.timings.deferred_hits,writer.timings.equivalent_sources);
     }
     return compressed;
 }

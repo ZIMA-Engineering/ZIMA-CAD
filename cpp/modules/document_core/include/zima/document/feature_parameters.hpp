@@ -3,6 +3,8 @@
 #include <zima/document/profile_parameters.hpp>
 #include <zima/document/projection_parameters.hpp>
 #include <zima/document/wrapping_parameters.hpp>
+#include <zima/document/linked_sketch_source.hpp>
+#include <zima/document/placement_types.hpp>
 #include <stdexcept>
 #include <array>
 #include <optional>
@@ -39,6 +41,14 @@ struct FeatureUpToParameters {
     bool operator==(const FeatureUpToParameters&) const = default;
 };
 
+struct FeatureRotationAxis {
+    ConstructionReference reference;
+    // Last valid axis in the owning feature's local frame, retained for repair.
+    kernel::Vec3 point, direction{0,0,1};
+    bool available{};
+    bool operator==(const FeatureRotationAxis&) const = default;
+};
+
 struct FeatureSideParameters {
     FeatureSideOperation operation{FeatureSideOperation::None};
     // Retain the settings of both operation kinds when switching a side.
@@ -53,6 +63,7 @@ struct FeatureSideParameters {
     bool axis_enabled{true};
     bool twist_reverse{};
     bool twist_smooth{true};
+    std::optional<FeatureRotationAxis> rotation_axis;
     bool operator==(const FeatureSideParameters&) const = default;
 };
 
@@ -75,6 +86,7 @@ struct FeatureParameters {
     std::string sketch_id;
     std::string axis_segment_id;
     ProfileSource profile_source{ProfileSource::Internal};
+    std::optional<LinkedSketchSource> linked_sketch;
     double profile_plane_offset{};
     ProfileResultType result_type{ProfileResultType::Solid};
     double thin_thickness{1};

@@ -1,17 +1,22 @@
 #include <zima/workspace/appearance_operations.hpp>
+#include <zima/workspace/document_operations.hpp>
 #include "appearance_dialog.hpp"
+#include "appearance_history_scene.hpp"
 #include "assembly_annotation_scene.hpp"
 #include "assembly_workspace_window.hpp"
 #include <QAction>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QMessageBox>
 #include <QSaveFile>
 #include <QTreeWidget>
 #include <algorithm>
+#include <cstdio>
 #include <zima/document/appearance.hpp>
 #include <zima/document/body_history.hpp>
+#include <zima/kernel/surface_texture.hpp>
 namespace zima::app {
 using kernel::Appearance;
 using kernel::SurfaceStyle;
@@ -59,6 +64,14 @@ void AssemblyWorkspaceWindow::show_body_color_dialog() {
                                 .absoluteDir()
                                 .filePath("appearances.json");
   auto palette = document::default_surface_palette();
+  const auto texture_folder=QFileInfo(application_settings_.base_config_path).absoluteDir().filePath("textures");
+  if(QDir(texture_folder).exists())try {
+    auto textures=texture_surface_palette(texture_folder);
+    palette.insert(palette.end(),textures.begin(),textures.end());
+  } catch(const std::exception& e) {
+    QMessageBox::warning(this,tr("Paleta vzhledů"),QString::fromUtf8(e.what()));
+  }
+  const auto builtin_count = palette.size();
   const auto factory_palette = QFileInfo(application_settings_.base_config_path)
                                    .absoluteDir().filePath("appearances.json");
   QFile file(QFileInfo::exists(palette_path) ? palette_path : factory_palette);
@@ -73,7 +86,6 @@ void AssemblyWorkspaceWindow::show_body_color_dialog() {
                            QString::fromUtf8(e.what()));
       return;
     }
-  const auto builtin_count = document::default_surface_palette().size();
   const auto initial_custom = document::serialize_palette(
       std::vector<kernel::NamedStyle>(palette.begin()+builtin_count,palette.end()));
   const auto generations=[this] {
@@ -126,13 +138,20 @@ void AssemblyWorkspaceWindow::show_body_color_dialog() {
             throw std::runtime_error("Uložení palety selhalo");
         }
         const bool same_input=retain_scene();
-        static_cast<void>(workspace::commit_appearance(workspace_, edit, a));
+        const auto* part=workspace_.open_part(edit.document_id);
+        const auto before=part?part->session.revision():0;
+        const bool changed=workspace::commit_appearance(workspace_, edit, a);
         // Only this appearance transaction may advance the retained scene's
         // generation proof. A Family transaction that replaces calculated
         // inputs, or any unrelated change, keeps the full refresh path.
         if(same_input&&geometry_allocations()==original_geometry)
           *expected_generations=generations();
         update_viewer_body_colors();
+        if(changed) {
+          viewer_->setProperty("appearanceHistoryScene",QVariant{});
+          if(part&&retain_scene()&&!active_fem_body()&&!active_cam_body()&&!active_render_body())
+            remember_appearance_history_scene(workspace_,*viewer_,before);
+        }
       },
       [this, path](const std::vector<std::string> &keys) {
         std::vector<viewer::ViewerCandidate> faces;
@@ -179,6 +198,12 @@ void AssemblyWorkspaceWindow::show_body_color_dialog() {
       update_viewer_body_colors();
       viewer_->set_selection_contract(selection_contract);
       viewer_->set_candidate_filter(candidate_filter,advance_on_hover);
+      // A metadata-only commit deliberately retains the scene. Update history
+      // availability here as well; the full scene path normally owns it.
+      undo_action_->setEnabled(workspace::can_step_document_history(workspace_,
+          workspace_.active_document_id(),workspace::HistoryDirection::Undo));
+      redo_action_->setEnabled(workspace::can_step_document_history(workspace_,
+          workspace_.active_document_id(),workspace::HistoryDirection::Redo));
       refresh_tabs();rebuild_application_toolbar();update_body_color_actions();
     }else refresh_scene();
   });
@@ -193,6 +218,14 @@ void AssemblyWorkspaceWindow::update_body_color_actions() {
 void AssemblyWorkspaceWindow::update_viewer_body_colors(
     const Appearance *preview, const std::string &preview_path,
     std::optional<zima::kernel::ViewerMesh>* assembled_scene) {
+  const bool profile_appearance=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
+  QElapsedTimer appearance_timer;if(profile_appearance)appearance_timer.start();
+  const auto appearance_phase=[&](const char* name) {
+    if(profile_appearance) {
+      std::fprintf(stderr,"Assembly appearance %s: %.3f ms\n",name,appearance_timer.nsecsElapsed()/1e6);
+      appearance_timer.restart();
+    }
+  };
   if (assembled_scene) assembled_scene->reset();
   std::optional<AssemblyAppearanceStamp> style_stamp;
   const auto* active_part=workspace_.open_part(workspace_.active_document_id());
@@ -221,6 +254,16 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
   SurfaceStyle base;
   std::map<std::string, SurfaceStyle> instances, owners, faces;
   const auto add = [&](const Appearance &a, const std::string &path) {
+    std::array<double,12> source_from_scene{1,0,0,0,0,1,0,0,0,0,1,0};
+    const bool textured=a.body.texture||std::ranges::any_of(a.bodies,[](const auto& entry){return entry.second.texture.has_value();})||
+        std::ranges::any_of(a.groups,[](const auto& group){return group.style.texture.has_value();});
+    if(textured&&!path.empty()) {
+      const auto occurrence=assembly::InstancePath::decode(path);
+      const auto local=[&](kernel::Vec3 p){return workspace_.occurrence_point_from_scene(workspace_.displayed_document_id(),occurrence,p);};
+      const auto o=local({}),x=local({1,0,0}),y=local({0,1,0}),z=local({0,0,1});
+      source_from_scene={x.x-o.x,y.x-o.x,z.x-o.x,o.x,x.y-o.y,y.y-o.y,z.y-o.y,o.y,x.z-o.z,y.z-o.z,z.z-o.z,o.z};
+    }
+    const auto mapped=[&](const SurfaceStyle& style){return kernel::surface_style_in_frame(style,source_from_scene);};
     const auto prefix = path + "\x1f";
     // A sorted map keeps a complete occurrence prefix in one contiguous
     // range. Replacement must clear that range, not scan every other Part's
@@ -234,18 +277,18 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
     clear_occurrence(owners);
     clear_occurrence(faces);
     if (path.empty())
-      base = a.body;
+      base = mapped(a.body);
     else
-      instances[path] = a.body;
+      instances[path] = mapped(a.body);
     for (const auto &[owner, body] : a.owner_bodies)
       if (const auto it = a.bodies.find(body); it != a.bodies.end())
-        owners[prefix + owner] = it->second;
+        owners[prefix + owner] = mapped(it->second);
     for (const auto &g : a.groups)
       for (const auto &key : g.faces) {
         const auto split = key.find("::");
         if (split != std::string::npos)
           faces[prefix + key.substr(0, split) + "\x1f" +
-                key.substr(split + 2)] = g.style;
+                key.substr(split + 2)] = mapped(g.style);
       }
   };
   const auto displayed = workspace_.displayed_document_id();
@@ -265,14 +308,24 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
       std::optional<kernel::ViewerMesh> rebuilt;
       if(!current_assembly_annotation_material(workspace_,*viewer_))
         rebuilt=workspace_.authoritative_viewer_mesh(displayed);
+      appearance_phase("scene preparation");
       const auto& scene=rebuilt?*rebuilt:viewer_->mesh();
       AppearancePreviewPaths resolved{assembly->runtime_identity,generation,{}};
+      // Triangle runs usually share one exact occurrence path. Reuse only
+      // the inventory lookup, never an appearance or a geometry calculation.
+      const kernel::ReferencePath* previous_path=nullptr;
+      const auto add_path=[&](const kernel::ReferencePath& path) {
+        if(path.empty()||(previous_path&&*previous_path==path))return;
+        resolved.paths.insert(path);
+        previous_path=&path;
+      };
       for (const auto &f : scene.triangle_references)
-        if (!f.instance_path.empty()) resolved.paths.insert(f.instance_path);
+        add_path(f.instance_path);
       for (const auto &edge : scene.edges)
-        if (!edge.reference.instance_path.empty()) resolved.paths.insert(edge.reference.instance_path);
+        add_path(edge.reference.instance_path);
       appearance_preview_paths_=std::move(resolved);
       if (assembled_scene&&rebuilt) *assembled_scene = std::move(*rebuilt);
+      appearance_phase("occurrence path inventory");
     }
     for (const auto &path : appearance_preview_paths_->paths) {
       if (const auto a = workspace_.occurrence_appearance(
@@ -283,12 +336,14 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
             workspace_.open_part(workspace_.active_document_id());
         active && !workspace_.active_occurrence_path().empty())
       add(part_appearance(active->session.document()), workspace_.active_occurrence_path());
+    appearance_phase("source styles");
   }
   if (preview)
     add(*preview, preview_path);
   apply_cam_surface_styles(base,instances,owners,faces);
   viewer_->set_body_surface_styles(base, std::move(instances),
                                    std::move(owners), std::move(faces));
+  appearance_phase("style publication");
   applied_assembly_appearance_=std::move(style_stamp);
   setProperty("appliedAssemblyAppearanceContext",style_context);
   viewer_->setProperty("appearanceStyleBuildCount",viewer_->property("appearanceStyleBuildCount").toULongLong()+1);

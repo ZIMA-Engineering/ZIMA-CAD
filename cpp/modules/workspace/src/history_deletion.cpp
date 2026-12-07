@@ -240,7 +240,7 @@ void detach_deleted_history_references(document::PartDocument& doc,const History
                         f.edge_treatment.route_end_faces.erase(
                             f.edge_treatment.route_end_faces.begin()+i);
                 }
-        refs(f.shell.removed_faces);
+        refs(f.shell.selected_faces);
         if(!f.shell.source_body.empty()&&lost(f.shell.source_body))
             f.shell.source_body.clear();
         refs(f.drill_point.bottom_faces);refs(f.surface_sewing.faces);

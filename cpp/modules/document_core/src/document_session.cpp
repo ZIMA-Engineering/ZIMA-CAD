@@ -1,4 +1,6 @@
 #include <zima/document/document_session.hpp>
+#include <zima/document/placement_reference_visit.hpp>
+#include <zima/document/linked_sketch_visit.hpp>
 #include <zima/document/physical_properties.hpp>
 #include <zima/kernel/solid_state_ancestry.hpp>
 #include <zima/kernel/sheet_material.hpp>
@@ -130,10 +132,18 @@ void DocumentSession::prepare_native_file_rebase(FileRelocationEdits& edits) {
     const auto collect=[&](PartDocument& doc) {
         edits.document_name(doc.document_id,doc.name);
         doc.body_history.prepare_link_file_rebase(edits);
+        placement_reference_visit_detail::definitions(doc,[&](auto& reference) {
+            if(reference.external_source)edits.source_reference(reference.external_source->document_id,
+                reference.external_source->source_file,{});
+        });
         for(auto& feature:doc.history)if(feature.feature_kind==FeatureKind::Feature)
             visit_feature_targets(feature.feature,[&](auto& target){if(target.external_source) {
                 auto& source=*target.external_source;edits.source_reference(source.document_id,source.source_file,{});
             }});
+        for(auto& feature:doc.history)visit_linked_sketch_definitions(feature,[&](auto& owner,auto*) {
+            auto& source=*owner.feature.linked_sketch;
+            if(source.document_id!=doc.document_id)edits.source_reference(source.document_id,source.source_file,{});
+        });
     };
     collect(current_->document);
     const auto collect_history=[&](States& states) {

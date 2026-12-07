@@ -580,9 +580,13 @@ void verify_reference_themes(QApplication& application,const QString& relative_r
 #include "work_examples_file_manager_ui.hpp"
 #include "directory_prototypes_ui_contract.hpp"
 #include "file_manager_website_ui_contract.hpp"
+#include "factory_stock_material_ui.inc"
+#include "component_file_dialog_ui.inc"
 int main(int argc,char** argv){
     QApplication application(argc,argv);std::cout.setf(std::ios::unitbuf);
     try{
+        if(argc==2&&std::string(argv[1])=="--component-picker") {verify_component_file_dialog(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--factory-stock-materials") {verify_factory_stock_materials(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--manufacturer-websites") {verify_file_manager_website_navigation(application,false);return 0;}
         if(argc==2&&std::string(argv[1])=="--manufacturer-websites-live") {verify_file_manager_website_navigation(application,true);return 0;}
         if(argc==2&&std::string(argv[1])=="--directory-prototypes") {verify_directory_prototypes(application);return 0;}

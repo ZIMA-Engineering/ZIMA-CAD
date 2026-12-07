@@ -912,8 +912,8 @@ int main() {
                         zima::document::FeatureKind::Shell &&
                     loaded_shell_document.history.back().shell.thickness ==
                         1.25 &&
-                    loaded_shell_document.history.back().shell.removed_faces ==
-                        persisted_shell.shell.removed_faces &&
+                    loaded_shell_document.history.back().shell.selected_faces ==
+                        persisted_shell.shell.selected_faces &&
                     loaded_shell_boundaries.size() == 2 &&
                     loaded_shell_boundaries.back().source_fingerprint ==
                         persisted_shell_boundaries.back().source_fingerprint,
@@ -2040,7 +2040,7 @@ int main() {
             (std::istreambuf_iterator<char>(empty_serialized)),
             std::istreambuf_iterator<char>());
         require(empty_text.find("[Document]\n") != std::string::npos &&
-                    empty_text.find("format_version=57\n") != std::string::npos &&
+                    empty_text.find("format_version=58\n") != std::string::npos &&
                     empty_text.find("[DocumentUnits]\n") != std::string::npos &&
                     empty_text.find("[UserParameterValues]\n") != std::string::npos,
                 "Part persistence did not write the current native INI sections");

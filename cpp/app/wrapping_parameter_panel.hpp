@@ -1,4 +1,5 @@
 #pragma once
+#include "resource_icon.hpp"
 #include <zima/document/wrapping_parameters.hpp>
 #include <zima/ui/reference_cell.hpp>
 #include <zima/ui/unit_spin_box.hpp>
@@ -25,9 +26,9 @@ public:
         setObjectName("wrappingParameters");auto* layout=new QVBoxLayout(this);layout->setContentsMargins(0,0,0,0);
         form_=new QFormLayout;layout->addLayout(form_);
         output_=new QComboBox(this);output_->setObjectName("wrappingOutput");
-        output_->addItem(tr("Skica"),int(document::WrappingOutput::Curves));
-        output_->addItem(tr("Rozdělit"),int(document::WrappingOutput::Split));
-        output_->addItem(tr("Plocha"),int(document::WrappingOutput::Surface));
+        output_->addItem(resource_foreground_icon("sketch"),tr("Skica"),int(document::WrappingOutput::Curves));
+        output_->addItem(resource_foreground_icon("section-cut"),tr("Rozdělit"),int(document::WrappingOutput::Split));
+        output_->addItem(resource_foreground_icon("surface"),tr("Plocha"),int(document::WrappingOutput::Surface));
         output_->setCurrentIndex(std::max(0,output_->findData(int(pending_.output))));form_->addRow(tr("Výsledek"),output_);
         target_=new QTableWidget(1,4,this);target_->setObjectName("wrappingTarget");target_->verticalHeader()->hide();
         target_->setSelectionMode(QAbstractItemView::NoSelection);target_->setEditTriggers(QAbstractItemView::NoEditTriggers);

@@ -199,14 +199,21 @@ void save_analytic_supports(nlohmann::json& value,const zima::kernel::FaceRefere
     if(face.surface)value["surface"]=serialize_surface(*face.surface);
     if(face.contour_surface)value["contour_surface"]=serialize_surface(*face.contour_surface);
 }
-nlohmann::json sheet_edge_json(const zima::kernel::ViewerEdge& edge) {
+nlohmann::json stored_exact_surface(
+        const std::shared_ptr<const kernel::ExactSurfaceGeometry>& surface,
+        CacheStorageSources* cache_sources) {
+    if (!cache_sources) return kernel::exact_surface_json(*surface);
+    return cache_sources->add_exact_surface(surface);
+}
+nlohmann::json sheet_edge_json(const zima::kernel::ViewerEdge& edge,
+        CacheStorageSources* cache_sources) {
     if(zima::kernel::sheet_edge_role(edge)==zima::kernel::SheetEdgeRole::Unknown)return nullptr;
     nlohmann::json sides=nlohmann::json::array(),ends=nlohmann::json::array();
     for(const auto& r:edge.edge_treatment_side_references) {
         sides.push_back({{"owner",r.owner_id},{"key",r.semantic_key},{"instance_path",r.instance_path},
             {"sheet_role",static_cast<int>(r.sheet_role)},{"sheet_thickness",r.sheet_thickness},{"sheet_owner",r.sheet_owner},
             {"display_owner",r.display_owner_id}});
-        if(r.exact_surface)sides.back()["exact_surface"]=kernel::exact_surface_json(*r.exact_surface);
+        if(r.exact_surface)sides.back()["exact_surface"]=stored_exact_surface(r.exact_surface,cache_sources);
         save_analytic_supports(sides.back(),r);
     }
     for(const auto& r:edge.edge_treatment_endpoint_references)
@@ -366,7 +373,7 @@ std::vector<std::uint32_t> unpack_indices(std::string_view encoded) {
 namespace {
 
 nlohmann::json serialize_reference_geometry(
-    const zima::kernel::ViewerReferenceGeometry& geometry) {
+    const zima::kernel::ViewerReferenceGeometry& geometry, CacheStorageSources* cache_sources = nullptr) {
     nlohmann::json references = nlohmann::json::array();
     std::map<std::tuple<std::string, std::string, std::string,
         std::shared_ptr<const kernel::ExactSurfaceGeometry>,
@@ -417,7 +424,7 @@ nlohmann::json serialize_reference_geometry(
             if(reference.continuation_group)references.back()["continuation_group"]=*reference.continuation_group;
             if (reference.surface) references.back()["surface"]=serialize_surface(*reference.surface);
             if (reference.contour_surface) references.back()["contour_surface"]=serialize_surface(*reference.contour_surface);
-            if (exact) references.back()["exact_surface"]=kernel::exact_surface_json(*exact);
+            if (exact) references.back()["exact_surface"]=stored_exact_surface(exact,cache_sources);
             if (reference.measured_area) references.back()["measured_area"]=*reference.measured_area;
         }
         return index;
@@ -446,7 +453,7 @@ nlohmann::json serialize_reference_geometry(
     nlohmann::json edge_surfaces=nlohmann::json::array(),point_surfaces=nlohmann::json::array();
     for (const auto& edge : geometry.edges) {
         edge_surfaces.push_back(edge.surface_result);
-        edge_sheets.push_back(sheet_edge_json(edge));
+        edge_sheets.push_back(sheet_edge_json(edge,cache_sources));
         edge_splines.push_back(zima::kernel::spline_json(edge.exact_spline));
         edge_lengths.push_back(edge.measured_length ? nlohmann::json(*edge.measured_length) : nlohmann::json(nullptr));
         if (edge.points.size() < 2 ||
@@ -711,7 +718,7 @@ void load_viewer_edge_details(const nlohmann::json& source,
 nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, bool include_histories,
         bool include_compound_operands,
         const zima::kernel::ViewerReferenceGeometry* reference_geometry,
-        bool include_measurement_sources) {
+        bool include_measurement_sources, CacheStorageSources* cache_sources) {
     nlohmann::json face_references = nlohmann::json::array();
     const auto append_face_reference = [&](const zima::kernel::FaceReference& reference) {
         face_references.push_back({
@@ -723,7 +730,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
             {"sheet_owner", reference.sheet_owner},
             {"display_owner", reference.display_owner_id}});
         if(reference.continuation_group)face_references.back()["continuation_group"]=*reference.continuation_group;
-        if(reference.exact_surface)face_references.back()["exact_surface"]=kernel::exact_surface_json(*reference.exact_surface);
+        if(reference.exact_surface)face_references.back()["exact_surface"]=stored_exact_surface(reference.exact_surface,cache_sources);
         save_analytic_supports(face_references.back(),reference);
     };
     const auto same_face_reference=[](const auto& left,const auto& right) {
@@ -791,7 +798,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
                 {"instance_path", reference.instance_path},
                 {"sheet_role",static_cast<int>(reference.sheet_role)},{"sheet_thickness",reference.sheet_thickness},{"sheet_owner",reference.sheet_owner},
                 {"display_owner",reference.display_owner_id}});
-            if(reference.exact_surface)side_references.back()["exact_surface"]=kernel::exact_surface_json(*reference.exact_surface);
+            if(reference.exact_surface)side_references.back()["exact_surface"]=stored_exact_surface(reference.exact_surface,cache_sources);
             save_analytic_supports(side_references.back(),reference);
         }
         nlohmann::json endpoint_references = nlohmann::json::array();
@@ -879,7 +886,12 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
     };
     // An initializer_list copies its const elements even when its expressions
     // use std::move. Transfer these large independently owned tables directly.
-    packet["kernel_shape"]=result.kernel_shape.get();
+    if (cache_sources && result.kernel_shape.size() >= 4096) {
+        auto bytes = result.kernel_shape.shared_data();
+        packet["kernel_shape"] = cache_sources->add(bytes,[bytes] {
+            return nlohmann::json(*bytes);
+        });
+    } else packet["kernel_shape"]=result.kernel_shape.get();
     packet["vertices_binary"]=pack_vertices(result.mesh.vertices);
     packet["triangles_binary"]=pack_indices(result.mesh.triangles);
     packet["face_references"]=std::move(face_references);
@@ -893,7 +905,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
     packet["point_surfaces"]=std::move(point_surfaces);
     packet["axes"]=std::move(axes);packet["dimensions"]=std::move(dimensions);
     packet["original_references"]=serialize_reference_geometry(
-        reference_geometry?*reference_geometry:result.mesh.original_references);
+        reference_geometry?*reference_geometry:result.mesh.original_references,cache_sources);
     if (!result.kernel_placements.empty()) {
         packet["kernel_placements"] = nlohmann::json::array();
         for (const auto& placement : result.kernel_placements)
@@ -915,7 +927,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
                 row["display_owner"]=ref.display_owner_id;
                 if(ref.surface)row["surface"]=serialize_surface(*ref.surface);
                 if(ref.contour_surface)row["contour_surface"]=serialize_surface(*ref.contour_surface);
-                if(ref.exact_surface)row["exact_surface"]=kernel::exact_surface_json(*ref.exact_surface);
+                if(ref.exact_surface)row["exact_surface"]=stored_exact_surface(ref.exact_surface,cache_sources);
                 if(ref.measured_area)row["measured_area"]=*ref.measured_area;
             } else if constexpr(std::is_same_v<std::decay_t<decltype(ref)>,zima::kernel::EdgeReference>) {
                 row["display_owner"]=ref.display_owner_id;
@@ -942,7 +954,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
     packet["annotation_frames"]=annotation_frames_json(result.mesh.annotation_frames);
     if(include_measurement_sources&&!result.measurement_sources.empty()) {
         auto sources=nlohmann::json::array();
-        for(const auto& source:result.measurement_sources)sources.push_back(serialize_body_result(source,false,false));
+        for(const auto& source:result.measurement_sources)sources.push_back(serialize_body_result(source,false,false,nullptr,true,cache_sources));
         packet["measurement_sources"]=std::move(sources);
     }
     if(result.incremental_history&&!result.incremental_history->frames.empty()&&
@@ -951,7 +963,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
         const auto& history=*result.incremental_history;
         const auto native=[&](const zima::kernel::BodySnapshot& snapshot) {
             if(snapshot->incremental_history)throw std::runtime_error("Invalid native topology binding");
-            return serialize_body_result(snapshot,false,false);
+            return serialize_body_result(snapshot,false,false,nullptr,true,cache_sources);
         };
         auto serialized_frames=process_rows<nlohmann::json>(history.frames.size(),[&](std::size_t index) {
             const auto& frame=history.frames[index];
@@ -959,7 +971,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
             auto layers=nlohmann::json::array();for(const auto& layer:frame.original_layers)layers.push_back(native(layer));
             nlohmann::json row={{"fingerprint",frame.fingerprint},{"native",native(frame.native_body)},
                 {"hidden_edges",frame.hidden_edges},{"originals",std::move(layers)},
-                {"references",serialize_reference_geometry(*frame.reference_delta)},
+                {"references",serialize_reference_geometry(*frame.reference_delta,cache_sources)},
                 {"original_edges_retained",frame.original_edges_retained}};
             if(frame.copy_source)row["copy"]={{"operand",native(frame.copy_source->operand)},
                 {"caps",native(frame.copy_source->source_caps)},{"solid",native(frame.copy_source->solid)},
@@ -974,7 +986,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
         auto views=nlohmann::json::object();
         for(const auto& [owner,geometry]:result.solid_state_reference_views) {
             if(owner.empty()||!geometry)throw std::invalid_argument("History reference view is invalid.");
-            views[owner]=serialize_reference_geometry(*geometry);
+            views[owner]=serialize_reference_geometry(*geometry,cache_sources);
         }
         packet["solid_state_reference_views"]=std::move(views);
     }
@@ -1085,7 +1097,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
             }
             auto serialized_rows=process_rows<nlohmann::json>(boundaries.size(),[&](std::size_t index) {
                 auto row=serialize_body_result(boundaries[index],true,true,nullptr,
-                    !compact_measurement_sources||index+1==boundaries.size());
+                    !compact_measurement_sources||index+1==boundaries.size(),cache_sources);
                 if(compact_measurement_sources&&index+1<boundaries.size())
                     row["measurement_sources_prefix_count"]=boundaries[index].measurement_sources.size();
                 return row;
@@ -1094,8 +1106,8 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
             for (auto& row:serialized_rows) rows.push_back(std::move(row));
             histories[id] = std::move(rows);
         }
-        for (const auto& [id, body] : result.body_inputs) inputs[id] = serialize_body_result(body);
-        for (const auto& [id, body] : result.body_outputs) outputs[id] = serialize_body_result(body);
+        for (const auto& [id, body] : result.body_inputs) inputs[id] = serialize_body_result(body,true,true,nullptr,true,cache_sources);
+        for (const auto& [id, body] : result.body_outputs) outputs[id] = serialize_body_result(body,true,true,nullptr,true,cache_sources);
         auto& body_histories=packet["body_histories"];
         body_histories["boundaries"]=std::move(histories);
         body_histories["inputs"]=std::move(inputs);
@@ -1103,7 +1115,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
     } else if (include_compound_operands && result.kernel_shape == zima::kernel::kernel_body_compound) {
         auto outputs = nlohmann::json::object();
         for (const auto& id : result.kernel_compound_bodies)
-            outputs[id] = serialize_body_result(result.body_outputs.at(id), false);
+            outputs[id] = serialize_body_result(result.body_outputs.at(id), false,true,nullptr,true,cache_sources);
         auto& body_histories=packet["body_histories"];
         body_histories["boundaries"]=nlohmann::json::object();
         body_histories["inputs"]=nlohmann::json::object();

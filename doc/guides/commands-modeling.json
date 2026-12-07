@@ -2614,60 +2614,60 @@
         "intro": "Nahraďte vypočtený objem jeho přesným povrchem s nulovým objemem.",
         "prerequisites": "Aktivujte upravitelné těleso se způsobilým objemem v místě vložení.",
         "steps": [
-          "Vyberte případné plochy objemu k vynechání.",
-          "Pro celý povrch ponechte seznam prázdný, jinak ověřte zvolené otvory.",
+          "Ponechte zdrojové těleso předvyplněné aktivním tělesem, nebo vyberte dřívější těleso jako zdroj.",
+          "Vyberte plochy, které chcete zachovat. Pro celý povrch použijte Vybrat vše.",
           "Potvrďte OK a zkontrolujte plošné části."
         ],
-        "result": "Zbývající původní plochy se stanou povrchy bez odsazení.",
-        "note": "Nelze odstranit všechny plochy; ani uzavřený zachovaný povrch není materiálovým objemem."
+        "result": "Vybrané původní plochy se stanou navázanými plochami bez odsazení.",
+        "note": "Je nutné vybrat alespoň jednu plochu. Ani uzavřený povrch není materiálovým objemem. U Shellu se nadále vybírají odebírané plochy."
       },
       "en": {
         "title": "Surfaces from solid",
         "intro": "Replace a calculated solid with its exact zero-volume skin.",
         "prerequisites": "Activate an editable Body with an eligible solid at the insertion boundary.",
         "steps": [
-          "Select any solid faces to omit.",
-          "Leave the removal list empty to retain the entire skin, or inspect the chosen openings.",
+          "Keep the prefilled active Body as the source, or select an earlier Body.",
+          "Select the faces to retain. Use Select all for the complete skin.",
           "Confirm OK and inspect the surface pieces."
         ],
-        "result": "The remaining original faces become surfaces without offsetting.",
-        "note": "All faces cannot be removed; even a closed retained skin is not a material solid."
+        "result": "The selected original faces become linked surfaces without offsets.",
+        "note": "Select at least one face. Even a closed skin is not a material solid. Thick Shell still selects faces to remove."
       },
       "de": {
         "title": "Flächen aus Volumenkörper",
         "intro": "Ersetzen Sie einen berechneten Volumenkörper durch seine exakte volumenlose Haut.",
         "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper mit geeignetem Volumen an der Einfügegrenze.",
         "steps": [
-          "Wählen Sie gegebenenfalls auszulassende Volumenflächen.",
-          "Lassen Sie die Entfernungsliste für die gesamte Haut leer oder prüfen Sie gewählte Öffnungen.",
+          "Behalten Sie den vorausgefüllten aktiven Körper als Quelle bei oder wählen Sie einen früheren Körper.",
+          "Wählen Sie die beizubehaltenden Flächen. Verwenden Sie Alles auswählen für die gesamte Haut.",
           "Bestätigen Sie OK und prüfen Sie die Flächenteile."
         ],
-        "result": "Die verbleibenden ursprünglichen Flächen werden ohne Versatz zu Oberflächen.",
-        "note": "Nicht alle Flächen dürfen entfernt werden; auch eine geschlossene Haut ist kein Materialvolumen."
+        "result": "Die ausgewählten ursprünglichen Flächen werden ohne Versatz zu verknüpften Oberflächen.",
+        "note": "Wählen Sie mindestens eine Fläche. Auch eine geschlossene Haut ist kein Materialvolumen. Beim Shell werden weiterhin zu entfernende Flächen gewählt."
       },
       "fr": {
         "title": "Surfaces du solide",
         "intro": "Remplacez un solide calculé par sa peau exacte sans volume.",
         "prerequisites": "Activez un corps modifiable avec un solide admissible à la position d’insertion.",
         "steps": [
-          "Sélectionnez les faces solides à omettre éventuellement.",
-          "Laissez la liste vide pour conserver toute la peau, ou inspectez les ouvertures choisies.",
+          "Conservez le corps actif prérempli comme source ou sélectionnez un corps antérieur.",
+          "Sélectionnez les faces à conserver. Utilisez Tout sélectionner pour la peau complète.",
           "Validez par OK et examinez les morceaux de surface."
         ],
-        "result": "Les faces originales restantes deviennent des surfaces sans décalage.",
-        "note": "Toutes les faces ne peuvent pas être supprimées ; même une peau fermée conservée n’est pas un solide matériel."
+        "result": "Les faces originales sélectionnées deviennent des surfaces liées sans décalage.",
+        "note": "Sélectionnez au moins une face. Même une peau fermée n’est pas un solide matériel. Shell sélectionne toujours les faces à retirer."
       },
       "ru": {
         "title": "Поверхности из тела",
         "intro": "Замените рассчитанное объёмное тело его точной оболочкой нулевого объёма.",
         "prerequisites": "Активируйте редактируемое тело с допустимым объёмом на границе вставки.",
         "steps": [
-          "При необходимости выберите исключаемые грани тела.",
-          "Оставьте список пустым для полной оболочки либо проверьте выбранные отверстия.",
+          "Оставьте предварительно выбранное активное тело источником или выберите предыдущее тело.",
+          "Выберите сохраняемые грани. Для полной оболочки нажмите Выбрать всё.",
           "Нажмите OK и проверьте части поверхности."
         ],
-        "result": "Оставшиеся исходные грани становятся поверхностями без смещения.",
-        "note": "Удалять все грани нельзя; даже замкнутая сохранённая оболочка не является материальным объёмом."
+        "result": "Выбранные исходные грани становятся связанными поверхностями без смещения.",
+        "note": "Выберите хотя бы одну грань. Даже замкнутая оболочка не является материальным объёмом. В Shell по-прежнему выбираются удаляемые грани."
       }
     },
     "dialogCapture": "surface-from-solid"

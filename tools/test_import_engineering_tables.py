@@ -34,7 +34,8 @@ class EngineeringTableImportTest(unittest.TestCase):
             self.assertTrue(all(value.strip() and 'Label\\' not in value and 'translated' not in value.lower()
                                 for value in row['labels'].values()), source)
             if source != '.':
-                self.assertRegex(row['storage'], r'^[A-Z0-9.-]+$')
+                # Reviewed stock families may now introduce a grouping folder.
+                self.assertRegex(row['storage'], r'^[A-Z0-9]+(?:[-.][A-Z0-9]+)*(?:/[A-Z0-9]+(?:[-.][A-Z0-9]+)*)*$')
         shaft = catalog['04-HRIDELE, DRAZKY A OZUBENI/06-Ozubeni']
         self.assertEqual(shaft['labels']['en'], 'Gears')
         self.assertEqual(shaft['storage'], '06-GEARS')

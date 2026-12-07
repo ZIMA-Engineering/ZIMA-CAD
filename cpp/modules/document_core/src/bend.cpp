@@ -568,6 +568,91 @@ void initialize_bend_start_profile(sketcher::Sketch& sketch,double width) {
     }
     sketch.validate();
 }
+namespace {
+const sketcher::SketchDimension* bend_width_dimension(const sketcher::Sketch& sketch,bool last) {
+    const auto id=sketch.id+(last?":position:last":":position:first");
+    const auto found=std::ranges::find(sketch.dimensions,id,&sketcher::SketchDimension::id);
+    if(found==sketch.dimensions.end()||found->suppressed||
+            found->kind!=sketcher::DimensionKind::DistanceX||
+            found->first_point_id!="sketch_origin"||!found->geometry_id.empty()||
+            !sketch.find_point(found->second_point_id))return nullptr;
+    return &*found;
+}
+const sketcher::SketchConstraint* bend_width_symmetry(const sketcher::Sketch& sketch,
+        const sketcher::SketchDimension& first,const sketcher::SketchDimension& last) {
+    const auto found=std::ranges::find_if(sketch.constraints,[&](const auto& constraint) {
+        return !constraint.suppressed&&constraint.kind==sketcher::ConstraintKind::Symmetric&&
+            constraint.geometry_id=="sketch_axis:y"&&
+            ((constraint.first_point_id==first.second_point_id&&constraint.second_point_id==last.second_point_id)||
+             (constraint.first_point_id==last.second_point_id&&constraint.second_point_id==first.second_point_id));
+    });
+    return found==sketch.constraints.end()?nullptr:&*found;
+}
+bool valid_bend_width_interval(const sketcher::Sketch& sketch) {
+    const auto* first=bend_width_dimension(sketch,false);
+    const auto* last=bend_width_dimension(sketch,true);
+    return first&&last&&sketch.find_point(last->second_point_id)->x-
+        sketch.find_point(first->second_point_id)->x>=.001;
+}
+}
+std::optional<BendWidthState> bend_width_state(const sketcher::Sketch& sketch) {
+    const auto* first=bend_width_dimension(sketch,false);
+    const auto* last=bend_width_dimension(sketch,true);
+    if(!first||!last||first->second_point_id==last->second_point_id)return {};
+    const bool symmetric=bend_width_symmetry(sketch,*first,*last)!=nullptr;
+    return BendWidthState{{last->value,-first->value},
+        {last->driving,first->driving&&!symmetric},symmetric,
+        last->driving&&(symmetric?!first->driving:first->driving)};
+}
+bool set_bend_width(sketcher::Sketch& sketch,std::size_t side,double value) {
+    const auto state=bend_width_state(sketch);
+    if(!state||side>=2||!state->editable[side]||!std::isfinite(value))return false;
+    auto next=sketch;
+    auto dimension=*bend_width_dimension(next,side==0);
+    dimension.value=side==0?value:-value;
+    dimension.solution_side=std::signbit(dimension.value)?-1:1;
+    try {
+        next.apply_dimension(std::move(dimension));
+        if(!valid_bend_width_interval(next))return false;
+        next.validate();sketch=std::move(next);return true;
+    } catch(const std::exception&) {return false;}
+}
+bool set_bend_width_symmetric(sketcher::Sketch& sketch,bool enabled) {
+    const auto state=bend_width_state(sketch);
+    if(!state)return false;
+    if(state->symmetric==enabled)return true;
+    if(!state->symmetry_editable)return false;
+    auto next=sketch;
+    const auto first=*bend_width_dimension(next,false),last=*bend_width_dimension(next,true);
+    try {
+        if(enabled) {
+            // First place the dependent endpoint on the requested branch with
+            // its ordinary coordinate dimension. This also validates its
+            // limits/other contacts before replacing that driver by symmetry.
+            auto mirrored=first;mirrored.value=-last.value;
+            mirrored.solution_side=std::signbit(mirrored.value)?-1:1;
+            next.apply_dimension(std::move(mirrored));
+            auto& dependent=*std::ranges::find(next.dimensions,first.id,&sketcher::SketchDimension::id);
+            dependent.driving=false;dependent.locked=false;
+            // A reference dimension has no independent drag lock. The one
+            // remaining driver protects both symmetric endpoints if either
+            // independent coordinate was protected before coupling them.
+            std::ranges::find(next.dimensions,last.id,&sketcher::SketchDimension::id)->locked=first.locked||last.locked;
+            static_cast<void>(next.add_symmetric_constraint(last.second_point_id,first.second_point_id,"sketch_axis:y"));
+        } else {
+            const auto constraint=bend_width_symmetry(next,first,last)->id;
+            next.remove_constraint(constraint);
+            auto independent=*bend_width_dimension(next,false);
+            independent.driving=true;
+            independent.locked=last.locked;
+            independent.value=next.find_point(independent.second_point_id)->x;
+            independent.solution_side=std::signbit(independent.value)?-1:1;
+            next.apply_dimension(std::move(independent));
+        }
+        if(!valid_bend_width_interval(next))return false;
+        next.validate();sketch=std::move(next);return true;
+    } catch(const std::exception&) {return false;}
+}
 bool preserve_sheet_revolution_anchor_geometry(sketcher::Sketch& sketch,
         const std::array<kernel::Vec3,4>& old_frame,const Placement& placement,
         const kernel::ViewerReferenceGeometry& geometry) {

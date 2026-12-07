@@ -1,6 +1,7 @@
 #include "assembly_workspace_window.hpp"
 #include "console_ui_verification.hpp"
 #include "application_settings.hpp"
+#include "section_properties_dialog.hpp"
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/viewer/mesh_view.hpp>
@@ -9,6 +10,11 @@
 #include <QDir>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QDialogButtonBox>
+#include <QEventLoop>
+#include <QTimer>
+#include <QKeyEvent>
+#include <QLineEdit>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -16,6 +22,8 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
+#include <array>
+#include <cmath>
 #include <iostream>
 
 namespace zima::app {
@@ -39,13 +47,21 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
         auto nested=assembly::AssemblyDocument::create_default();
         const auto component=assembly::AssemblyDocument::create_part_occurrence("Specimen",part.document_id,
             part_path.filename(),source->session.calculated_boundaries().back());
+        auto section=document::create_section();section.name="Nested section";
+        static_cast<void>(section.sketch.add_segment(-5,7.5,25,7.5));document::reframe_section(section);
+        section.show_plane=false;section.show_cut=false;nested.sections={section};
         nested.components={component};const auto nested_path=directory/"mode-nested.asmz";nested.save(nested_path);
         auto top=assembly::AssemblyDocument::create_default();
-        const auto outer=assembly::AssemblyDocument::create_assembly_occurrence("Subassembly",nested.document_id,nested_path.filename(),nested);
-        top.components={outer};const auto top_path=directory/"mode-top.asmz";top.save(top_path);
+        auto outer=assembly::AssemblyDocument::create_assembly_occurrence("Subassembly",nested.document_id,nested_path.filename(),nested);
+        outer.placement.x=100;outer.placement.y=30;outer.placement.z=12;outer.placement.rotation_z=90;
+        auto repeated=assembly::AssemblyDocument::create_assembly_occurrence("Repeated subassembly",nested.document_id,nested_path.filename(),nested);
+        repeated.placement.x=300;
+        top.components={outer,repeated};const auto top_path=directory/"mode-top.asmz";top.save(top_path);
         const auto outer_path=assembly::InstancePath{{outer.occurrence_id}}.encoded();
         const auto inner_path=assembly::InstancePath{{outer.occurrence_id,component.occurrence_id}}.encoded();
+        const auto repeated_path=assembly::InstancePath{{repeated.occurrence_id}}.encoded();
         for(const auto* language:{"cs","en","de","fr","ru"}) {
+            nested.save(nested_path);top.save(top_path);
             QTemporaryDir settings_dir;check(settings_dir.isValid(),"Assembly mode settings directory failed");
             QSettings ini(settings_dir.filePath("config.ini"),QSettings::IniFormat);
             ini.setValue("Application/Language",QString::fromLatin1(language));
@@ -86,6 +102,18 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
                 row("assembly-mechanisms-group",{})->text(0)==mechanisms_action->text(),"Mechanisms action/group are not localized");
             const auto baseline=window.execute_console_command("documents").data;
             const auto calls=kernel::body_calculation_count.load();const auto* triangles=window.viewer_->mesh().triangles.data();
+            auto* nested_sections=row("document-sections",outer_path);
+            auto* repeated_sections=row("document-sections",repeated_path);
+            check(nested_sections&&repeated_sections&&row("assembly-mechanisms-group",outer_path)&&
+                row("assembly-mechanisms-group",repeated_path),"Passive subassembly groups are missing");
+            check(nested_sections->childCount()==0&&repeated_sections->childCount()==0,"Collapsed Sections loaded their contents eagerly");
+            nested_sections->setExpanded(true);flush();
+            check(nested_sections->childCount()==2&&repeated_sections->childCount()==0&&
+                nested_sections->child(1)->data(0,Qt::UserRole).toString().toStdString()==section.id,
+                "Expanding one Section group did not retain occurrence-local lazy loading");
+            check(window.workspace_.active_document_id()==top.document_id&&window.viewer_->mesh().triangles.data()==triangles&&
+                kernel::body_calculation_count.load()==calls&&window.execute_console_command("documents").data==baseline,
+                "Expanding passive Sections activated or calculated a document");
             window.mechanisms_mode_button_->click();flush();
             check(mechanisms_action->isChecked()&&!assembly_action->isChecked(),"Mechanisms button did not activate its application");
             check(std::ranges::any_of(toolbar->actions(),[](auto* a){return a->objectName()=="mechanismsPlaceholderAction"&&!a->isEnabled();})&&
@@ -102,10 +130,24 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
             }
             // Nested editing remains owned by the immediate Assembly. The
             // top-level context and independent per-document mode stay intact.
-            check(window.activate_occurrence_for_test(outer_path),"Nested Assembly activation failed");flush();
+            bool owner_action_found=false;
+            auto* section_owner=row("document-sections",outer_path);
+            for(auto* p=section_owner->parent();p;p=p->parent())p->setExpanded(true);
+            tree->scrollToItem(section_owner);flush();
+            QTimer::singleShot(0,[&] {
+                if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+                    auto* action=menu->findChild<QAction*>("activateSectionOwnerAction");
+                    owner_action_found=action&&!menu->findChild<QAction*>("renameTreeItemAction");
+                    if(action) {menu->setActiveAction(action);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);}
+                    else menu->close();
+                }
+            });
+            tree->customContextMenuRequested(tree->visualItemRect(section_owner).center());flush();
+            check(owner_action_found,"Passive Sections did not offer only their owning occurrence activation");
             check(window.workspace_.active_document_id()==nested.document_id&&window.workspace_.displayed_document_id()==top.document_id&&assembly_action->isChecked(),"Nested Assembly changed display/owner/mode");
             check(row("part-occurrence",inner_path)->parent()==row("assembly-model-group",outer_path)&&
                 window.tree_item_reorder_enabled(row("part-occurrence",inner_path)),"Nested grouping changed immediate history ownership");
+#include "nested_sections_ui_verification.inc"
             window.mechanisms_mode_button_->click();flush();
             check(window.activate_occurrence_for_test(inner_path),"Nested Part activation failed");flush();
             check(window.workspace_.active_document_id()==part.document_id&&window.workspace_.displayed_document_id()==top.document_id&&
@@ -118,7 +160,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
             check(assembly_action->isChecked()&&kernel::body_calculation_count.load()==calls,"Context activation recalculated material or lost top mode");
             window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
             const auto saved=assembly::AssemblyDocument::load(top_path);
-            check(saved.components.size()==1&&saved.components.front().occurrence_id==outer.occurrence_id&&saved.complete_history_order()==top.complete_history_order(),"Presentation groups changed native Assembly history");
+            check(saved.components.size()==2&&saved.components.front().occurrence_id==outer.occurrence_id&&saved.complete_history_order()==top.complete_history_order(),"Presentation groups changed native Assembly history");
         }
         std::cout<<"Assembly modes: five languages, Light/Dark/Light, ordered groups, empty application, mouse activation, nested ownership, history cursor/reorder, native save and zero calculation passed\n";
         return 0;

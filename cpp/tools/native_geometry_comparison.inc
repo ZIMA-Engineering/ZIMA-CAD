@@ -13,6 +13,10 @@
 #include <TopoDS.hxx>
 #include <BRepBndLib.hxx>
 #include <Bnd_Box.hxx>
+#include <BRepClass_FaceClassifier.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
 
 namespace {
 // Packet table indices are storage locations, not persistent identities.
@@ -331,5 +335,83 @@ void compare_retained_native_geometry(const std::filesystem::path& source,
     std::filesystem::create_directories(report.parent_path());
     std::ofstream output(document::native_file_io_path(report));output<<evidence.dump(2)<<'\n';
     if(!output)throw std::runtime_error("Cannot save independent native comparison");
+}
+
+// Diagnostic witnesses, not a proof from tessellation or a Hausdorff certificate.
+// Samples come from exact trimmed surfaces; every distance uses native faces.
+nlohmann::json native_surface_sample_distances(const TopoDS_Shape& source,
+        const TopoDS_Shape& target) {
+    struct Face {TopoDS_Face shape;Bnd_Box bounds;};
+    std::vector<Face> faces;
+    for(TopExp_Explorer it(target,TopAbs_FACE);it.More();it.Next()) {
+        Face face{TopoDS::Face(it.Current()),{}};
+        BRepBndLib::Add(face.shape,face.bounds,false);faces.push_back(std::move(face));
+    }
+    if(faces.empty())throw std::runtime_error("Surface comparison has no target faces");
+    std::size_t sample_count{},face_count{};
+    double maximum{};nlohmann::json worst,unsampled=nlohmann::json::array();
+    auto per_face=nlohmann::json::array();
+    for(TopExp_Explorer it(source,TopAbs_FACE);it.More();it.Next(),++face_count) {
+        const auto face=TopoDS::Face(it.Current());BRepAdaptor_Surface surface(face);
+        double u0,u1,v0,v1;BRepTools::UVBounds(face,u0,u1,v0,v1);
+        if(!std::isfinite(u0)||!std::isfinite(u1)||!std::isfinite(v0)||!std::isfinite(v1))
+            throw std::runtime_error("Surface comparison requires bounded trims");
+        std::size_t sampled{};double local_maximum{};
+        for(double fu:{.1,.3,.5,.7,.9})for(double fv:{.1,.3,.5,.7,.9}) {
+            const double u=std::lerp(u0,u1,fu),v=std::lerp(v0,v1,fv);
+            BRepClass_FaceClassifier classification(face,gp_Pnt2d(u,v),1e-9);
+            if(classification.State()!=TopAbs_IN&&classification.State()!=TopAbs_ON)continue;
+            const auto point=surface.Value(u,v);
+            const auto vertex=BRepBuilderAPI_MakeVertex(point).Vertex();
+            Bnd_Box point_box;point_box.Add(point);
+            std::vector<std::pair<double,std::size_t>> ordered;ordered.reserve(faces.size());
+            for(std::size_t i=0;i<faces.size();++i)
+                ordered.emplace_back(point_box.Distance(faces[i].bounds),i);
+            std::ranges::sort(ordered);
+            double best=std::numeric_limits<double>::infinity();
+            for(const auto& [lower,index]:ordered) {
+                if(lower>best)break;
+                BRepExtrema_DistShapeShape distance(vertex,faces[index].shape);
+                if(!distance.IsDone())throw std::runtime_error("Native point-to-face distance failed");
+                best=std::min(best,distance.Value());
+                if(best<=1e-10)break;
+            }
+            if(!std::isfinite(best))throw std::runtime_error("Native point-to-face distance is unavailable");
+            ++sample_count;++sampled;local_maximum=std::max(local_maximum,best);
+            if(best>maximum) {
+                maximum=best;worst={{"source_face_ordinal",face_count},
+                    {"point",{point.X(),point.Y(),point.Z()}},{"distance",best}};
+            }
+        }
+        if(!sampled)unsampled.push_back(face_count);
+        if(local_maximum>1e-6)per_face.push_back({{"source_face_ordinal",face_count},
+            {"samples",sampled},{"maximum_distance",local_maximum}});
+    }
+    return {{"faces",face_count},{"samples",sample_count},{"unsampled_faces",unsampled},
+        {"maximum_distance",maximum},{"worst_sample",worst},
+        {"faces_exceeding_1e_minus_6",per_face},{"exhaustive_equivalence_proof",false}};
+}
+void compare_native_surface_samples(const std::filesystem::path& source,
+        const std::filesystem::path& candidate,const std::filesystem::path& report) {
+    // Independent analytic controls: exact box identity and a 1 mm translation.
+    const auto box=BRepPrimAPI_MakeBox(10.,10.,10.).Shape();
+    const auto moved=BRepPrimAPI_MakeBox(gp_Pnt(1,0,0),10.,10.,10.).Shape();
+    if(native_surface_sample_distances(box,box).at("maximum_distance").get<double>()>1e-8||
+       std::abs(native_surface_sample_distances(box,moved).at("maximum_distance").get<double>()-1.)>1e-8)
+        throw std::runtime_error("Native surface-distance analytic controls failed");
+    std::vector<zima::kernel::BodyResult> old_bodies,new_bodies;
+    static_cast<void>(zima::document::PartDocument::load(source,&old_bodies));
+    static_cast<void>(zima::document::PartDocument::load(candidate,&new_bodies));
+    if(old_bodies.empty()||new_bodies.empty())throw std::runtime_error("Missing surface-comparison geometry");
+    const auto first=zima::kernel::read_calculated_body_shape(old_bodies.back());
+    const auto second=zima::kernel::read_calculated_body_shape(new_bodies.back());
+    std::cerr<<"Native surface samples: original to candidate\n";
+    auto evidence=nlohmann::json{{"analytic_controls_passed",true},
+        {"original_to_candidate",native_surface_sample_distances(first,second)}};
+    std::cerr<<"Native surface samples: candidate to original\n";
+    evidence["candidate_to_original"]=native_surface_sample_distances(second,first);
+    std::filesystem::create_directories(report.parent_path());
+    std::ofstream output(zima::document::native_file_io_path(report));output<<evidence.dump(2)<<'\n';
+    if(!output)throw std::runtime_error("Cannot save native surface-distance report");
 }
 }

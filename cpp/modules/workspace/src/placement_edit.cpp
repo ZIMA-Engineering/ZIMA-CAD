@@ -1,6 +1,7 @@
 #include "group_solid_state_calculation.hpp"
 #include <zima/document/solid_state_reference_views.hpp>
 #include <zima/workspace/placement_edit.hpp>
+#include <zima/workspace/part_transactions.hpp>
 #include <zima/workspace/assembly_history_operations.hpp>
 #include <zima/workspace/history_deletion.hpp>
 #include <zima/workspace/sketch_properties.hpp>
@@ -204,7 +205,7 @@ bool commit_construction(Workspace& live, const std::string& document_id,
         next.resolve_constructions(construction_reference_source_geometry(calculated));
         require_resolved(next, id);
         static_cast<void>(refresh_sketch_external_references(next, calculated));
-        part->session.commit(std::move(next), std::move(calculated));
+        commit_part_document(live,document_id,std::move(next),std::move(calculated));
         return true;
     }
     auto* assembly = live.open_assembly(document_id);

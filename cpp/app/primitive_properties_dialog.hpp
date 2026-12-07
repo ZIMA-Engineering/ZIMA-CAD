@@ -30,10 +30,13 @@ class QWidget;
 namespace zima::ui {
 class ReferenceCellItem;
 }  // namespace zima::ui
+namespace zima::viewer {struct ViewerCandidate;}
 
 namespace zima::app {
 
 class FeatureParameterPanel;
+class FeatureAxisInput;
+class ProfileSketchInput;
 class ProjectionParameterPanel;
 class WrappingParameterPanel;
 class MechKeywayParameterPanel;
@@ -57,6 +60,11 @@ enum class FeatureUpToTargetDecision {
 class PrimitivePropertiesDialog final : public zima::ui::PropertiesSubWindow,
                                         public PlacementReferenceDialog {
 public:
+    ProfileSketchInput* profile_sketch_input()const;
+    FeatureAxisInput* rotation_axis_input(std::size_t side)const;
+    std::function<void(zima::document::HistoryContainer&)> resolve_rotation_axis_preview;
+    void set_linked_sketch(std::optional<zima::document::LinkedSketchSource>,const QString& label);
+    std::function<bool(const zima::viewer::ViewerCandidate&,bool)> profile_source_candidate;
     ProjectionParameterPanel* projection_panel()const;
     WrappingParameterPanel* wrapping_panel()const;
     MechKeywayParameterPanel* mech_keyway_panel()const {return mech_keyway_panel_;}

@@ -1,4 +1,5 @@
 #include "profile_solid_fixture.hpp"
+#include "extrusion_volume_by_parts_oracle.hpp"
 #include <zima/document/body_origin_attachment.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/interchange/step_model.hpp>
@@ -10,6 +11,7 @@
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakeTorus.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Common.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <Bnd_Box.hxx>
@@ -17,8 +19,33 @@
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
+#include <GeomConvert.hxx>
+#include <Geom_Circle.hxx>
+#include <Geom_BezierCurve.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <Geom_BSplineSurface.hxx>
+#include <Geom_SurfaceOfLinearExtrusion.hxx>
+#include <Geom2d_BezierCurve.hxx>
+#include <GCE2d_MakeSegment.hxx>
 #include <BRep_Builder.hxx>
 #include <BRepTools.hxx>
+#include <BRep_Tool.hxx>
+#include <BRepGProp_Face.hxx>
+#include <BRepGProp.hxx>
+#include <BRepGProp_Domain.hxx>
+#include <BRepGProp_VinertGK.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepAdaptor_Curve2d.hxx>
+#include <GeomTools.hxx>
+#include <math_Function.hxx>
+#include <math_KronrodSingleIntegration.hxx>
+#include <math_GaussSingleIntegration.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <NCollection_List.hxx>
 #include <TopoDS_Shape.hxx>
@@ -40,12 +67,17 @@
 #include <set>
 #include <chrono>
 #include <zima/document/viewer_packet_json.hpp>
+#include <zima/document/cache_storage.hpp>
 #include <nlohmann/json.hpp>
 #include <QCryptographicHash>
 #include <fstream>
+#include <iomanip>
+#include <numeric>
+#include <unordered_map>
 namespace {
 using namespace zima;
 void require(bool test,const char* message){if(!test)throw std::runtime_error(message);}
+#include "step_extrusion_volume_probe.inc"
 using V=kernel::Vec3;
 V placed(V p,const kernel::StepProduct& n) {
     constexpr double r=3.14159265358979323846/180;
@@ -258,6 +290,337 @@ int main(int argc,char** argv) {
             }
             std::cout<<"Complete native packets match after fresh calculation\n";return 0;
         }
+        if(argc==4&&(std::string_view(argv[1])=="--native-incremental-performance"||
+                std::string_view(argv[1])=="--native-incremental-cache-performance")) {
+            // Read-only measurement on an existing input and its edited native
+            // definition. Keep loading and the complete packet digest outside
+            // the explicit incremental calculation interval.
+            const auto loaded=std::chrono::steady_clock::now();
+            std::vector<kernel::BodyResult> prefix;
+            const auto source=document::PartDocument::load(std::filesystem::u8path(argv[2]),&prefix);
+            const auto edited=document::PartDocument::load(std::filesystem::u8path(argv[3]));
+            require(!prefix.empty(),"Incremental performance input has no calculated geometry");
+            const auto operations=edited.kernel_operations();
+            const auto original_operations=source.kernel_operations();
+            require(kernel::history_fingerprint(original_operations,original_operations.size())!=
+                kernel::history_fingerprint(operations,operations.size()),"Incremental performance definitions are unchanged");
+            std::cout<<"Incremental native load ms="<<std::chrono::duration<double,std::milli>(
+                std::chrono::steady_clock::now()-loaded).count()<<" boundaries="<<prefix.size()<<std::endl;
+            kernel::AggregatePropertyScope ordinary_edit(kernel::AggregatePropertyDemand::DeferredAdaptive);
+            kernel::FaceMeasurementScope deferred_faces(false);
+            const auto started=std::chrono::steady_clock::now();
+            const auto calculated=kernel.evaluate_history_incremental(operations,prefix);
+            std::cout<<"Incremental native calculation ms="<<std::chrono::duration<double,std::milli>(
+                std::chrono::steady_clock::now()-started).count()<<" boundaries="<<calculated.size()<<std::endl;
+            require(!calculated.empty()&&calculated.back().has_solid(),"Incremental performance result has no solid");
+            for(std::size_t index=0;index<calculated.size();++index) {
+                require(calculated[index].calculation_errors.empty(),"Incremental performance calculation is unresolved");
+                if(std::string_view(argv[1])=="--native-incremental-cache-performance") {
+                    // Complete current native encoding, without expanding the
+                    // same immutable surfaces for every retained boundary.
+                    // Cache contracts independently verify byte/block parity
+                    // against the ordinary expanded writer. Do not compare
+                    // this digest with the expanded-JSON diagnostic below.
+                    document::CacheStorageSources sources;
+                    auto packet=document::serialize_body_result(calculated[index],true,true,nullptr,true,&sources);
+                    const auto text=document::pack_cache_storage(std::move(packet),&sources).dump();
+                    std::cout<<"Incremental packed boundary "<<index<<" sha256="
+                        <<QCryptographicHash::hash(QByteArrayView(text.data(),static_cast<qsizetype>(text.size())),QCryptographicHash::Sha256).toHex().constData()
+                        <<" bytes="<<text.size()<<" vertices="<<calculated[index].mesh.vertices.size()
+                        <<" triangles="<<calculated[index].mesh.triangles.size()/3<<std::endl;
+                    continue;
+                }
+                const auto packet=document::serialize_body_result(calculated[index]);
+                QCryptographicHash digest(QCryptographicHash::Sha256);
+                // Preserve the exact compact JSON text while releasing each
+                // top-level field's temporary text before the next one.
+                digest.addData(QByteArrayView("{",1));bool first=true;
+                for(auto field=packet.begin();field!=packet.end();++field) {
+                    if(!first)digest.addData(QByteArrayView(",",1));first=false;
+                    const auto name=nlohmann::json(field.key()).dump();
+                    digest.addData(QByteArrayView(name.data(),static_cast<qsizetype>(name.size())));
+                    digest.addData(QByteArrayView(":",1));
+                    const auto text=field.value().dump();
+                    const QByteArrayView bytes(text.data(),static_cast<qsizetype>(text.size()));
+                    digest.addData(bytes);
+                    std::cout<<"Incremental field boundary="<<index<<" key="<<field.key()
+                        <<" sha256="<<QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex().constData()
+                        <<" bytes="<<text.size()<<std::endl;
+                }
+                digest.addData(QByteArrayView("}",1));
+                std::cout<<"Incremental boundary "<<index<<" sha256="<<digest.result().toHex().constData()
+                    <<" vertices="<<calculated[index].mesh.vertices.size()
+                    <<" triangles="<<calculated[index].mesh.triangles.size()/3<<std::endl;
+            }
+            return 0;
+        }
+        if(argc==3&&std::string_view(argv[1])=="--native-extrusion-volume-profile") {
+            verify_extrusion_volume_reduction(argv[2]);return 0;
+        }
+        if(argc==3&&std::string_view(argv[1])=="--native-extrusion-trim-bounds") {
+            inspect_extrusion_trim_bounds(argv[2]);return 0;
+        }
+        if(argc==3&&std::string_view(argv[1])=="--native-surface-structure-profile") {
+            // Read-only support inventory. This does not classify an
+            // approximate extrusion as an exact production integration case.
+            std::vector<kernel::BodyResult> bodies;
+            static_cast<void>(document::PartDocument::load(std::filesystem::u8path(argv[2]),&bodies));
+            require(!bodies.empty(),"Surface inventory has no calculated body");
+            const auto shape=kernel::read_calculated_body_shape(bodies.back());
+            require(!shape.IsNull(),"Surface inventory has no exact solid");
+            std::map<int,std::size_t> kinds;
+            std::map<std::tuple<int,int,int,int,bool,bool>,std::size_t> splines;
+            std::size_t separable{},linear_u{},linear_v{};
+            double maximum_separable_residual{};
+            const bool describe_faces=std::getenv("ZIMA_CPP_PROFILE_STRUCTURE_FACES")!=nullptr;
+            std::size_t diagnostic_index{};
+            for(TopExp_Explorer it(shape,TopAbs_FACE);it.More();it.Next()) {
+                const auto face=TopoDS::Face(it.Current());
+                ++kinds[int(BRepAdaptor_Surface(face).GetType())];
+                const auto spline=Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(face));
+                // Match the index in the ordered physical-properties worker
+                // loop. This read-only inventory identifies expensive support
+                // and trim structures without timing another integration.
+                if(face.Orientation()==TopAbs_FORWARD||face.Orientation()==TopAbs_REVERSED) {
+                    if(describe_faces) {
+                        BRepGProp_Face support(face,true);
+                        std::size_t curves{};int maximum_trim_spans{};
+                        for(BRepGProp_Domain domain(face);domain.More();domain.Next()) {
+                            ++curves;
+                            if(support.Load(domain.Value()))maximum_trim_spans=std::max(maximum_trim_spans,support.LIntSubs());
+                        }
+                        std::cout<<"Face structure diagnostic_index="<<diagnostic_index
+                            <<" kind="<<int(BRepAdaptor_Surface(face).GetType())
+                            <<" surface_spans="<<support.SUIntSubs()<<','<<support.SVIntSubs()
+                            <<" curves="<<curves<<" max_trim_spans="<<maximum_trim_spans;
+                        if(!spline.IsNull())std::cout<<" degree="<<spline->UDegree()<<','<<spline->VDegree()
+                            <<" poles="<<spline->NbUPoles()<<','<<spline->NbVPoles()
+                            <<" rational="<<spline->IsURational()<<','<<spline->IsVRational();
+                        std::cout<<'\n';
+                    }
+                    ++diagnostic_index;
+                }
+                if(spline.IsNull())continue;
+                ++splines[{spline->UDegree(),spline->VDegree(),spline->NbUPoles(),spline->NbVPoles(),
+                    spline->IsURational(),spline->IsVRational()}];
+                double residual{};
+                const auto zero=spline->Pole(1,1).XYZ();
+                for(int u=1;u<=spline->NbUPoles();++u)for(int v=1;v<=spline->NbVPoles();++v)
+                    residual=std::max(residual,(spline->Pole(u,v).XYZ()-spline->Pole(u,1).XYZ()-
+                        spline->Pole(1,v).XYZ()+zero).Modulus());
+                if(residual<=1e-10) {
+                    ++separable;maximum_separable_residual=std::max(maximum_separable_residual,residual);
+                    linear_u+=spline->UDegree()==1&&spline->NbUPoles()==2;
+                    linear_v+=spline->VDegree()==1&&spline->NbVPoles()==2;
+                }
+            }
+            for(const auto& [kind,count]:kinds)std::cout<<"Surface kind="<<kind<<" count="<<count<<'\n';
+            for(const auto& [key,count]:splines) {
+                const auto [ud,vd,up,vp,ur,vr]=key;
+                std::cout<<"Spline degree="<<ud<<','<<vd<<" poles="<<up<<','<<vp
+                    <<" rational="<<ur<<','<<vr<<" count="<<count<<'\n';
+            }
+            std::cout<<std::setprecision(17)<<"Diagnostic separable control nets="<<separable
+                <<" linear_u="<<linear_u<<" linear_v="<<linear_v<<" maximum_residual="<<maximum_separable_residual<<'\n';
+            return 0;
+        }
+        if(argc==3&&std::string_view(argv[1])=="--native-physical-analysis-profile") {
+            std::vector<kernel::BodyResult> boundaries;
+            static_cast<void>(document::PartDocument::load(std::filesystem::u8path(argv[2]),&boundaries));
+            require(!boundaries.empty(),"Physical analysis probe lacks calculated data");
+            const auto digest=[](const kernel::BodyResult& body) {
+                document::CacheStorageSources sources;
+                auto packet=document::serialize_body_result(body,true,true,nullptr,true,&sources);
+                const auto text=document::pack_cache_storage(std::move(packet),&sources).dump();
+                return QCryptographicHash::hash(QByteArrayView(text.data(),static_cast<qsizetype>(text.size())),QCryptographicHash::Sha256);
+            };
+            std::size_t count{};
+            const auto verify=[&](auto&& self,const kernel::BodyResult& source)->void {
+                if(source.kernel_shape==kernel::kernel_body_compound) {
+                    for(const auto& id:source.kernel_compound_bodies)self(self,source.body_outputs.at(id).get());
+                    return;
+                }
+                require(source.physical_properties_current&&!source.kernel_shape.empty(),"Physical probe needs completed exact analysis");
+                const auto expected=digest(source);auto body=source;body.physical_properties_current=false;
+                const auto started=std::chrono::steady_clock::now();kernel.ensure_body_properties(body);
+                const auto elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
+                std::cout<<std::setprecision(17)<<"Physical analysis body="<<count<<" ms="<<elapsed
+                    <<" expected_volume="<<source.volume<<" actual_volume="<<body.volume
+                    <<" difference="<<body.volume-source.volume
+                    <<" relative="<<(body.volume-source.volume)/source.volume
+                    <<" tensor_equal="<<(body.volume_integrals==source.volume_integrals)
+                    <<" area_equal="<<(body.surface_area==source.surface_area)
+                    <<" surface_centroid_equal="<<(body.surface_centroid==source.surface_centroid)<<std::endl;
+                if(body.volume_integrals!=source.volume_integrals||body.surface_area!=source.surface_area||
+                        body.surface_centroid!=source.surface_centroid) {
+                    const auto describe=[](const char* label,const kernel::BodyResult& value) {
+                        std::cout<<label<<" area="<<value.surface_area;
+                        if(value.surface_centroid)std::cout<<" surface_centroid="<<value.surface_centroid->x<<','<<value.surface_centroid->y<<','<<value.surface_centroid->z;
+                        if(value.volume_integrals) {
+                            const auto& p=*value.volume_integrals;
+                            std::cout<<" centroid="<<p.centroid.x<<','<<p.centroid.y<<','<<p.centroid.z<<" inertia=";
+                            for(const auto scalar:p.inertia)std::cout<<scalar<<',';
+                        }
+                        std::cout<<std::endl;
+                    };
+                    describe("Stored properties",source);describe("Recomputed properties",body);
+                }
+                require(std::abs(body.volume-source.volume)<=2e-12*std::max(1.,std::abs(source.volume)),
+                    "Physical volume exceeds the combined 1e-12 integration tolerances");
+                require(body.volume_integrals==source.volume_integrals&&body.surface_area==source.surface_area&&
+                    body.surface_centroid==source.surface_centroid&&body.solid_present==source.solid_present,
+                    "Physical reduction changed independent tensor/area/solid data");
+                body.volume=source.volume;body.physical_properties_current=source.physical_properties_current;
+                require(digest(body)==expected,"Physical analysis changed complete nonphysical native data");++count;
+            };
+            verify(verify,boundaries.back());require(count>0,"Physical probe did not analyze a body");
+            std::cout<<"Physical analysis: combined volume tolerance, unchanged tensor/area and complete native data passed\n";
+            return 0;
+        }
+        if(argc==2&&std::string_view(argv[1])=="--extrusion-volume-analytic-contract") {
+            verify_extrusion_volume_analytic_cases();return 0;
+        }
+        if(argc==4&&(std::string_view(argv[1])=="--native-face-delta-profile"||
+                std::string_view(argv[1])=="--native-integral-input-delta-profile")) {
+            // Read-only feasibility probe, not the production analysis path.
+            // Compare exact standalone face archives (no display triangles),
+            // respecting duplicate occurrences and orientation. Integrate the
+            // unmatched oriented boundaries at one common reference point.
+            const auto load=[](const char* path) {
+                std::vector<kernel::BodyResult> bodies;
+                static_cast<void>(document::PartDocument::load(std::filesystem::u8path(path),&bodies));
+                require(!bodies.empty()&&bodies.back().physical_properties_current,
+                    "Face delta probe requires independently completed native analysis");
+                auto shape=kernel::read_calculated_body_shape(bodies.back());
+                require(!shape.IsNull(),"Face delta probe has no exact solid");
+                return std::pair{shape,bodies.back().volume};
+            };
+            const auto [before,before_volume]=load(argv[2]);
+            const auto [after,after_volume]=load(argv[3]);
+            const auto faces=[](const TopoDS_Shape& shape) {
+                std::vector<TopoDS_Face> result;
+                for(TopExp_Explorer it(shape,TopAbs_FACE);it.More();it.Next())
+                    if(it.Current().Orientation()==TopAbs_FORWARD||it.Current().Orientation()==TopAbs_REVERSED)
+                        result.push_back(TopoDS::Face(it.Current()));
+                return result;
+            };
+            const auto old_faces=faces(before),new_faces=faces(after);
+            // The archive diagnostic also compares unrelated 3D edge data,
+            // vertex tolerances and other supporting pcurves. This separate
+            // read-only probe compares the actual GK integration inputs.
+            // Intern complete geometry text, never just a hash. Retain the
+            // handles too: a planar pcurve may be constructed on demand.
+            const bool integral_inputs=std::string_view(argv[1])=="--native-integral-input-delta-profile";
+            std::unordered_map<std::string,std::size_t> geometry_text;
+            std::unordered_map<const Geom_Surface*,std::pair<Handle(Geom_Surface),std::size_t>> surface_ids;
+            std::unordered_map<const Geom2d_Curve*,std::pair<Handle(Geom2d_Curve),std::size_t>> curve_ids;
+            const auto intern=[&](const auto& geometry,auto& identities) {
+                require(!geometry.IsNull(),"Integral input signature lacks exact geometry");
+                if(const auto found=identities.find(geometry.get());found!=identities.end())return found->second.second;
+                std::ostringstream stream;stream.imbue(std::locale::classic());stream<<std::setprecision(17);
+                GeomTools::Write(geometry,stream);
+                const auto [found,inserted]=geometry_text.emplace(stream.str(),geometry_text.size());
+                identities.emplace(geometry.get(),std::pair{geometry,found->second});return found->second;
+            };
+            const auto signature=[&](const TopoDS_Face& face) {
+                std::ostringstream stream;
+                if(!integral_inputs) {
+                    BRepTools::Write(face,stream,false,false,TopTools_FormatVersion_CURRENT);
+                    return stream.str();
+                }
+                stream.imbue(std::locale::classic());stream<<std::setprecision(17);
+                TopLoc_Location location;const auto surface=BRep_Tool::Surface(face,location);
+                stream<<intern(surface,surface_ids)<<' '<<int(face.Orientation())<<' '<<(face.NbChildren()==0)<<' ';
+                const auto& transform=location.Transformation();
+                for(int row=1;row<=3;++row)for(int col=1;col<=4;++col)stream<<transform.Value(row,col)<<' ';
+                BRepGProp_Face support(face,true);double u0,u1,v0,v1;support.Bounds(u0,u1,v0,v1);
+                stream<<u0<<' '<<u1<<' '<<v0<<' '<<v1<<' ';
+                for(BRepGProp_Domain domain(face);domain.More();domain.Next()) {
+                    double first,last;const auto edge=domain.Value();
+                    const auto curve=BRep_Tool::CurveOnSurface(edge,surface,location,first,last);
+                    stream<<intern(curve,curve_ids)<<' '<<int(edge.Orientation())<<' '<<first<<' '<<last<<' ';
+                }
+                return stream.str();
+            };
+            const auto started=std::chrono::steady_clock::now();
+            std::unordered_map<std::string,std::vector<std::size_t>> originals;
+            for(std::size_t index=0;index<old_faces.size();++index)
+                originals[signature(old_faces[index])].push_back(index);
+            std::vector<bool> retained(old_faces.size());
+            std::vector<TopoDS_Face> added,removed;
+            std::size_t unchanged{};
+            for(const auto& face:new_faces) {
+                const auto found=originals.find(signature(face));
+                if(found==originals.end()||found->second.empty())added.push_back(face);
+                else {retained[found->second.back()]=true;found->second.pop_back();++unchanged;}
+            }
+            for(std::size_t index=0;index<old_faces.size();++index)
+                if(!retained[index])removed.push_back(old_faces[index]);
+            originals.clear();
+            std::cout<<"Exact face delta old="<<old_faces.size()<<" new="<<new_faces.size()
+                <<" unchanged="<<unchanged<<" removed="<<removed.size()<<" added="<<added.size()
+                <<" integral_inputs="<<integral_inputs<<" distinct_geometry="<<geometry_text.size()
+                <<" matching_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count()<<std::endl;
+            if(integral_inputs) {
+                std::map<int,std::pair<std::size_t,std::size_t>> kinds;
+                for(const auto& face:removed)++kinds[int(BRepAdaptor_Surface(face).GetType())].first;
+                for(const auto& face:added)++kinds[int(BRepAdaptor_Surface(face).GetType())].second;
+                for(const auto& [kind,counts]:kinds)
+                    std::cout<<"Changed integral support kind="<<kind<<" removed="<<counts.first<<" added="<<counts.second<<std::endl;
+            }
+            gp_XYZ sum(0,0,0);std::size_t count{};
+            for(TopExp_Explorer it(before,TopAbs_VERTEX);it.More();it.Next(),++count)
+                sum+=BRep_Tool::Pnt(TopoDS::Vertex(it.Current())).XYZ();
+            require(count>0,"Face delta probe lacks exact vertices");sum/=double(count);
+            const gp_Pnt location(sum);
+            const auto integrate=[&](const std::vector<TopoDS_Face>& selected,bool prefix=false) {
+                double volume{},error{};
+                for(const auto& source:selected) {
+                    const auto face_started=std::chrono::steady_clock::now();
+                    if(prefix)if(const auto reduced=kernel::detail::try_cached_extrusion_volume_integral(source,location,1e-12)) {
+                        volume+=reduced->volume;error+=reduced->absolute_error/std::max(1.,std::abs(reduced->volume));continue;
+                    }
+                    BRepGProp_Face face(source,true);BRepGProp_Domain domain(source);
+                    BRepGProp_VinertGK contribution;contribution.SetLocation(location);
+                    const auto reached=source.NbChildren()==0?contribution.Perform(face,1e-12,false,false):
+                        contribution.Perform(face,domain,1e-12,false,false);
+                    require(std::isfinite(reached)&&reached>=0.,"Face delta integration failed");
+                    volume+=contribution.Mass();error+=reached;
+                    const auto seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-face_started).count();
+                    if(seconds>.5)std::cout<<"Changed integral slow face kind="<<int(BRepAdaptor_Surface(source).GetType())
+                        <<" seconds="<<seconds<<std::endl;
+                }
+                return std::pair{volume,error};
+            };
+            const auto integration=std::chrono::steady_clock::now();
+            const auto [lost,lost_error]=integrate(removed);
+            const auto [gained,gained_error]=integrate(added);
+            const auto estimate=before_volume-lost+gained;
+            std::cout<<std::setprecision(17)<<"Face delta volume before="<<before_volume<<" full_after="<<after_volume
+                <<" estimated_after="<<estimate<<" difference="<<estimate-after_volume
+                <<" removed="<<lost<<" added="<<gained<<" reported_error_sum="<<lost_error+gained_error
+                <<" integration_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-integration).count()<<std::endl;
+            if(std::getenv("ZIMA_CPP_TEST_INTEGRAL_ORIGIN_DIAGNOSTIC")) {
+                // A whole solid normally cancels reference-point terms. Verify
+                // that cancellation on the actual trimmed STEP before reusing
+                // aggregate volume across a change in OCCT's vertex average.
+                gp_XYZ next_sum(0,0,0);std::size_t next_count{};
+                for(TopExp_Explorer it(after,TopAbs_VERTEX);it.More();it.Next(),++next_count)
+                    next_sum+=BRep_Tool::Pnt(TopoDS::Vertex(it.Current())).XYZ();
+                require(next_count>0,"Origin diagnostic lacks result vertices");next_sum/=double(next_count);
+                const auto started=std::chrono::steady_clock::now();
+                const auto [common_volume,common_error]=integrate(new_faces,true);
+                std::cout<<"Integral origin diagnostic before="<<location.X()<<','<<location.Y()<<','<<location.Z()
+                    <<" after="<<next_sum.X()<<','<<next_sum.Y()<<','<<next_sum.Z()
+                    <<" common_origin_full_after="<<common_volume<<" delta_estimate="<<estimate
+                    <<" estimate_minus_common="<<estimate-common_volume
+                    <<" common_minus_stored="<<common_volume-after_volume
+                    <<" reported_error_sum="<<common_error
+                    <<" full_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count()<<std::endl;
+            }
+            std::cout<<"Diagnostic only: centroid, inertia, area, error bounds and lifecycle are not verified\n";
+            return 0;
+        }
         if(argc==4&&std::string_view(argv[1])=="--native-save-performance") {
             const auto output=std::filesystem::u8path(argv[3]);
             require(!std::filesystem::exists(output),"Native performance output already exists");
@@ -271,15 +634,19 @@ int main(int argc,char** argv) {
             std::cout<<"Native performance save ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-saved).count()<<" bytes="<<std::filesystem::file_size(output)<<std::endl;
             return 0;
         }
-        if(argc==4&&std::string_view(argv[1])=="--import-native-performance") {
+        if((argc==4||argc==5)&&std::string_view(argv[1])=="--import-native-performance") {
+            const auto deflection=argc==5?std::optional<double>{std::stod(argv[4])}:std::nullopt;
+            require(!deflection||(std::isfinite(*deflection)&&*deflection>0),"Invalid import display deflection");
+            const auto output=std::filesystem::u8path(argv[3]);
+            require(!std::filesystem::exists(output),"STEP performance output already exists");
             const auto started=std::chrono::steady_clock::now();
-            auto imported=interchange::import_step_part(document::PartDocument::create_default(),{},std::filesystem::absolute(std::filesystem::u8path(argv[2])));
+            auto imported=interchange::import_step_part(document::PartDocument::create_default(),{},std::filesystem::absolute(std::filesystem::u8path(argv[2])),deflection);
             const auto imported_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
             require(!imported.calculated.empty(),"STEP performance import has no calculated geometry");
             const auto& result=imported.calculated.back();
             std::cout<<"Complete STEP Part import ms="<<imported_ms<<" boundaries="<<imported.calculated.size()<<" vertices="<<result.mesh.vertices.size()<<" triangles="<<result.mesh.triangles.size()/3<<" original_edges="<<result.mesh.original_references.edges.size()<<" volume="<<result.volume<<std::endl;
-            const auto saved=std::chrono::steady_clock::now();const auto output=std::filesystem::u8path(argv[3]);
-            require(!std::filesystem::exists(output),"STEP performance output already exists");
+            std::cout<<"Import mesh deflection mm="<<deflection.value_or(.1)<<std::endl;
+            const auto saved=std::chrono::steady_clock::now();
             imported.document.save(output,imported.calculated);
             std::cout<<"Imported native save ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-saved).count()<<" bytes="<<std::filesystem::file_size(output)<<std::endl;
             return 0;

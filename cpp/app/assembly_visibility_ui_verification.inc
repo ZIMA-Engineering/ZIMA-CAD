@@ -89,6 +89,30 @@ int verify_assembly_visibility_view(QApplication& application,
             check(visible(path)==!hide,"Visibility action left incorrect scene geometry");
         };
         const auto calls=kernel::body_calculation_count.load();
+        const auto show_all=[&](const std::string& path) {
+            auto* row=tree->topLevelItem(0);
+            if(!path.empty()) {
+                row=nullptr;
+                for(QTreeWidgetItemIterator it(tree);*it;++it)
+                    if((*it)->data(0,Qt::UserRole+1).toString().toStdString()==path&&
+                            (*it)->data(0,Qt::UserRole).toString().toStdString()==
+                                assembly::InstancePath::decode(path).occurrence_ids.back()){row=*it;break;}
+            }
+            check(row,"Show all scope row missing");
+            for(auto* parent=row->parent();parent;parent=parent->parent())parent->setExpanded(true);
+            tree->scrollToItem(row);flush();bool invoked=false;
+            QTimer::singleShot(0,&window,[&] {
+                auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());if(!menu)return;
+                for(auto* action:menu->actions())if(action->objectName()=="assemblyShowAllAction") {
+                    invoked=true;menu->setActiveAction(action);
+                    QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                    QApplication::sendEvent(menu,&enter);return;
+                }
+                menu->close();
+            });
+            tree->customContextMenuRequested(tree->visualItemRect(row).center());flush();
+            check(invoked,"Show all context action missing");
+        };
         unsigned actions=0;
         for(const auto mode:{viewer::ProjectionMode::Orthographic,viewer::ProjectionMode::Perspective}) {
             // Set a completed oblique camera, not an in-flight orientation animation.
@@ -129,6 +153,15 @@ int verify_assembly_visibility_view(QApplication& application,
                 ++actions;
             };
             // Repeated same-Part occurrences, nested source, and an empty scene.
+            toggle(other_path,true);unchanged();
+            toggle(inner_path,true);unchanged();
+            show_all(outer_path);unchanged();
+            check(visible(inner_path)&&!visible(other_path),"Subassembly Show all escaped its owning scope");
+            show_all({});unchanged();
+            check(visible(inner_path)&&visible(other_path),"Root Show all did not restore components");
+            const auto before_noop=window.execute_console_command("documents").data;
+            show_all({});unchanged();
+            check(window.execute_console_command("documents").data==before_noop,"Repeated Show all changed document revision");
             for(const auto& path:{other_path,outer_path,inner_path})
                 for(int repetition=0;repetition<2;++repetition) {
                     toggle(path,true);unchanged();

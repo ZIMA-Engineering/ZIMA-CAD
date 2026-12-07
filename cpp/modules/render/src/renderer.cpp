@@ -1,5 +1,6 @@
 #include <zima/render/renderer.hpp>
 #include <zima/kernel/appearance_resolution.hpp>
+#include <zima/kernel/surface_texture.hpp>
 #include <zima/render/spot_cone.hpp>
 #include <algorithm>
 #include <atomic>
@@ -64,14 +65,27 @@ struct Bounds {
         return true;
     }
 };
-struct Material {V color;double roughness,metallic,opacity{1};};
-Material material(const kernel::SurfaceStyle& style) {
+struct Finish { V color;double roughness,metallic,opacity{1}; };
+struct PreparedTexture {
+    std::shared_ptr<const kernel::SurfaceImage> image;
+    std::array<std::array<double,4>,2> texture_rows{};
+};
+struct Material : Finish { std::shared_ptr<const PreparedTexture> texture; };
+using TextureKey=std::tuple<std::string,std::array<double,2>,std::array<double,2>,double,unsigned,std::array<double,12>>;
+using TextureCache=std::map<TextureKey,std::shared_ptr<const PreparedTexture>>;
+Material material(const kernel::SurfaceStyle& style,TextureCache& textures) {
     if((style.color.size()!=7&&style.color.size()!=9)||style.color[0]!='#'||!std::isfinite(style.roughness)||!std::isfinite(style.metallic))
         throw std::invalid_argument("Invalid Render appearance.");
     const auto channel=[&](unsigned i){std::size_t end{};const auto n=std::stoul(style.color.substr(i,2),&end,16);
         if(end!=2)throw std::invalid_argument("Invalid Render appearance.");return n/255.;};
     const unsigned offset=style.color.size()==9?3:1;
-    return {linear(V{channel(offset),channel(offset+2),channel(offset+4)}),std::clamp(style.roughness,0.,1.),std::clamp(style.metallic,0.,1.),offset==3?channel(1):1.};
+    Material result{{linear(V{channel(offset),channel(offset+2),channel(offset+4)}),std::clamp(style.roughness,0.,1.),std::clamp(style.metallic,0.,1.),offset==3?channel(1):1.}};
+    if(style.texture) {
+        const auto& t=*style.texture;auto& sampler=textures[{t.image->digest,t.size_mm,t.offset_mm,t.rotation_degrees,t.plane,t.frame}];
+        if(!sampler)sampler=std::make_shared<const PreparedTexture>(PreparedTexture{t.image,kernel::texture_uv_rows(t)});
+        result.texture=sampler;
+    }
+    return result;
 }
 struct Triangle {
     V a,b,c,normal,na,nb,nc;
@@ -111,7 +125,7 @@ double distribution(double nh,double alpha) {
 double masking(double cosine,double alpha) {
     return 2*cosine/(cosine+std::sqrt(alpha*alpha+(1-alpha*alpha)*cosine*cosine));
 }
-V brdf(const Material& m,V n,V view,V light) {
+V brdf(const Finish& m,V n,V view,V light) {
     const auto nv=std::max(0.,dot(n,view)),nl=std::max(0.,dot(n,light));if(nv<=0||nl<=0)return {};
     const auto h=unit(view+light);const double vh=std::max(0.,dot(view,h)),nh=std::max(0.,dot(n,h));
     const auto f0=mix({.04,.04,.04},m.color,m.metallic);
@@ -120,7 +134,7 @@ V brdf(const Material& m,V n,V view,V light) {
     const auto spec=f*(distribution(nh,alpha)*masking(nv,alpha)*masking(nl,alpha)/(4*nv*nl));
     return product(V{1,1,1}-f,m.color)*((1-m.metallic)/pi)+spec;
 }
-V bounce_direction(const Material& m,V n,V view,Random& random,double& pdf) {
+V bounce_direction(const Finish& m,V n,V view,Random& random,double& pdf) {
     const auto alpha=std::max(.025,m.roughness*m.roughness),p=.25+.5*m.metallic;
     const double choice=random.next(),a=random.next(),b=random.next();V direction;
     if(choice<p) {
@@ -200,6 +214,12 @@ struct Scene::Data {
                 ray.origin=point+ray.direction*(epsilon*2);continue;
             }
             covered=true;
+            Finish finish=triangle.material;
+            if(const auto& texture=triangle.material.texture) {
+                const auto coordinate=[&](const auto& row){return row[0]*point.x+row[1]*point.y+row[2]*point.z+row[3];};
+                const auto texel=kernel::sample_surface_texture(*texture->image,coordinate(texture->texture_rows[0]),coordinate(texture->texture_rows[1]));
+                finish.color=product(finish.color,linear(from(texel)));
+            }
             auto ng=triangle.normal,n=shading_normal(triangle,hit,point);
             if(dot(ng,ray.direction)>0){ng=-ng;n=-n;}
             const auto view=-ray.direction;const auto start=point+ng*epsilon;
@@ -228,11 +248,11 @@ struct Scene::Data {
                 }
                 const double nl=dot(n,direction);if(nl<=0||dot(ng,direction)<=0)continue;
                 const auto transmission=visibility({start,direction},distance-epsilon,rays,stop);
-                sum=sum+product(weight,product(brdf(triangle.material,n,view,direction),radiance))*(nl*transmission);
+                sum=sum+product(weight,product(brdf(finish,n,view,direction),radiance))*(nl*transmission);
             }
-            double pdf{};const auto direction=bounce_direction(triangle.material,n,view,random,pdf);
+            double pdf{};const auto direction=bounce_direction(finish,n,view,random,pdf);
             const double cosine=dot(n,direction);if(pdf<=1e-20||cosine<=0||dot(ng,direction)<=0)break;
-            weight=product(weight,brdf(triangle.material,n,view,direction))*(cosine/pdf);
+            weight=product(weight,brdf(finish,n,view,direction))*(cosine/pdf);
             if(bounce>=2) {
                 const double chance=std::clamp(std::max({weight.x,weight.y,weight.z}),.05,.95);
                 if(random.next()>chance)break;weight=weight/chance;
@@ -257,6 +277,7 @@ Scene::Scene(SceneInput input,std::stop_token stop) {
     }
     if(!camera)throw std::invalid_argument("Select an active Render camera.");
     std::map<std::string,kernel::SurfaceStyle> face_styles;
+    TextureCache textures;
     for(const auto& group:input.appearance.groups)for(const auto& face:group.faces)face_styles[face]=group.style;
     for(const auto& source:input.sources) {
         const auto& mesh=source.body->mesh;
@@ -289,7 +310,7 @@ Scene::Scene(SceneInput input,std::stop_token stop) {
                         return nullptr;
                     }))style=*inherited;
             if(!data->definition.settings.use_model_finish){style.roughness=data->definition.settings.roughness;style.metallic=data->definition.settings.metallic;}
-            Triangle triangle{a,b,c,unit(cross_normal),{},{},{},material(style),ref.surface};
+            Triangle triangle{a,b,c,unit(cross_normal),{},{},{},material(style,textures),ref.surface};
             triangle.bounds.add(a);triangle.bounds.add(b);triangle.bounds.add(c);
             data->triangles.push_back(triangle);references.push_back(ref);
             for(const auto p:{a,b,c})normals[key(p,ref)]=normals[key(p,ref)]+cross_normal;

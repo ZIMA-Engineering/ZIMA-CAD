@@ -2,6 +2,7 @@
 #include <nlohmann/json.hpp>
 #include <zima/document/document_copy.hpp>
 #include <zima/document/file_path.hpp>
+#include <zima/document/external_placement_source.hpp>
 #include <string>
 #include <string_view>
 #include <stdexcept>
@@ -20,6 +21,8 @@ inline void remap_document_identity(nlohmann::json& value,
         field=="material_parameter_descriptions" || field=="document_units" ||
         field=="document_precision") return;
     if (value.is_object()) {
+        if(value.contains("external_source"))
+            remap_external_placement_document_identity(value,old_id,new_id,source_directory);
         // Embedded library definitions have their own local namespace. Their
         // variant "sketches" arrays contain IDs, not serialized model Sketches.
         // Only the surrounding occurrence/attachment belongs to this document.
@@ -36,13 +39,21 @@ inline void remap_document_identity(nlohmann::json& value,
             remap_document_identity(it.value(),old_id,new_id,it.key(),source_directory,target_path);
     } else if (value.is_array()) {
         if(field=="branch_sources") {
-            for(auto& source:value)
+            for(auto& source:value) {
+                remap_document_identity(source.at(0),old_id,new_id,"instance_path",source_directory,target_path);
                 remap_document_identity(source.at(1),old_id,new_id,"owner_id",source_directory,target_path);
+            }
+            return;
+        }
+        if(field=="plane_source"&&value.size()==3) {
+            remap_document_identity(value.at(0),old_id,new_id,"instance_path",source_directory,target_path);
+            remap_document_identity(value.at(1),old_id,new_id,"owner_id",source_directory,target_path);
             return;
         }
         for (auto& item:value) remap_document_identity(item,old_id,new_id,field,source_directory,target_path);
     } else if (value.is_string()) {
         auto text=value.get<std::string>();
+        if(field=="instance_path") {remap_external_placement_path(text,old_id,new_id);value=std::move(text);return;}
         if (field=="id" || field=="document_id" || field=="source_document_id" ||
             field=="context_assembly_document_id" || field=="owner" ||
             field=="owner_id" || field=="source_owner_id" ||

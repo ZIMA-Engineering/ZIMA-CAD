@@ -41,9 +41,12 @@ std::optional<QString> reference_display_label(const Reference& wanted,
     const auto identity=[](const auto& ref)->const auto& {return ref;};
     const auto descriptor=[](const auto& item)->const auto& {return item.reference;};
     const int face=number(geometry.triangle_references,identity);
-    const int edge=number(geometry.edges,descriptor);
-    const int point=number(geometry.points,descriptor);
-    const int axis=number(geometry.axes,descriptor);
+    // Stop at the first kind used by the label's existing precedence. A face
+    // label does not need another complete scan of all edges, points and axes.
+    // Numbering still uses the complete owner/occurrence source packet.
+    const int axis=face?0:number(geometry.axes,descriptor);
+    const int edge=(face||axis)?0:number(geometry.edges,descriptor);
+    const int point=(face||axis||edge)?0:number(geometry.points,descriptor);
     if (!(face||edge||point||axis)) return std::nullopt;
     std::string source_storage;
     const auto key=QString::fromStdString(std::string(

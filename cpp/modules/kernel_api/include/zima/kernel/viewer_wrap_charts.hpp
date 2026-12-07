@@ -16,7 +16,7 @@ inline std::vector<WrapChart> viewer_wrap_charts(const ViewerMesh& mesh,const st
         const auto old_origin=surface.origin;
         surface.origin=local(old_origin);surface.axis=sub(local(add(old_origin,surface.axis)),surface.origin);
         surface.radial=sub(local(add(old_origin,surface.radial)),surface.origin);
-        auto coverage=continued_viewer_surfaces(mesh,{reference},tolerance,allowed);
+        auto coverage=continued_viewer_surfaces_from_faces(mesh,faces,{reference},tolerance);
         if(charts.empty()) {charts.push_back({surface,reference,std::move(coverage),SurfaceWrap(surface,origin,x,y,reverse_u,reverse_v),{}});continue;}
         auto& previous=charts.back();std::optional<WrapJunction> join;
         const auto in=[](const auto& faces,const auto& face){return std::ranges::find(faces,face)!=faces.end();};

@@ -185,6 +185,17 @@ void verify_sketch_reference_icons(QApplication& application) {
             return image;
         };
         const auto reference=rendered("sketch-reference");
+        for(const auto* name:{"helical-right","helical-left","direction-first","direction-second","direction-symmetric"}) {
+            const auto icon=rendered(name);
+            require(pixels_near(icon,neutral)>30,"Direction icon did not follow the current theme");
+            const auto capture=qEnvironmentVariable("ZIMA_VERIFY_ICON_CAPTURE");
+            if(!capture.isEmpty()) {
+                QImage visible(icon.size(),QImage::Format_ARGB32);
+                visible.fill(application.palette().color(QPalette::Window));
+                {QPainter painter(&visible);painter.drawImage(0,0,icon);}
+                require(visible.save(capture+"/"+name+"-"+theme+".png"),"Cannot save direction icon verification image");
+            }
+        }
         for(const auto* name:{"import-step","import-iges","import-stl","import-dxf","geometry"}) {
             const auto imported=rendered(name);
             require(pixels_near(imported,neutral)>30,
@@ -3107,6 +3118,19 @@ int main(int argc, char* argv[]) {
             zima::kernel::ViewerReferenceGeometry geometry;
             geometry.triangle_references.push_back({"source-feature","profile-side-face",{}});
             zima::document::ConstructionReference source{{},"source-feature","profile-side-face",0,true};
+            // A label's ordinal belongs to the complete owner/occurrence,
+            // including noncontiguous repeats, not to a selected-support packet.
+            auto numbered=geometry;
+            numbered.triangle_references.insert(numbered.triangle_references.begin(),
+                {{"other","unrelated",{}},{"source-feature","first",{}},
+                 {"source-feature","first",{}},{"source-feature","profile-side-face","another-occurrence"}});
+            zima::kernel::ViewerAxis named_axis;named_axis.reference={source.owner_id,source.semantic_key,{}};
+            numbered.axes.push_back(named_axis);
+            require(reference_display_label(source,numbered)==QString("Plocha 2"),
+                "Face numbering or face/axis label precedence changed");
+            numbered.triangle_references.clear();
+            require(reference_display_label(source,numbered)==QString("Osa 1"),
+                "Axis label precedence changed");
             placement_fields.set_reference_label_resolver([&](const auto& ref){return reference_display_label(ref,geometry);});
             QString entry_error;
             require(placement_fields.set_reference(0,source,"obsolete opaque ID",&entry_error),"Cannot enter original face reference");
@@ -3345,7 +3369,7 @@ int main(int argc, char* argv[]) {
         application.processEvents();
         require(committed_shell.feature_kind ==
                     zima::document::FeatureKind::Shell &&
-                    committed_shell.shell.removed_faces == shell_faces &&
+                    committed_shell.shell.selected_faces == shell_faces &&
                     committed_shell.shell.thickness == 2.5,
                 "Shell Properties lost its selected faces or thickness");
 
@@ -3356,7 +3380,7 @@ int main(int argc, char* argv[]) {
             [&](zima::document::HistoryContainer value) {
                 closed_shell_committed =
                     value.feature_kind == zima::document::FeatureKind::Shell &&
-                    value.shell.removed_faces.empty();
+                    value.shell.selected_faces.empty();
             }, &parent);
         closed_shell_dialog->show();
         application.processEvents();

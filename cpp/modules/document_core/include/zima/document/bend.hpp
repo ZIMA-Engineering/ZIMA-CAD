@@ -45,6 +45,17 @@ void validate_sheet_revolution(const HistoryContainer&,const sketcher::Sketch&);
 [[nodiscard]] std::optional<double> bend_attachment_profile_direction(
     const std::vector<ConstructionReference>&, const kernel::ViewerReferenceGeometry&);
 void initialize_bend_start_profile(sketcher::Sketch&, double width);
+// General-placement width controls edit the existing start-profile coordinates.
+// Symmetry is an ordinary native Sketch constraint, not a second width model.
+struct BendWidthState {
+    std::array<double,2> sides{};
+    std::array<bool,2> editable{};
+    bool symmetric{};
+    bool symmetry_editable{};
+};
+[[nodiscard]] std::optional<BendWidthState> bend_width_state(const sketcher::Sketch&);
+[[nodiscard]] bool set_bend_width(sketcher::Sketch&,std::size_t side,double value);
+[[nodiscard]] bool set_bend_width_symmetric(sketcher::Sketch&,bool enabled);
 // Display-only default layout; never changes equations or persisted side choices.
 [[nodiscard]] sketcher::Sketch bend_offset_dimension_display(sketcher::Sketch);
 // Creation-time layout only; preserve the width and all authored identities.

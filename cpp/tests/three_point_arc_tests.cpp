@@ -139,10 +139,30 @@ void invalid_and_history() {
     }
     check(trimmed>=2,"Trim did not recognize the exact arc intersections");
 }
+void contact_presentation() {
+    for(bool shared:{false,true})for(bool shown:{false,true})for(bool suppressed:{false,true}) {
+        auto s=Sketch::create_default();const auto arc=add_three_point_arc(s,{-20,0},{20,0},{0,12});
+        s.set_geometry_centerline(arc.arc_id,true);s.set_geometry_visible_in_3d(arc.arc_id,shown);
+        if(shared)static_cast<void>(s.add_segment(0,12,10,25));
+        if(suppressed)s.constraints.front().suppressed=true;
+        const auto before=s.serialized();
+        auto mesh=s.viewer_mesh();s.filter_hidden_3d_geometry(mesh);
+        const auto point=std::ranges::find_if(mesh.points,[&](const auto& p){return p.reference.semantic_key=="point:"+arc.through_point_id;});
+        check((point!=mesh.points.end())==(shared||shown||suppressed),"Contact visibility ignored its live support/profile role");
+        if(point!=mesh.points.end())check(point->construction==(!shared&&!suppressed),"Contact marker role ignored its curve incidence");
+        check(s.serialized()==before,"Presentation changed the native arc definition");
+        const auto reopened=Sketch::from_serialized(before);
+        auto restored=reopened.viewer_mesh();reopened.filter_hidden_3d_geometry(restored);
+        check(restored.points.size()==mesh.points.size()&&std::equal(restored.points.begin(),restored.points.end(),mesh.points.begin(),
+            [](const auto& a,const auto& b){return a.position==b.position&&a.reference==b.reference&&a.construction==b.construction;}),
+            "Native reopen changed centerline contact presentation");
+        ++cases;
+    }
+}
 }
 int main() {
     try {
-        const auto start=std::chrono::steady_clock::now();creation_and_drag();dimensions();invalid_and_history();
+        const auto start=std::chrono::steady_clock::now();creation_and_drag();dimensions();invalid_and_history();contact_presentation();
         std::cout<<"Three-point arc: "<<cases<<" cases, "<<drags<<" drags, "<<edits<<" dimension edits, "<<checks<<" checks; "
             <<std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()<<" s\n";
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}

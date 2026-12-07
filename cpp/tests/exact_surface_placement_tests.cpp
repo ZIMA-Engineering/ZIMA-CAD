@@ -182,6 +182,38 @@ void index_identity_and_order() {
         document::serialize_viewer_reference_geometry(analytic).dump(),
         "Analytic-only source fallback changed during indexing");
 }
+void index_owner_groups() {
+    kernel::ViewerReferenceGeometry geometry;
+    geometry.vertices={{-0.,0,0},{1,0,0},{0,1,0}};
+    std::vector<document::ConstructionReference> queries;
+    for(unsigned i=0;i<4096;++i) {
+        const auto owner="owner/"+std::to_string((i/64)%16);
+        const auto path="occurrence/"+std::to_string(i/1024);
+        const auto semantic="face/"+std::to_string(i%16);
+        geometry.triangles.insert(geometry.triangles.end(),{0,1,2});
+        geometry.triangle_references.push_back({owner,semantic,path});
+        geometry.edges.push_back({{{double(i),-0.,0},{double(i),1,0}},{owner,semantic,path}});
+        geometry.points.push_back({{double(i),-0.,0},{owner,semantic,path}});
+        geometry.axes.push_back({{double(i),-0.,0},{0,0,1},10,{owner,semantic,path}});
+        if(i%71==0)queries.push_back({path,owner,semantic});
+    }
+    queries.push_back({"occurrence/0","owner/0","absent"});
+    const test::ReferencePlacementGeometryIndex baseline(geometry);
+    document::PlacementReferenceGeometryIndex index(geometry);
+    for(const auto& ref:queries)check(index.contains(ref)==baseline.contains(ref),
+        "Grouped lookup confused supports sharing an owner");
+    const auto expected=document::serialize_viewer_reference_geometry(baseline.select(queries)).dump();
+    for(int repeat=0;repeat<3;++repeat)
+        check(document::serialize_viewer_reference_geometry(index.select(queries)).dump()==expected,
+            "Grouped lookup changed noncontiguous fragments, native order or signed zero");
+    const std::vector<document::ConstructionReference> one{{"occurrence/0","owner/0","face/0"}};
+    document::PlacementReferenceGeometryIndex bounded(geometry,one);
+    check(bounded.contains(one.front())&&!bounded.contains({"occurrence/0","owner/0","face/1"}),
+        "Requested lookup admitted an unrequested support from the same owner");
+    check(document::serialize_viewer_reference_geometry(bounded.select(one)).dump()==
+        document::serialize_viewer_reference_geometry(baseline.select(one)).dump(),
+        "Requested owner-group packet differs from the native baseline");
+}
 void constraints() {
     auto g=bowl();plane(g,"y",{0,1,0});plane(g,"z",{0,0,1});
     document::Placement p;p.x=2.4;p.y=1;p.z=5.76;p.references={surface()};
@@ -421,7 +453,7 @@ int main(){try {
         }
         throw std::runtime_error("Repeated exact surface resolution did not settle");
     }
-    index_identity_and_order();constraints();sides();transformed();tessellation_and_packet();elliptical_fixed_points();trim_boundary_fixed_points();benchmark(bowl(10000),surface());
+    index_identity_and_order();index_owner_groups();constraints();sides();transformed();tessellation_and_packet();elliptical_fixed_points();trim_boundary_fixed_points();benchmark(bowl(10000),surface());
     indexed_benchmark(bowl(),surface());
     if(const char* path=std::getenv("ZIMA_VERIFY_EXACT_SURFACE_SOURCE")) {
         std::vector<kernel::BodyResult> results;auto part=document::PartDocument::load(path,&results);

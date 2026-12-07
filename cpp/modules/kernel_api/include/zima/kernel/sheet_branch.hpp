@@ -20,6 +20,7 @@ inline void assign(std::vector<HistoryOperation>& operations) {
     for(auto& operation:operations) {
         const auto add=[&](auto& region) {
             if(!operation.suppressed&&region.kind!=SheetMaterialDefinition::Kind::Form&&
+                    region.kind!=SheetMaterialDefinition::Kind::Rigid&&
                     !std::holds_alternative<LineBendRequest>(operation.primitive)&&
                     !region.parent_owner_id.empty())
                 children[region.parent_owner_id].insert(region.owner_id);
@@ -50,7 +51,8 @@ inline void assign(std::vector<HistoryOperation>& operations) {
         }
         const auto add=[&](auto& region) {
             const auto parent=assigned.find(region.parent_owner_id);
-            const bool treatment=line_bend||region.kind==SheetMaterialDefinition::Kind::Form;
+            const bool treatment=line_bend||region.kind==SheetMaterialDefinition::Kind::Form||
+                region.kind==SheetMaterialDefinition::Kind::Rigid;
             region.branch_owner_id=parent!=assigned.end()&&
                     (treatment||children[region.parent_owner_id].size()==1)?parent->second:region.owner_id;
             // Line Bend deforms existing material. An unreferenced line on a

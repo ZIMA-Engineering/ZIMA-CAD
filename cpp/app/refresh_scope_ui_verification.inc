@@ -36,14 +36,17 @@ int verify_refresh_scope(QApplication& application, zima::app::AssemblyWorkspace
     QObject::connect(tree->model(),&QAbstractItemModel::modelReset,&observer,[&]{++resets;});
     const auto measure=[&](const char* name,const auto& action,bool lightweight=true) {
         const auto revision=view->base_mesh_revision();const auto before=resets;
+        const auto calculations=kernel::body_calculation_count.load();
         const auto camera_before=view->camera_state();
         const QPersistentModelIndex root(tree->model()->index(0,0));
         const auto scroll=tree->verticalScrollBar()->value();
         const auto start=std::chrono::steady_clock::now();
         action();
+        application.processEvents();
         const double elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
         std::cout<<"REFRESH_SCOPE "<<name<<" ms="<<elapsed<<" mesh="<<view->base_mesh_revision()-revision<<" tree="<<resets-before<<'\n'<<std::flush;
         if(lightweight && (view->base_mesh_revision()!=revision || resets!=before || !root.isValid() ||
+            kernel::body_calculation_count.load()!=calculations ||
             view->camera_state()!=camera_before || tree->verticalScrollBar()->value()!=scroll))
             throw std::runtime_error(std::string("Presentation action rebuilt geometry/Tree or changed camera/scroll: ")+name);
         application.processEvents();
@@ -84,8 +87,11 @@ int verify_refresh_scope(QApplication& application, zima::app::AssemblyWorkspace
 
     for(int i=1;i<7;++i)measure(("filter-"+std::to_string(i)).c_str(),[&]{filter->setCurrentIndex(i);});
     measure("filter-all",[&]{filter->setCurrentIndex(0);});
-    measure("selection-off",[&]{selection->setChecked(false);});
-    measure("selection-on",[&]{selection->setChecked(true);},false);
+    const auto selection_contract=view->selection_contract();
+    measure("selection-off",[&]{selection->trigger();});
+    if(!verify(view->selection_contract().empty(),"Selection off retained candidates"))return 1;
+    measure("selection-on",[&]{selection->trigger();});
+    if(!verify(view->selection_contract()==selection_contract,"Selection on lost its candidate contract"))return 1;
     const auto occurrence_path=assembly::InstancePath{}.child(assembly.components.front().occurrence_id).encoded();
     view->confirm_occurrence(occurrence_path);
     const QPointF point{view->width()/2.,view->height()/2.};
@@ -112,6 +118,11 @@ int verify_refresh_scope(QApplication& application, zima::app::AssemblyWorkspace
     viewer::ViewerCandidate own{viewer::CandidateKind::Container,0,0,part.history.front().id,{},occurrence_path};
     auto other=own;other.instance_path=assembly::InstancePath{}.child(assembly.components[1].occurrence_id).encoded();
     if(!verify(predicate&&predicate(own)&&!predicate(other),"Filter changes lost the exact active occurrence restriction"))return 1;
+    measure("active-part-selection-off",[&]{selection->trigger();});
+    measure("active-part-selection-on",[&]{selection->trigger();});
+    const auto restored_predicate=view->candidate_filter();
+    if(!verify(restored_predicate&&restored_predicate(own)&&!restored_predicate(other),
+        "Selection toggle lost the exact active occurrence restriction"))return 1;
     const auto source_height=[&] {
         const auto& mesh=view->mesh();double high=-1e100;
         for(std::size_t i=0;i<mesh.triangle_references.size();++i)
@@ -121,8 +132,14 @@ int verify_refresh_scope(QApplication& application, zima::app::AssemblyWorkspace
     };
     const commands::Json resize{{"command","feature.set"},{"arguments",{
         {"container",part.history.front().id},{"parameters",test::feature_profile_parameters(15,true)}}}};
+    measure("selection-off-before-source-edit",[&]{selection->trigger();});
     if(!verify(window.execute_console_command(QString::fromStdString(resize.dump())).ok&&std::abs(source_height()-15)<1e-7,
         "Source edit was not immediately displayed in repeated occurrences"))return 1;
+    if(!verify(view->selection_contract().empty(),"Source publication re-enabled suspended selection"))return 1;
+    measure("selection-on-after-source-edit",[&]{selection->trigger();});
+    const auto edited_predicate=view->candidate_filter();
+    if(!verify(edited_predicate&&edited_predicate(own)&&!edited_predicate(other),
+        "Resuming selection after a source edit lost its active occurrence restriction"))return 1;
     window.deactivate_active_occurrence_for_test();
     const auto visible=[&] {return std::ranges::any_of(view->mesh().triangle_references,[&](const auto& ref){return ref.instance_path==occurrence_path;});};
     for(int i=0;i<6;++i) {

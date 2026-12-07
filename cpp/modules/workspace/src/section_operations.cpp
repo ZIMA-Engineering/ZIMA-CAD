@@ -7,7 +7,8 @@
 namespace zima::workspace {
 namespace {
 std::vector<document::SectionDefinition> editable_sections(const Workspace& live,const std::string& id) {
-    if(live.active_document_id()!=id||live.displayed_document_id()!=id)
+    if(live.active_document_id()!=id||(live.displayed_document_id()!=id&&
+            (!live.open_assembly(id)||live.active_occurrence_path().empty())))
         throw SectionOperationError("unsupported_context","Activate the displayed model before changing Sections.");
     if(const auto* part=live.open_part(id))return part->session.document().sections;
     if(const auto* assembly=live.open_assembly(id))return assembly->session.document().sections;
@@ -25,6 +26,7 @@ void commit(Workspace& live,const std::string& id,std::vector<document::SectionD
 }
 SectionEdit prepare_section_edit(const Workspace& live,const std::string& id,const std::string& object) {
     const auto sections=editable_sections(live,id);SectionEdit edit;edit.document_id=id;edit.creating=object.empty();
+    edit.occurrence_path=live.active_occurrence_path();
     const auto stamp=[&](const auto& state){edit.revision=state.session.revision();edit.generation=state.session.data_generation();edit.runtime_identity=state.runtime_identity;};
     if(const auto* part=live.open_part(id))stamp(*part);else stamp(*live.open_assembly(id));
     if(edit.creating) {
@@ -67,6 +69,8 @@ kernel::ViewerReferenceGeometry section_placement_geometry(const Workspace& live
 }
 bool commit_section(Workspace& live,const SectionEdit& edit,document::SectionDefinition value) {
     auto sections=editable_sections(live,edit.document_id);
+    if(edit.occurrence_path!=live.active_occurrence_path())
+        throw SectionOperationError("stale_edit","The Section no longer belongs to the active Assembly occurrence.");
     const auto current=[&](const auto& state){return state.runtime_identity==edit.runtime_identity&&state.session.revision()==edit.revision&&state.session.data_generation()==edit.generation;};
     const bool unchanged=live.open_part(edit.document_id)?current(*live.open_part(edit.document_id)):current(*live.open_assembly(edit.document_id));
     if(!unchanged)throw SectionOperationError("stale_edit","The document changed while Section properties were open.");

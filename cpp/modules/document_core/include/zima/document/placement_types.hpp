@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/document/external_placement_source.hpp>
 #include <string>
 #include <set>
 #include <optional>
@@ -83,6 +84,7 @@ struct ConstructionReference {
     // always follow the right-hand rule about the cylinder's persisted axis.
     bool use_angle{};
     std::optional<PerpendicularDistance> perpendicular_distance;
+    std::optional<ExternalPlacementSource> external_source;
     bool operator==(const ConstructionReference&) const = default;
 };
 

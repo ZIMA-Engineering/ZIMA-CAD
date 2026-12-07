@@ -21,7 +21,8 @@ std::size_t upgrade_angle_reference_json(nlohmann::json& value) {
     if(value.contains("name")&&value.contains("rotation")&&value.contains("zoom")&&
        value.contains("pan_x")&&value.contains("pan_y")&&value.contains("reference_scale")&&
        !value.contains("center_offset")) {value["center_offset"]={0,0,0};++changed;}
-    if (value.value("format",std::string{})=="zima-shared-cache-v1") {
+    const auto storage_format=value.value("format",std::string{});
+    if (storage_format=="zima-shared-cache-v1"||storage_format=="zima-shared-cache-v2") {
         auto unpacked=zima::document::unpack_cache_storage(std::move(value));
         changed=upgrade_angle_reference_json(unpacked);
         value=zima::document::pack_cache_storage(std::move(unpacked));
@@ -45,24 +46,25 @@ std::size_t upgrade_angle_reference_json(nlohmann::json& value) {
             std::ranges::all_of(value.at("history"),[](const auto& item) {
                 return item.value("type",std::string{})=="sketch";
             });
-        if (!embedded_drawing_library&&value.at("format_version")!=77&&value.at("format_version")!=78&&value.at("format_version")!=79&&value.at("format_version")!=80)
+        if (!embedded_drawing_library&&value.at("format_version")!=77&&value.at("format_version")!=78&&value.at("format_version")!=79&&value.at("format_version")!=80&&value.at("format_version")!=81)
             throw std::runtime_error("Unexpected embedded conversion-source Part format or history");
-        value["format_version"]=80;
+        value["format_version"]=81;
         auto authored=value;authored["calculated_boundaries"]=nlohmann::json::array();
         value["calculation_definition_fingerprint"]=zima::document::PartDocument::from_serialized(authored)
             .serialized().at("calculation_definition_fingerprint");
         ++changed;
     }
     if (value.value("format",std::string{})=="zima-cad-cpp" && value.value("type",std::string{})=="assembly") {
-        if (value.at("format_version")!=49&&value.at("format_version")!=50&&value.at("format_version")!=51)
-            throw std::runtime_error("Expected an embedded conversion-source Assembly format 49, 50 or 51");
-        value["format_version"]=51;++changed;
+        if (value.at("format_version")!=49&&value.at("format_version")!=50&&value.at("format_version")!=51&&value.at("format_version")!=52)
+            throw std::runtime_error("Expected an embedded conversion-source Assembly format 49 through 52");
+        value["format_version"]=52;++changed;
     }
     return changed;
 }
 
 std::vector<zima::kernel::BodyResult> analyze_retained_native_baseline(
-        const std::vector<zima::kernel::BodyResult>& baseline,zima::kernel::OcctKernel& engine) {
+        const std::vector<zima::kernel::BodyResult>& baseline,zima::kernel::OcctKernel& engine,
+        bool allow_compact_prefix_properties=false) {
     using namespace zima;
     // A user document may defer scalar analysis. Compare properties of its
     // retained exact B-Rep with the new calculation, never pending/zero fields
@@ -89,6 +91,8 @@ std::vector<zima::kernel::BodyResult> analyze_retained_native_baseline(
             body.volume=native.volume;body.surface_area=native.surface_area;
             body.physical_properties_current=true;
         }
+        if(!body.physical_properties_current&&allow_compact_prefix_properties&&i+1<analyzed_baseline.size()&&
+                body.kernel_shape.empty()&&body.kernel_compound_bodies.empty())continue;
         if(!body.physical_properties_current)try {engine.ensure_body_properties(body);}
         catch(const std::exception& e){throw std::runtime_error("Cannot analyze retained baseline boundary "+std::to_string(i)+": "+e.what());}
     }
@@ -97,7 +101,7 @@ std::vector<zima::kernel::BodyResult> analyze_retained_native_baseline(
 
 std::vector<zima::kernel::BodyResult> recalculate_angle_format_part(
         zima::document::PartDocument& authored,const std::vector<zima::kernel::BodyResult>& baseline,
-        zima::kernel::OcctKernel& engine,std::size_t& embedded) {
+        zima::kernel::OcctKernel& engine,std::size_t& embedded,nlohmann::json* evidence=nullptr) {
     using namespace zima;
     for (auto& feature:authored.history) if (feature.feature_kind==document::FeatureKind::SheetForm) {
         std::vector<kernel::BodyResult> previous;
@@ -122,12 +126,23 @@ std::vector<zima::kernel::BodyResult> recalculate_angle_format_part(
     }
     for (const auto& body:calculated) if (!body.calculation_errors.empty())
         throw std::runtime_error("Angular format factory calculation contains errors");
-    const auto analyzed_baseline=analyze_retained_native_baseline(baseline,engine);
-    const auto error=format_migration_calculated_contract_error(analyzed_baseline,calculated);
+    const auto analyzed_baseline=analyze_retained_native_baseline(baseline,engine,true);
+    if(evidence) {
+        (*evidence)["compact_prefixes_without_saved_scalar_analysis"]=nlohmann::json::array();
+        for(std::size_t i=0;i<analyzed_baseline.size();++i)
+            if(!analyzed_baseline[i].physical_properties_current)
+                (*evidence)["compact_prefixes_without_saved_scalar_analysis"].push_back(i);
+    }
+    const auto error=format_migration_calculated_contract_error(analyzed_baseline,calculated,false,true);
     if (!error.empty()) throw std::runtime_error("Angular format conversion changed the prior geometry: "+error);
     if (comparable_history(original.history)!=comparable_history(updated.history) ||
-        original.body_history!=updated.body_history || original.sketches.size()!=updated.sketches.size())
+        original.body_history!=updated.body_history || original.sketches.size()!=updated.sketches.size()) {
+        auto prior_definition=original;prior_definition.history=comparable_history(original.history);
+        auto current_definition=updated;current_definition.history=comparable_history(updated.history);
+        std::cerr<<"Authored conversion differences: "<<nlohmann::json::diff(
+            prior_definition.serialized(),current_definition.serialized()).dump()<<'\n';
         throw std::runtime_error("Angular format conversion changed authored history or Body roles");
+    }
     for (std::size_t i=0;i<original.sketches.size();++i)
         if (!same_authored_sketch_definition(original.sketches[i],updated.sketches[i]) ||
             !approximately_same_contract(nlohmann::json::parse(original.sketches[i].serialized()),
@@ -138,7 +153,7 @@ std::vector<zima::kernel::BodyResult> recalculate_angle_format_part(
 }
 
 void upgrade_angular_native_asset(const std::filesystem::path& source,const std::filesystem::path& output,
-        const std::filesystem::path& report) {
+        const std::filesystem::path& report,bool repair_twisted_attachment=false) {
     using namespace zima;
     if (std::filesystem::absolute(source).lexically_normal()==std::filesystem::absolute(output).lexically_normal())
         throw std::runtime_error("Verification output must be separate from its source");
@@ -153,9 +168,9 @@ void upgrade_angular_native_asset(const std::filesystem::path& source,const std:
         if (section=="Document" && line.starts_with("format_version=")) {
             if (version_seen) throw std::runtime_error("Duplicate native format declaration");
             version_seen=true;
-            if (line=="format_version=54"||line=="format_version=55"||line=="format_version=56"||line=="format_version=57")line="format_version=57";
-            else if (line=="format_version=37"||line=="format_version=38"||line=="format_version=39") {line="format_version=39";is_assembly=true;}
-            else throw std::runtime_error("Offline conversion requires Part 54/55/56 or Assembly 37/38");
+            if (line=="format_version=54"||line=="format_version=55"||line=="format_version=56"||line=="format_version=57"||line=="format_version=58")line="format_version=58";
+            else if (line=="format_version=37"||line=="format_version=38"||line=="format_version=39"||line=="format_version=40") {line="format_version=40";is_assembly=true;}
+            else throw std::runtime_error("Offline conversion requires Part 54 through 58 or Assembly 37 through 40");
         }
         const auto equals=line.find('=');
         if (equals!=std::string::npos && equals+1<line.size() && (line[equals+1]=='{' || line[equals+1]=='[')) {
@@ -185,7 +200,19 @@ void upgrade_angular_native_asset(const std::filesystem::path& source,const std:
             throw std::runtime_error("Angular Assembly template changed on reopen");
         evidence["assembly_start_template"]=true;
     } else {
+        std::cerr<<"Loading converted authored definition\n";
         auto authored=document::PartDocument::load(output);
+        // Write the current native representation before attaching the old
+        // comparison cache. Some fixtures omit defaults now written explicitly;
+        // hashing the normalized document while retaining the older INI fields
+        // would create a definition/fingerprint mismatch. This is preparation
+        // only: regeneration and geometric comparison still follow below.
+        authored.save(output);
+        {
+            std::ifstream normalized(output,std::ios::binary);
+            if (!normalized) throw std::runtime_error("Cannot read normalized conversion definition");
+            converted.assign(std::istreambuf_iterator<char>(normalized),{});
+        }
         // Authored conversion adds inactive angle/reversed modes and versions.
         // Attach the untouched old cache solely as an offline comparison oracle.
         // Runtime output below is always freshly calculated and saved.
@@ -197,9 +224,66 @@ void upgrade_angular_native_asset(const std::filesystem::path& source,const std:
             write(converted+cache);
         }
         std::vector<kernel::BodyResult> previous;
+        std::cerr<<"Loading retained comparison boundaries\n";
         authored=document::PartDocument::load(output,&previous);
         kernel::OcctKernel engine;std::size_t embedded{};
-        const auto calculated=recalculate_angle_format_part(authored,previous,engine,embedded);
+        if(repair_twisted_attachment) {
+            const auto before=authored.serialized();std::size_t repaired{};
+            for(auto& feature:authored.history)if(feature.feature_kind==document::FeatureKind::TwistedSheet&&
+                    feature.twisted_sheet.sheet_attachment) {
+                auto prefix=authored.kernel_operations();
+                const auto operation=std::ranges::find(prefix,feature.id,&kernel::HistoryOperation::owner_id);
+                if(operation==prefix.begin()||operation==prefix.end())
+                    throw std::runtime_error("Fixture repair requires an existing Twisted Sheet input");
+                prefix.erase(operation,prefix.end());
+                const auto input=engine.evaluate_history(prefix);
+                auto geometry=document::sheet_attachment_reference_geometry(input.back().mesh);
+                // Use the same exact endpoint identities as runtime boundary
+                // selection, including authored aliases on unchanged edges.
+                for(auto& edge:geometry.edges)
+                    kernel::retain_sheet_endpoint_aliases(edge,geometry.points,input.back().mesh.original_references);
+                const auto* edge=document::current_sheet_attachment_edge(feature.placement.references,geometry);
+                if(!edge)throw std::runtime_error("Fixture attachment edge no longer exists");
+                const auto anchor=document::current_sheet_attachment_anchor(*edge,feature.placement);
+                auto current=feature.placement;
+                current.references=document::bend_sheet_references(*edge,anchor);
+                current.references.at(2).flip=anchor==edge->edge_treatment_endpoint_references.back();
+                if(!document::resolve_placement(current,geometry))
+                    throw std::runtime_error("Current fixture attachment does not resolve");
+                const auto& prior=feature.placement;
+                if(std::hypot(current.x-prior.x,current.y-prior.y,current.z-prior.z)>1e-7)
+                    throw std::runtime_error("Fixture attachment repair would move the feature");
+                for(const char* axis:{"x","y","z"}) {
+                    const auto a=document::construction_direction_from_local_axis(axis,{prior.rotation_x,prior.rotation_y,prior.rotation_z});
+                    const auto b=document::construction_direction_from_local_axis(axis,{current.rotation_x,current.rotation_y,current.rotation_z});
+                    if(std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)>1e-10)
+                        throw std::runtime_error("Fixture attachment repair would rotate the feature");
+                }
+                if(current.references!=prior.references){feature.placement.references=std::move(current.references);++repaired;}
+            }
+            if(!repaired)throw std::runtime_error("No declared fixture attachment required repair");
+            evidence["explicit_sheet_attachment_repairs"]=repaired;
+            evidence["explicit_definition_changes"]=nlohmann::json::diff(before,authored.serialized());
+        }
+        std::cerr<<"Regenerating current native geometry\n";
+        const auto calculated=recalculate_angle_format_part(authored,previous,engine,embedded,&evidence);
+        if(repair_twisted_attachment) {
+            auto cold=authored;kernel::OcctKernel cold_engine;
+            workspace::PartCalculationPolicy policy;policy.reject_errors=true;
+            policy.refresh_physical_properties=true;policy.publish_complete_history=true;
+            static_cast<void>(workspace::calculate_part_with_resolved_references(cold_engine,cold,nullptr,policy));
+            if(std::ranges::any_of(cold.history,[](const auto& feature){return !feature.placement.reference_valid;}))
+                throw std::runtime_error("Repaired fixture has an unresolved cold attachment");
+            // Compare equivalent complete publication packets, after the cold
+            // workspace has independently settled every authored attachment.
+            kernel::AggregatePropertyScope all(kernel::AggregatePropertyDemand::All);
+            const auto regenerated=cold_engine.evaluate_history(cold.kernel_operations());
+            const auto error=format_migration_calculated_contract_error(calculated,regenerated);
+            if(!error.empty()||!approximately_same_contract(authored.serialized(),cold.serialized()))
+                throw std::runtime_error("Cold fixture regeneration changed its contract: "+error);
+            evidence["cold_workspace_regeneration_verified"]=true;
+        }
+        std::cerr<<"Saving and reopening current native geometry\n";
         authored.save(output,calculated);
         std::vector<kernel::BodyResult> restored;
         const auto reopened=document::PartDocument::load(output,&restored);
@@ -210,7 +294,8 @@ void upgrade_angular_native_asset(const std::filesystem::path& source,const std:
                 throw std::runtime_error("Angular native readback changed geometry or side identities");
         evidence["calculated_boundaries"]=calculated.size();
         evidence["prior_cached_geometry_compared"]=!previous.empty();
-        evidence["authored_history_unchanged"]=true;
+        evidence["authored_history_unchanged"]=!repair_twisted_attachment;
+        if(repair_twisted_attachment)evidence["authored_history_unchanged_after_declared_repair"]=true;
         evidence["embedded_forms_recalculated"]=embedded;
     }
     evidence["native_readback_exact"]=true;

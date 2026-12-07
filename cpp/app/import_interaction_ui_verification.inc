@@ -548,8 +548,14 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
                         check(saved.history.size()==original.history.size()+1&&!cut_bodies.empty()&&
                             cut_bodies.back().calculation_errors.empty(),"Imported cut saved an unresolved result");
                         const auto digest=[](const kernel::BodyResult& body) {
-                            return QCryptographicHash::hash(QByteArray::fromStdString(
-                                document::serialize_body_result(body,false).dump()),QCryptographicHash::Sha256);
+                            // Hash the complete lossless packed packet. Expanding
+                            // every repeated exact surface just for this oracle
+                            // used tens of GB on the representative imported Part.
+                            document::CacheStorageSources sources;
+                            auto packet=document::serialize_body_result(body,false,true,nullptr,true,&sources);
+                            const auto text=document::pack_cache_storage(std::move(packet),&sources).dump();
+                            return QCryptographicHash::hash(QByteArrayView(text.data(),static_cast<qsizetype>(text.size())),
+                                QCryptographicHash::Sha256);
                         };
                         const auto expected=digest(cut_bodies.back());cut_bodies.clear();
                         const auto same_sketches=[](const auto& a,const auto& b) {

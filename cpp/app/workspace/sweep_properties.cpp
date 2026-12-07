@@ -187,7 +187,7 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
     std::erase_if(geometry.edges,[&](const auto& e){return excluded.contains(e.reference.owner_id);});
     std::erase_if(geometry.points,[&](const auto& p){return excluded.contains(p.reference.owner_id);});
     std::erase_if(geometry.axes,[&](const auto& a){return excluded.contains(a.reference.owner_id);});
-    primitive_reference_geometry_=geometry;
+    set_primitive_reference_geometry(geometry);
     // Resolve stored labels only after this editor has its reference universe.
     track_tree_edit(dialog);
     dialog->request_placement=[this,dialog](std::size_t i){
@@ -507,7 +507,7 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
         helical_sketch_context_.reset();
         feature_reference_pick_={};feature_reference_end_={};pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
         local_origin_selection_dialog_=nullptr;local_origin_selection_active_=false;visible_local_origin_ids_.clear();visible_occurrence_origin_paths_.clear();selectable_local_origin_container_ids_.clear();suspended_primitive_reference_index_.reset();suspended_construction_reference_index_.reset();
-        primitive_reference_dialog_=nullptr;primitive_reference_geometry_={};primitive_origin_preview_mesh_.reset();parameter_dimension_preview_.reset();construction_dimension_object_id_.clear();
+        primitive_reference_dialog_=nullptr;set_primitive_reference_geometry({});primitive_origin_preview_mesh_.reset();parameter_dimension_preview_.reset();construction_dimension_object_id_.clear();
         primitive_origin_preview_in_overlay_=false;
         viewer_->set_transient_context_mesh({});viewer_->set_transient_dimensions({});
         viewer_->set_constraint_reference_highlights({},{});viewer_->set_feature_preview_owners({});

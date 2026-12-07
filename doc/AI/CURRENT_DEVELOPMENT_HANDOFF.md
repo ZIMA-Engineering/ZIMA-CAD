@@ -1,14 +1,1326 @@
 # Current Development Handoff
 
-Date: 2026-12-05
+Date: 2026-12-07
 
-## Interim local delivery authorization (latest instruction)
+## Latest user sequencing (2026-12-07)
+
+Complete and publish the verified Windows repair release, then immediately start
+the first mechanism implementation stage described in `doc/ASSEMBLY_MECHANISMS.md`:
+a planar four-bar, revolute joints, a grounded link, one driven input and separate
+construction/motion states with transform-only rigid motion. The user explicitly
+confirmed this sequencing. Further large Toyota STEP Cut/physical-analysis/Save
+optimization is deferred: it is an exceptional workload, and 31.934 s Cut / 89.042 s
+first Save remain documented limitations rather than a finished speed target.
+Historical protected Toyota recovery remains separate; no original replacement
+is approved by the general release instruction.
+The user also explicitly requires manual dragging of a multi-joint robot arm,
+with a weighted preference among valid poses. This is not a request only for
+scripted playback. The mechanism design now records hard joint/limit/closure
+constraints, continuity from the previous accepted pose and secondary normalized
+joint-movement weights; a concrete numerical solver is still to be verified.
+Preferred default: movement resistance increases with joint-chain distance from
+the grabbed member. Nearby effective joints adapt most readily, with smooth
+handoff to other feasible joints at limits/singular configurations. Use kinematic
+graph distance, normalized coordinates and a simultaneous constrained solve;
+do not infer a joint hierarchy from screen distance or sequentially break links.
+The user authorizes independent example creation for the mechanism tests after
+publication, beginning with a four-bar and then a multi-joint dragging example.
+
+## Latest release verification checkpoint
+
+No commit, push, tag, release or development-BAT promotion has occurred.
+`VERSION` is `2026120701`. The current CLI and first GUI candidate were built
+successfully; their hashes are in
+`build/verification/release-2026120701-runtime-identity-v1.json`.
+After the final Assembly-only appearance guard, the current GUI SHA-256 is
+`4ae4f69b5e99b387955e566defacd8078bae99c1dcd964ba08aa721a1212015b`;
+the CLI remains `b8b117ec773f2ad99cc8f0048a75573f718aa782e9f7fdbe45b2f28a6251c47b`.
+Both report build `2026120701`; identity receipt v2 records their complete metadata.
+The final demanded-boundary/cached-sheet-tool fix passes all 14 native gates
+in `required-boundary-tool-reuse-gates-v4.log` (128.09 s), including the
+common-parent warm/cold equivalence and complete Twisted Sheet suite.
+The separate fixture gate also passes (2.36 s). The wider checks mentioned as
+pending below are superseded by these results.
+
+The representative Assembly was prepared as 309 current-format native files
+in `assembly-performance-current-v2/ZE-CAD-01`, retaining all original hashes.
+An independent decoded-payload comparison passes for all 20 Assemblies after
+normalizing only the approved format/default fields. Preparation required an
+offline-converter correction for the existing compressed v2 storage envelope;
+the runtime reader was not changed.
+
+`assembly-save-2026120701-v2` passes the actual GUI Sketch/Undo/Redo/Save/reopen
+workflow (92.02 s total). Changed Save is 2.30324 s, unchanged Save 0.181507 s,
+and reopen 28.8981 s. Save performs no geometry calculation, source refresh,
+material publication or GPU mesh upload. The saved Assembly is 24,168 bytes;
+all 309 source files remain unchanged. These are warm local measurements, not
+a cold-start comparison or a claim that opening takes two seconds.
+
+The large texture GUI gate exposed material republishing on Appearance
+Undo/Redo. The diagnostic run measures 8.45/8.87 s in the scene stage, with no
+geometry calculation (`texture-large-profile-v1`). A command-owned proof for
+the latest in-Assembly Part appearance transaction now passes verification:
+exact revision pair, every open source generation, immutable calculated
+allocation, active context and View publication must still match. Any unrelated
+edit/publication retains the ordinary history refresh. The GUI test now covers
+three successive Undo/Redo pairs, per-action publication counters, intervening
+Body visibility and native texture persistence. The large fixture loads only
+reference metadata while preparing its wrapper, avoiding a second hydrated
+copy of the performance model. Build `appearance-history-retention-build-v1`
+passes; the small GUI gate passes in 7.73 s and large gate `texture-large-v2`
+passes in 76.04 s. Complete Undo/Redo samples are 739/737, 822/767 and 742/762 ms,
+with zero material publications/GPU mesh uploads and no OCCT work. Source hashes
+remain unchanged. Both dialog-theme screenshots were visually reviewed.
+A subsequent guard explicitly limits reuse to Assembly display; build v2 passes.
+All six current Bend/Appearance native/GUI gates pass in
+`release-bend-appearance-gates-v1` (111.43 s), including the texture scene,
+attachment, arc Bend and downstream material contracts.
+
+Final-kernel factory regression passes all 1,705 assets in 1,279.6 s
+(`post-batch-factory-inventory.json`, output `post-batch-factory-v1`).
+Every asset passes native readback with converter SHA-256
+`b2a9802107a1d25e11d4a8dbdf76c30abac0d2c4951c29a78144431ccd951d0b`.
+This is a non-installing regression of the already installed library. The 142
+Drawings include five blank start templates and 137 reference Drawings. The
+post-kernel reference-Drawing gate passes all 137 in 190.57 s, including 783
+Drawing dimensions, 30 model dimensions, explicit regeneration, Save As and
+native reopen. All source hashes remain unchanged. Evidence:
+`post-batch-drawing-gates-v1/verification-summary.json`.
+Twisted Sheet cache publication v4 is refreshed and installed with unchanged
+authored history, compared old geometry, exact native readback and a retained
+backup. New fixture SHA-256 is
+`2b061a0fd277853e7a52ed0c7eed9b85fb3f56a0c0ce4cf89a783745022f7c5c`;
+`required-boundary-tool-reuse-fixture-v5.log` passes (2.30 s).
+Actual Toyota Workspace regeneration/save/close passes on isolated current-format
+copies (`verify-toyota-workspace-v2.py`): Skeleton 116.43 s and Assembly 103.79 s.
+The initial driver tried preparing the Assembly before its Skeleton had a saved
+calculated result; that fixture-ordering error was corrected without product edits.
+Independent Assembly payload comparison differs only in the approved version
+51 to 52; identities, placements and references are unchanged. Skeleton authored
+history differs after Save only in 16 equivalent support-plane snapshots, with
+maximum plane offset error 6.83e-13 mm and normal error 9.48e-16. Its exact cached
+shape/compound and mesh bytes match the previously sampled recovery candidate;
+its physical values are not bitwise equal after Workspace Save. Historical shape
+equivalence still fails and remains unapproved. Current reference diagnostics are
+in `toyota-recovery-20261207/workspace-v2/skeleton-contracts.json`; do not conflate
+their compact reference counts with the earlier unpruned diagnostic.
+The current GUI opening gate also passes (49.97 s process / 44.82 s first frame,
+66,409 triangles, NVIDIA presented frame). Current and protected source hashes
+remain unchanged; receipt is `workspace-v2/gui-opening/receipt.json`. Historical
+recovery remains unapproved and is deferred separately from the Windows release.
+Toyota still requires exact geometry/reference equivalence before any original
+replacement. Preserve private backups and user work: never stage all untracked
+files. A clean release worktree is required for packaging the selected commit.
+The old `C:/zcb/releases/r0401/s` source stage is incomplete and is not eligible
+for verified build reuse. Prepared build/sign scripts use a new clean tree and
+stage below `C:/zcb/releases/0701`. No gate is bypassed. The explicit staging
+plan excludes private backups, unrelated documents and 22 untracked manufacturer
+downloads; factory `config.ini` is a separately reviewed candidate, never the
+personal working settings. The package-tool tests pass (16 tests, two Linux-only
+skips). The protected signing key is located by the prior release script; only
+its path was inspected, and no private material was read or exported.
+
+The post-format stock audit verifies all 450 installed native hashes against
+their successful conversion outputs and all original thumbnail hashes/links.
+Exactly 450 stale file-modification timestamps were refreshed in metadata;
+no other indexed values, native models or SVG/image bytes changed. Category
+and stock metadata checks and four table-import tests pass.
+
+The read-only old-publication audit verifies 24,582 files (3,449,953,782 bytes)
+under `pub0401/ZIMA-CAD/source/2026120401` and `windows/2026120401` against the
+preserved signed ZIP SHA-256
+`f9561af7bcd81d989eb05d2338914a62e09b431f5e5702e18ffad984e3334ad8`.
+No process was using that publication. Automatic tool policy nevertheless
+rejected the subsequent native PowerShell recursive deletion with only
+`blocked by policy`. The user then explicitly authorized those two verified
+copies; a retry of the same scoped deletion was also rejected with the same
+message. Nothing was removed. The user was informed; do not retry
+through another tool or shell. Evidence: `0401-publication-duplicates.json`.
+
+## Active verification and disk-space recovery
+
+No release, commit, push or development-BAT promotion has occurred. The current
+native Part/Assembly versions are 58/81 and 40/52. All 1,705 factory assets passed
+final staged conversion and native readback in
+`build/verification/linked-format-factory-v2/conversion-report.json` (1,232.3 s).
+All 1,705 are installed, with checked original/staged/backup hashes and the
+record `linked-format-factory-install-v2.json`. All 137 reference Drawings in the
+final v2 stage passed regeneration, dimension identity,
+Save As and native reopen with the current CLI: 783 Drawing dimensions and
+30 model dimensions. All staged source hashes stayed unchanged. Evidence is
+`linked-format-drawing-gates-v2/results.json` and `verification-summary.json`
+(149.57 s). The preceding v1 gate also passed.
+All five blank Drawing templates now pass the actual GUI creation checks.
+The Drawing verifier now accepts argparse response files for long Windows
+inventories; the original direct command exceeded the Windows argument limit.
+
+All 23 ordinary repository fixtures/examples passed conversion in
+`linked-format-repository-assets-v10` and are installed, with verified original
+backups and an installation record in `linked-format-repository-assets-install-v1.json`.
+The converter normalizes omitted native defaults before attaching a comparison
+cache. Available original B-Reps and final material properties remain mandatory
+comparison inputs; compact old prefixes without a B-Rep cannot provide missing
+scalar properties. Their references/curves are still compared. CUBES-FILLETS and
+the FAN examples pass these checks. Tool build v10 and subsequent v4 repair-tool
+build completed successfully; the earlier disk-full v9 is not accepted evidence.
+
+The Twisted Sheet fixture has a separate explicit joining-face owner/key repair.
+The first candidate also reassigned its endpoint; cold regeneration caught that
+error. The accepted v3 repair retains the original endpoint using the ordinary
+unchanged-edge alias helper. Its exact frame/material comparison, full cold
+workspace regeneration and native readback pass. It is installed with verified
+backup; evidence is `linked-format-twist-repair-v3/proof.json` and
+`linked-format-twist-install-v2.json` (new SHA-256
+`f1bb891c2fe950d5dba86b4b7b883ad60a20c985f0af3d7619cc5d2b11604864`).
+
+Ordinary compact regeneration exposed a second, product-level defect: the direct
+additive sheet batch satisfied a requested intermediate boundary with standalone
+creation packets, whose edge adjacency can differ after joining. All requested
+IDs were present, but a Twisted Sheet received an obsolete joining face. The
+current fix in `occt_kernel.cpp::direct_boundary_required` splits a batch at
+actually demanded outputs; unobserved intermediates remain batchable. A second
+publication fix applies the existing unchanged-edge endpoint alias helper to
+full selectable boundaries as well as compact dependencies, so a picked endpoint
+keeps its identity during regeneration. Build v3 and the isolated fixture gate
+pass: both opposite-side endpoints, exact joining geometry, unfolded/folded
+material, native persistence and Undo/Redo (1.907 s). Evidence is
+`twist-compact-boundary-fix-v3.log`; temporary packet dumps were removed. The
+test inspects the actual input boundary, rather than the original creation face
+whose extent can differ after joining. Broader Twisted Sheet, direct-batch and
+Bend/branch regressions completed in `twist-compact-boundary-gates-v3.log`:
+11/12 pass (64.39 s total), including the full Twisted Sheet suite (33.01 s).
+The common-parent test is blocked by the old installed start Part template,
+not accepted as a pass; rerun it after the verified template installation.
+Axis-transport and Twisted Sheet dimension gates previously passed (31.12 s and
+0.03 s); representative performance remains pending. No placement-solver change
+was made. There are no new user-visible strings in these fixes.
+
+Transferred-profile matrices now pass: 186 base/projected cases (360 dimension
+edits, 468 moving drags, 174 native reopen/Undo/Redo cases), 432 Arc cases
+(648 edits, 3,888 moving drags), and 672 Circle/Ellipse/cubic-Spline cases
+(1,008 edits, 4,176 moving drags, 504 native roundtrips). Evidence is
+`linked-transfer-diagnostics-v2.log` (6.55 s). The expanded matrix found that a
+coordinate dimension moved an ellipse centre without its native axis points.
+The solver now reuses the established point translation closure and H/V
+incidence. The complete native Sketcher contract passed in 59.51 s and the
+coordinate-frame matrix in 0.22 s. The command dimension gate needs current
+installed templates; its old-template format rejection is not accepted evidence.
+
+The current main GUI builds through `linked-format-current-gui-build-v3.log`.
+Actual unsaved source radius edits and source Undo/Redo pass in all four linked
+Part/Assembly flat/nested contexts (39.24 s). The coordinate-incidence GUI matrix
+passes Line, Circle, Arc, Ellipse and elliptical Arc: three dimension edits and
+three moving drags each, Undo/Redo and final OK/native reopen (78.34 s). The
+test observes the private Sketch draft during Properties and persisted data
+after OK. Evidence is `linked-format-current-gui-gates-v2.log` (2/2 pass).
+The GUI ellipse matrix uses XY axes; broader plane/sign coverage is native.
+Existing native linked-profile,
+Axis, five-language Axis controls, side reversal, Revolution limits and Feature
+parameter gates passed before the latest kernel fix.
+
+Final factory conversion passed in `linked-format-factory-v2` with the
+current endpoint-publication fix. Its inventory includes all 1,705 native files:
+the earlier inventory omitted the two start `.toolz` templates and sample CAM
+end mill. These three originals have verified backups under
+`.local-backups/20261207-linked-profile-tool-format`. The final Drawing gate and
+installation have completed successfully.
+
+Both staged-template GUI runs in `linked-format-current-template-gates-v3.log`
+pass mm/in document creation, active contexts and commands in all five
+languages, but fail in their final separate naming-test window because it still
+uses the old installed factory. The shared `stage_factory` test helper now
+overrides both Templates and Formats in every test window; this last helper
+change passes both complete v4 runs: 56.08 s for mm and 55.89 s for inches,
+including all five languages and the separate naming-test window. Evidence is
+`linked-format-current-template-gates-v4.log` and `.json`; v3 remains a failed
+diagnostic, not accepted evidence. Main GUI SHA-256 is
+`e5e393db56c69e4b468aac1c5fa4ac187f20bd74bb47b44d5a8ebe1e0f598761`.
+After installation, rerun common-parent, Sketch dimension commands, native CAM
+documents and the CAM Body GUI with the converted tool templates/library tool.
+The v4 GUI build also includes an optional real-Assembly context for the texture
+interaction gate (`ZIMA_VERIFY_TEXTURE_CONTEXT_FILE`). It retains the existing
+independent four-instance mapping oracle, then checks ordinary editing with over
+one million context triangles and requires zero material mesh rebuild/uploads.
+This additional large-context check is not yet run.
+The completed installation used `build/verification/install-linked-factory-v2.py`, which requires the
+complete native report, exact Drawing source hashes and the v4 GUI result, and
+verifies every original backup and prepared output before replacing factory files.
+Installed-data gates in `linked-format-installed-gates-v1.log` pass Sketch
+dimension commands (2.42 s), CAM documents (0.14 s) and CAM Body GUI (15.17 s).
+The stale translation executable was rebuilt and passes all five languages
+(20.56 s). The common-parent branch exposed repeated independent tool work.
+The verified kernel change caches short/serial independent sheet blocks with
+full resolved-definition, precision and publication-demand keys; demanded
+boundaries still publish combined topology. Its common-parent reuse/cold-output
+equivalence gate passes (29.17 s), as does direct-batch edge treatment (4.24 s),
+but the profile-side Twisted Sheet fixture rejects the derived face orientation.
+Non-destructive cached operands alone do not repair that failure (v2 fixture).
+Ordinary Add merges connected coplanar faces while batch Add did not; v3 uses
+the shared coplanar-unification setting, retaining material-side
+protection, and repaired that orientation. The next assertion caught a selectable
+endpoint published under a batch-specific union identity. Direct Add publication
+bypasses `make_published_result`; v4 applies the same existing exact unchanged-edge
+alias helper there too. Build v4 and the isolated profile-side fixture pass:
+actual joining face, both exact authored endpoints, opposite material side,
+unfold/fold, native persistence and Undo/Redo (2.36 s process duration).
+The broader 14-test native suite passes in 128.09 s, including common-parent
+reuse/cold-result equivalence (29.86 s), full Twisted Sheet (33.30 s), axis
+transport (31.87 s), sides, contact variants and direct edge treatment.
+`VERSION` is now `2026120701` (no matching local/remote tag existed when checked).
+The main GUI/CLI/converter build completed (`release-2026120701-runtime-build-v1.log`);
+current large-Assembly Save/reopen verification passes as recorded above. Offline preparation exposed a
+compressed `zima-shared-cache-v2` Assembly payload not traversed by the conversion
+helper. `angular_format_upgrade.inc` now uses the existing unpack/repack path
+for both supported cache envelopes; no product reader or persisted contract
+changes. The converter rebuild passes. Private benchmark preparation passes
+under `assembly-performance-current-v2/ZE-CAD-01`; the earlier partial stage is
+retained for diagnosis. The baseline has 309 native files after excluding seven
+previous Sketch-Save test outputs (the earlier count of 311 was incorrect).
+Evidence: `required-boundary-tool-reuse-gates-v4.log`,
+the v2/v3 diagnostic fixture logs and `required-boundary-tool-reuse-fixture-v4.log`.
+
+Disk recovery preserved content hashes: backup compression recovered
+2,453,326,999 bytes over 167 files; linker-map compression about 399 MB; build
+compression recovered 5,105,948,941 bytes over 853 files with no errors. Evidence:
+`backup-compression-linked-format.json` and `build-compression-20261207.json`.
+Subsequent kernel-build compression recovered 503,078,294 bytes across ten files;
+post-GUI compression recovered a net 1,257,828,311 bytes across 27 files, with
+every content hash unchanged. Two compact calls reported disk-full failures;
+their contents also remained unchanged. Evidence is
+`post-kernel-compression-20261207.json` and `post-gui-compression-20261207.json`.
+Free space later measured approximately 20.3 GB; that entire increase has not
+been attributed to these compression operations.
+Earlier automated approval review rejected deletion of verified temporary
+Drawing copies with `blocked by policy`; no such files were deleted, and the
+user was informed. Do not retry that deletion by another mechanism.
+
+## Release authorization: finish verification and publish the Windows package
+
+Release staging must exclude private untracked data. `git ls-files --others`
+includes `.local-backups`, `.codex/private-backups`, old root test documents and
+screenshots; never use an unreviewed `git add -A`. Stage only the approved source,
+factory assets and documentation. Prefer a clean detached release worktree for
+the builder/finalizer so protected local backups and personal settings remain
+untouched. No release worktree, commit or tag has yet been created.
+
+Latest user steering on 2026-12-06 authorizes completion of the agreed work,
+commit/push and the verified Windows package on GitHub without waiting for a
+joint Bend review. Verify Bend as part of the relevant regression coverage.
+The user also explicitly authorizes necessary Part and Assembly format changes
+within this work and cleanup of obsolete ZIMA-CAD build/test artifacts to free
+disk space. Preserve authored projects, source changes and required recovery
+backups. Format changes still require current templates, affected factory asset
+conversion and native/GUI verification; release authorization does not waive
+these correctness gates.
+
+## Current linked-Sketch and referenced-axis integration
+
+Linked Sketch targets now pass actual GUI workflows for Part/Assembly in both
+flat and nested contexts, including independent-copy confirmation, three radius
+edits, repeated center dragging, Undo/Redo, owner Cancel restoration and unchanged
+OK with zero material work. Native document-copy identity also passes. Evidence:
+`build/verification/linked-sketch-gates-v7.log` (67.12 s for three gates). Loft's
+existing workflow passes after replacing a stale field-column assumption with
+the shared active-field API. See `doc/development/20261206-linked-sketch-and-axis-scope.md`
+for the finite native matrix and remaining owned-profile/GUI variants.
+
+The exact circular-axis classifier passes 288 cases with independent equations
+and noncircular rejection. Referenced Revolution axes now pass 24 native frame
+cases and eight exact material-volume cases (`referenced-axis-gates-v1.log`).
+`referenced-axis-gates-v3.log` passes all four selected gates in 66.07 s: actual
+Axis/circle View selection in local/flat/nested contexts on both sides (12 cases,
+36.05 s), the existing Feature UI contract (27.69 s), five-language/two-theme
+Axis controls and independent-copy prompt (2.05 s), and linked-profile native
+contracts (0.26 s). Entry, inspection, clear and Cancel do not calculate material;
+unchanged OK does not calculate or create history. Native save and Undo/Redo
+retain the source identity. The GUI fixture's interactive window close originally
+waited for passive Assembly metadata confirmation; scope destruction now closes
+only the owned test window. Two new reference rows needed corrected eye width
+and row height; the existing full Feature UI test now passes.
+
+Linked-source file relocation is implemented in Part and Assembly sessions,
+including Undo/Redo states, and passes its native regression. Local links remain
+pathless. Shared `linked_sketch_visit.hpp` now covers Surface/Loft-owned profiles
+for validation, explicit refresh, dependencies, file relocation and transaction
+context. Twelve native owned-profile cases (two parent types, local/external,
+three planes) pass edits, retained frames, missing source/repair, native reopening,
+Undo/Redo and forward-cycle rejection. All six actual View/Cancel/OK contexts
+now pass (`linked-owned-gates-v1.log`, 22.18 s total), including native save and
+Undo/Redo. Twelve native line/cylinder/Axis occurrence/flip cases and signed-axis
+assertions also pass. All six dependent Surface/Loft, owned-profile, linked-Sketch,
+placement and translation gates pass (`linked-owned-dependent-gates-v1.log`,
+131.92 s). Missing source errors have a shared five-language message.
+
+Current work: Part container/payload 58/81 and Assembly 40/52 are changed in the
+single current implementation and assertions. Offline conversion tools target
+these versions; no runtime legacy branch was added. The native tool build passed
+(`linked-format-tool-build-v1.log`). Serial factory conversion is running through
+`tools/verify-linked-profile-format-factory.py`, stage
+`build/verification/linked-format-factory-v1`, log
+`linked-format-factory-parts-v1.log`. The complete machine-readable status is
+`conversion-report.json` in that stage; outputs are not installed.
+`linked-format-factory-inventory.json` hashes all
+1,702 native factory assets and records verified backup paths for every one;
+renamed stock assets reuse content-identical backups. Drawing 22/14 is unchanged
+but embedded Part/Assembly snapshots require conversion. An additional inventory,
+`linked-format-repository-assets-inventory.json`, covers 24 current native C++
+fixtures/public examples (68,785,159 bytes), with verified backups. Historical
+legacy rejection fixtures were not changed. Convert these separately, then
+Drawings, native/GUI template gates and representative Save/reopen.
+
+New, not-yet-built primitive transfer checks cover Circle/Ellipse/cubic dimensions,
+drags, locked/reference states, native reopening and Undo/Redo, plus detachment
+of projected native Circle/Arc profiles. They are in
+`profile_transfer_primitive_study.hpp` and `sketch_profile_transfer_tests.cpp`.
+Do not count them as passed until the next test build/run.
+
+Release configuration review is prepared under
+`build/verification/release-config-20261206`: verified local settings backup and
+a factory candidate based on committed defaults plus portable catalogue/CAM and
+Assembly settings. The user's live configuration is unchanged. Before committing,
+install the reviewed candidate with source-hash protection; restore personal local
+settings only after the clean-source publication gates. No private browser data
+is part of this candidate. The BAT remains the older verified runtime; no
+commit/push/package has been published.
+
+The latest reversible linker-map compression stores 5,545,730,030 logical bytes
+in 373,751,808 physical bytes (`linker-map-compression-v2.log`). Free space was
+5,743,390,720 bytes afterward. Exact deletion of the obsolete `r0401/b` build was
+also rejected by automatic review (`blocked by policy`); no deletion ran. Its
+879 files were instead reversibly compressed from approximately 1.71 GB to
+653.7 MB. User projects and recovery backups remain intact.
+
+## Bend release checks and disk-space recovery (verified record)
+
+The rebuilt Windows Bend suite passes all 12 selected native/GUI gates in
+`build/verification/bend-release-gates-v1.log`: attachment, side/anchor identity,
+bending tools, line Bend, independent sheet branch, arc-only Bend, endpoint
+constraints, downstream material, and actual arc/material GUI workflows. The
+run took 200 s; this is regression evidence, not a performance comparison.
+
+Disk cleanup removed only the obsolete unsigned candidate ZIP for 2026120401
+(1,275,161,231 bytes). Its final signed archive remains. Automatic command review
+rejected both broad obsolete-build deletion and deletion of the exact old
+`C:/zcb/releases/previous0101` extraction with the generic reason `blocked by
+policy`; neither deletion ran. All 23,599 files in that extraction were verified
+against its manifest with no changes or additional files, and its signed archive
+is retained. Reversible Windows filesystem compression of the old runtime
+preserves its file contents. Evidence: `obsolete-release-checksums-20261206.json`
+and `obsolete-runtime-compression-20261206.log`. Compression of 100 diagnostic
+linker maps stores 5,336,280,329 logical bytes in 359,903,232 physical bytes;
+free disk space was 4,900,052,992 bytes afterward. Evidence:
+`linker-map-compression-20261206.log`. No authored project or backup was removed.
+
+## Latest integration: external placement and compact component browser
+
+The selected-source external placement workspace matrix passes (0.65 s),
+including exact face/axis/edge/midpoint comparison against the native context
+reader in flat/nested repeated occurrences and dependent Body frames. The View
+entry, existing preview equations and source-occurrence inspection are now
+connected in the working tree. The flat actual-View fixture now passes entry,
+Cancel, OK, save, Undo/Redo, standalone reopening and clear/Cancel/OK/Undo
+(`external-placement-ui-gate-v3.log`). Entry/Cancel/Save/history performed no
+material evaluation; explicit Point OK traversed history once. The gate exposed
+and fixed standalone Undo dependency discovery: use the restored candidate's
+native source file when its Assembly and source Part are closed.
+
+The nested reference-only fixture exposed inconsistent insertion rules:
+direct insertion accepted a Part without material operations, while nested
+hydration rejected its empty material history. Hydration now consumes the same
+`part_source_is_insertable` predicate. Flat/nested actual GUI verification now
+passes (10.52 s), including nonzero authored orientation retained through clear,
+Cancel, native save, Undo and Redo, and unchanged OK with no transaction or
+material evaluation (`external-placement-lifecycle-gates-v6.log`).
+
+The lifecycle changes also cover pending/native analysis references in FEM,
+Render and CAM, their shared
+dependency transactions, owned General Surface/Loft references, and parent-local
+entry frames. The native analysis matrix includes rotated/repeated occurrences,
+Part-coordinate equations, native roundtrip, Undo/Redo and zero material work.
+It now passes (0.65 s), together with existing FEM condition (1.86 s), Render
+(0.19 s), CAM (0.17 s) and native binding storage (0.07 s) gates. The first
+analysis run exposed local-only validation: durable verified external bindings
+are now admitted, while unbound foreign paths and FEM material-region references
+retain their original restrictions. A borrowed-string reference-index invalidation during packet
+append was removed by completing queries before vector mutation.
+See `20261206-cross-part-placement-scope.md` for the
+standalone binding/removal contract confirmed by the user. The normal BAT still
+runs the previous verified executable.
+
+The component browser now opts into the shared expandable lower-table layout.
+Its file/HTML content consumes added height down to OK/Cancel instead of leaving
+a blank spacer. The five-language standalone picker gate passes (4.57 s),
+including resize/content-to-actions spacing; the inspected capture is
+`Projects/test/component-browser-compact.png`. The main application workspace gate
+passes (7.75 s), and the current `Projects/test/component-browser.png` was inspected:
+the file list extends to the bottom actions without the former blank spacer.
+
+Build v8 passes foreign whole-Origin GUI entry (the complete GUI gate is
+11.72 s) and native Body dependency publication (0.75 s). Material Body and
+linked Body commits use the shared Part transaction. Existing Body link,
+command and Properties tests pass (0.33/0.91/95.35 s). The existing Body reference
+command test exposed stale local datum publication: a moved source Body
+published its new datum while retaining the same plane identity at its old
+position. The native history boundary now removes only republished matching
+identities of the same geometry kind before adding their current packet.
+The placement solver and precision are unchanged. Four successive translations
+and three whole-Origin rotations, Undo/Redo and native reopening pass (0.68 s
+in v9; 0.56 s in v11). The wider v9 run passed 15/16 gates, including Body
+Properties and FEM/Render/CAM; the failing Loft gate exposed a missing exact
+numbered-point packet and rejection of visible foreign Sketch candidates before
+the command's exact-source filter. Both paths are corrected. Ordinary Sketch
+editing still restricts editable geometry to its active Sketch.
+
+Build v14 passes all four focused gates: viewer contracts (2.53 s), flat/nested
+external placement GUI (14.53 s), full Loft GUI (32.97 s), and General Surface
+GUI (13.16 s). The external GUI now includes a foreign point in an owned Sketch
+inside a translated/rotated pending General Surface, exact parent-local frame,
+child Cancel/OK, native save and Undo/Redo. It also closes windows while hidden
+child Properties and their outer transaction remain behind embedded Sketcher.
+That exit exposed a lifetime defect: tree edit tracking intentionally retains
+the outer transaction, so deleting just the tracked dialog left the hidden
+child's cleanup until after workspace members were destroyed. Window teardown
+now destroys its direct dialogs in reverse creation order while members and
+outer parents are alive. No new UI text was introduced; existing localized
+errors and shared controls are reused. Evidence: `owned-reference-gates-v14.log`.
+
+The large Assembly four-reader/one-reader/four-reader comparison is recorded in
+`doc/performance/20261206-shared-assembly-scene.md`. Saved-model reopening was
+29.37/35.31/30.35 s; changed-Sketch Save was 2.13/1.94/1.99 s and unchanged Save
+0.184/0.175/0.156 s, with exact persistence and zero material calculation during
+Save. These are warm Windows measurements, not universal promises. Remaining
+scene composition and repeated nested reference preparation have been profiled;
+no additional flattening elimination has yet been implemented.
+
+## Arc references and View toolbar icons (latest verification)
+
+The user reported that a visible centerline Arc made in Sketcher exposed only
+its through point during feature placement; that point also remained drawn as
+a white idle marker. The inactive-Sketch app filter discarded construction
+points, including the native Arc endpoints and center. Separately, presentation
+classification omitted the real PointOnCircle contact created for a three-point
+Arc. The fixes retain visible native reference points and classify unsuppressed
+native curve contacts with their supporting curves, preserving a point's normal
+profile presentation if it is also used by a profile. No native definition,
+solver, tolerance or persisted identity is changed. Native and actual placement
+GUI checks were extended to both endpoints, center and through point. Windows
+Release verification now passes: 152 native cases / 864 drags / 108 dimension
+edits / 13,493 checks (0.47 s), the 192-case axis visibility matrix (12.69 s),
+and actual three-point Arc creation/editing plus All/Points placement clicks,
+exact point identity, Cancel and no material calculation (9.19 s). Evidence:
+`build/verification/arc-icons-fem-gates-v1.log` and
+`build/verification/arc-fem-diagnostic-gates.log`. Linux execution is pending.
+
+All seven selection-filter choices now use existing resource icons. All eight
+basic-view choices use the existing Plane icon as requested. Text, order and
+selection behavior are unchanged. Nonempty icons are checked in the actual
+window; the existing localization gate passes (24.32 s). No text was added.
+
+The user's latest instruction is to finish the agreed work and report when the
+verified binary is ready, then commit, push and prepare the Windows GitHub
+package. This does not waive performance, persistence or regression gates.
+
+## Approved Sketch input behavior, then Rotation (latest briefing)
+
+The user approved this interaction on 2026-12-06. Complete the running
+correctness/Save work, then implement the unified Sketch input before extending
+Rotation. This briefing is an additional task, not a replacement for release
+verification or permission to publish unfinished work.
+
+- An empty reference field plus **Sketch** creates/edits the feature's own Sketch
+  through the existing workflow.
+- Selection in the View can choose either a support plane for an owned Sketch or
+  a whole external Sketch. Keep the target plane/frame separate from the source
+  Sketch identity: source XY may be mapped into target XZ.
+- Preserve source-local Sketch coordinates and geometry; map the source frame
+  to the target Sketch frame by a rigid transform. This is profile transfer,
+  not orthogonal projection. The existing FRONT/Rotation controls orient the
+  target. Do not silently adopt the source's world-space placement.
+- An external Sketch remains associatively linked until explicitly detached.
+  The shared reference entry and independent eye show its source. Its red clear
+  control removes this assignment; it never deletes the source Sketch/plane.
+- Clicking **Sketch** while an external Sketch is selected opens a shared
+  in-application OK/Cancel confirmation: take an independent copy without source
+  links and edit it. OK creates a private owned draft in the target frame and
+  enters Sketcher. Cancel retains the link and does not enter Sketcher.
+- Detachment is part of the pending feature edit. Cancelling the owning feature
+  restores its original linked definition. Feature OK commits once, with normal
+  Undo/Redo. Never edit the source document through this button.
+- Do not add a separate edit-source button or permanent linked/copy mode switch.
+  The user rejected unnecessary controls and approved the on-demand confirmation.
+- Next, extend Rotation input to choose an existing axis or the exact axis of a
+  circle, circular arc or cylinder, retaining the current Sketch-axis workflow.
+  The user's final UI proposal is an optional **Axis** reference row immediately
+  below **Type** in each side/branch set to Rotation. Use the shared green-arrow
+  field and independent inspection eye. Empty means the current Sketch axis;
+  assigned means the chosen reference; clearing restores the Sketch-axis path.
+  No additional mode selector. Trace independent branch ownership before
+  implementing this extension rather than assuming one global new axis field.
+  Review the existing native axis/reference contracts before defining storage;
+  agree any additional persisted format scope and asset verification as required.
+- Verify component placement on a point and axis (including curve center/axis
+  offers), optional orientation, and a profile ending **Up to** another source.
+  The intended workflow uses Skeleton geometry, not a new dedicated frame tool.
+
+The Axes selection filter already exists alongside Faces, Points, Planes,
+Edges/curves and Origins. Component entry and the native solver already admit
+Point and Axis references. The full new circle/arc-to-Rotation and external-Sketch
+workflows are not implemented or claimed verified by this briefing.
+
+## Shared Assembly sources and current user additions (in progress)
+
+The user explicitly approved replacing redundant Assembly geometry with shared
+Part data and occurrence transforms, improving opening, Save and feature/component
+placement. Coincident face cycling is depth-first across occurrences, stable for
+equal depths; no extra status UI is needed. See
+`doc/performance/20261206-shared-assembly-scene.md`. Source-index native/reference
+oracles pass and selected exact supports are substantially cheaper. The first
+real GUI opening is slower (39.56 s versus 31.85 s), so this is not ready for
+promotion. The full flat renderer/controller integration is still outstanding.
+
+New user requirements:
+
+- Add Show all to Assembly/subassembly context menus. A first implementation
+  restores immediate component visibility in the owning source Assembly, with a
+  localized scope tooltip, preserving suppression/mates/placement and sharing.
+  Root and occurrence menus use one helper. Native no-op, Undo/Redo, save/reopen
+  and zero-calculation checks pass. Real-menu scope/camera checks were added to
+  `assembly_visibility_ui_verification.inc` pass (5.43 s), including the real
+  root/subassembly menus, camera preservation, repeated no-op and zero OCCT.
+  Nested source edits follow normal source ownership, not parent-owned overrides.
+- Active Part FEM must display its analysis inside the top Assembly. Review found
+  a remaining integration gap: scalar fields/displacements/probe indices are
+  local to the FEM mesh, whereas the Assembly packet includes context geometry.
+  A scoped MeshView result range, override publication offsets and occurrence
+  transformation of vectors/markers are implemented. The independent scoped
+  renderer/probe checks and the rotated nested occurrence fixture now pass,
+  including exact vector/frame transforms, passive context, probes and no
+  geometry recalculation. The full Body FEM gate now passes (106.68 s), including
+  pressure, Undo/Redo, thermal and expansion checks; Shaft FEM passes (5.26 s).
+  The pressure regression exposed physical-analysis cache publication replacing
+  a BodyResult without changing geometry. `fem_source_identity.hpp` now proves
+  equivalent exact immutable inputs before retaining the FEM result, with a
+  forced cache publication and changed-input rejection regression. Evidence:
+  `build/verification/fem-source-identity-gates.log`. Linux remains unverified.
+- Sketcher reference entry in an active Part must use the same visible geometry
+  policy. A shared `visible_reference_selection.hpp` now enables it for ordinary
+  external reference entry in both Part and Assembly scene branches. Profile and
+  intersection entry retain their distinct existing behavior. Constraint, line,
+  direction-order and midpoint GUI matrices pass. The cap-edge GUI gate found
+  a real regression: visible Display edges were rejected by Sketch admission.
+  The fix verifies the current fragment identity in constant time and leaves
+  exact authored support resolution to native reference preparation. It is
+  verified by native identity/invalidation tests and the cap GUI gate (29.20 s),
+  including exact outer/inner contour endpoints, Undo/Redo and save/reopen.
+  The remaining external-reference matrix must be rerun after this fix; a
+  camera-only adjustment was not a fix. Evidence: `fem-visible-reference-gates-v2.log`.
+- Pattern copy grips must toggle purple enabled / white excluded immediately.
+  The full actual mouse matrix passes (119.55 s): linear/circular in all five
+  languages and whole-body, nested Part, root/nested Assembly and Fillet sources.
+  Planar Pattern and its contexts pass (26.28 s). Tests also repeat clicks after
+  reopening Properties and Cancel. Narrow translated fixture windows had hidden
+  the first grip behind the dialog; widening the fixture fixes that obstruction.
+  Production grip code has not been changed and the user's original failure
+  remains unreproduced. Evidence: `visible-sketch-pattern-matrix.log` (6/7 pass;
+  the one failure is the Sketch cap-edge eligibility issue above).
+
+All work remains uncommitted; BAT still launches the older verified executable.
+Current build/test artifacts are under `build/verification`; no Toyota original
+was modified. No Windows release was published. Cross-Part GUI entry, large
+Part Save and other previously pending release gates
+remain outstanding.
+
+## Visible placement reference experiment (latest user steering)
+
+The user approved restricting container and inserted-component reference entry
+to visible geometry; Wire should omit material faces. Ordinary component
+selection remains unchanged. Implementation, native/View tests and the final
+representative comparison pass; see
+`doc/performance/20261206-visible-placement-references.md`. On the 1.23M-triangle
+Assembly, Faces median is 0.130 ms versus 11.308 ms; Curves 3.905 versus 11.728;
+Points 8.653 versus 11.386. All median is unchanged at about 12 ms, but its worst
+sample drops from 534 to 130 ms. These are prepared candidate-query timings,
+not complete UI operations. Actual Feature Sketch, exact first-offer oracle,
+commit/Undo/Redo, repeated clear/replacement, all filters and Cancel pass on the
+Windows desktop. First hover is 183 ms including rendering, 105 ms dispatch.
+Eight existing command-layer/annotation/selection/placement/localization GUI
+gates pass (117.69 s). Component Origin-pair placement/Cancel also passes.
+
+Active-Part testing found the old fixture aimed at a covered largest triangle;
+the new policy correctly offers no foreign/covered source. The fixture now
+finds an unobstructed planar target with an independent ordinary screen-ray
+oracle before measuring (the near clip differs from the nominal eye).
+The rerun passes (49.22 s), as does standalone Part filter/clear/Cancel coverage
+(45.80 s). Standalone reference presentation still republishes once on
+clear/replacement/Cancel; no body calculation or mesh upload occurs. Linux is
+unverified. The main release scope, especially Save, remains active; no
+commit/push/package was made from this experiment.
+
+The bounded JSON-size experiment for first Part Save was rejected and reverted:
+17.833 versus 17.695 seconds is not a meaningful end-to-end gain. Both generated
+outputs had identical full-file SHA-256; redundant output copies were removed,
+logs/JSON records remain under `build/verification/toyota-step-20261205`.
+Expensive physical integration remains the first-Save bottleneck. Do not skip
+physical analysis or weaken its equivalence checks.
+
+A new read-only face inventory on the saved cut identifies tensor diagnostic
+face 5046 as an extrusion with 3,388 pcurve spans; faces 3958/3139 are degree-5
+BSpline supports with 143x57 / 110x69 spans. Evidence:
+`toyota-step-20261205/surface-structure-cut-faces.log/.json`; source hash unchanged.
+An imported-STEP-only scheduling experiment started dense supports/long trims
+earlier, retaining original task slots, quadrature and ordered reduction. Both
+same-binary native comparisons passed with exactly identical volume, tensor,
+area, centroid and complete native data. However, complete analysis changed
+only from 56.045 to 54.830 s (whole probe 108.742 to 111.327 s). Tensor improved
+from 49.637 to 42.760 s while volume remained 48.038/48.431 s. The experiment
+and its baseline switch were rejected and removed; do not promote that binary.
+Evidence: `toyota-step-20261205/physical-task-order-{baseline,candidate}.log/.json`.
+The restored application and native targets are rebuilt. All five STEP,
+analytic-volume and physical-property regression gates pass (13.98 s;
+`physical-work-order-restored-contracts.log`). No application binary was linked
+or installed with the rejected experiment. Read-only surface inventory support
+remains; the normal launcher still points to the previously installed runtime.
+
+## Protected Toyota opening investigation (current priority)
+
+The user's screenshot identifies `ZE0176-0101-0000.asmz` and the error
+`Unsupported ZIMA-CAD Assembly document format`. Read-only inspection confirms
+outer INI version 37 / Assembly payload 49, versus current 39 / 51. The assembly
+contains two immediate Parts: `ZE0176-0101-0000_SKELETON.prtz` and
+`G92K1-100.prtz`, both Part format 50 (current 57). No original was changed.
+All three source hashes match the existing complete backup under
+`.local-backups/20261201-format-extension-ZE0176-691bdab9`.
+
+Isolated work/evidence is under `build/verification/toyota-recovery-20261206`.
+Skeleton preparation passed native authored readback and recovered an old Loft's
+profile correspondence from its saved rails. It deliberately drops the stale
+calculated cache afterward. An initial exact-surface regeneration probe was
+stopped: it had no saved oracle left to compare with. The offline preparation
+tool now optionally writes a separate saved-baseline diagnostic before that
+definition change. This is not a product reader, a verified recovery, or a
+required external model dependency. Skeleton calculation/readback now passes
+all 34 steps, but old-result comparison fails (four unmatched old face rows,
+32 unmatched new rows, reference-curve differences around thin copies and the
+Loft/Fillet). Both BReps are valid with 1176 faces; independent Boolean
+differences are invalid and cannot prove equivalence. Do not promote this copy.
+An opposite-traversal diagnostic is prepared but not yet calculated.
+G92K1-100 recalculation/readback and semantic reference comparison pass:
+6341 face identities and all reference curves preserved, only exact-surface
+metadata added. See `doc/verification/20261206-toyota-recovery.md`.
+Assembly reopen and user approval before replacing originals remain outstanding.
+
+## Wood materials, stock metadata and textures (current work)
+
+Eleven density-based materials (spruce, pine, oak, beech, OSB/3, EPS and XPS)
+and four localized folders are authored. All 64 materials pass native
+roundtrip/density/unit checks. File Manager navigation, native entry counts and
+the four localized material columns now pass in all five languages. See
+`doc/verification/20261206-wood-polystyrene-materials.md`.
+
+The requested stock size padding renamed 269 files; all 450 native hashes remain
+unchanged. Shared CAD metadata and all 450 native-rendered 320x240 thumbnails are
+generated and indexed. The filename/metadata generator check and independent
+source/image/link/column audit pass. All twelve profile families were visually
+reviewed in the native contact sheet. File Manager SHS browsing, inherited six
+CAD columns and real thumbnail display now pass in all five languages.
+
+The user explicitly approved the Part format extension for embedded surface
+textures. Do not ask again. Spruce, oak, beech and OSB PNGs were generated with
+the built-in imagegen tool and copied to `config/textures`. Native embedded image
+storage, shared image ownership, planar mapping, Appearance controls, GPU and
+CPU shading are implemented. The v5 native/GUI texture contract (11.75 s),
+appearance command contract (0.47 s), software render contract (0.81 s) and
+five-language translation contract (20.87 s) pass. This includes cold embedded
+image decoding and shared images across 256 occurrence overrides. A new complete
+scene GUI test initially had an empty fixture Body ID; its fixture now creates
+and owns the feature explicitly. The File Manager fixture initially omitted its
+materials source and blocked on the resulting warning; both sources, private
+layout settings and a modal diagnostic guard are now present. Both v7 gates pass:
+File Manager 9.64 s, complete texture scene 6.75 s. The scene gate also found a
+real disabled-Undo action after an appearance-only commit: the retained-scene
+close path now updates history availability without recalculating geometry.
+Cancel, changed/unchanged OK and Undo/Redo pass with zero geometry calculations,
+one shared image upload, zero GPU mesh uploads and two scene publications from
+Undo/Redo. Appearance opening samples were 818 ms first / 198–217 ms afterward
+on the small repeated nested fixture; these are not large-Assembly timings.
+All six native start templates were refreshed and reopened (bytes unchanged).
+Actual millimetre/inch template creation gates pass in all five languages,
+including first editable context and command availability; the complete existing
+Appearance regression suite passes too. Evidence is in
+`build/verification/textures-20261206/templates-and-appearance.log`.
+No binary has been installed from these changes.
+
+The simplified internal component browser is implemented through the existing
+FileManagerTab in read-only selection mode and the shared PropertiesSubWindow.
+It retains Overview HTML and Files metadata/thumbnails and returns one native
+Part/Assembly to ordinary component placement. Only OK/Cancel commit or cancel
+the choice. Native links in HTML select the file. Normal File Manager context
+insertion lists explicit open Assembly targets, with the last active root first
+and an active nested Assembly identified by its occurrence breadcrumb.
+
+Windows Release verification passes: five-language picker/HTML/resize/Cancel
+matrix (3.22 s); actual workspace insertion, separate target tabs, active nested
+ownership, explicit return to the root, Undo/Redo, native Save and unchanged
+source bytes (7.54 s); original File Manager workspace (11.76 s); complete
+existing File Manager matrix (79.10 s); catalog validation (20.98 s); actual
+inch/mm start-template creation in all five languages (62.13/61.92 s), including
+Skeleton insertion through the new browser. The browser screenshot was inspected.
+Evidence: `component-browser-gates.log`, `component-browser-existing-manager.log`,
+`component-browser-nested-templates.log`, `component-browser-templates-mm.log`,
+`component-browser-translations.log`, and `Projects/test/component-browser.png`.
+An earlier full File Manager run was stopped at 74.85 s while it was progressing;
+the complete rerun above supersedes that interrupted result. Linux execution is
+pending. Remaining performance work and cross-Part GUI entry below are unfinished;
+there is no completed release/commit/push or installed development binary yet.
+
+## Stock navigation and symbols completed
+
+The latest user request is complete: Angles (equal/unequal), I sections
+(IPN/IPE/HEA/HEB/HEM), U sections (UPN/UPE), and Hollow sections (SHS/RHS) now
+use grouped subdirectories. Weights is last as `99-WEIGHTS`. All 25 stock
+categories have line-art logo-text SVGs and five-language labels. All 450
+native hashes are unchanged; 440 models moved. Source generators and import
+catalogue paths are updated. The 105 localized pages pass both 1100/700 px
+light/dark checks; local links, unique directory identities, source import
+mapping and the existing native File Manager branding contract pass.
+See [the stock record](../verification/20261206-stock-sections.md).
+No new binary, commit or push follows from this asset change.
+
+## Cross-Part placement scope approved
+
+The user explicitly approved inclusion of the proposed general cross-Part
+placement binding, affected factory conversion and start templates in the
+current work on 2026-12-06. See
+[the approved scope](../development/20261206-cross-part-placement-scope.md).
+The earlier pending-approval status below is superseded; do not ask again.
+Native optional bindings, selected-support capture, dependency signatures,
+construction transactions, explicit refresh, source relocation and Save Copy
+identity are now in progress. The shared solver equations are unchanged.
+All seven expanded native gates now pass; the workspace fixture first exposed
+an incorrect active-document setup, then missing exact line data for native
+3D Curve polyline segments. The fixture and authored-line packet are corrected.
+The final workspace fixture also restores its isolated baseline source after
+testing nested Save authority, before its independent missing-source scenario.
+`tests-material-binding-v7.log` records the workspace pass (0.57 s). This is
+native workspace verification, not completed GUI integration.
+GUI entry,
+remaining command integration, factory/template checks and delivery are pending.
+The normal BAT still runs the previously verified surface-preview build.
+
+## Selection preparation experiment
+
+The midpoint hash/sort experiment passed correctness gates but did not improve
+complete component insertion opening: serial ordinary baseline samples were
+5686.86/5915.03 ms and candidate samples 6214.06/5841.96 ms. That algorithm change
+was reverted. The narrower repeated appearance-path lookup reduction remains
+for final verification; do not claim a complete opening speedup from its
+approximately 100 ms phase saving. Logs are under
+`build/verification/toyota-step-20261205/insertion-inventory-*`.
+
+## First-Save analysis: incremental-volume discrepancy isolated (diagnostic only)
+
+The same-point full integral matches the changed-face estimate within 3.04e-6
+mm3. Moving to the cut solid's own vertex-average integration point accounts for
+the previously rejected 0.019186 mm3 difference. This is a real input dependency;
+do not promote aggregate subtraction without handling it and independent tensor/
+area contracts. Original-archive reanalysis also exposes very small but nonzero
+bitwise differences in area/tensor/centroids, fully logged; the existing strict
+probe fails and has not been relaxed. No physical production code changed.
+See the final section of
+[the integration record](../performance/20261206-extrusion-integral-probe.md).
+The verified local GUI/CLI below are installed; public release remains pending.
+
+## Projection/Wrap preview inventory follow-up
+
+Current packet inventory skips repeated triangle identity searches and Wrap
+reuses its prepared current face list within one preview. Reference-entry
+classification avoids repeated key allocations. No geometry, precision, native
+format or protected placement change. The full-scene root oracle found and now
+passes a separate Assembly placement-dimension publication fix.
+One serial ordinary ZE0064 sample changes target confirmation from
+739.51/1330.89 ms (Projection/Wrap) to 371.49/516.85 ms; three numeric Wrap edits
+change from 1273.96–1563.96 ms to 503.49–528.08 ms. Four native/authored GUI gates
+pass; final entry/dimension-regression GUI gates pass in 6.93 s, the nested
+complete-scene oracle passes with ten exact work-plane comparisons, and the
+translation gate passes in 20.82 s.
+See [the surface inventory record](../performance/20261206-surface-preview-inventory.md).
+The GUI and CLI are installed through the normal BAT runtime; modeling smoke
+passes in 6.26 s and CLI smoke passes. All 224 DLLs match, and launcher/settings
+are unchanged. Receipt: `local-delivery-surface-preview/manifest.json` under
+`build/verification/toyota-step-20261205`. This includes the verified Bend widths,
+downstream rigid material and nested Sections below. No commit/push/public
+release has been made. General cross-Part placement follows the
+[approved scope](../development/20261206-cross-part-placement-scope.md) and the
+implementation status at the top of this handoff.
+
+## Nested Sections: ownership, GUI and numeric host gates pass
+
+Nested Assembly occurrences now expose lazy Sections and Mechanisms groups.
+Section authoring belongs to the activated source and captures the exact
+occurrence path; repeated occurrences cannot reuse each other's pending edit.
+Source-local preview/Sketch geometry is placed through the existing scene
+override. The active occurrence is clipped while passive context remains intact.
+No native format or shared placement-solver change. The three final native,
+ordinary Section GUI and five-language Assembly mode gates pass in 59.75 s
+(`nested-section-final-v5.log`). Dependent Section, FORM and translation gates
+also pass. A new eight-case numeric dimension host matrix passes with all five
+GUI languages in 29.77 s (`nested-section-dimensions-v9.log`); its initial failure
+was an incorrect test expectation for displayed unsigned
+X/Y magnitudes versus retained signed local differences. Production dimension
+semantics have not changed. See
+[the nested Section record](../verification/20261206-nested-sections.md).
+This change is included in the local build recorded above, not a public release.
+
+## Downstream ordinary material: native and GUI gates pass
+
+The tube -> Bend -> ordinary tube failure has a candidate fix. Ordinary additive
+profile material now carries a derived rigid attachment into sheet-state
+reconstruction, reusing the existing exact frame mapping. The first native gate
+passed in 8.52 s (45/90/135 degrees, three successive lengths, independent BRep
+volume/material overlap, original/current identity, warm/cold regeneration,
+save/reopen and Undo/Redo). See
+`doc/verification/20261206-bend-downstream-material.md`.
+The expanded test adds changed K factors and four independent branch contacts;
+it passes in 10.95 s, including ordinary Extrusion. The real GUI gate passes in
+4.79 s after correcting duplicate current-axis endpoint identities (embedded
+Feature Side ancestry was being misread as endpoint type). The unfolded capture
+was inspected. Candidate GUI SHA-256 is
+`3096dc58b1f2e704460c9c901330eefadf3de0a09d776ddd554988154a5eb0ee`.
+The additional ordinary Revolution oracle passes with the expanded native gate
+in 11.50 s; the GUI gate passes in 4.46 s (`nested-section-focused-v1.log`).
+The 19 mandatory sheet gates pass in 1425.88 s (`bend-rigid-sheet-gates-final.log`).
+That run predates the additional Revolution fixture and nested-Section changes.
+No native format or shared placement-solver change. The normal BAT/runtime and
+user settings remain unchanged. No new commit, push or release has been made.
+
+## Bend widths verified on Windows (not installed)
+
+General-placement Bend now edits Side 1/Side 2 through its existing native
+start-profile DistanceX dimensions, with ordinary native symmetry. Edge-owned
+attachment widths remain hidden. No format or shared placement-solver change.
+Candidate GUI SHA-256:
+`c3bc116e9f6eca8e8edc4bddb12c4888f23bb48077ffda0f08c9905dc448e61d`.
+Native width/material, real GUI interaction and translation gates pass 3/3 in
+55.01 s. The actual GUI checks include six repeated mouse drags, private preview
+with zero Body calculation, changed/unchanged confirmation, save and Undo/Redo.
+Native coverage includes 360 numeric edits, 216 drags and five independent BRep
+volume/persistence/Unbend cases. Five-language light/dark resizing passes 120
+Bend-family cases (48.51/47.45 s); all five Bend-language captures were inspected.
+See [the width record](../verification/20261206-bend-widths.md).
+The requested ordinary downstream tube chain is verified as recorded above.
+The normal launcher still uses the installed renderer build below.
+
+## Current renderer follow-up (installed)
+
+Shading-prefix reuse passes exact GPU, native-reference and framebuffer checks
+on the representative Assembly. Serial ordinary A/B opening samples are
+7.652/7.749 s before and 7.312/7.267 s after (5.33% mean improvement). This does
+not complete the insertion-opening performance target. Omitting unused native
+smooth-face triangulation adjacency additionally passes 86 rendering-input and
+framebuffer cases, four dependent viewer gates and the complete large-Assembly
+reference/Cancel oracle. Serial ordinary samples against the same 05:37 baseline
+are 7.727/7.553 s before and 6.140/6.074 s after both changes (20.07% mean reduction).
+No Cancel speedup is claimed. The candidate is now installed for `zima-cad.bat`:
+GUI SHA-256 `fa6630c649718f677ba97e908f767d3b21f647a5309106db8280bfd01868233a`.
+All 224 runtime DLLs match, installed GUI smoke passes (7.667 s), launcher/settings
+and CLI are unchanged. The preceding GUI is backed up. Receipt:
+`build/verification/toyota-step-20261205/local-delivery-render-preparation/manifest.json`.
+See [the renderer preparation record](../performance/20261206-component-render-preparation.md).
+The final dialog/localization/FORM topology/start-template/surface-source matrix
+also passes 5/5 (244.61 s). No new commit, push or release exists.
+
+## Preceding verified local runtime (05:37)
+
+The cached exact extrusion-prefix integration is now enabled normally and
+installed together with typed-source native Save. Additional scheduling
+experiments were removed because they did not improve end-to-end time. Eight
+focused gates pass (26.55 s), followed by the large GUI cut/Save/Undo/Redo/reopen
+check: Cut 31.934 s, first Save 89.042 s, subsequent Saves 5.725/7.271 s, reopen
+66.218 s. Complete result/reference comparisons pass and the original is intact.
+The final screenshot was inspected. All 224 runtime DLL hashes match, installed
+GUI smoke passes, and launcher/settings are preserved. GUI SHA-256 is
+`8BC0DD70C2DF19B681B6D74BD71D8922ABA053AE3866181DA5959ACD57712584`;
+CLI is `7E7964863A44A4F34B15CF8F49E91FD36155A0D6C831774BF050A9AF667B69EC`.
+Evidence: `build/verification/toyota-step-20261205/local-delivery-final-prefix/manifest.json`
+and [the integration record](../performance/20261206-extrusion-integral-probe.md).
+The first PowerShell launcher did not expose a process exit code; the subsequent
+Python subprocess waited explicitly and the installed smoke exited 0.
+No new public release or commit/push follows these changes. The preceding local
+checkpoint is committed as `c4f3bc31a`; Linux remains unverified.
+
+Stock preparation now covers 418 candidate rows across IPE/IPN/UPN/UPE,
+HEA/HEB/HEM/T/UA/SHS/RHS. Five contradictory catalogue rows are withheld in
+`tools/data/stock-sections.json`; additional missing/misclassified rows have
+explicit review notes. All outlines pass independent positive-area and
+non-overlapping-corner checks. New hollow models use one centered outer Sketch
+and inward thin extrusion. All 418 verified candidates are now installed;
+`stock-profiles-20261205/installation.json` records their checked hashes and
+the 48 GUI case reports. Together with 32 equal angles this is 450 stock Parts.
+All 418 candidates now pass native authoring/regeneration/reopen and 4,868
+parameter changes, 1,254 drags, locked rejection and Undo/Redo (`all-models-v3`,
+`all-edits-v3`). All 251 hollow candidates also pass independent actual analytic
+inner/outer wall and radius checks. The first authoring attempt exposed unsigned
+negative-coordinate drivers; the script now preserves their sign. GUI checks
+pass all 12 representatives in the strengthened complete matrix (`gui-v7-all`):
+48 light/dark and locked/unlocked cases, 1,260 actual mouse drags, numeric edits,
+Undo/Redo and reopening.
+The UPE mismatch was an axis-projection oracle defect; confirmed picker state
+also required explicit fixture reset before independent drags. UPN 320 correctly
+rejects an oversized drag that consumes its toe fillet. The new fixture zooms
+into each vertex and uses independently valid small signed targets. No product
+solver tolerance was changed. The table preparer and shared renderer now
+produce seven stock pages, eleven visually inspected diagrams, and 85 passing
+page/language layouts in the semi-finished subtree at both 1100 and 700 pixels.
+The I/H figures wrap side by side using the existing shared layout. See
+[the stock verification record](../verification/20261206-stock-sections.md).
+
+## Immediate release blocker: Assembly Sketch Save
+
+The user accepted the improved interactive Sketch workflow, then reported Save
+remaining busy for more than 356 seconds. The root Assembly file grew from
+5,602 bytes to 12,342,155,772 bytes because reference-only history inputs copied
+ordinary component material recursively into serialized feature data. The user
+terminated the application and explicitly discarded the new Sketch; the verified
+5,602-byte original was restored. Source Parts were not changed.
+
+The candidate retains input occurrence membership and hydrates ordinary source
+snapshots; Assembly-owned material results keep their independent inputs. The
+first native check saves 19,062 bytes and preserves the Sketch after reopening.
+It also exposed a second bottleneck: physical Save reread closed subassemblies
+and their descendants, taking 64–92 seconds despite a 19–43 ms native write.
+The follow-up reuses the existing validated hydrated source cache and reads
+analysis flags without composing display meshes. All four native Save/body/cut/
+reference-feature suites pass. Complete representative CLI Saves take 1.953,
+1.607 and 1.780 seconds, including the final save after reopening. The combined
+GUI Save/selection/reopen check now passes: first Save with a native reference
+dimension 2.661 s, unchanged Save 0.268 s, file 25,321 bytes, close 0.615 s,
+reopen/presentation 44.254 s. The verified GUI/CLI were installed into the normal
+development runtime at 02:20 on 2026-12-06. The launcher/settings are preserved,
+134 adjacent DLL hashes match the candidate, and the installed feature-modeling
+GUI smoke passes. GUI hash is `7D87564FEA1D3E766258D53470F3D41E74A63C59C3105E489EC9FCA995B8566A`;
+CLI hash is `2620B849B798E66A1CD04AC81319E2587F5D25DE07E18044CC66A5B3E6E81ECD`.
+Receipt: `build/verification/sketch-save-20261206/local-delivery/manifest.json`.
+No public release or new commit/push exists. See
+[the Save investigation](../performance/20261206-assembly-sketch-save.md).
+
+The ordinary View selection candidate now admits unsuppressed Assembly Feature
+Sketches and prioritizes their displayed overlay strokes over the component
+beneath them. Actual hover/click/Tree/double-click/filter/hide and native-reopen
+checks pass before and after reopening. The extended check also exposed hidden
+Sketch wires being offered and costly full-scene dimension inspection; the
+candidate shares painting visibility in the picker and reuses the native Sketch
+dimension overlay (0.313/0.316 s, zero material publications). Separate category
+and localization regression checks pass (3/3). The additional active-subassembly
+selection check also passes: actual hover/click/Tree/double-click, native reference
+dimension, visibility/filter switching and unchanged material/Undo checks. Its
+inspection takes 0.329 s with zero material publications/history calculations.
+The user approved
+continuing Save, selection, command lifecycle/insertion, large STEP cut/Save,
+FORM checks, remaining stock families and final regression/package verification.
+Mechanisms remain assigned to the next release.
+The user also wants another measured performance pass after the current repairs
+and release. Treat it as future work, not an expansion of the current release
+gate. Measure complete workflows on their machine, including cold hover,
+reference entry, command completion and Save; retain routine performance checks
+for new commands under the existing performance-by-design rules.
+
+## Overnight continuation and GitHub binary
+
+The next native first-Save candidate avoids materializing repeated immutable
+exact-surface and large BRep JSON before packing. It uses a save-local source
+registry, fully consumed into the existing native cache format in ordinary
+traversal order. The cache byte oracle and STEP/native/transaction/physical-Save
+gates pass. The native parity test's pre-conversion definition hash was updated
+for the approved Surface-from-Body conversion; its exact physical/reopen checks
+are unchanged and pass. The earlier geometry-lookup-only experiment was removed
+because it did not demonstrate a useful benefit. The deferred registry reduced
+representative native Save to 89.655 s and peak memory to 8.92 GB. Reusing exactly
+equal sources at that streaming boundary further reduces it to 60.532 s; 85,740
+equivalent source encodings are avoided. Both full outputs are byte-identical to
+the 355,868,032-byte input. All five native gates pass, including collision/depth/
+UTF-8/nested-token checks. The GUI/CLI build and both small drawn-feature/cut
+GUI checks pass. The representative changed-geometry first-Save GUI run also
+passes exact references, Undo/Redo/full-result equality and reopening. Cut OK
+44.398 s; first Save 522.327 s, including 467.352 s physical integration and
+42.269 s native writing. After Undo/Redo, Saves reuse data (7.163/8.380 s).
+The local installed runtime is unchanged. The typed immutable-surface follow-up
+now builds and passes all five native cache/STEP/document/transaction/Save gates
+(21.69 s). Its equality matrix covers 21 variants, 1,871 changed scalar fields
+and 288 invalid edits. Representative native Save takes 17.574 s, with the
+entire 355,868,032-byte output identical to the input. Whole load/Save/cleanup is
+39.041 s, peak working set 8,922,464,256 bytes. This excludes newly required
+physical analysis. The follow-up GUI build and both small drawn-feature/cut
+checks pass (9.51 s), as do the rebuilt native STEP and Save checks (2.35 s).
+The large changed-geometry GUI lifecycle has not been repeated. Evidence:
+`build-typed-sources-v2.log`, `native-typed-sources-gates.log`, and
+`native-save-typed-sources.log`/`.json` under the Toyota verification directory.
+A read-only extrusion volume probe tests an analytical reduction of one
+integration dimension. Its first result differs by -8.9119798951 mm3 from the
+stored 1,944,825.0482109946 mm3 and is rejected for production. A compiled
+diagnostic revision adds integration-by-parts endpoint terms and support-knot
+partitions for monotone trim spans. It now completes in 169.958 s including
+loading and differs by only 0.0000033304 mm3 (relative 1.71245e-12), but still has
+58 uncertified trims, four unconverged intervals and an incomplete error budget.
+Nine independent analytic cases now pass, including rational holes, dense knots,
+transforms, reversed orientation and repeated located solids. A guarded shared
+helper in `extrusion_volume_integral.hpp` also passes those cases. It accepts
+monotone Bezier spans of line/spline trims, partitions support knots, retains
+endpoint terms and rejects poor numerical convergence. The STEP volume path can use it
+only with `ZIMA_CPP_TEST_EXTRUSION_VOLUME`; it is not enabled normally. A second
+build adds compensated accumulation and a complete native physical-analysis
+comparison. The first large guarded run was stopped at 150.597 s because only
+18 simple faces qualified and all expensive split faces remained unchanged.
+The first expanded matrix exposed an invalid oracle assumption: the Boolean's
+approximated pcurves are not the ideal analytic solid. A separately implemented
+nested integral, partitioning actual pcurve/support knots at Gauss orders 24/48,
+agrees with the reduction to 6.82e-12/2.67e-12 mm3 on the two annular side faces.
+Both Boolean cases retain strict per-face comparisons to that actual-BRep oracle;
+four new exactly authored straight/quadratic trims pass independent polynomial
+equations in both orientations. The unchanged nine original analytic cases also
+pass: 15 cases total (`extrusion-volume-exact-trim-oracle.log`). The large native
+physical comparison passes: GK 344.657 s, tensor 50.469 s, full analysis 351.170 s;
+volume difference 3.54275107e-6 mm3 (relative 1.82163e-12), exact tensor/area/centroid
+and complete packed native geometry unchanged. Only 22/105 extrusions qualify;
+70 decline at trim bounds and 13 at non-monotone trims. Normal execution still
+uses the original path. A simpler cached-prefix candidate retains F(u)*dv and
+reuses complete exact generator-span integrals. It passes the same 15-case
+matrix and the large native comparison: all 105 extrusions accepted, volume
+47.088 s, concurrent tensor 49.029 s, complete analysis 55.326 s. Volume differs
+by 3.33040953e-6 mm3 (relative 1.71244685e-12); tensor/area/centroid and complete
+nonphysical packed data are exactly unchanged. Whole probe is 109.078 s including
+load and hashes. Evidence: `extrusion-prefix-cache-native-physical.log`/`.json`.
+It requires the additional opt-in flag `ZIMA_CPP_TEST_EXTRUSION_PREFIX_CACHE`.
+GUI/CLI rebuilding and the 16th non-monotone analytic trim case pass. All five
+STEP/analytic/parallel/Save gates pass (12.10 s), followed by both baseline and
+opt-in full STEP property suites (8.33 s) and the two small drawn-feature/cut
+GUI checks (9.56 s). The large GUI lifecycle passes under both flags in
+`gui-cut-prefix-cache`: Cut OK 32.971 s, first Save 88.822 s, Undo/Redo
+1.731/1.458 s, subsequent Saves 6.120/6.423 s, final reopen 68.030 s. Complete
+result equality, exact references, material removal and unchanged source hash
+pass. The screenshot was inspected. The full diagnostic took 607.534 s and
+peaked at 29.56 GB including its expanded result hashes. No candidate has been
+enabled normally or installed into the root development runtime. See
+[the probe record](../performance/20261206-extrusion-integral-probe.md).
+
+The eight-worker imported STEP tensor experiment now passes complete native
+data/tensor equality and the same volume tolerance: tensor 37.414 s, volume
+48.100 s, full analysis 54.646 s (`prefix-tensor-eight-native-physical.log`).
+The next build enabled the cached-prefix path normally and tested independent
+extrusion faces on four workers with eight tensor workers on this host.
+All eight native/analytic/Save and small GUI gates pass (24.93 s). The native
+comparison passes, but complete analysis takes 55.525 s, with no demonstrated
+end-to-end improvement over the simpler serial-prefix/four-tensor path. Both
+scheduling experiments have therefore been removed from the final source.
+The earlier integration-by-parts helper is now test-only. The baseline regression
+uses `ZIMA_CPP_TEST_EXTRUSION_GK_BASELINE`; obsolete opt-in flags were removed.
+The GUI test's full-result digest now uses
+the existing lossless packed native representation instead of expanding every
+shared exact source into a huge JSON tree. The packed-oracle large GUI check
+passes in `gui-cut-default-prefix`: Cut OK 31.157 s, first Save 86.549 s,
+Undo/Redo 1.565/1.581 s, subsequent Saves 5.745/6.551 s, reopen 77.061 s.
+Exact references, material removal, full result comparisons and unchanged source
+hash pass. The diagnostic took 474.913 s and peaked at 23.76 GB, including
+multiple loaded verification copies, not just ordinary Save. This binary still
+uses the scheduling experiment. The final simpler source is rebuilding into
+the isolated candidate runtime; the installed development runtime is unchanged.
+Verify the final build before local delivery. Do not mix builds with measurements.
+The corrected transaction build target is
+`zima_cpp_document_session_transaction_tests`. The user explicitly confirmed
+**"Ano, můžeš spustit"** when asked whether builds and performance tests may
+resume. The testing pause is lifted. Run builds and large measurements serially.
+See
+[the native Save source record](../performance/20261206-native-save-sources.md).
+
+### Cut timing and edge-guide diagnostic
+
+The user clarified that their approximately 28 s ZIMA-CAD result is the cut
+after importing with precision 10, not the import duration. Their recollection
+of NX is a few seconds. These are user observations, not matched benchmarks.
+Source review added profile-only counts/times for existing direct-UV guide
+rejection reasons in `occt_kernel.cpp`; rejection predicates and the subsequent
+projection calculation remain unchanged. Native incremental calculation took
+26.865 s: 1,058 point-residual rejections consumed 7.741 s and 36 degenerate-normal
+rejections 0.043 s. The expanded-JSON equivalence diagnostic was stopped after
+exceeding 34 GB; it is not a completed gate. The compiled follow-up profiles
+edge length, projector preparation, projection and classification separately
+and hashes the full packed native result to bound diagnostic memory. Both large
+runs now complete: 27.157 s with profiling and 26.652 s without it. Complete
+packed boundary hashes match for the original and cut results. Projection takes
+5.138 s (32,923 calls), classification 2.869 s (18,700 calls), while projector
+preparation costs only 0.012 s. Evidence: `incremental-packed-profile-on.log`
+and `incremental-packed-profile-off.log`. A new read-only integral-input delta
+probe compares exact supports, transforms, UV bounds and ordered oriented
+pcurves instead of full BRep face archives. The purpose is to determine whether
+unchanged physical integrals can be reused after a small cut. It finds 5,571
+unchanged faces in 6.925 s. The remaining plane/cylinder/sphere/torus integrals
+take 12.525 s, but the reconstructed total differs by 0.0191862851 mm3 and is
+not accepted. No product incremental physical cache was added.
+The subsequent explicit user confirmation permits builds and measurements again.
+
+## FORM dependent operations verification
+
+All six workspace Corner FORM copy cases pass (five Pattern arrangements and
+Mirror), including geometry/centroid/drawing checks, unchanged packet reuse,
+Save/reopen, regeneration, Undo/Redo, changed Pattern count, Unbend/Bend Back
+axis/symbol state, and rejection of disconnected copies. Pattern calculation
+takes 1.418–1.804 s and Mirror 1.615 s on the private current fixture. Evidence:
+`build/verification/sketch-hover-20261205/form-workspace-copy-chain-v2.log`.
+The earlier Mirror failure was a test oracle error: the derived Drawing
+`mirror:symmetry` axis does not belong to the result mesh's ordinary axes.
+The corrected check independently verifies its endpoints against the actual
+persisted Mirror plane and its direction against the Drawing camera. No FORM
+product calculation or geometric acceptance tolerance was changed. These six
+cases do not establish completion of every remaining FORM/release gate.
+
+The user explicitly requested a Windows binary on GitHub after finishing and
+verifying the optimizations, together with the previously authorized commit and
+push. This replaces the earlier personal-only publication scope. No new commit,
+push or published binary has been made yet. Preserve the normal development BAT
+and private browser/configuration and project data during packaging.
+
+The 32 factory equal-angle models now use the English feature name `Extrusion`
+instead of `Angle extrusion`, including the generator. Each model was explicitly
+regenerated and reopened; dimensions, Sketch, feature parameters apart from the
+name, physical properties and centroid-axis identities matched. Original factory
+copies, candidates and receipts are in
+`build/verification/equal-angles-20261206-names`; user-authored files were not edited.
+
+Reference-entry v6 passed actual large-Assembly mouse/clear/filter/Cancel and
+framebuffer checks. See the [reference lifecycle record](../performance/20261205-reference-entry-lifecycle.md).
+First cold hover cost 452 ms, including about 171 ms for the full source
+index. The owner-group index candidate now passes the exact-packet comparison
+and actual root-Assembly run: first cold hover 301 ms, repeated 131–150 ms.
+The hidden point-marker pass now takes about
+9 ms instead of 27 ms with equivalent presented frames. Twelve imported datum
+cases pass unchanged material, native persistence and Undo/Redo checks. The
+downstream extrusion independently yields volume 6040 and matches the full
+rebuild after normalizing derived storage indices and measurement caches.
+The active-Part Feature Sketch path now preserves material arrays and exact
+identities through OK, Undo and Redo without republishing the material scene.
+Closed authored Sketch reference faces use the annotation layer with the shared
+visibility context; full-versus-retained framebuffer and candidate oracles pass.
+The subsequent save-status fix gives normal GUI timings of OK 1.795 s,
+Undo 0.853 s and Redo 0.937 s. The dirty-marker check formerly flattened
+deferred component scenes just to read their physical-analysis flag; it now
+uses the existing scene-independent accessor. Native save/persistence tests pass.
+At 01:22 on 2026-12-06 the user requested another personal binary. The verified
+GUI and newly linked CLI replaced the root development runtime, with byte-checked
+backups and preserved BAT/configuration. The receipt is
+`build/verification/sketch-hover-20261205/local-delivery-v2/manifest.json`.
+GUI SHA-256: `8a2faee664272e0108059bbc9e2572901080967acbea3a183371020874dd706b`.
+CLI SHA-256: `88e5a05183d5e03bf140c213a36e37610ed67e6a0401538de79d4408b2d7db58`.
+The installed GUI passes drawn Cut, exact placement, Save, Undo/Redo and reopen;
+the independent volume is 6000 before and 5284.25 after this drawn fixture's cut.
+The four-context reference/filter/clear/Cancel and framebuffer matrix passes.
+This is a local modified-source checkpoint, still carrying build ID 2026120501;
+it is not a new public release and has not been published to GitHub.
+
+## Immediate priority: complete Sketch lifecycle in ZE0064
+
+On the evening of 2026-12-05 the user confirmed that slow face hover and Sketch
+creation occur in ZIMA-CAD, not MitCad. They reported waiting 124 seconds after
+Sketch OK in the large ZE0064 Assembly. Prioritize the entire operation: command
+opening, initial cold face hover, reference confirmation, editor entry, drawing,
+return to Properties, final OK, and the presented interactive Assembly frame.
+Measure a representative large viewport as well as native operation counts.
+Earlier small-viewport results do not establish that this report is resolved.
+Preserve dimensions, exact references, ownership, save/reopen and Undo/Redo.
+The user authorized continued overnight work, then the agreed verified commit,
+push and personal Windows binary. Other accepted library and repair work remains
+pending; mechanisms belong to the following release.
+
+Diagnostics are under `build/verification/sketch-hover-20261205`. A 2800 by 1500
+reference-entry run exceeded the test's five-second initial-frame watchdog before
+reaching the command. Test-only diagnostics now permit recording a slow frame
+and exercising actual initial hover before a candidate query warms the cache.
+No product performance claim follows from increasing this diagnostic timeout.
+
+The Feature -> Sketch path reproduced the delay: final OK 107.520 s, including
+85.816 s of unnecessary recursive regeneration preparation. The native test also
+proved an unintended component-mate solve. The second fix now measures final OK
+0.675 s, Undo 0.413 s and Redo 0.514 s, with no material publication, upload or
+body calculation. The entry-support extension passed: final OK 0.668 s,
+settled editor entry 1.378 s (including the preserved 850 ms animation),
+return to Properties 1.703 s, Undo 0.402 s and Redo 0.510 s. Native
+reference/mate/source/persistence tests and annotation-cache guards pass.
+Actual preview and committed native segment coordinates, ownership and
+occurrence identity passed after OK and Redo.
+See [the lifecycle record](../performance/20261205-assembly-feature-sketch-lifecycle.md).
+The active-subassembly Feature path passed with the complete work-plane and
+exact-reference oracles enabled. The active-Part Feature path initially took
+17.916 s on final OK: it republished unchanged material and invalidated the
+Assembly scene. Explicit changed OK in a Part evaluates its datum history;
+the test now distinguishes that from forbidden draft/Cancel calculations and
+independently checks that material remains unchanged. The v7 annotation layer
+fix reduces final OK to 1.841 s; see the latest notes above. Five native Sketch suites (commands,
+dimensions, references, contour dragging and intersection references) passed.
+The user subsequently confirmed the 124-second report was directly in the
+main Assembly, and requested an immediate updated personal binary before
+continuing the remaining optimizations. The root oracle passed. At 23:12 the
+personal development binary was installed in the normal local runtime, with
+backup/hash checks and installed startup/placement and cut/save/reopen GUI gates.
+See the lifecycle record for its hash and exact scope. This is not a public
+release or completion of the full backlog. The user also reports instantaneous
+hover in Pro/ENGINEER on the same Assembly; continue measuring first and repeated
+hover, including presented feedback, separately from final Sketch confirmation.
+
+The isolated STEP import at display deflection 100 completed in 511.971 seconds,
+with 38,409 display triangles; its first native Save took 213.760 seconds.
+Exact volume integration consumed about 415.772 seconds of import. This is not
+an equivalent same-binary A/B comparison with the earlier 0.1 run and does not
+prove a total import speedup. It confirms that coarse display tessellation alone
+does not address the dominant exact-analysis cost. User originals are untouched.
+
+## Additional engineering-stock library scope (2026-12-05 evening)
+
+Continue the existing repairs and verification before the authorized personal
+binary/commit/push. The user also requested native stock profiles with localized
+engineering tables, original dimensioned diagrams and verified catalogue sizes.
+Use ISO where applicable, otherwise EN, then DIN. Ferona is the explicitly
+approved primary catalogue source, starting at
+https://online.ferona.cz/vyhledavani/308. Do not invent an ISO equivalent.
+
+- Equal angles: use the user's saved `ZE-CAD/L50X50X5.prtz` as a read-only
+  constrained source. Keep its corner origin, enable the extrusion centroid
+  centerline, drive dimensions through `a`, `t`, `r1`, derived `r2`, and `L`.
+  EN 10056-1 dimensions and EN 10056-2 tolerances apply. The manufacturer
+  section-property assumption `r2 = r1 / 2` is nominal, not a guaranteed
+  manufacturing radius. Thirty-two complete Ferona rows are being authored.
+- Then add unequal angles (UA), with independent leg dimensions, the same
+  outside-corner origin as EA, and the longitudinal centroid axis enabled.
+- I sections and HEA/HEB/HEM: create the section at its centroid; keep its
+  longitudinal centroid axis available for placement.
+- U and UE: align the outside back of the web with the Sketch Y axis, center
+  the height about the origin, and extend flanges into +X. Keep a separate
+  longitudinal centroid axis at the true calculated offset. Confirm each
+  catalogue designation (UPN/UPE) against its source.
+- Add square and rectangular hollow sections. Each must use one centered
+  outer-contour Sketch and the existing inward thin extrusion, preserving
+  outside dimensions and checking the resulting inside corner radii.
+- Add T sections. The user corrected the proposed origin: symmetry about Y,
+  the outside flange edge on X, and the web extending into +Y. Enable the
+  separate longitudinal centroid axis at the true calculated offset.
+- Use one S235 structural-steel material (7850 kg/m3), not material variants.
+  Default model length is 1000 mm and remains editable. Distinguish the model
+  length from a supplier's available commercial bar lengths.
+- Use English abbreviations EA, IPN/IPE, UPN/UPE, HEA/HEB/HEM, SHS and RHS,
+  together with the actual standard, section size and default length in unique
+  filenames. Keep authored Tree names English and all browsing/parameter
+  labels localized in cs/en/de/fr/ru. No automatic filename changes on edits.
+
+Current angle authoring uses native commands, with independent rounded-section
+area, mass and centroid checks; candidates and receipts are under
+`build/verification/equal-angles-20261205`. No original user Part is modified.
+The additional profile families are requested work, not completed models.
+
+## Earlier interim local delivery authorization
 
 The user now authorizes an interim commit/push and a personal Windows binary,
 then continuation of the outstanding work. This supersedes earlier instructions
 in the historical notes below to wait for the entire backlog before any commit.
-It does not declare the remaining repairs complete or request publication of a
-signed release. Version 2026120501 is assigned to this local checkpoint; see its
+It did not declare the remaining repairs complete. The subsequent GitHub Windows
+binary request is recorded at the top of this handoff. Version 2026120501 is
+assigned to the local checkpoint; see its
 [verification record](../verification/20261205-local-development-checkpoint.md).
 Keep the normal root launcher and personal configuration intact. User-added
 YASKAWA source models and private backups are not publication input.
@@ -723,7 +2035,8 @@ Latest user additions (not yet complete):
 - Subassemblies should expose their own Sections and Mechanisms groups. The user
   accepted lazy population when those groups are expanded, with editing owned by
   the activated subassembly. Preserve exact occurrence identity, existing
-  visibility semantics and inexpensive activation; implementation is pending.
+  visibility semantics and inexpensive activation. The implementation and current
+  verification are recorded in the newest Section status at the top of this file.
 - Feature Result, side Type and Termination choices and Swap sides now have icons
   using the existing shared icon path. Native SVG assets add no translated text;
   real controls/popups passed both themes and all five languages as above.

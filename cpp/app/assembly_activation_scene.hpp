@@ -44,8 +44,7 @@ inline bool activation_uses_published_material(const workspace::Workspace& live,
                 bodies.front().cursor==bodies.front().entries.size()&&
                 (!sketch_annotations?document.sketches.empty():
                     std::ranges::all_of(document.history,[](const auto& feature) {
-                        return feature.feature_kind==document::FeatureKind::ImportedStep||
-                            feature.feature_kind==document::FeatureKind::Sketch;
+                        return feature.feature_kind==document::FeatureKind::ImportedStep||part_sketch_annotation(feature);
                     }))&&document.constructions.empty();
         }
         if(component->source_kind!=assembly::ComponentSourceKind::Assembly)return false;

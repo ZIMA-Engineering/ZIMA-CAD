@@ -58,6 +58,10 @@ void resolve_loft_sketches(HistoryContainer& feature,const kernel::ViewerReferen
     feature.loft.sketches=std::move(carrier.general_surface.boundaries);
 }
 kernel::LoftRequest loft_request(const PartDocument& part,const HistoryContainer& feature) {
+    for(const auto& boundary:feature.loft.sketches)
+        if(boundary.sketch_feature&&boundary.sketch_feature->feature.linked_sketch&&
+            !boundary.sketch_feature->feature.linked_sketch->available)
+            throw std::runtime_error("Loft source Sketch is unavailable.");
     validate_loft(feature);kernel::LoftRequest result;
     const auto& p=feature.loft;result.region_id=feature.feature_id;
     result.make_solid=p.result_type!=ProfileResultType::Surface;result.thin=p.result_type==ProfileResultType::Thin;

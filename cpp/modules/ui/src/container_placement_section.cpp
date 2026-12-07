@@ -1,5 +1,6 @@
 #include <zima/document/placement_drag.hpp>
 #include <zima/ui/numeric_placement_toggle.hpp>
+#include <zima/ui/equal_button_row.hpp>
 #include <zima/document/placement_reference_geometry.hpp>
 #include <zima/ui/numeric_value_lock.hpp>
 #include <zima/document/placement_reference_assignment.hpp>
@@ -193,6 +194,7 @@ ContainerPlacementSection::ContainerPlacementSection(
         // only the normal direction and the quarter turn rotates the in-plane
         // axes without relocating the container origin.
         orientation_controls = new QHBoxLayout;
+        orientation_controls->setObjectName("containerPlacementActionRow");
         orientation_flip_button_ = new QPushButton(parent_widget_);
         orientation_flip_button_->setObjectName("containerOrientationFlipButton");
         orientation_rotate_button_ = new QPushButton(parent_widget_);
@@ -200,7 +202,6 @@ ContainerPlacementSection::ContainerPlacementSection(
         origin_selection_button_ = create_origin_selection_button(parent_widget_);
         orientation_controls->addWidget(orientation_flip_button_);
         orientation_controls->addWidget(orientation_rotate_button_);
-        orientation_controls->addStretch(1);
         orientation_controls->addWidget(origin_selection_button_);
         layout->addLayout(orientation_controls);
         connect(orientation_flip_button_, &QPushButton::clicked, this, [this] {
@@ -256,7 +257,10 @@ ContainerPlacementSection::ContainerPlacementSection(
         coordinates->addWidget(translation_[index],index+1,1);
     }
     auto* numeric_toggle=create_numeric_placement_toggle(numeric_panel);
-    if(orientation_controls)orientation_controls->insertWidget(2,numeric_toggle);
+    if(orientation_controls) {
+        orientation_controls->insertWidget(2,numeric_toggle);
+        equalize_button_row(orientation_controls);
+    }
     else placement_heading_row->addWidget(numeric_toggle);
     layout->addWidget(numeric_panel);
 

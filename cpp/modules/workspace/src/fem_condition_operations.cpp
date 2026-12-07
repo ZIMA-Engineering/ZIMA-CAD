@@ -17,8 +17,10 @@ const document::FemCondition* find_fem_condition(const document::PartDocument& d
 }
 kernel::ViewerReferenceGeometry fem_placement_geometry(const document::DocumentSession& session,const std::string& body){
     const auto source=read_fem_source(session,body);
-    return material_source_placement_geometry(session.document(),source,
+    auto geometry=material_source_placement_geometry(session.document(),source,
         session.document().body_history.find(body)->fem->source_id);
+    document::append_cached_external_placement_geometry(session.document(),geometry);
+    return geometry;
 }
 bool commit_fem_condition(Workspace& live,const BodyGraphEdit& edit,document::FemCondition value){
     auto* state=live.open_part(edit.document_id);if(!state)throw std::invalid_argument("The requested FEM Body does not exist.");
@@ -49,7 +51,8 @@ bool commit_fem_condition(Workspace& live,const BodyGraphEdit& edit,document::Fe
             old->projected_sketch.has_value()==value.projected_sketch.has_value()&&std::ranges::find(old->references,r)!=old->references.end();
         if(!retained)throw std::invalid_argument("The condition geometry is unavailable on the FEM source.");
     }
-    const auto geometry=fem_placement_geometry(state->session,edit.object_id);
+    auto geometry=fem_placement_geometry(state->session,edit.object_id);
+    append_analysis_placement_inputs(edit.document_id,value.placement.references,geometry);
     auto resolved=value.placement;
     if(document::resolve_placement(resolved,geometry))value.placement=std::move(resolved);
     else {if(!old)throw std::invalid_argument("The condition placement is unresolved.");value.placement=old->placement;value.placement.references=resolved.references;value.placement.reference_valid=false;}

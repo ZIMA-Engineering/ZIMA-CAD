@@ -879,9 +879,10 @@ void AssemblyWorkspaceWindow::show_curve_point_properties(
             const auto* resolved = point_document.find_construction(preview.id);
             if (resolved == nullptr) return;
             curve_point_reference_from_document_={};
-            if(!surface)if(const auto* parent=point_document.find_construction(curve_preview.id)) {
+            if(const auto* parent=point_document.find_construction(curve_preview.id)) {
                 document::Placement body_frame,curve_frame;
-                if(const auto* body=next.body_owner_for_object(parent_guard->construction_id()))
+                const auto* body=sweep_body.empty()?next.body_owner_for_object(parent_guard->construction_id()):next.body_history.find(sweep_body);
+                if(body)
                     body_frame=body->scope.placement;
                 curve_frame.x=parent->origin.x;curve_frame.y=parent->origin.y;curve_frame.z=parent->origin.z;
                 curve_frame.rotation_x=parent->rotation.x;curve_frame.rotation_y=parent->rotation.y;

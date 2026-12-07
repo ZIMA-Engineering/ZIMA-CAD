@@ -1044,7 +1044,7 @@ struct ChamferRequest {
 };
 
 struct ShellRequest {
-    std::vector<FaceReference> removed_faces;
+    std::vector<FaceReference> selected_faces;
     double thickness{1.0};
     // Zero-thickness extraction may read a preceding Body without consuming it.
     std::string source_body;
@@ -1136,7 +1136,9 @@ struct BodyHistoryScope {
 // Authored material coordinates of a sheet creator. They are independent of
 // OCCT face enumeration and survive cuts and later state operations.
 struct SheetMaterialDefinition {
-    enum class Kind { Plane, Cylinder, Cone, Twist, Form };
+    // Rigid is a calculation-only attachment of ordinary material. It follows
+    // its parent's state without acquiring sheet skins or a development law.
+    enum class Kind { Plane, Cylinder, Cone, Twist, Form, Rigid };
     Kind kind{Kind::Plane};
     std::string owner_id, parent_owner_id;
     // Optional owning history feature for an authored subregion of a compound sheet.

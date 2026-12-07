@@ -4,6 +4,7 @@
 #pragma once
 #include "table_entry.hpp"
 #include "thread_catalog.hpp"
+#include "resource_icon.hpp"
 #include <zima/document/part_document.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/ui/reference_cell.hpp>
@@ -78,9 +79,9 @@ public:
         factor_->setMinimum(0);factor_->setSuffix(tr(" × stoupání"));
         form->addRow(tr("Patní průměr"),root_);
         end_=new QComboBox(this);end_->setObjectName("shaftThreadEnd");
-        end_->addItem(tr("Délka"),static_cast<int>(document::EndCondition::Length));
-        end_->addItem(tr("Až k"),static_cast<int>(document::EndCondition::UpTo));
-        end_->addItem(tr("Skrz vše"),static_cast<int>(document::EndCondition::ThroughAll));
+        end_->addItem(resource_foreground_icon("extent-length"),tr("Délka"),static_cast<int>(document::EndCondition::Length));
+        end_->addItem(resource_foreground_icon("extent-up-to"),tr("Až k"),static_cast<int>(document::EndCondition::UpTo));
+        end_->addItem(resource_foreground_icon("extent-through-all"),tr("Skrz vše"),static_cast<int>(document::EndCondition::ThroughAll));
         end_->setCurrentIndex(end_->findData(static_cast<int>(pending_.shaft_thread.end_condition)));
         form->addRow(tr("Zakončení"),end_);form->addRow(tr("Délka od počáteční plochy"),length_);
         runout_=new QCheckBox(tr("Výběh závitu"),this);

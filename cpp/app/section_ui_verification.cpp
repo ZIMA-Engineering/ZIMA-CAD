@@ -20,6 +20,7 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <iostream>
 namespace zima::app {
 int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,const std::filesystem::path& base){
@@ -233,9 +234,20 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         check(!window.findChild<QAction*>("cancelSectionSketchAction"),"Section Sketch retains a separate Cancel action");
         const auto* sketch_button=dialog()->findChild<QPushButton*>("editSectionSketch");
         check(sketch_button&&sketch_button->text()==QObject::tr("Skica…"),"Section Sketch button is not localized");
-        check(dialog()->height()>=std::min(800,window.height()-24),"Section properties did not use the available vertical space");
         auto* scroll=dialog()->findChild<QScrollArea*>();auto* name=dialog()->findChild<QLineEdit*>("sectionName");auto* translation=dialog()->findChild<QDoubleSpinBox*>("sweepTranslation0");
-        check(scroll&&scroll->widget()->isAncestorOf(name)&&scroll->widget()->isAncestorOf(translation)&&translation->mapTo(dialog(),QPoint{}).y()>name->mapTo(dialog(),QPoint{}).y()+name->height(),"Section controls are outside their scroll layout");
+        // The shared content-fit policy replaces the old fixed 800-pixel floor.
+        // A form that fits must remain fully visible without a needless bar.
+        check(dialog()->geometry().top()>=0&&dialog()->geometry().bottom()<window.height()&&
+            scroll&&scroll->verticalScrollBar()->maximum()==0,
+            "Section properties clipped content or retained unnecessary scrolling");
+        auto* numeric=dialog()->findChild<QPushButton*>("numericPlacementToggle");
+        check(numeric&&numeric->isVisible()&&!translation->isVisible(),"Section numerical placement should start collapsed");
+        const auto compact_height=dialog()->height();numeric->click();flush();
+        check(scroll->widget()->isAncestorOf(name)&&scroll->widget()->isAncestorOf(translation)&&translation->isVisible()&&
+            translation->mapTo(dialog(),QPoint{}).y()>name->mapTo(dialog(),QPoint{}).y()+name->height(),"Section controls are outside their scroll layout");
+        numeric->click();flush();
+        check(!translation->isVisible()&&dialog()->height()==compact_height&&window.execute_console_command("section.list").data.at("revision")==opening_revision,
+            "Collapsing Section numerical placement changed history or retained empty space");
         QLabel* heading{};for(auto* label:dialog()->findChildren<QLabel*>())
             if(label->text()==QObject::tr("Umístění kontejneru"))heading=label;
         check(heading && heading->mapTo(dialog(),QPoint{}).y()-name->mapTo(dialog(),QPoint{}).y()-name->height()<40,
