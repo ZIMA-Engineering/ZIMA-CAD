@@ -268,6 +268,13 @@ Only one positional equation is added; a sphere/plane contact must not falsely
 lock the component's tangential translation or sphere rotation. Follow the normal
 reference-entry, explicit calculation, last-valid-pose and Undo/Redo contracts.
 
+The user subsequently requested cylinder/plane tangency in the same mate. In
+addition to the signed axis-to-plane distance equaling the selected signed
+radius, require the cylinder axis to be parallel to the plane. These are two
+independent scalar equations and leave four rigid-body freedoms in isolation.
+Keep cylinder/cylinder coaxial mating intact. A tangent mate does not imply a
+rolling-without-slip relation or validate contact within trimmed surface bounds.
+
 Before local delivery, verify independent signed-distance/radius equations,
 additional constraints and conflicts, both sides and axis orientations, nested
 target ownership, source changes/loss/repair, actual GUI entry/Cancel/unchanged OK,
@@ -276,10 +283,11 @@ and protect the existing project originals using the established copy/backup
 procedure. This does not authorize replacing production documents or generalized
 surface/surface mating without an independently verified implementation.
 
-## Future note: spring display driven by a mechanism (2026-12-07)
+## Spring display driven by a mechanism (2026-12-07)
 
-The user explicitly requested recording this idea only, without implementing it
-in the current scope. Represent the spring's two attachments by an authored
+The initial request was a note only; the later Body-owned flexibility proposal
+below extends the design direction, without claiming an implementation. Represent
+the spring's two attachments by an authored
 segment. Its current endpoint positions and length drive compression/extension
 of an already prepared spring display mesh. Reuse its topology and update the
 display vertices rather than calculating new native solids or saving a separate
@@ -290,8 +298,209 @@ When this work is scheduled, define the attachment frames, rest length and visua
 deformation rule. Update normals, bounds and relevant picking consistently with
 the displayed shape. Specify behavior at zero length, invalid attachment and
 excessive compression. This is a proposed kinematic visualization, not an already
-implemented spring-force, stress or contact simulation. No spring implementation
-is authorized by this note-only request.
+implemented spring-force, stress or contact simulation.
+
+### Body-owned flexibility and reuse in an Assembly
+
+The user subsequently proposed defining reusable motion inside a Part, accepted
+the names **Define Flexibility** (Czech UI: **Definovat flexibilitu**) and
+**Flexible** (**Flexibilní**), and explicitly confirmed Body ownership for
+multibody Parts. The user then refined the Tree presentation: one **Flexibility**
+group (**Flexibilita**) below **Renders**, containing individual definitions such
+as Spring 01 and Spring 02. Each definition explicitly names exactly one target
+Body and its controls and limits. The group is an organizational view, not a
+transfer of Sketches or material features out of their owning Body. A definition
+applies to its target Body's resulting geometry, including the result
+of its Boolean history; it is not attached independently to every material
+feature and does not change all Bodies in the Part implicitly.
+
+The user's subsequent scope clarification keeps the first UI small: select the
+Body, select the supported feature(s) within that Body, and define the permitted
+motion. Start with exactly two deformation types:
+
+- **Helical spring (H-sweep):** one fixed attachment and one attachment translating
+  along one fixed axis, controlled by one scalar displacement. Retain the winding
+  count. The user subsequently explicitly accepted axial flattening of the wire
+  cross-section for this motion preview; use the simple mapping below rather
+  than adding cross-section-preserving transport. Compression and extension
+  follow the permitted scalar range, without transverse dragging or arbitrary spatial bending.
+- **Leaf spring:** bending in a specified plane with a fixed attachment and one
+  scalar bending control. The bending rule must determine the shape and moving
+  end frame; two endpoint positions alone do not define a unique bent shape.
+  Use one signed bend angle; the precise geometric rule still requires
+  implementation and verification. Do not silently substitute an unverified
+  elastic-force solution for this first kinematic deformation model.
+
+Optional limits bound each single coordinate. Avoid a general deformation editor
+or a new general-purpose simulation framework in this first increment. Selecting
+source features must retain their native identities. For Boolean-combined Bodies,
+define which result region follows the deformation and verify shared boundaries;
+do not detach joined material, deform unrelated regions or claim arbitrary
+mixed-Body support from an isolated spring example. Implemented supported cases
+and unresolved cases must be visible in the verification record.
+
+The user explicitly requested editable **From / To** limits in the flexibility
+definition. Use signed axial displacement in mm for H-springs, with zero at the
+nominal span, negative compression and positive extension. The proposed leaf
+control is signed bend angle in degrees relative to the nominal shape. The
+Assembly mechanism consumes the same limits; it must not copy independent,
+divergent stops. Validate lower <= upper, a valid initial coordinate and the
+deformation's admissible range. Stop continuation at a reachable bound without
+wrapping the coordinate, bypassing a stop or committing an invalid pose.
+
+For the leaf, the user proposed mesh rotation about an axis. The first bending
+mapping distributes section rotation from zero at the fixed attachment to the
+controlled angle at the moving attachment, updating positions and shared
+vertices continuously. Uniform rotation of every triangle through the same angle
+would be rigid motion, not leaf bending. Expose one bend axis/plane and one angle,
+not an independent rotation control for each section or triangle.
+
+The user explicitly placed this feature on the future-work list and authorized
+preparation now. A tension spring is the required first composite example: only
+the selected H-sweep deforms. An attached hook at the fixed end keeps its pose;
+the other hook translates with the moving attachment while retaining its shape.
+Prepare three roles: deforming region, fixed end and moving end. Validate interface
+continuity so that hooks do not detach from the winding. Body ownership does not
+authorize deforming all Boolean-combined material by the same scaling transform.
+
+The user also confirmed the shared colors: flexibility helper geometry is light
+green and draggable control points are purple. Use the same helper visibility,
+inspection and picking conventions as mechanism geometry. Ordinary material and
+selection rendering retain their established appearance.
+
+The **Flexibility** Tree group exists only in the Part. An Assembly does not own
+a parallel Flexibility group or another editable copy of these definitions:
+its **Mechanism** consumes the exposed control and connects it to component
+motion. Preserve the stable occurrence/Body/definition/input binding when the
+same Part appears repeatedly in different runtime states.
+
+Preparation acceptance cases (not yet executed implementation tests): isolated
+H-spring; tension spring with two rigid hooks; leaf spring with fixed-end frame;
+multibody Part containing an unchanged rigid housing; two differently driven
+occurrences of one Part; both displacement directions and limits; invalid or
+deleted source feature; changed winding or Boolean history; exact reset; display
+and picking agreement; definition Cancel and Undo/Redo; unchanged source Part,
+default Drawing and mass data during motion. The first preparation deliverable
+must describe the deformation equations, feature-region mapping and unsupported
+interfaces before implementing native storage or authoring dialogs.
+
+#### Agreed simple H-spring display mapping (preparation, not runtime support)
+
+After the cross-section-preserving proposal, the user explicitly accepted wire
+flattening in the visualization and requested only a proportional motion of the
+prepared triangle mesh. This supersedes cross-section preservation for the
+H-spring motion preview; the authored native Body and manufacturing dimensions
+remain unchanged. Do not retain both alternatives as competing first-stage modes.
+
+Let A be the fixed attachment, e the unit axis, L0 > 0 the nominal axial span,
+and delta the moving-end displacement. For each vertex p in the selected
+deforming region, use `t = dot(p-A,e)/L0` and
+`p_display = p + t*delta*e`. The displacement is zero at the fixed attachment,
+half at midspan, and delta at the moving attachment. Transform shared vertices
+consistently so adjacent triangles do not separate; never translate disconnected
+triangle copies by independent amounts. Retain the original vertex/index data
+for exact reset. Fixed end material uses identity; the moving hook uses rigid
+translation `delta*e`. Interfaces must be assigned consistently with these roles.
+
+This is the affine map `F = I + (delta/L0) e e^T`, with axial scale
+`a = 1+delta/L0`. Update display normals by the inverse transpose and normalize;
+update bounds and picking from the same displayed state. Reject a <= 0 or a
+degenerate nominal span, and apply authored displacement limits. This visual
+approximation is not an exact deformed solid, a force law or proof against coil
+self-contact. Exact source references and physical properties stay nominal.
+
+The user explicitly prioritized touch/drag responsiveness and authorized a
+substantially simplified display mesh for motion. Prepare this lightweight mesh
+before interaction and reuse it while dragging; a finer prepared display may
+replace it at the same state after release. Preserve the native Body, source
+identities and exact control references. Do not compute mesh simplification or
+an OCCT rebuild on each pointer event. Simplification must retain compatible
+region interfaces and end attachments; changing display detail must not jump
+the control coordinate or restore a different pose.
+
+Measure complete pointer-to-presented-frame latency and solve/deform/upload
+costs on both a small fixture and a representative large Assembly. The existing
+provisional mechanism targets (p95 frame <=33 ms, input-to-frame <=50 ms) remain
+targets, not measured claims. Prepare GPU-driven axis scaling/bending as a
+candidate so input can update a scalar rather than copying the complete Assembly
+packet; retain correct normals, bounds, visibility, clipping and selection.
+
+#### Leaf preparation (not runtime support)
+
+For an initially straight leaf, a minimal one-parameter candidate is circular
+bending of the neutral line with length L and signed end angle theta. Set
+`k = theta/L`, then in its authored bend plane use
+`gamma(s) = (sin(k*s)/k, (1-cos(k*s))/k, 0)`, `0 <= s <= L`, with the exact
+straight-line limit at k=0. Cross-sections rotate through `k*s`, keeping the
+fixed-end frame unchanged; a rigid moving attachment follows the resulting tip
+position and frame. Evaluate small angles using stable sinc/half-angle forms.
+Neutral-line length is preserved; outer and inner fibres have different lengths.
+This circular rule is not the deflection curve of every loaded leaf spring.
+Precurved leaves and alternative supports need their own explicit baseline and
+boundary rule rather than being silently straightened. Angle/range validity,
+local folding (`1-k*u > 0` across thickness), self-contact and end behavior are
+separate checks, not a physical load or stress calculation.
+
+The leaf implementation requires a reproducible mapping from authored geometry to
+display vertices and exact attachment curves. Prefer native sweep parameters and
+source-face ancestry. A nearest-centreline projection alone can switch turns and
+is not stable identity. Derived mapping data may be cached, but must be rebuilt
+from the native definition after source-generation changes. Boolean result
+regions and shared interfaces must be identified explicitly; unsupported mapping
+must fail before motion, preserving the nominal Body and the last valid display.
+
+A Part may therefore contain a rigid housing and a flexible spring Body. Each
+Body may expose its own stable, named control points or scalar inputs (for
+example attachment-to-attachment working length), with units, direction, limits
+and initial state. The containing Assembly binds to this explicit interface
+through the occurrence path, Body identity and definition/input identity. It
+does not edit the child's Sketch dimensions or Boolean history on every frame.
+The Part owns evaluation of its internal definition. Two occurrences can share
+the source definition and have independent runtime states.
+
+Reuse the common mechanism equations and lifecycle where applicable. Keep rigid
+motion and a Body's shape deformation as distinct evaluators; one spring does
+not require treating each triangle or each history feature as a rigid link.
+Construction geometry, physical properties, native Save and default Drawing
+geometry remain tied to the nominal source. A displayed deformation must not
+silently become an exact native surface reference. Reference evaluation must
+use a defined exact deformation/curve mapping where supported, otherwise report
+that the requested reference is unsupported rather than fitting display samples.
+
+Prepare the deformation mapping from the current calculated Body, then reuse it
+while its actual inputs remain unchanged. A geometry edit or Boolean regeneration
+invalidates preparation; motion frames must not rerun Boolean operations. This
+does not assert that every arbitrary Body can be deformed meaningfully: an
+explicit deformation rule, attachment frames and valid range are required.
+Verify normals, bounds, picking, reset, invalid inputs, independent repeated
+occurrences and the unaffected Bodies as well as end-to-end frame timings.
+
+The Body definition belongs in `.prtz` and occurrence input bindings in `.asmz`.
+The user subsequently explicitly approved this Part/Assembly format extension
+("povoliji i upravu typu souboru ... nebo sestavy"). The communicated scope is
+Body-owned definitions, stable controls/references and limits in the Part, with
+Assembly mechanism bindings to each occurrence; existing extensions remain.
+Do not request the same approval again. Flexibility remains the next prepared
+stage rather than an already implemented or verified feature.
+
+Before a future schema edit, inventory affected factory and native documents,
+retain hash-verified recoverable backups, rewrite both relevant unit templates
+with the changed native code, and run actual New Document GUI checks. Verify
+conversion and reopening on isolated copies, including affected factory libraries
+and the protected Toyota project. The previously inventoried project originals
+remain untouched unless their replacement is separately within the agreed
+delivery scope. Record unsupported historical files rather than adding legacy
+loader branches. No required sidecars or per-frame native files are introduced.
+This design entry itself changes neither formats nor protected Part placement.
+
+Terminology checked against primary vendor documentation: SOLIDWORKS uses
+[Make Part Flexible](https://help.solidworks.com/2023/english/SolidWorks/sldworks/t_flexible_component_add.htm)
+for its spring example; Creo documents
+[Flexible Parts](https://support.ptc.com/help/creo/creo_pma/r12/usascii/part_modeling/part_modeling/About_Flexible_Parts.html)
+with per-occurrence varied items; Inventor distinguishes
+[Adaptive geometry from Flexible subassemblies](https://help.autodesk.com/cloudhelp/2022/ENU/Inventor-Help/files/GUID-7300AC15-E23A-4259-9698-ADCFBFFE7B6C.htm).
+These names inform the UI proposal; their different implementations are not a
+claim of feature equivalence or of the proposed runtime performance.
 
 ## Retained hypoid scope (2026-12-05)
 
