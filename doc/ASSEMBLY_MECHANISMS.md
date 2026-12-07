@@ -2,7 +2,8 @@
 
 Status: the transient planar calculation core and approved native
 definition/row-identity integration are verified and delivered locally after
-Windows 2026120701. Interactive authoring and motion display remain pending.
+Windows 2026120701. The native reference-to-motion adapter is now verified as a
+library; interactive authoring and motion display remain pending.
 Updated 2026-12-07. The explicit approval and its boundaries are recorded below.
 
 ## First calculation core (2026-12-07)
@@ -17,8 +18,8 @@ explicit branch triangles, rank checks and joint limits reject invalid motion
 without publishing a partial path or changing the last accepted pose.
 
 This is not yet a user-facing mechanism command or a general spatial/dynamics
-solver. Arbitrary manual robot dragging, renderer instance transforms, native
-joint/reference resolution remain unimplemented. Native definition storage is
+solver. Arbitrary manual robot dragging and renderer instance transforms remain
+unimplemented. Native joint/reference preparation is verified below. Native definition storage is
 implemented in the approved integration described below.
 The existing Sketcher solver was inspected; its private projection/rank routines
 are not a reusable rigid-body least-squares API. No working Sketcher code was
@@ -83,6 +84,14 @@ measured publication cost; the existing CPU translation shortcut is insufficient
 for general rotating mechanism instances.
 
 ## Confirmed next stage (2026-12-07)
+
+The native adapter now resolves authored Point/Axis and placement-row bindings
+into the common planar solver, then publishes transient rigid occurrence deltas.
+Its 2,304-pose native matrix includes both branches, scales and rotated frames,
+plus a slider, nested ownership and source-generation invalidation. Existing
+placement limits cannot yet be adopted: the adapter rejects releasing a limited
+row until the phase/side conversion is implemented. No motion GUI or renderer is
+claimed. See [native adapter verification](verification/20261207-native-planar-motion-adapter.md).
 
 The user confirmed the implementation order below and explicitly requested that
 mechanism work start after the verified Windows repair release is published.

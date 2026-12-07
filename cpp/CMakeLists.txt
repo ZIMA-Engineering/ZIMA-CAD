@@ -385,6 +385,9 @@ target_link_libraries(zima_assembly
     PUBLIC zima_kernel_api zima_document_core
     PRIVATE nlohmann_json::nlohmann_json)
 
+add_library(zima_assembly_mechanisms modules/assembly/src/planar_motion.cpp)
+target_link_libraries(zima_assembly_mechanisms PUBLIC zima_assembly zima_mechanisms)
+
 add_library(zima_drawing modules/drawing/src/file_relocation.cpp modules/drawing/src/drawing_document.cpp modules/drawing/src/model_annotations.cpp
     modules/drawing/src/measurement_dimension.cpp modules/drawing/src/balloon.cpp modules/drawing/src/symbol_contacts.cpp
     modules/drawing/src/drawing_template.cpp modules/drawing/src/drawing_section_trace.cpp
@@ -1617,6 +1620,10 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_planar_mechanism_native_tests tests/planar_mechanism_native_tests.cpp)
     target_link_libraries(zima_cpp_planar_mechanism_native_tests PRIVATE zima_mechanisms zima_assembly zima_kernel_occt Qt6::Core)
     add_test(NAME zima_cpp_planar_mechanism_native_tests COMMAND zima_cpp_planar_mechanism_native_tests)
+
+    add_executable(zima_cpp_planar_motion_tests tests/planar_motion_tests.cpp)
+    target_link_libraries(zima_cpp_planar_motion_tests PRIVATE zima_assembly_mechanisms zima_kernel_occt Qt6::Core)
+    add_test(NAME zima_cpp_planar_motion_tests COMMAND zima_cpp_planar_motion_tests)
 
     add_executable(zima_convert_assembly_52 tools/convert_assembly_52.cpp)
     target_link_libraries(zima_convert_assembly_52 PRIVATE zima_assembly)

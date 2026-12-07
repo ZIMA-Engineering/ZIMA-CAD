@@ -2,6 +2,18 @@
 
 Date: 2026-12-07
 
+## Native motion adapter checkpoint (2026-12-07)
+
+`zima_assembly_mechanisms` now prepares exact native reference/row bindings and
+publishes transient rigid deltas for immediate components. The 2,304-pose matrix,
+slider, nested ownership, source invalidation, limits and ordinary-constraint
+guards passed. It is an independently tested library, not linked to the GUI yet.
+The installed application remains the verified tangent checkpoint below.
+See `doc/verification/20261207-native-planar-motion-adapter.md` for exact phase
+conventions and deliberately unsupported retained/limited placement rows.
+Next: measured transform-based renderer/picking, then authoring controls. Do not
+claim native timings as GUI latency or silently drop placement limits.
+
 ## Verified contour-H checkpoint (2026-12-07)
 
 The verified contour checkpoint generalizes H-Curve/H-Sweep to one closed tangent
