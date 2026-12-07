@@ -18,6 +18,7 @@
 #include <set>
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/document/part_document.hpp>
+#include <zima/document/object_annotation_frames.hpp>
 #include <zima/kernel/pattern_geometry.hpp>
 #include <zima/kernel/axis_display.hpp>
 #include <zima/kernel/appearance_resolution.hpp>

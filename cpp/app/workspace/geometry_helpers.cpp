@@ -238,6 +238,7 @@ zima::assembly::AssemblyDocument new_assembly_from_template(const ApplicationSet
 }
 
 void append_mesh(zima::kernel::ViewerMesh& target, zima::kernel::ViewerMesh source) {
+    target.annotation_frames.merge(source.annotation_frames);
     target.images.insert(target.images.end(),std::make_move_iterator(source.images.begin()),std::make_move_iterator(source.images.end()));
     const auto vertex_offset = static_cast<std::uint32_t>(target.vertices.size());
     target.vertices.insert(target.vertices.end(), source.vertices.begin(), source.vertices.end());

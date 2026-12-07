@@ -36,6 +36,7 @@ inline void remove_assembly_annotations(kernel::ViewerMesh& material,const kerne
     std::erase_if(material.dimensions,selected);std::erase_if(material.constraint_markers,selected);std::erase_if(material.images,selected);
     document::history_reference_detail::retain(material.original_references,owners,false);
     auto frames=owners;
+    for(const auto& [key,frame]:annotations.annotation_frames)frames.insert(key);
     const auto display_owner=[&](const auto& item) {
         if constexpr(requires{item.display_owner_id;})if(!item.display_owner_id.empty())
             frames.emplace(item.display_owner_id,item.reference.instance_path);

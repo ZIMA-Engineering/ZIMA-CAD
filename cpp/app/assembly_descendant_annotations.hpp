@@ -201,7 +201,8 @@ inline kernel::ViewerMesh part_sketch_annotation_delta(const document::PartDocum
     }
     refs.vertices=std::move(selected.vertices);refs.triangles=std::move(selected.triangles);
     refs.triangle_references=std::move(selected.triangle_references);
-    mesh.annotation_frames.clear();return mesh;
+    std::erase_if(mesh.annotation_frames,[&](const auto& frame){return !owners.contains(frame.first.first);});
+    return mesh;
 }
 inline kernel::ViewerMesh descendant_annotation_delta(const workspace::Workspace& live,
         const std::vector<DescendantAnnotationSource>& cached,const assembly::AssemblyDocument& doc,
@@ -221,12 +222,20 @@ inline kernel::ViewerMesh descendant_annotation_delta(const workspace::Workspace
         } else {
             const auto& source=*annotation_assembly_source(live,item,file);
             local=descendant_annotation_delta(live,node.children,source,file);
-            if(!source.sketches.empty()||!source.constructions.empty()||!source.cuts.empty())
-                document::append_component_mesh(local,source.construction_viewer_mesh());
+            if(!source.sketches.empty()||!source.constructions.empty()||!source.cuts.empty()) {
+                auto authored=source.construction_viewer_mesh();
+                document::append_component_mesh(local,authored);
+                local.annotation_frames.merge(authored.annotation_frames);
+            }
         }
         assembly::append_occurrence_mesh(result,local,item);
+        // A small annotation packet cannot replace the complete component's
+        // aggregate envelope. Only its authored object frames belong here.
+        const auto path=assembly::InstancePath{}.child(item.occurrence_id).encoded();
+        for(const auto& owner:{std::string{},item.occurrence_id,item.source_document_id})
+            result.annotation_frames.erase({owner,path});
     }
-    result.annotation_frames.clear();return result;
+    return result;
 }
 inline std::array<std::size_t,6> annotation_reference_counts(const kernel::ViewerReferenceGeometry& r) {
     return {r.vertices.size(),r.triangles.size(),r.triangle_references.size(),r.edges.size(),r.points.size(),r.axes.size()};

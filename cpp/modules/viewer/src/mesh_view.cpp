@@ -843,6 +843,7 @@ struct MeshView::Impl {
     struct SceneAnnotationLayer {
         EditingSketchLayer display;
         CommandReferenceLayer references;
+        std::map<kernel::ObjectEnvelopeKey,std::optional<kernel::ModelEnvelope>> displaced_frames;
     };
     std::optional<SceneAnnotationLayer> scene_annotation_layer;
     std::optional<std::size_t> sketch_reference_edge_begin;
@@ -2005,7 +2006,6 @@ bool MeshView::set_scene_annotation_mesh(kernel::ViewerMesh mesh) {
     const auto& refs=mesh.original_references;
     if(impl_->editing_sketch_layer||impl_->command_references||impl_->sketch_reference_edge_begin||
             !mesh.vertices.empty()||!mesh.triangles.empty()||!mesh.triangle_references.empty()||
-            !mesh.annotation_frames.empty()||
             std::ranges::any_of(mesh.edges,[](const auto& edge){return !edge.overlay;})||
             refs.triangles.size()!=3*refs.triangle_references.size()||
             std::ranges::any_of(refs.triangles,[&](auto index){return index>=refs.vertices.size();}))return false;
@@ -2033,6 +2033,19 @@ bool MeshView::set_scene_annotation_mesh(kernel::ViewerMesh mesh) {
         impl_->scene_annotation_layer=std::move(layer);
     }
     auto& layer=*impl_->scene_annotation_layer;
+    // Replace only this layer's small frame set. Preserve overlapping material
+    // frames and restore them when an annotation is removed or replaced.
+    for(const auto& [key,frame]:layer.displaced_frames) {
+        if(frame)impl_->mesh.annotation_frames[key]=*frame;
+        else impl_->mesh.annotation_frames.erase(key);
+    }
+    layer.displaced_frames.clear();
+    for(const auto& [key,frame]:mesh.annotation_frames) {
+        const auto previous=impl_->mesh.annotation_frames.find(key);
+        layer.displaced_frames.emplace(key,previous==impl_->mesh.annotation_frames.end()
+            ?std::nullopt:std::optional{previous->second});
+        impl_->mesh.annotation_frames[key]=frame;
+    }
     phase("baseline");
     layer.references.truncate(impl_->mesh.original_references);
     auto& reference=mesh.original_references;

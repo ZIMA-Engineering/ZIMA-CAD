@@ -31,7 +31,21 @@ int verify_reference_repair(QApplication& application,
     auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QWidget*>("modelWorkspace"));
     auto* action=window.findChild<QAction*>("repairReferencesAction");
     check(tree&&view&&action,"Repair guide entry points missing");
-    const auto packet=[&]{kernel::BodyResult value;value.mesh=view->mesh();return document::serialize_body_result(value,false);};
+    const auto packet=[&] {
+        kernel::BodyResult value;value.mesh=view->mesh();
+        // Full publication and a retained annotation suffix can order datums
+        // differently. Compare every datum field by persistent identity, not
+        // its temporary array index; geometry and frame checks remain exact.
+        const auto order=[](auto& values) {
+            std::stable_sort(values.begin(),values.end(),[](const auto& a,const auto& b) {
+                const auto key=[](const auto& r){return std::tie(r.instance_path,r.owner_id,r.semantic_key);};
+                return key(a.reference)<key(b.reference);
+            });
+        };
+        order(value.mesh.points);order(value.mesh.axes);
+        order(value.mesh.original_references.points);order(value.mesh.original_references.axes);
+        return document::serialize_body_result(value,false);
+    };
     const auto guide=[&]() -> app::ReferenceRepairDialog* {
         for(auto* candidate:window.findChildren<QDialog*>())
             if(auto* value=dynamic_cast<app::ReferenceRepairDialog*>(candidate);value&&value->isVisible())return value;
@@ -159,7 +173,14 @@ int verify_reference_repair(QApplication& application,
     construction->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
     check(guide()&&guide()->findChild<QListWidget*>("referenceRepairItems")->count()==2,"Assembly Cancel discarded unresolved references");
     guide()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
-    check(run("documents")==assembly_docs&&packet()==assembly_packet&&kernel::body_calculation_count.load()==assembly_calls,
+    const auto assembly_after_docs=run("documents"),assembly_after_packet=packet();
+    if(assembly_after_docs!=assembly_docs||assembly_after_packet!=assembly_packet||
+            kernel::body_calculation_count.load()!=assembly_calls) {
+        std::cerr<<"Assembly repair document diff="<<commands::Json::diff(assembly_docs,assembly_after_docs).dump()<<'\n'
+            <<"Assembly repair packet diff="<<commands::Json::diff(assembly_packet,assembly_after_packet).dump()<<'\n'
+            <<"Assembly repair kernel calls before="<<assembly_calls<<" after="<<kernel::body_calculation_count.load()<<'\n';
+    }
+    check(assembly_after_docs==assembly_docs&&assembly_after_packet==assembly_packet&&kernel::body_calculation_count.load()==assembly_calls,
         "Assembly guide navigation or Cancel changed its native state");
     QTimer messages;
     QObject::connect(&messages,&QTimer::timeout,&window,[&] {
@@ -317,6 +338,9 @@ int verify_reference_repair(QApplication& application,
         if(auto* value=dynamic_cast<app::ConstructionPropertiesDialog*>(candidate);value&&value->isVisible())construction=value;
     check(construction&&!guide(),"Nested guide did not open the active source's editor");
     construction->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();await_guide();
+    if(packet()!=nested_packet||run("documents")!=nested_docs)
+        std::cerr<<"Nested repair document diff="<<commands::Json::diff(nested_docs,run("documents")).dump()<<'\n'
+            <<"Nested repair packet diff="<<commands::Json::diff(nested_packet,packet()).dump()<<'\n';
     check(guide()&&run("documents")==nested_docs&&packet()==nested_packet&&
         kernel::body_calculation_count.load()==nested_calls,"Nested repair Cancel changed source or passive context");
     const QPointer<app::ReferenceRepairDialog> left_guide=guide();

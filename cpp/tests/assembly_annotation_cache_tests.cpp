@@ -1,6 +1,7 @@
 #include "assembly_annotation_scene.hpp"
 #include "assembly_activation_scene.hpp"
 #include <QApplication>
+#include <QTemporaryDir>
 #include <iostream>
 #include <zima/workspace/sketch_operations.hpp>
 #include <zima/kernel/edge_midpoint_reference.hpp>
@@ -11,6 +12,34 @@ namespace {
 void require(bool ok,const char* message) { if(!ok)throw std::runtime_error(message); }
 #include "assembly_descendant_annotation_tests.inc"
 #include "assembly_reference_publication_tests.inc"
+void verify_authored_annotation_frames() {
+    QTemporaryDir directory;require(directory.isValid(),"Annotation frame fixture directory unavailable");
+    viewer::MeshView view;
+    std::size_t cases{};
+    for(bool valid:{false,true})for(double angle:{0.,17.,90.,173.}) {
+        auto doc=assembly::AssemblyDocument::create_default();
+        auto point=assembly::AssemblyDocument::create_construction(document::ConstructionKind::Point);
+        point.origin={13,-7,4};point.rotation={angle,angle/2.,-angle};point.reference_valid=valid;
+        auto axis=assembly::AssemblyDocument::create_construction(document::ConstructionKind::Axis);
+        axis.origin={25,6,-3};axis.rotation=point.rotation;axis.direction={0,0,1};axis.reference_valid=valid;
+        doc.constructions={point,axis};doc.synchronize_history();
+        const auto file=std::filesystem::path(directory.path().toStdString())/"frames.asmz";
+        doc.save(file);doc=assembly::AssemblyDocument::load(file);
+        const auto check=[&] {
+            auto base=doc;base.constructions.clear();base.synchronize_history();
+            view.set_mesh(base.build_scene());
+            const auto revision=view.base_mesh_revision(),references=view.reference_mesh_build_count();
+            require(view.set_scene_annotation_mesh(doc.construction_viewer_mesh()),"Authored frame layer rejected");
+            require(view.mesh().annotation_frames==doc.build_scene().annotation_frames,
+                "Layered authored frames differ from native full scene after reopen/edit");
+            require(view.base_mesh_revision()==revision&&view.reference_mesh_build_count()==references,
+                "Authored frame layer rebuilt material or references");
+        };
+        check();doc.constructions.front().origin.x+=9;doc.constructions.back().rotation.z+=11;check();
+        doc.constructions.erase(doc.constructions.begin());doc.synchronize_history();check();++cases;
+    }
+    std::cout<<"Authored annotation frames: "<<cases<<" valid/unresolved rotated save/reopen, edit and removal cases passed\n";
+}
 void verify_retained_feature_sketch_material() {
     kernel::BodyResult material;
     material.kernel_shape="immutable native solid fixture";
@@ -49,6 +78,7 @@ void verify_retained_feature_sketch_material() {
 int main(int argc,char** argv) {
     QApplication application(argc,argv);
     try {
+        verify_authored_annotation_frames();
         verify_descendant_annotations();
         verify_reference_publication_reuse();
         verify_retained_feature_sketch_material();

@@ -56,6 +56,37 @@ Implementation and verification remain pending. This note adds no UI text.
 
 ## Latest release verification checkpoint
 
+The candidate and signed archive from `fb751b2d46aeeb61b9445d982848522ed9c0d5ba`
+have completed packaging smoke, all 17 Sheet gates, 1,705 factory native loads,
+29 additional gates and two final kernel gates. Attempt 06 was interrupted only
+by its disk guard during extraction; attempt 07 verified and completed the same
+archive. The signed archive is still local and **must not be published**: the
+final packaged GUI matrix stopped at the reference-repair Cancel check.
+
+That check exposed lost authored frame metadata in retained Assembly annotation
+layers. The current corrective working-tree change now passes the complete
+repair-guide GUI, scene annotation pixels/choices/restoration, eight valid and
+unresolved rotated frame cases with native save/reopen, and repeated nested
+source edit/Undo/Redo frame/reference checks. See
+`doc/verification/20261207-assembly-annotation-frames.md`. All 22 local GUI cases
+now pass. A theme-dependent Sweep framebuffer verifier was corrected to check
+the actual foreground in light/dark themes, with an outside-circle negative
+control; no Sketcher product behavior changed. The 309-source Assembly workflow
+also passes with unchanged source hashes: reference confirmation 0.168 s, changed
+Save 2.440 s, unchanged Save 0.206 s and reopen 30.350 s. Saves do not evaluate
+history or republish/upload material. Final clean package/public acceptance
+remains pending, with both annotation contracts added to 31 additional gates.
+The published release
+is still 2026120401. The local unpublished 2026120701 tag still points to fb751b2d
+and must follow the verified corrective commit before the replacement build.
+The user's normal development executable has not been replaced by this diagnostic
+build; the corrected local GUI is in `command-audit-runtime`. Two identical
+superseded unsigned fb751 ZIP copies were removed after digest verification;
+the signed archive, receipts and source remain retained. No previously rejected
+deletion target was retried.
+
+### Earlier candidate checkpoint (superseded by the frame correction above)
+
 Clean attempt 05 at `41e28babd7bb28ebdabcee50cec1fb772c03a25a` supersedes
 the functional results below: all 17 Sheet gates pass (1428.96 s), all three
 FEM gates pass (101.63 s), the toolbar GUI gate passes (15.18 s), both Spline

@@ -12,6 +12,7 @@ void scene_annotation_layer(QApplication& application) {
     base.triangles={0,1,2,0,2,3};base.triangle_references={{"body","face","passive"},{"body","face","passive"}};
     base.original_references.vertices=base.vertices;base.original_references.triangles=base.triangles;
     base.original_references.triangle_references=base.triangle_references;
+    base.annotation_frames[{"material-frame","passive"}]=kernel::annotation_frame({1,2,3},{10,20,30});
     auto sketch=sketcher::Sketch::create_default();
     const auto circle=sketch.add_circle(20,10,9);
     static_cast<void>(sketch.add_segment(-25,-15,25,-15));
@@ -30,6 +31,7 @@ void scene_annotation_layer(QApplication& application) {
         target.dimensions.insert(target.dimensions.end(),source.dimensions.begin(),source.dimensions.end());
         target.constraint_markers.insert(target.constraint_markers.end(),source.constraint_markers.begin(),source.constraint_markers.end());
         target.images.insert(target.images.end(),source.images.begin(),source.images.end());
+        for(const auto& [key,frame]:source.annotation_frames)target.annotation_frames[key]=frame;
     };
     auto passive=sketch.viewer_mesh();passive.original_references={};
     for(auto& edge:passive.edges){edge.reference.instance_path="other";for(auto& p:edge.points)p.x-=75;}
@@ -81,6 +83,9 @@ void scene_annotation_layer(QApplication& application) {
             }
             carrier.resolve_constructions();
             append(packet,carrier.construction_viewer_mesh());
+            packet.annotation_frames=document::part_annotation_envelopes(carrier,packet);
+            packet.annotation_frames.erase(kernel::ObjectEnvelopeKey{});
+            packet.annotation_frames[{"material-frame","passive"}]=kernel::annotation_frame({4.+edit,5,6},{30,20,10});
             // A closed Feature Sketch also retains authored face supports.
             // They are references, never displayed material. Exercise both a
             // local Part and an occurrence whose visible material already
@@ -104,6 +109,7 @@ void scene_annotation_layer(QApplication& application) {
             view.set_mesh(base,false);view.set_camera_state(camera);const auto background=frame();
             const auto publication=view.base_mesh_revision(),references=view.reference_mesh_build_count();
             require(view.set_scene_annotation_mesh(packet),"Native scene annotation rejected");
+            require(view.mesh().annotation_frames==whole.annotation_frames,"Scene annotation lost authored frames");
             const auto actual=frame();
             if(actual!=expected) {
                 expected.save("scene-annotation-expected.png");actual.save("scene-annotation-actual.png");
@@ -126,6 +132,14 @@ void scene_annotation_layer(QApplication& application) {
             require(!view.set_scene_annotation_mesh(std::move(invalid)),"Scene annotation accepted material");
             require(frame()==expected,"Rejected scene annotation changed the display");
             require(view.set_scene_annotation_mesh(packet),"Repeated scene annotation failed");
+            require(view.mesh().annotation_frames==whole.annotation_frames,"Repeated annotation lost authored frames");
+            auto replacement=packet;
+            replacement.annotation_frames.erase({point.id,{}});
+            replacement.annotation_frames.at({axis.id,{}}).origin.x+=3;
+            require(view.set_scene_annotation_mesh(replacement),"Annotation frame replacement failed");
+            auto replaced=base;append(replaced,replacement);
+            require(view.mesh().annotation_frames==replaced.annotation_frames,"Annotation frame replacement retained stale frames");
+            require(view.set_scene_annotation_mesh(packet),"Annotation frame restoration failed");
             require(frame()==expected,"Repeated scene annotation changed display");
             auto draft=sketcher::Sketch::create_default();static_cast<void>(draft.add_segment(-40,25,40,25));
             auto draft_mesh=draft.viewer_mesh();draft_mesh.original_references={};
@@ -134,6 +148,7 @@ void scene_annotation_layer(QApplication& application) {
             view.clear_editing_sketch_mesh();
             require(frame()==expected&&choices()==expected_choices,"Private editor retirement changed committed annotations");
             require(view.set_scene_annotation_mesh({}),"Scene annotation removal failed");
+            require(view.mesh().annotation_frames==base.annotation_frames,"Annotation retirement lost material frames");
             require(frame()==background,"Scene annotation removal changed material/persistent context");
             require(view.mesh().vertices==base.vertices&&view.mesh().triangles==base.triangles&&
                 view.mesh().triangle_references==base.triangle_references,"Scene annotation changed exact material identity");

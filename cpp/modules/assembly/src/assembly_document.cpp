@@ -1328,6 +1328,10 @@ zima::kernel::ViewerMesh AssemblyDocument::construction_viewer_mesh(
         if(static_cast<std::size_t>(entry-order.begin())<cursor)
             append_viewer_mesh(result,feature.reference_result->mesh);
     }
+    // The independently published annotation layer owns the same authored
+    // frames as a full scene, including unresolved objects' last valid frames.
+    result.annotation_frames=document::part_annotation_envelopes(carrier,result);
+    result.annotation_frames.erase(kernel::ObjectEnvelopeKey{});
     return result;
 }
 

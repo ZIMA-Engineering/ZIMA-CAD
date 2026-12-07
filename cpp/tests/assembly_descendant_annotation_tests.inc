@@ -30,6 +30,7 @@ void same_references(const kernel::ViewerReferenceGeometry& a,const kernel::View
 
 // Native-reference oracle for a repeated, rotated three-level source chain.
 void verify_descendant_annotations() {
+    double maximum_frame_bound_delta{};
     auto part=document::PartDocument::create_default();
     if(part.body_history.bodies().empty())static_cast<void>(part.body_history.create_body("Material"));
     auto imported=document::PartDocument::create_imported_step_container("annotation-test.step");
@@ -182,12 +183,27 @@ void verify_descendant_annotations() {
         const auto check_separated=[&] {
             require(app::current_assembly_annotation_material(live,separated),"Editing an existing Sketch lost proven material reuse");
             auto layer=app::descendant_annotation_delta(live,initial->descendants,root->session.document(),{});
+            const auto authored_frames=layer.annotation_frames;
             require(separated.set_scene_annotation_mesh(std::move(layer))&&app::prepare_assembly_annotation_references(live,separated),
                 "Existing Sketch annotation/reference update failed");
             const auto prepared=separated.property("preparedAssemblyReferences").value<std::shared_ptr<const app::AssemblyReferenceSnapshot>>();
             auto actual=prepared->prepared->geometry;
             std::erase_if(actual.points,[](const auto& p){return p.reference.semantic_key.starts_with(kernel::edge_midpoint_prefix);});
             const auto native=root->session.document().build_scene();
+            for(const auto& [key,frame]:authored_frames) {
+                require(native.annotation_frames.contains(key),"Nested annotation frame lost its native identity");
+                const auto& expected=native.annotation_frames.at(key);
+                const auto& actual_frame=separated.mesh().annotation_frames.at(key);
+                require(actual_frame.origin==expected.origin&&actual_frame.axes==expected.axes&&actual_frame.valid==expected.valid,
+                    "Nested annotation frame changed its authored position or orientation");
+                // Full scene bounds visit the transformed points at every
+                // ancestor; a small layer visits only its annotation points.
+                // Their source coordinates above remain exactly identical.
+                for(const auto pair:{std::pair{actual_frame.minimum,expected.minimum},std::pair{actual_frame.maximum,expected.maximum}})
+                    maximum_frame_bound_delta=std::max({maximum_frame_bound_delta,std::abs(pair.first.x-pair.second.x),
+                        std::abs(pair.first.y-pair.second.y),std::abs(pair.first.z-pair.second.z)});
+                require(maximum_frame_bound_delta<=1e-8,"Nested annotation bounds exceed the 1e-8 mm scene tolerance");
+            }
             same_references(actual,assembly::scene_reference_geometry(root->session.document(),native.original_references));
             for(const auto& packet:*prepared->prepared->nested) {
                 const auto& source=live.open_assembly(packet.document_id)->session.document();

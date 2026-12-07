@@ -3001,7 +3001,6 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         return layer;
     };
     const auto publish_annotation_layer=[&](kernel::ViewerMesh layer) {
-        layer.annotation_frames.clear();
         if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND")) {
             const auto& r=layer.original_references;
             std::fprintf(stderr,"Assembly annotation tail display_edges=%zu reference_vertices=%zu triangles=%zu edges=%zu points=%zu axes=%zu\n",

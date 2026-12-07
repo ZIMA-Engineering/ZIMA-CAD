@@ -3,12 +3,14 @@
 #include "sweep2d_station_markers.hpp"
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/viewer/mesh_view.hpp>
+#include <zima/viewer/view_theme.hpp>
 #include <QAction>
 #include <QApplication>
 #include <QDialogButtonBox>
 #include <QEventLoop>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QScopeGuard>
 #include <QTimer>
 #include <QTreeWidget>
 #include <cmath>
@@ -115,16 +117,38 @@ int verify_sweep_sketch_frame_ui(QApplication& application,AssemblyWorkspaceWind
         equations(*active);
         QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(&window,&escape);flush();
         // Rendering must agree with mouse unprojection, not only native equations.
-        const auto image=view->grabFramebuffer();image.save(QString::fromStdString((directory/"sweep-circle-input.png").string()));
-        const double ratio=image.width()/double(view->width());unsigned visible=0;
-        for(unsigned i=0;i<80;++i) {
-            const double angle=2*std::numbers::pi*i/80.;const auto p=screen(center_x+circle.radius*std::cos(angle),center_y+circle.radius*std::sin(angle))*ratio;
-            bool found=false;for(int y=-3;y<=3;++y)for(int x=-3;x<=3;++x)if(image.rect().contains(int(p.x())+x,int(p.y())+y)){
-                const auto color=image.pixelColor(int(p.x())+x,int(p.y())+y);found|=color.red()>170&&color.green()>170&&color.blue()>170;}
-            visible+=found;
+        {
+            const auto saved_palette=application.palette();
+            const auto restore=qScopeGuard([&]{application.setPalette(saved_palette);flush();});
+            for(bool dark:{false,true}) {
+                auto palette=saved_palette;
+                palette.setColor(QPalette::Window,dark?QColor(35,40,46):QColor(235,240,245));
+                application.setPalette(palette);flush();
+                const auto image=view->grabFramebuffer();
+                image.save(QString::fromStdString((directory/(dark?"sweep-circle-input-dark.png":"sweep-circle-input-light.png")).string()));
+                const auto foreground=viewer::view_theme(view->palette()).foreground;
+                const double ratio=image.width()/double(view->width());
+                const auto visible_at=[&](double radius) {
+                    unsigned visible=0;
+                    for(unsigned i=0;i<80;++i) {
+                        const double angle=2*std::numbers::pi*i/80.;
+                        const auto p=screen(center_x+radius*std::cos(angle),center_y+radius*std::sin(angle))*ratio;
+                        bool found=false;
+                        for(int y=-3;y<=3;++y)for(int x=-3;x<=3;++x)if(image.rect().contains(int(p.x())+x,int(p.y())+y)) {
+                            const auto color=image.pixelColor(int(p.x())+x,int(p.y())+y);
+                            found|=std::abs(color.red()-foreground.red())<85&&std::abs(color.green()-foreground.green())<85&&
+                                std::abs(color.blue()-foreground.blue())<85;
+                        }
+                        visible+=found;
+                    }
+                    return visible;
+                };
+                const auto visible=visible_at(circle.radius),outside=visible_at(circle.radius*1.35);
+                std::cout<<"Circle framebuffer "<<(dark?"dark":"light")<<": "<<visible<<"/80 expected positions; outside="<<outside<<std::endl;
+                check(visible>=78,"Displayed circle and mouse projection disagree");
+                check(outside<=8,"Circle framebuffer check accepted background or displaced geometry");
+            }
         }
-        std::cout<<"Circle framebuffer: "<<visible<<"/80 expected positions"<<std::endl;
-        check(visible>=78,"Displayed circle and mouse projection disagree");
         auto* finish=window.findChild<QAction*>("finishSketchAction");check(finish,"Missing Finish Sketch action");
         const auto authored=window.active_sketch_for_test()->serialized();
         for(unsigned edit=0;edit<3;++edit){finish->trigger();flush();open_profile(0);equations(*window.active_sketch_for_test());
