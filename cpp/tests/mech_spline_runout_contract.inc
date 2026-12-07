@@ -73,11 +73,25 @@ void rotary_boundary_contract() {
             near(cold.volume,result.volume,1.e-6);
             const auto identities=[](const kernel::ViewerReferenceGeometry& refs) {
                 std::set<std::string> keys;
-                for(const auto& face:refs.triangle_references)keys.insert(face.owner_id+"|"+face.semantic_key);
-                for(const auto& edge:refs.edges)keys.insert(edge.reference.owner_id+"|"+edge.reference.semantic_key);
+                const auto add=[&](const char* kind,const auto& ref) {
+                    keys.insert(std::string(kind)+"|"+ref.owner_id+"|"+
+                        ref.semantic_key+"|"+ref.instance_path);
+                };
+                for(const auto& face:refs.triangle_references)add("face",face);
+                for(const auto& edge:refs.edges)add("edge",edge.reference);
+                for(const auto& point:refs.points)add("point",point.reference);
+                for(const auto& axis:refs.axes)add("axis",axis.reference);
                 return keys;
             };
-            check(identities(cold.mesh.original_references)==identities(result.mesh.original_references),"Runout regeneration renamed topology");
+            const auto cold_ids=identities(cold.mesh.original_references);
+            const auto live_ids=identities(result.mesh.original_references);
+            if(cold_ids!=live_ids) {
+                for(const auto& key:live_ids)if(!cold_ids.contains(key))
+                    std::cerr<<"Runout live-only reference: "<<key<<'\n';
+                for(const auto& key:cold_ids)if(!live_ids.contains(key))
+                    std::cerr<<"Runout cold-only reference: "<<key<<'\n';
+            }
+            check(cold_ids==live_ids,"Runout regeneration renamed topology");
             if(stepped&&!trim) {
                 auto complete=document::PartDocument::load(path);
                 kernel::OcctKernel full_engine;

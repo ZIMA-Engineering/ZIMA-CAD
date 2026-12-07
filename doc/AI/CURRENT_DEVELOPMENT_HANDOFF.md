@@ -56,27 +56,44 @@ Implementation and verification remain pending. This note adds no UI text.
 
 ## Latest release verification checkpoint
 
-Source commit `606cb16825038b3af0e3430a625f56170c9893a8` is pushed to
+The last completed clean-build attempt uses source commit
+`c379e17f9bae330e1c6c3a4f9efa9d7cb00c81b9`, pushed to
 `origin/codex/sketcher-mechanisms`. The local annotated tag
 `ZIMA-CAD-2026120701` points to it; the tag is not yet pushed and the signed
 Windows release is not published. A clean detached packaging worktree exists
 at `C:/zcb/releases/0701/tree`. The clean Release GUI/CLI and required Sheet
 test executables have built in `C:/zcb/releases/0701/r/b`; the fresh CLI reports
-version `2026120701`, commit `606cb16825038b3af0e3430a625f56170c9893a8`,
+version `2026120701`, commit `c379e17f9bae330e1c6c3a4f9efa9d7cb00c81b9`,
 `source_modified: false`, MSVC 19.51.36248, Qt 6.11.0 and OCCT 8.0.1.
-That initial clean build passed 16 of 17 mandatory Sheet tests and stopped
+The initial `606cb168` build passed 16 of 17 mandatory Sheet tests and stopped
 packaging on the drafted-box correction operation count. The corrective change
 computes the Bend path anchor in the authored local plane, removing a spurious
 world-coordinate cancellation residual without rounding geometry. Its 720 frame
 cases, focused drafted-box geometry/persistence matrix and 36 attachment cases
-pass; see `doc/verification/20261207-bend-local-anchor.md`. The local unpublished
-release tag must move to the corrective commit before the complete committed
-pipeline is rerun. Candidate, signed-package and publication acceptance remain
-pending. The verified development GUI/CLI below are
+pass; see `doc/verification/20261207-bend-local-anchor.md`. The clean `c379e17f`
+pipeline now passes all 17 Sheet gates (1426.79 s), all three FEM gates
+(100.55 s), and the Sketch toolbar GUI gate. It stopped before packaging on
+the native stepped-spline runout gate: incremental and cold regeneration have
+equal volume but different original-reference sets. The Spline GUI gate passes.
+All 29 additional gates passed (398.67 s), as did all three Gear gates
+(128.69 s) on that build. The corrective single-Add scheduling change now passes
+the complete native Spline suite, including a strengthened face/edge/point/axis
+identity assertion, and both direct-batch treatment and boundary-union suites;
+see `doc/verification/20261207-single-add-reference-identity.md`. The next clean
+candidate must use that corrective commit and rerun release acceptance. Attempt
+04's disk guard did not stop the process. Candidate, signed-package and publication acceptance remain
+pending; no new archive exists. The verified development GUI/CLI below are
 installed at the ordinary root `zima-cad.bat` target with prior executables
 backed up under `build/verification/local-delivery-2026120701-v1`.
 Their build identity remains the pre-commit development identity, not a clean
 release build. Personal configuration and the root launcher are unchanged.
+
+Before refreshing the stage, exact Git-archive comparison verified all 15,932
+tracked files at `c379e17f` unchanged. The 287 generated test files were retained
+outside the source under `C:/zcb/releases/0701/r/test-artifacts-c379e17f`, with
+all SHA-256 hashes preserved. This includes `build`, `Projects` and the generated
+unsaved-document screenshot, not user project data. Receipts:
+`release-0701-stage-audit-c379.json`, `release-0701-retained-tests-c379.json`.
 
 Disk preparation retained every original Git object: nine bounded loose-object
 packs were verified before removing their redundant loose copies, followed by

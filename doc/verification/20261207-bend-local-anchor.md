@@ -50,7 +50,16 @@ quantities and feature ownership remain on their established paths.
   identity, Undo/Redo and the existing failed-confirmation lifecycle. The 720
   frame cases also run at the start of this suite.
 
-The diagnostic logs are under `build/verification/`. Full committed-build release
-acceptance, including the complete six-box matrix and actual GUI contracts, must
-pass before publication. Native Linux execution remains unverified. Localization
-review: the change adds no application-visible text or translation keys.
+- The clean Windows build at `c379e17f9bae330e1c6c3a4f9efa9d7cb00c81b9`
+  passed all 17 mandatory Sheet gates in 1426.79 s. The complete six-box
+  boundary-skeleton and source-edit gate passed in 1194.91 s, including source
+  radius/length/placement edits, RIP sector loss and repair, exact trimmed
+  boundaries, persistence, cold calculation, Undo/Redo and sheet states. The
+  staged receipt is `C:/zcb/releases/0701/r/sheet-branch-tests.log`.
+
+The diagnostic logs are under `build/verification/`. This verifies the Bend fix;
+the release remains blocked by a separate stepped-spline runout reference-identity
+failure found by the following native gate. No candidate archive was produced.
+All release acceptance must pass before publication. Native Linux execution
+remains unverified. Localization review: the change adds no application-visible
+text or translation keys.

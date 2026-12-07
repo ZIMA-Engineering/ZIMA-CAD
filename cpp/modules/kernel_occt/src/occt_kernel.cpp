@@ -12064,11 +12064,14 @@ OcctKernel::evaluate_flat_history_batched(
             block_owners.insert(operations[end].owner_id);
             ++end;
         }
-        const bool continues_initial_block=!subtract_block&&index==1&&
-            independent_add(operations.front());
         const bool single_sheet=!subtract_block&&operations[index].sheet_material&&
             !operations[index].feature_copy;
-        if(end==index||(!continues_initial_block&&!single_sheet&&end-index<2)) {
+        // A single ordinary operand is the same history step during cold
+        // calculation and incremental editing. Sending just the second Add
+        // through boundary-union naming changes split-face ancestry before
+        // downstream cuts. Keep the ordinary path when there is no batch;
+        // sheet operands retain their independent-branch calculation path.
+        if(end==index||(!single_sheet&&end-index<2)) {
             calculate_stage(index++);
             continue;
         }
