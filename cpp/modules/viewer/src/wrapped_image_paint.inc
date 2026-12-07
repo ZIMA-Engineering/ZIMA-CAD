@@ -23,6 +23,7 @@
             decal->texture->setWrapMode(QOpenGLTexture::ClampToEdge);
             decal->texture->setMinMagFilters(QOpenGLTexture::LinearMipMapLinear,QOpenGLTexture::Linear);
             decal->count=static_cast<GLsizei>(image.surface_vertices.size());decal->opacity=float(image.opacity);
+            decal->instance_path=image.reference.instance_path;
             impl_->decals.push_back(std::move(decal));
         }
         impl_->decals_dirty=false;
@@ -36,6 +37,14 @@
         glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
         glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(-1.F,-1.F);
         for(const auto& decal:impl_->decals) {
+            QMatrix4x4 motion;
+            if(impl_->rigid_motion) {
+                const auto& p=impl_->rigid_motion->poses[impl_->rigid_motion->slot(decal->instance_path)];
+                const auto& r=p.rotation;
+                motion=QMatrix4x4(r[0],r[1],r[2],p.translation.x,r[3],r[4],r[5],p.translation.y,
+                    r[6],r[7],r[8],p.translation.z,0,0,0,1);
+            }
+            impl_->decal_program.setUniformValue("mvp",impl_->projection(width(),height())*view*motion);
             decal->vertices.bind();decal->texture->bind(0);
             impl_->decal_program.enableAttributeArray(0);impl_->decal_program.setAttributeBuffer(0,GL_FLOAT,0,3,5*sizeof(float));
             impl_->decal_program.enableAttributeArray(1);impl_->decal_program.setAttributeBuffer(1,GL_FLOAT,3*sizeof(float),2,5*sizeof(float));

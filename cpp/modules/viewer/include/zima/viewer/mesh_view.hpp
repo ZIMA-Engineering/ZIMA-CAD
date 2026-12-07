@@ -1,6 +1,8 @@
 #pragma once
 #include <zima/kernel/dimension_layout.hpp>
 #include <zima/kernel/appearance.hpp>
+#include <zima/kernel/rigid_transform.hpp>
+#include <span>
 
 #include <zima/kernel/geometry_kernel.hpp>
 #include <zima/viewer/picking.hpp>
@@ -20,6 +22,7 @@
 #include <vector>
 
 class QMouseEvent;
+class QPainter;
 class QWheelEvent;
 class QKeyEvent;
 class QPoint;
@@ -164,6 +167,15 @@ public:
         std::function<bool(kernel::Vec3,kernel::Vec3)> begin,OriginRayCallback move,
         std::function<void(bool)> finish);
     [[nodiscard]] std::optional<QPointF> motion_control_handle_position() const;
+    // Explicit manual-motion presentation: unchanged material buffers, transient
+    // rigid deltas in displayed construction coordinates, control-only picking.
+    // Ordinary annotations/inspection resume on end; native mesh stays unchanged.
+    // Call after the View has a valid GL context. Paths are disjoint native
+    // occurrence prefixes (nested passive context remains stationary).
+    [[nodiscard]] bool begin_rigid_motion(std::vector<std::string> paths);
+    [[nodiscard]] bool set_rigid_motion_poses(std::span<const kernel::RigidTransform> deltas);
+    void end_rigid_motion();
+    [[nodiscard]] bool rigid_motion_active() const;
     [[nodiscard]] std::optional<QPointF> symbol_handle_position(int index) const;
     void set_object_frame_provider(std::function<std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope>(const kernel::ViewerMesh&)>);
 
@@ -541,6 +553,8 @@ private:
     void retire_scene(std::unique_ptr<Impl> scene);
     std::function<std::optional<bool>(const zima::kernel::EdgeReference&)> dimension_lock_query_;
     void upload_mesh();
+    void upload_rigid_motion();
+    void paint_motion_control(QPainter& painter) const;
     [[nodiscard]] std::vector<ViewerCandidate> selection_candidates_at_impl(
         const QPointF& position, bool first_only, bool* complete = nullptr) const;
     void update_candidates(const QPointF& position, bool complete = false);

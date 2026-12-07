@@ -275,7 +275,7 @@ struct MeshView::Impl {
     std::vector<std::size_t> sketch_constraint_indices;
     QOpenGLShaderProgram program;
     QOpenGLShaderProgram decal_program;
-    struct Decal {QOpenGLBuffer vertices{QOpenGLBuffer::VertexBuffer};std::unique_ptr<QOpenGLTexture> texture;GLsizei count{};float opacity{1};};
+    struct Decal {QOpenGLBuffer vertices{QOpenGLBuffer::VertexBuffer};std::unique_ptr<QOpenGLTexture> texture;GLsizei count{};float opacity{1};std::string instance_path;};
     std::vector<std::unique_ptr<Decal>> decals;
     bool decals_dirty{true};
     QOpenGLBuffer vertices{QOpenGLBuffer::VertexBuffer};
@@ -417,6 +417,30 @@ struct MeshView::Impl {
         std::vector<TopologySeparation> topology_separations;
     };
     std::optional<RigidTranslationPreview> rigid_translation_preview;
+    struct RigidMotion {
+        std::vector<std::string> paths;
+        // Slot zero is stationary context. Native occurrence identity, not a
+        // source object ID, determines the slot for every retained draw vertex.
+        std::vector<kernel::RigidTransform> poses;
+        std::vector<std::size_t> triangles;
+        std::vector<kernel::ModelEnvelope> source_bounds;
+        kernel::ModelEnvelope bounds;
+        QOpenGLBuffer triangle_slots{QOpenGLBuffer::VertexBuffer},line_slots{QOpenGLBuffer::VertexBuffer};
+        std::unique_ptr<QOpenGLTexture> texture;
+        std::vector<std::array<float,16>> uploaded;
+        struct SmoothGroup {std::size_t slot;std::vector<SmoothSilhouetteBlock> blocks;};
+        std::vector<SmoothGroup> smooth_groups;
+        bool resume_selection{};
+        std::size_t slot(std::string_view path) const {
+            for(std::size_t i=0;i<paths.size();++i)if(path.starts_with(paths[i]))return i+1;
+            return 0;
+        }
+        kernel::Vec3 point(std::size_t triangle,kernel::Vec3 p)const{return poses[triangles[triangle]].point(p);}
+        QVector3D direction(std::size_t triangle,QVector3D d)const {
+            const auto v=poses[triangles[triangle]].inverse_direction({d.x(),d.y(),d.z()});return {float(v.x),float(v.y),float(v.z)};
+        }
+    };
+    std::unique_ptr<RigidMotion> rigid_motion;
     std::size_t rigid_translation_sequence{};
     // A rigid translation can restore its exact initial coordinates from the
     // prepared point records. This token owns no second mesh or GL allocation.
@@ -1405,7 +1429,8 @@ struct MeshView::Impl {
         // Use the current persisted viewer envelope, with no kernel work.
         float closest_depth = std::numeric_limits<float>::max();
         float furthest_depth = std::numeric_limits<float>::lowest();
-        for(const auto* bounds:{&dimension_bounds,&result_display_bounds})if (bounds->valid) {
+        const auto& clip_bounds=rigid_motion?rigid_motion->bounds:dimension_bounds;
+        for(const auto* bounds:{&clip_bounds,&result_display_bounds})if (bounds->valid) {
             const auto camera = view();
             for (const auto& point : bounds->corners()) {
                 const float depth = -camera.map(QVector3D(
@@ -1430,7 +1455,7 @@ struct MeshView::Impl {
             float far_plane = std::max(
                 camera_distance + scene_radius * 1.1F,
                 near_plane + scene_radius * 0.01F);
-            if (dimension_bounds.valid && furthest_depth > 0.0F) {
+            if (clip_bounds.valid && furthest_depth > 0.0F) {
                 const float margin = std::max({
                     (furthest_depth - closest_depth) * 0.1F,
                     std::abs(furthest_depth) * 1.0e-4F, 0.001F});
@@ -1445,7 +1470,7 @@ struct MeshView::Impl {
             fly_navigation_enabled
                 ? (center - fly_position).length() + radius * 2.0F
                 : 0.0F});
-        if (dimension_bounds.valid) {
+        if (clip_bounds.valid) {
             depth_extent = std::max(depth_extent,
                 std::max(std::abs(closest_depth), std::abs(furthest_depth)) * 1.1F + 0.001F);
         }
@@ -1454,6 +1479,8 @@ struct MeshView::Impl {
         return anchored(result);
     }
 };
+
+#include "rigid_motion_view.inc"
 
 MeshView::MeshView(QWidget* parent)
     : QOpenGLWidget(parent), impl_(std::make_unique<Impl>()) {
@@ -1468,6 +1495,7 @@ MeshView::~MeshView() {
     discard_retained_scene(retained_scene_key_);
     if (context() != nullptr) {
         makeCurrent();
+        impl_->rigid_motion.reset();
         impl_->decals.clear();
         impl_->surface_images.clear();
         impl_->vertex_array.destroy();
@@ -1564,6 +1592,7 @@ bool MeshView::has_retained_scene(const std::string& key) const {
 }
 
 bool MeshView::restore_retained_scene(const std::string& key, const std::string& retain_replaced_key) {
+    end_rigid_motion();
     if(!has_retained_scene(key)||
             impl_->show_surfaces!=retained_scene_->show_surfaces||
             impl_->offer_original_faces!=retained_scene_->offer_original_faces||
@@ -1640,6 +1669,7 @@ void MeshView::discard_retained_scene(const std::string& key) {
 
 void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view) {
     set_motion_control_callbacks({},{},{},{});
+    end_rigid_motion();
     impl_->rigid_translation_preview.reset();
     impl_->clear_command_references();
     const bool parked=!pending_scene_key_.empty()&&pending_scene_revision_==impl_->base_mesh_revision;
@@ -1879,6 +1909,7 @@ void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view) {
 // triangle BVHs and GPU buffers remain owned by their original publication.
 bool MeshView::set_editing_sketch_mesh(const std::string& owner,kernel::ViewerMesh mesh,
         const std::string& instance_path,std::vector<std::string> context_owners) {
+    end_rigid_motion();
     impl_->rigid_translation_preview.reset();
     if(std::ranges::any_of(context_owners,[&](const auto& value){return value.empty()||value==owner;}))return false;
     std::ranges::sort(context_owners);
@@ -2004,6 +2035,7 @@ void MeshView::clear_editing_sketch_mesh() {
 }
 
 bool MeshView::set_scene_annotation_mesh(kernel::ViewerMesh mesh) {
+    end_rigid_motion();
     impl_->rigid_translation_preview.reset();
     const bool profile=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
     QElapsedTimer timer;if(profile)timer.start();
@@ -2398,6 +2430,7 @@ void MeshView::set_placement_midpoint_offers(bool enabled) {
 }
 
 void MeshView::set_selection_contract(std::vector<CandidateKind> allowed_kinds) {
+    end_rigid_motion();
     impl_->visible_reference_selection=false;
     impl_->visible_reference_faces_first=false;
     impl_->suspended_selection_kinds.reset();
@@ -2577,6 +2610,7 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
             name,impl_->visible_reference_selection,first_only,count,ms);
     };
     if(complete)*complete=true;
+    if(impl_->rigid_motion)return {};
     // Explicit probing owns the displayed result geometry. Outside probing,
     // stationary load/restraint annotations retain their ordinary selection.
     if(!impl_->result_displacements.empty()&&impl_->result_probe)return {};
@@ -3845,6 +3879,7 @@ void MeshView::set_transient_context_mesh(zima::kernel::ViewerMesh mesh) {
 }
 
 bool MeshView::set_command_reference_mesh(kernel::ViewerMesh mesh,const std::string& path) {
+    end_rigid_motion();
     impl_->rigid_translation_preview.reset();
     impl_->clear_command_references();
     // This small path accepts only native Curve/Point reference packets, not
@@ -5046,6 +5081,7 @@ void MeshView::set_editing_origin_visible(bool visible) {
 }
 
 void MeshView::initializeGL() {
+    end_rigid_motion();
     initializeOpenGLFunctions();
     impl_->surface_images.clear();
     glEnable(GL_DEPTH_TEST);
@@ -5063,6 +5099,8 @@ void MeshView::initializeGL() {
         "layout(location=1) in vec3 normal;\n"
         "layout(location=2) in vec3 fieldColor;\n"
         "layout(location=3) in vec3 resultDisplacement;\n"
+        "layout(location=4) in float motionSlot;\n"
+        "uniform int motionEnabled;uniform sampler2D motionMatrices;\n"
         "uniform float deformationOffset;\n"
         "out vec3 resultColor;\n"
         "uniform mat4 mvp;\n"
@@ -5070,10 +5108,13 @@ void MeshView::initializeGL() {
         "out vec3 viewNormal;\n"
         "uniform vec4 textureU;uniform vec4 textureV;out vec2 materialUV;\n"
         "uniform int textureEnabled;uniform int unlit;uniform int scalarField;\n"
-        "void main(){ resultColor=fieldColor; viewNormal = normalize(normalMatrix * normal);"
+        "void main(){ mat4 motion=mat4(1);if(motionEnabled!=0){int slot=int(motionSlot);"
+        "motion=mat4(texelFetch(motionMatrices,ivec2(0,slot),0),texelFetch(motionMatrices,ivec2(1,slot),0),"
+        "texelFetch(motionMatrices,ivec2(2,slot),0),texelFetch(motionMatrices,ivec2(3,slot),0));}"
+        " resultColor=fieldColor; viewNormal = normalize(normalMatrix * mat3(motion) * normal);"
         " materialUV=vec2(0);if(textureEnabled!=0 && unlit==0 && scalarField==0)"
         " materialUV=vec2(dot(textureU,vec4(position,1)),dot(textureV,vec4(position,1)));"
-        " gl_Position = mvp * vec4(position + deformationOffset * resultDisplacement, 1.0); }\n");
+        " gl_Position = mvp * motion * vec4(position + deformationOffset * resultDisplacement, 1.0); }\n");
     impl_->program.addShaderFromSourceCode(QOpenGLShader::Fragment, R"GLSL(
 #version 330 core
 uniform vec4 color;
@@ -5892,7 +5933,17 @@ if (impl_->show_origins) {
     impl_->program.setUniformValue("mvp",
         impl_->projection(width(), height()) * view);
     impl_->program.setUniformValue("normalMatrix", view.normalMatrix());
+    upload_rigid_motion();
+    impl_->program.setUniformValue("motionMatrices",1);
     const auto bind_attributes = [&](QOpenGLBuffer& buffer,std::size_t first_vertex=0) {
+        impl_->program.setUniformValue("motionEnabled",0);
+        impl_->program.disableAttributeArray(4);impl_->program.setAttributeValue(4,0.F);
+        if(impl_->rigid_motion&&(&buffer==&impl_->vertices||&buffer==&impl_->lines)) {
+            auto& indices=&buffer==&impl_->vertices?impl_->rigid_motion->triangle_slots:impl_->rigid_motion->line_slots;
+            indices.bind();impl_->program.enableAttributeArray(4);
+            impl_->program.setAttributeBuffer(4,GL_FLOAT,int(first_vertex*sizeof(float)),1,sizeof(float));
+            impl_->program.setUniformValue("motionEnabled",1);
+        }
         impl_->program.setUniformValue("deformationOffset",0.F);
         impl_->program.disableAttributeArray(3);
         impl_->program.setAttributeValue(3,QVector3D{});
@@ -6079,7 +6130,8 @@ if (impl_->show_origins) {
                     if(result_drawn&&in_result(triangle))continue;
                     QVector3D center;
                     for(std::size_t corner=0;corner<3;++corner) {
-                        const auto& p=impl_->mesh.vertices[impl_->mesh.triangles[triangle*3+corner]];
+                        auto p=impl_->mesh.vertices[impl_->mesh.triangles[triangle*3+corner]];
+                        if(impl_->rigid_motion)p=impl_->rigid_motion->point(triangle,p);
                         center+=QVector3D(p.x,p.y,p.z);
                     }
                     sorted.push_back({static_cast<std::uint32_t>(triangle),&batch,(view*(center/3)).z()});
@@ -6125,7 +6177,7 @@ if (impl_->show_origins) {
             ? nullptr : &found->second;
     };
     const auto ordinary_preview_candidate=[&]()->std::optional<ViewerCandidate> {
-        if(impl_->geometry_editing_presentation)return {};
+        if(impl_->geometry_editing_presentation||impl_->rigid_motion)return {};
         auto candidate=impl_->confirmed_candidate;
         if((!candidate||candidate->kind==CandidateKind::Dimension)&&impl_->inspected_container)
             candidate=impl_->inspected_container;
@@ -6137,7 +6189,7 @@ if (impl_->show_origins) {
             impl_->has_authored_container_wire(*candidate))return candidate;
         return {};
     }();
-    const bool authored_preview=!impl_->geometry_editing_presentation&&
+    const bool authored_preview=!impl_->geometry_editing_presentation&&!impl_->rigid_motion&&
         (ordinary_preview_candidate||impl_->inspected_container||!impl_->container_inspection_wire.empty());
     std::vector<kernel::ViewerEdge> ordinary_preview_wire;
     std::set<std::string> ordinary_sketch_point_owners;
@@ -6161,6 +6213,7 @@ if (impl_->show_origins) {
             !impl_->feature_selected_edge_indices.empty()||!impl_->feature_hover_edge_indices.empty();
     };
     const auto line_candidate=[&] {
+        if(impl_->rigid_motion)return std::optional<ViewerCandidate>{};
         auto candidate=impl_->confirmed_candidate;
         if((!candidate||candidate->kind==CandidateKind::Dimension)&&impl_->inspected_container)
             candidate=impl_->inspected_container;
@@ -6606,19 +6659,33 @@ if (impl_->show_origins) {
             auto& silhouette_data=impl_->silhouette_data;silhouette_data.clear();
             impl_->silhouette_source_triangles.clear();impl_->silhouette_color_key.reset();
             const auto append_segment=[&](const QVector3D& a,const QVector3D& b,std::size_t triangle) {
+                auto first=a,second=b;
+                if(impl_->rigid_motion) {
+                    const auto p=impl_->rigid_motion->point(triangle,{a.x(),a.y(),a.z()});
+                    const auto q=impl_->rigid_motion->point(triangle,{b.x(),b.y(),b.z()});
+                    first={float(p.x),float(p.y),float(p.z)};second={float(q.x),float(q.y),float(q.z)};
+                }
                 silhouette_data.insert(silhouette_data.end(),{
-                    a.x(),a.y(),a.z(),0.0F,0.0F,1.0F,
-                    b.x(),b.y(),b.z(),0.0F,0.0F,1.0F});
+                    first.x(),first.y(),first.z(),0.0F,0.0F,1.0F,
+                    second.x(),second.y(),second.z(),0.0F,0.0F,1.0F});
                 impl_->silhouette_source_triangles.push_back(triangle);
             };
-            const auto tested_smooth=visit_smooth_silhouette_segments(impl_->smooth_silhouette_triangles,
-                    impl_->smooth_silhouette_blocks,view_direction,append_segment);
+            std::size_t tested_smooth{};
+            if(impl_->rigid_motion) {
+                for(const auto& group:impl_->rigid_motion->smooth_groups) {
+                    const auto d=impl_->rigid_motion->poses[group.slot].inverse_direction({view_direction.x(),view_direction.y(),view_direction.z()});
+                    tested_smooth+=visit_smooth_silhouette_segments(impl_->smooth_silhouette_triangles,
+                        group.blocks,QVector3D(float(d.x),float(d.y),float(d.z)),append_segment);
+                }
+            } else tested_smooth=visit_smooth_silhouette_segments(impl_->smooth_silhouette_triangles,
+                impl_->smooth_silhouette_blocks,view_direction,append_segment);
             for (const auto i : impl_->faceted_silhouette_indices) {
                 const auto& candidate=impl_->silhouette_candidates[i];
                 // Unreferenced faceted meshes retain their established outline.
                 // Native faces follow the actual smooth shading field instead.
-                const float side_a = QVector3D::dotProduct(candidate.normal_a, view_direction);
-                const float side_b = QVector3D::dotProduct(candidate.normal_b, view_direction);
+                const auto local_direction=impl_->rigid_motion?impl_->rigid_motion->direction(candidate.source_triangle,view_direction):view_direction;
+                const float side_a = QVector3D::dotProduct(candidate.normal_a, local_direction);
+                const float side_b = QVector3D::dotProduct(candidate.normal_b, local_direction);
                 constexpr float epsilon = 1.0e-4F;
                 if ((side_a >= -epsilon) == (side_b >= -epsilon)) continue;
                 append_segment(candidate.first,candidate.second,candidate.source_triangle);
@@ -6732,7 +6799,7 @@ if (impl_->show_origins) {
     std::optional<Impl::SourceWireKey> source_wire_key;
     // Empty is also an authoritative inspection result. Its revision must
     // invalidate a preceding nonempty batch, without reading the source twice.
-    const bool inspecting_source=impl_->inspected_container.has_value()||!impl_->container_inspection_wire.empty();
+    const bool inspecting_source=!impl_->rigid_motion&&(impl_->inspected_container.has_value()||!impl_->container_inspection_wire.empty());
     if(inspecting_source)source_wire_key=Impl::SourceWireKey{"@inspection",{},impl_->inspection_wire_revision};
     else if(ordinary_preview_candidate)
         source_wire_key=Impl::SourceWireKey{ordinary_preview_candidate->owner_id,ordinary_preview_candidate->instance_path,0};
@@ -6791,9 +6858,18 @@ if (impl_->show_origins) {
     }
     impl_->program.disableAttributeArray(0);
     impl_->program.disableAttributeArray(1);
+    impl_->program.disableAttributeArray(4);
     impl_->program.release();
     paint_phase("main GL scene");
     impl_->vertex_array.release();
+
+    if(impl_->rigid_motion) {
+        // Manual operation exposes its prepared controls. Ordinary construction
+        // annotations and reference entry resume together on leaving this mode.
+        QOpenGLPaintDevice device(QSize(framebuffer_width,framebuffer_height));device.setDevicePixelRatio(pixel_ratio);
+        QPainter painter(&device);painter.setRenderHint(QPainter::Antialiasing);
+        paint_motion_control(painter);paint_output_frame(painter);return;
+    }
 
     const bool axes_selectable = std::find(
             impl_->allowed_kinds.begin(), impl_->allowed_kinds.end(),
@@ -8549,12 +8625,7 @@ if (impl_->show_origins) {
                 color!=impl_->command_snap_point_colors.end()?color->second:
                 point.construction?interaction::selected:palette().color(QPalette::Text),6.0);
         }
-        if(impl_->motion_control)if(const auto control=impl_->motion_control()) {
-            painter.setPen(QPen(palette().color(QPalette::Window).lightness()>128?QColor("#538A35"):QColor("#A2E88A"),1.5));
-            for(const auto& [a,b]:control->guides)painter.drawLine(project(a),project(b));
-            if(const auto point=project_motion_control_point(control->grip))
-                draw_circular_marker(painter,*point,QColor("#D05CFF"),6.0);
-        }
+        paint_motion_control(painter);
         if(const auto point=placement_origin_handle_position())
             draw_circular_marker(painter,*point,QColor("#D05CFF"),6.0);
         if (impl_->component_origin_handle) {

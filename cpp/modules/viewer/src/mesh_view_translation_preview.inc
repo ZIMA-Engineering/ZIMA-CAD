@@ -1,5 +1,6 @@
 bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec3 delta,
         std::array<std::size_t,2> occurrence_vertex_tail) {
+    end_rigid_motion();
     const bool profile=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_DRAG");
     QElapsedTimer timer;if(profile)timer.start();
     const auto mark=[&](const char* phase) {

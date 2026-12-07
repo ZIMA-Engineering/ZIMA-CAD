@@ -2,6 +2,18 @@
 
 Date: 2026-12-07
 
+## Production View motion checkpoint (2026-12-07)
+
+The production MeshView now moves real material from retained occurrence geometry,
+including transparency, silhouettes, textures, embedded surface images and passive
+context. Control drags publish exact transient rigid deltas; ending manual mode
+restores construction presentation and ordinary selection. The final Windows
+build and 410 independent raster comparisons, actual mouse/cancellation matrix,
+ordinary source-wire regression and five-language catalogs all passed. See
+`doc/verification/20261207-production-motion-view.md` for scope and measured costs.
+No installed runtime or native format changed. The active next step is workspace
+manual-command integration; authoring and coupling relations remain incomplete.
+
 ## Pointer input and View control checkpoint (2026-12-07)
 
 The user accepted the simple mechanism workflow and delegated detailed decisions.
@@ -14,10 +26,10 @@ projections, two control palettes and interrupted-gesture cases. The native
 wire GPU regression and five-language catalogs passed. See
 `doc/verification/20261207-motion-input-controls.md` for exact scope and timings.
 
-This is not a delivered manual mechanism command: the View control harness changes
-the native mechanism poses and grip, while its ordinary material scene remains at
-construction. Next connect those poses to production material rendering and the
-workspace command before enabling it. Preserve appearance, transparent ordering,
+At that checkpoint this was not a delivered manual mechanism command: the View
+control harness changed the native mechanism poses and grip, while its ordinary
+material scene remained at construction. Production rendering is now connected
+above; the workspace command is still required. Preserve appearance, transparent ordering,
 silhouettes, clipping, passive context and common selection. No GUI/CLI install,
 format/template change, user-model write or release was performed. No build/test
 process is left running.

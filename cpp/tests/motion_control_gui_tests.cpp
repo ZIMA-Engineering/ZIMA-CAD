@@ -29,7 +29,14 @@ void run(QApplication& app,const Fixture& f,bool perspective,bool dark) {
     view.set_projection_mode(perspective?viewer::ProjectionMode::Perspective:viewer::ProjectionMode::Orthographic);
     view.fit_points({{-20,-30,-5},{110,90,10}});view.show();app.processEvents();
     unsigned began=0,ended=0,canceled=0,moved=0;std::optional<kernel::Vec3> projection_probe;
+    std::vector<std::string> paths;for(const auto& p:motion.poses())paths.push_back(InstancePath{}.child(p.occurrence_id).encoded());
+    const auto publish=[&] {
+        std::vector<kernel::RigidTransform> poses;for(const auto& p:motion.poses())poses.push_back(p);
+        check(view.set_rigid_motion_poses(poses),"View rejected accepted native poses");
+    };
     const auto install=[&] {
+        if(!view.rigid_motion_active())check(view.begin_rigid_motion(paths),"Could not prepare moving material in View");
+        publish();
         view.set_motion_control_callbacks([&]()->std::optional<viewer::MotionControl> {
             const auto h=input.handle(12);if(!h)return {};
             viewer::MotionControl c;c.grip=projection_probe.value_or(h->position);
@@ -38,8 +45,8 @@ void run(QApplication& app,const Fixture& f,bool perspective,bool dark) {
                 c.guides.push_back({{12*std::cos(a),12*std::sin(a),0},{12*std::cos(b),12*std::sin(b),0}});}
             return c;
         },[&](auto o,auto d){const bool ok=input.begin(o,d,12,.001);if(ok)++began;return ok;},
-        [&](auto o,auto d){const auto result=input.move(o,d);check(result.status==MotionInputStatus::Moved||result.status==MotionInputStatus::Unchanged||result.status==MotionInputStatus::AtLimit,"View supplied invalid ray");++moved;},
-        [&](bool cancel){check(input.finish(cancel),"View could not finish native input");++ended;if(cancel)++canceled;});
+        [&](auto o,auto d){const auto result=input.move(o,d);check(result.status==MotionInputStatus::Moved||result.status==MotionInputStatus::Unchanged||result.status==MotionInputStatus::AtLimit,"View supplied invalid ray");publish();++moved;},
+        [&](bool cancel){check(input.finish(cancel),"View could not finish native input");publish();++ended;if(cancel)++canceled;});
     };
     const auto project=[&](kernel::Vec3 p){projection_probe=p;const auto projected=view.motion_control_handle_position();projection_probe.reset();check(projected.has_value(),"Missing projected motion handle");return *projected;};
     const auto target=[&](double angle){return project({12*std::cos(angle),12*std::sin(angle),0});};
@@ -105,6 +112,7 @@ void run(QApplication& app,const Fixture& f,bool perspective,bool dark) {
     const auto image=draw();const auto screenshot=qEnvironmentVariable("ZIMA_MOTION_CONTROL_CAPTURE");
     if(!screenshot.isEmpty()&&!perspective&&dark)check(image.save(screenshot),"Could not save View control capture");
     view.set_motion_control_callbacks({},{},{},{});check(!view.motion_control_handle_position(),"Retired command left a grip");
+    view.end_rigid_motion();draw();check(!view.rigid_motion_active(),"Retired command left moved presentation");
     std::cout<<"View controls: "<<(perspective?"perspective":"orthographic")<<", "<<(dark?"dark":"light")<<", click/drag/release/Escape/interruption/navigation passed\n";
 }
 }
