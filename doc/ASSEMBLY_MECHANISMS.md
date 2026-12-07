@@ -10,6 +10,15 @@ planar definition authoring now passes its five-language GUI matrix. Coupling
 authoring remains pending.
 Updated 2026-12-07. The explicit approval and its boundaries are recorded below.
 
+The separate directly evaluated spatial transmission subproblem now has native
+core verification: explicit revolute/prismatic supports, signed angular ratios,
+coaxial screw lead, retained construction phases and limits. It accepts a support
+forest and one independent coupled coordinate, not arbitrary closed spatial
+linkages. Assembly persistence, adoption and GUI integration for this core remain
+pending; the installed UI still exposes the planar capabilities described below.
+See `doc/verification/20261207-transmission-core.md` for the mathematical matrix
+and the distinction between core timing and complete user-visible interaction.
+
 ## First calculation core (2026-12-07)
 
 `zima_mechanisms` now contains a shared C++ planar rigid-body evaluator, independent

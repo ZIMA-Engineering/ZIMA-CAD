@@ -2,6 +2,30 @@
 
 Date: 2026-12-07
 
+## Spatial transmission core checkpoint (2026-12-07)
+
+The next screw/nut step now has a directly evaluated C++ calculation core with
+explicit spatial bearings/guides, unwrapped constant-ratio couplings, handedness,
+coaxial support checks, coordinate stops and atomic pose publication. It shares
+the existing proper rigid-transform representation. It is not yet a persisted
+Assembly definition or a user-visible screw command; those integrations remain
+next. No format/placement-solver changes were made by this checkpoint.
+
+The native matrix passed 20,544 screw poses across 32 handedness/axis/frame/input
+cases, plus moving carriers, ratio cycles, reordered joints, exact reset/cancel,
+limits and rejection cases. The existing planar regression passed unchanged.
+See `doc/verification/20261207-transmission-core.md`; build/test `-b` logs passed.
+Core-only timing is not a GUI responsiveness claim. The installed GUI remains
+the verified planar editor below, with no executable replacement in this step.
+
+The user asked what they can try and requested opening the example. The installed
+GUI was started with the verified schema-54 copy at
+`build/verification/assembly-render-schema54-1207/mechanism-copy/linkage.asmz`;
+its window title confirmed the document. Leave this interactive user instance
+alone. Do not overwrite its executable or run focus-stealing GUI tests while the
+user is trying the mechanism. Computer Use could not initialize (kernel-assets
+path error); the user received the exact menu/Prepare motion instructions.
+
 ## Planar mechanism authoring installed and verified (2026-12-07)
 
 The next agreed step, shared component/reference selection and explicit

@@ -371,8 +371,10 @@ find_package(Threads REQUIRED)
 target_include_directories(zima_render PUBLIC modules/render/include)
 target_link_libraries(zima_render PUBLIC zima_document_core zima_kernel_api PRIVATE Threads::Threads)
 
-add_library(zima_mechanisms modules/mechanisms/src/planar_mechanism.cpp)
+add_library(zima_mechanisms modules/mechanisms/src/planar_mechanism.cpp
+    modules/mechanisms/src/transmission_mechanism.cpp)
 target_include_directories(zima_mechanisms PUBLIC modules/mechanisms/include)
+target_link_libraries(zima_mechanisms PUBLIC zima_kernel_api)
 
 add_library(zima_assembly
     modules/assembly/src/assembly_document.cpp
@@ -1625,6 +1627,10 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_planar_mechanism_tests tests/planar_mechanism_tests.cpp)
     target_link_libraries(zima_cpp_planar_mechanism_tests PRIVATE zima_mechanisms)
     add_test(NAME zima_cpp_planar_mechanism_tests COMMAND zima_cpp_planar_mechanism_tests)
+
+    add_executable(zima_cpp_transmission_mechanism_tests tests/transmission_mechanism_tests.cpp)
+    target_link_libraries(zima_cpp_transmission_mechanism_tests PRIVATE zima_mechanisms)
+    add_test(NAME zima_cpp_transmission_mechanism_tests COMMAND zima_cpp_transmission_mechanism_tests)
 
     add_executable(zima_cpp_planar_mechanism_native_tests tests/planar_mechanism_native_tests.cpp)
     target_link_libraries(zima_cpp_planar_mechanism_native_tests PRIVATE zima_mechanisms zima_assembly zima_kernel_occt Qt6::Core)
