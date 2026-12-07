@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/document/body_history.hpp>
 #include <zima/kernel/scale_geometry.hpp>
 #include <zima/ui/properties_subwindow.hpp>
@@ -44,7 +45,7 @@ public:
         table_->setCellWidget(0,3,ui::centered_cell_widget(eye_));content_layout()->addWidget(table_);
         connect(table_,&QTableWidget::cellClicked,this,[this](int,int column){if(column==2&&request_source)request_source();});
         auto* dimensions=new QFormLayout;content_layout()->addLayout(dimensions);
-        auto* factor=new QDoubleSpinBox(this);factor->setObjectName("bodyScaleFactor");
+        auto* factor=new ui::DecimalDoubleSpinBox(this);factor->setObjectName("bodyScaleFactor");
         factor->setDecimals(8);factor->setRange(0.00000001,1000000);factor->setValue(pending.scale->factor);
         dimensions->addRow(tr("Scale factor"),factor);
         connect(factor,&QDoubleSpinBox::valueChanged,this,[this](double value){pending.scale->factor=value;notify();});

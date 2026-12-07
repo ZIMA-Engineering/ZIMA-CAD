@@ -2,6 +2,7 @@
 
 #include <zima/document/physical_properties.hpp>
 #include <zima/ui/properties_subwindow.hpp>
+#include <zima/ui/decimal_spin_box.hpp>
 #include <QDoubleSpinBox>
 #include <QLineEdit>
 #include <QSignalBlocker>
@@ -25,10 +26,10 @@ inline QString document_unit(const QWidget* owner,const char* key,const char* fa
 // Conversion belongs solely to text entry/presentation. Keeping native storage
 // precision separate from displayed decimals prevents inch input being rounded
 // to (for example) three decimal places in millimetres by QDoubleSpinBox.
-class UnitDoubleSpinBox : public QDoubleSpinBox {
+class UnitDoubleSpinBox : public DecimalDoubleSpinBox {
 public:
     explicit UnitDoubleSpinBox(InputQuantity quantity,QWidget* parent=nullptr)
-        :QDoubleSpinBox(parent),display_decimals_(numeric_decimal_places(parent)) {
+        :DecimalDoubleSpinBox(parent),display_decimals_(numeric_decimal_places(parent)) {
         // Qt rounds the stored value using this precision. Keep its complete
         // supported double range; visible precision is maintained separately.
         QDoubleSpinBox::setDecimals(323);
@@ -85,12 +86,8 @@ protected:
         return ok&&std::isfinite(native)&&native>=minimum()&&native<=maximum()
             ?QValidator::Acceptable:QValidator::Intermediate;
     }
-    void stepBy(int steps)override {
-        const double authored_step=singleStep();
-        QDoubleSpinBox::setSingleStep(authored_step*native_per_unit_);
-        QDoubleSpinBox::stepBy(steps);
-        QDoubleSpinBox::setSingleStep(authored_step);
-    }
+    int step_decimals()const override{return display_decimals_;}
+    double step_unit_scale()const override{return native_per_unit_;}
     void refresh_text() {
         const QSignalBlocker blocked(lineEdit());
         lineEdit()->setText(prefix()+textFromValue(value())+suffix());

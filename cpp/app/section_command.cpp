@@ -101,12 +101,14 @@ void AssemblyWorkspaceWindow::show_section_properties(const std::string& id,bool
         auto* dialog=new SectionPropertiesDialog(this,value,[this,edit](auto next){
             static_cast<void>(workspace::commit_section(workspace_,edit,std::move(next)));return true;
         },[this]{
+            set_local_origin_selection_mode(false);section_dialog_->clear_reference_highlights();
+            feature_reference_end_=[this]{feature_reference_end_={};section_component_picking_=false;if(section_dialog_)section_dialog_->end_component_entry();viewer_->clear_selection();preview_section();set_primitive_properties_dimension_selection();};
             pending_primitive_reference_index_.reset();section_dialog_->set_active_reference_index(std::nullopt);section_component_picking_=true;viewer_->clear_selection();viewer_->set_mesh(section_display_scene(section_preview_source_,section_document_id_),false);
             viewer_->set_selection_contract({workspace_.open_assembly(section_document_id_)?zima::viewer::CandidateKind::Occurrence:zima::viewer::CandidateKind::Container});viewer_->set_candidate_filter({});state_->setText(tr("Vyberte díl nebo těleso ve View; jeho řádek se označí v seznamu."));
         });
         dialog->set_initial_size(QSize(660,900));section_dialog_=dialog;properties_dialog_=dialog;primitive_reference_dialog_=dialog;primitive_parameter_owner_id_=value.id;properties_dialog_instance_path_=workspace_.active_occurrence_path();
         bind_local_origin_selection(dialog);
-        dialog->request_placement=[this](std::size_t index){section_component_picking_=false;start_primitive_reference_selection(index);};
+        dialog->request_placement=[this](std::size_t index){section_component_picking_=false;feature_reference_end_={};section_dialog_->end_component_entry();start_primitive_reference_selection(index);};
         dialog->edit_sketch=[this](unsigned){begin_section_sketch();};dialog->changed=[this]{preview_section();};
         connect(dialog->findChild<QCheckBox*>("sectionShowPlane"),&QCheckBox::toggled,this,[this]{
             static_cast<void>(finish_active_reference_selection());set_local_origin_selection_mode(false);preview_section();
@@ -217,7 +219,7 @@ bool AssemblyWorkspaceWindow::section_confirmation(const zima::viewer::ViewerCan
         path.occurrence_ids.erase(path.occurrence_ids.begin(),path.occurrence_ids.begin()+static_cast<std::ptrdiff_t>(prefix.occurrence_ids.size()));key=path.encoded();
     }
     if(key.empty()){const auto i=s.body_owners.find(candidate.owner_id);if(i!=s.body_owners.end())key=i->second;}
-    section_dialog_->select_component(key);section_component_picking_=false;viewer_->set_selection_contract({});preview_section();return true;
+    section_dialog_->select_component(key);feature_reference_end_={};section_component_picking_=false;viewer_->set_selection_contract({});preview_section();return true;
 }
 kernel::ViewerMesh AssemblyWorkspaceWindow::section_display_scene(kernel::ViewerMesh mesh,const std::string& document) const {
     if(document==workspace_.displayed_document_id())return mesh;

@@ -276,19 +276,18 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(ui::PropertiesSubWind
                 primitive_origin_preview_mesh_->dimensions=loft_preview->dimensions;
             }
         }
-        viewer_->set_feature_preview_owners({value.id,value.feature_id,value.container_origin.id});
-        preserve_view_on_refresh_=true;refresh_scene();
         // Owned-profile Properties uses the parent's authored preview too;
         // the raw Sketch editor packet also contains read-only reference lines.
+        // Publish its native points, curves and exact reference identities in
+        // the command scene. Transient edges alone cannot supply picker data.
+        // The existing placement source still admits only preceding children.
         auto mesh=loft_preview?std::move(*loft_preview):document::general_surface_definition_mesh(feature);
-        if(const auto* part=workspace_.open_part(workspace_.active_document_id()))
-            if(const auto* body=part->session.document().body_owner_for_object(feature.id))mesh=part->session.document().place_body_mesh(std::move(mesh),body->scope.id);
-            else if(const auto* body=part->session.document().body_history.find(part->session.document().body_history.active_body_id()))mesh=part->session.document().place_body_mesh(std::move(mesh),body->scope.id);
-        for(auto& edge:mesh.edges) {
-            edge.reference.instance_path=properties_dialog_instance_path_;
-            if(!properties_dialog_instance_path_.empty())for(auto& point:edge.points)point=workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),assembly::InstancePath::decode(properties_dialog_instance_path_),point);
-        }
-        viewer_->set_transient_edges(std::move(mesh.edges));
+        for(auto& edge:mesh.edges)edge.color=interaction::selected.name().toStdString();
+        mesh.dimensions.clear(); // Placement/Loft annotations already have their owner above.
+        append_mesh(*primitive_origin_preview_mesh_,std::move(mesh));
+        viewer_->set_feature_preview_owners({value.id,value.feature_id,value.container_origin.id});
+        preserve_view_on_refresh_=true;refresh_scene();
+        viewer_->set_transient_edges({});
     });
     // Label validation runs immediately when the shared rows are bound. The
     // owned editor must already expose its pending parent's local datum;

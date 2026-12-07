@@ -41,9 +41,14 @@ void AssemblyWorkspaceWindow::update_document_area_visibility() {
             feedback_view = workspace_.open_drawing(workspace_.displayed_document_id())
                 ? drawing_workspace_->findChild<QWidget*>("drawingCanvas") : viewer_;
         }
-        command_guidance_->set_view(has_document ? feedback_view
+        // An empty workspace is itself a canvas. A fixed-height header would
+        // be vertically centred when every expanding page in the layout hides.
+        const bool page_controls = web || files || preview || render;
+        command_guidance_->set_view(has_document || !page_controls ? feedback_view
             : centralWidget()->findChild<QWidget*>("workspaceFeedbackHeader"));
         operation_activity_->set_view(feedback_view);
+        if(!has_document&&!page_controls&&!operation_activity_->active())
+            command_guidance_->set_message(tr("Set your working directory. Then click New File or Open File."),false);
     }
     if (centralWidget() != nullptr) centralWidget()->update();
     save_action_->setEnabled(has_document||render);

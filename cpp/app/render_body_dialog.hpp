@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/document/body_history.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/ui/reference_cell.hpp>
@@ -99,7 +100,7 @@ private:
         connect(spin,&QSpinBox::valueChanged,this,[&value](int n){value=unsigned(n);});
     }
     QDoubleSpinBox* number(QFormLayout* form,const char* key,const char* name,double& value,double low,double high,const QString& suffix={}) {
-        auto* spin=new QDoubleSpinBox(this);spin->setObjectName(name);spin->setDecimals(3);spin->setRange(low,high);spin->setSuffix(suffix);spin->setValue(value);label(form,key,spin);
+        auto* spin=new ui::DecimalDoubleSpinBox(this);spin->setObjectName(name);spin->setDecimals(3);spin->setRange(low,high);spin->setSuffix(suffix);spin->setValue(value);label(form,key,spin);
         connect(spin,&QDoubleSpinBox::valueChanged,this,[&value](double n){value=n;});return spin;
     }
     void retranslate(){set_internal_title(tr("Render Body properties"));mode_->setItemText(0,tr("Visible Bodies"));mode_->setItemText(1,tr("Selected Bodies"));camera_->setItemText(0,tr("No active camera"));for(const auto& f:translate_)f();refresh_sources();}

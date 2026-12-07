@@ -576,11 +576,18 @@ int verify_translations(QApplication& application, QWidget& parent) {
             const auto unit=ui::document_unit(&helical,"Length","mm");
             const double unit_scale=document::length_unit_mm(unit.toStdString());
             const auto number=[&](double v){return helical.locale().toString(v/unit_scale,'f',ui::numeric_decimal_places(&helical));};
-            check(helical.findChild<QComboBox*>("helicalCircle")->currentText()==
-                settings.qt_translations.value("Kružnice %1 — ⌀%2 %3").arg(1).arg(number(20),unit)&&
-                helical.findChild<QComboBox*>("helicalStartPoint")->currentText()==
+            check(!helical.findChild<QTableWidget*>("helicalCircle")&&
+                helical.findChild<QTableWidget*>("helicalStartPoint")->item(0,2)->text()==
                 settings.qt_translations.value("Bod %1 [%2; %3] %4").arg(1).arg(number(10),number(0),unit),
                 "Helical choice descriptions are not localized");
+            {
+                app::HelicalSweepDialog empty(document::PartDocument::create_helical_sweep_container(),[](auto){},&parent);
+                empty.setAttribute(Qt::WA_DeleteOnClose,false);empty.set_status({});empty.show();application.processEvents();
+                const auto instruction=settings.qt_translations.value("V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.");
+                check(!instruction.isEmpty()&&std::ranges::any_of(empty.findChildren<QLabel*>(),[&](auto* label){return label->text()==instruction;}),
+                    "Automatic base-circle instruction is not localized");
+                empty.reject();application.processEvents();
+            }
             auto profile=sketcher::Sketch::create_default();static_cast<void>(profile.add_segment(0,0,25.4,50.8));
             app::SweepPointOrderDialog order(profile,{},false,[](auto,bool){},&parent,true);order.setAttribute(Qt::WA_DeleteOnClose,false);
             check(order.findChild<QCheckBox*>("sweepCorrespondenceReversed")->text()==settings.qt_translations.value("Obrátit směr")&&
@@ -940,7 +947,7 @@ int verify_translations(QApplication& application, QWidget& parent) {
                 trim_table->item(1,2)->text()==settings.qt_translations.value("Vyberte řeznou plochu nebo hranu…"),"Trim reference prompts are untranslated");
             const auto trim_labels=trim_dialog.findChildren<QLabel*>();
             check(std::ranges::any_of(trim_labels,[&](const auto* label){return label->text()==settings.qt_translations.value("Vlastnosti oříznutí plochy");})&&
-                trim_dialog.findChild<QPushButton*>("surfaceTrimRegion")->text()==settings.qt_translations.value("Vybrat zachovanou část"),"Trim title or region action is untranslated");
+                trim_dialog.findChild<QTableWidget*>("surfaceTrimRegion")->item(0,2)->text()==settings.qt_translations.value("Vybrat zachovanou část"),"Trim title or region action is untranslated");
             check(trim_dialog.findChild<QLineEdit*>("surfaceTrimName")->text()=="Authored trim","Trim translated an authored name");trim_dialog.hide();
             auto general=document::create_general_surface();general.name="Authored general surface";
             app::GeneralSurfaceDialog general_dialog(general,[](auto){},&parent);general_dialog.setAttribute(Qt::WA_DeleteOnClose,false);
@@ -1053,7 +1060,7 @@ int verify_translations(QApplication& application, QWidget& parent) {
         {
             app::DrawingDetailDialog detail(drawing::DrawingView{},&parent);
             detail.setAttribute(Qt::WA_DeleteOnClose,false);
-            check(detail.findChild<QPushButton*>("detailSource")->text()==settings.qt_translations.value("Vybrat bod v pohledu"),"Detail source button is untranslated");
+            check(detail.findChild<QTableWidget*>("detailSource")->item(0,2)->text()==settings.qt_translations.value("Vybrat bod v pohledu"),"Detail source button is untranslated");
             check(detail.findChild<QCheckBox*>("detailShowBoundary")->text()==settings.qt_translations.value("Zobrazit hranici ve zdrojovém pohledu"),"Detail boundary toggle is untranslated");
         }
         check(app::sweep_station_label("12 — začátek") == settings.qt_translations.value("%1 — začátek").arg(12),

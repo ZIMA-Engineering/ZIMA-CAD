@@ -317,7 +317,10 @@ void AssemblyWorkspaceWindow::close_document(int tab_index) {
     ui::OperationActivity::InputBlock input_block(viewer_);
     begin_status_operation(tr("Zavírám dokument %1…").arg(closing_label),true);
     bool closed=false;
-    const auto finish=qScopeGuard([&]{finish_status_operation(closed?tr("Dokument zavřen."):tr("Zavírání dokumentu nebylo dokončeno."),closed);});
+    const auto finish=qScopeGuard([&]{
+        const bool empty=closed&&workspace_.size()==0&&!active_browser_&&!active_file_manager_&&!active_preview_&&!active_render_page_;
+        finish_status_operation(empty?tr("Připraveno."):closed?tr("Dokument zavřen."):tr("Zavírání dokumentu nebylo dokončeno."),closed);
+    });
     const auto release=[](workspace::DocumentState&& state) {
         // Closing must detach the tab immediately. Destruction of the large
         // immutable native history and its OCCT archives has no UI work and

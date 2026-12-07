@@ -1,6 +1,7 @@
 #pragma once
 #include "sketch_button_style.hpp"
 #include "resource_icon.hpp"
+#include "reference_input_field.hpp"
 #include "work_plane_selection.hpp"
 #include "profile_plane_controls.hpp"
 #include <zima/document/part_document.hpp>
@@ -129,42 +130,90 @@ public:
         connect(thickness,&QDoubleSpinBox::valueChanged,this,[this](double v){pending.helical.thickness=v;notify();});
         connect(side,&QComboBox::currentIndexChanged,this,[this](int i){pending.helical.thin_mode=i==0?document::ThinMode::OneSide:i==1?document::ThinMode::OtherSide:document::ThinMode::Symmetric;notify();});
         update_thin();
-        circle_=new QComboBox(this);point_=new QComboBox(this);circle_->setObjectName("helicalCircle");point_->setObjectName("helicalStartPoint");
-        form->addRow(tr("Základní kružnice"),circle_);form->addRow(tr("Počáteční bod"),point_);
-        connect(circle_,&QComboBox::activated,this,[this]{pending.helical.circle_id=circle_->currentData().toString().toStdString();notify();});
-        connect(point_,&QComboBox::activated,this,[this]{pending.helical.start_point_id=point_->currentData().toString().toStdString();notify();});
+        {
+            constexpr int row=1; // The base circle comes directly from its Sketch.
+            fields_[row]=new ReferenceInputField(this,1);
+            fields_[row]->setObjectName("helicalStartPoint");
+            form->addRow(tr("Počáteční bod"),fields_[row]);
+            fields_[row]->request=[this,row]{arm_reference(row);};
+            fields_[row]->clear=[this,row]{reference_id(row).clear();inspected_[row]=false;arm_reference(row);};
+            fields_[row]->inspect=[this,row](bool on){inspected_[row]=on;refresh_fields();notify();};
+        }
         auto* pitch=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);pitch->setObjectName("helicalPitch");pitch->set_display_decimals(zima::ui::numeric_decimal_places(this,4));pitch->setRange(.0001,1000000);pitch->setValue(pending.helical.pitch);form->addRow(tr("Stoupání"),pitch);
         ui::bind_numeric_value_lock(pitch,"pitch",pending.value_locks,[this]{notify();});
         connect(pitch,&QDoubleSpinBox::valueChanged,this,[this](double p){pending.helical.pitch=p;notify();});
         auto* hand=new QComboBox(this);hand->setObjectName("helicalHandedness");
-        hand->addItem(resource_foreground_icon("helical-right"),tr("Pravý"));
-        hand->addItem(resource_foreground_icon("helical-left"),tr("Levý"));
+        hand->addItem(resource_foreground_icon("rotation-clockwise"),tr("Pravý"));
+        hand->addItem(resource_foreground_icon("rotation-counterclockwise"),tr("Levý"));
         hand->setCurrentIndex(pending.helical.left_handed?1:0);form->addRow(tr("Směr vinutí"),hand);
         connect(hand,&QComboBox::currentIndexChanged,this,[this](int i){pending.helical.left_handed=i!=0;notify();});
         status_=new QLabel(this);status_->setWordWrap(true);form->addRow(status_);content_layout()->addLayout(form);install_operation_buttons();update_thin();refresh_choices();
     }
-    void set_status(const QString& text){status_->setText(text);}
+    void set_status(const QString& text){
+        const bool circle_valid=std::ranges::any_of(choices_[0],[&](const auto& choice){return choice.first==pending.helical.circle_id;});
+        status_->setText(circle_valid?text:tr("V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční."));
+    }
     void set_sketch(unsigned stage,const sketcher::Sketch& sketch){
         if(stage==1)document::helical_geometry::accept_guide_sketch(pending,sketch);
         else pending.helical.sketches.at(stage)=sketch.serialized();
         if(stage==0)refresh_choices();notify();
     }
+    std::function<void(int)> request_reference;
+    int active_reference()const{return active_reference_;}
+    bool reference_inspected(int row)const{return inspected_.at(row);}
+    const std::string& reference_id(int row)const{return row?pending.helical.start_point_id:pending.helical.circle_id;}
+    bool accepts_reference(int row,const std::string& id)const {
+        return row==1&&std::ranges::any_of(choices_[row],[&](const auto& choice){return choice.first==id;});
+    }
+    void arm_reference(int row){if(row!=1)return;active_reference_=row;set_active_reference_index(std::nullopt);refresh_fields();if(request_reference)request_reference(row);}
+    bool accept_reference(const std::string& id){
+        if(!accepts_reference(active_reference_,id))return false;
+        reference_id(active_reference_)=id;active_reference_=-1;refresh_fields();notify();return true;
+    }
+    void end_reference_entry(){active_reference_=-1;inspected_.fill(false);refresh_fields();}
+    void set_active_reference_index(std::optional<std::size_t> index) override {
+        if(index)end_reference_entry();
+        SweepPlacementDialog::set_active_reference_index(index);
+    }
+    void set_origin_selection_mode_active(bool active) override {
+        if(active)end_reference_entry();
+        SweepPlacementDialog::set_origin_selection_mode_active(active);
+    }
     void refresh_choices(){
-        const QSignalBlocker a(circle_),b(point_);circle_->clear();point_->clear();
-        circle_->addItem(tr("Vyberte kružnici"),QString());point_->addItem(tr("Vyberte bod"),QString());
+        for(auto& choices:choices_)choices.clear();
         const auto s=sketcher::Sketch::from_serialized(pending.helical.sketches[0]);std::set<std::string> centers;
         const auto unit=ui::document_unit(this,"Length","mm");
         const double scale=document::length_unit_mm(unit.toStdString());
         const auto number=[&](double value){return locale().toString(value/scale,'f',ui::numeric_decimal_places(this));};
-        for(const auto& c:s.circles){centers.insert(c.center_point_id);if(!c.construction)circle_->addItem(tr("Kružnice %1 — ⌀%2 %3").arg(circle_->count()).arg(number(2*c.radius),unit),QString::fromStdString(c.id));}
-        for(const auto& p:s.points)if(!centers.contains(p.id))point_->addItem(tr("Bod %1 [%2; %3] %4").arg(point_->count()).arg(number(p.x),number(p.y),unit),QString::fromStdString(p.id));
-        auto restore=[](QComboBox* box,std::string& id){int i=box->findData(QString::fromStdString(id));if(i<=0&&id.empty()&&box->count()==2){i=1;id=box->itemData(i).toString().toStdString();}box->setCurrentIndex(std::max(0,i));};
-        restore(circle_,pending.helical.circle_id);restore(point_,pending.helical.start_point_id);
+        for(const auto& c:s.circles){centers.insert(c.center_point_id);if(!c.construction)choices_[0].emplace_back(c.id,tr("Kružnice %1 — ⌀%2 %3").arg(choices_[0].size()+1).arg(number(2*c.radius),unit));}
+        for(const auto& p:s.points)if(!centers.contains(p.id))choices_[1].emplace_back(p.id,tr("Bod %1 [%2; %3] %4").arg(choices_[1].size()+1).arg(number(p.x),number(p.y),unit));
+        // Preserve an existing valid identity, including in an authored sketch
+        // with helper circles. A deleted/redrawn circle can be replaced only
+        // when there is exactly one nonconstruction candidate.
+        if(!std::ranges::any_of(choices_[0],[&](const auto& choice){return choice.first==pending.helical.circle_id;})&&choices_[0].size()==1)
+            pending.helical.circle_id=choices_[0].front().first;
+        for(int row=0;row<2;++row)if(reference_id(row).empty()&&choices_[row].size()==1)reference_id(row)=choices_[row].front().first;
+        refresh_fields();
     }
+
 protected:
     bool submit() override {try{document::PartDocument::reframe_helical_sketches(pending);commit_(pending);return true;}catch(const std::exception& e){set_status(tr(e.what()));return false;}}
 private:
-    std::function<void(document::HistoryContainer)> commit_;QComboBox* circle_{};QComboBox* point_{};QLabel* status_{};
+    std::function<void(document::HistoryContainer)> commit_;QLabel* status_{};
+    std::array<ReferenceInputField*,2> fields_{};
+    std::array<std::vector<std::pair<std::string,QString>>,2> choices_;
+    std::array<bool,2> inspected_{};int active_reference_{-1};
+    std::string& reference_id(int row){return row?pending.helical.start_point_id:pending.helical.circle_id;}
+    void refresh_fields(){
+        for(int row=0;row<2;++row)if(fields_[row]){
+            const auto& id=reference_id(row);
+            const auto found=std::ranges::find_if(choices_[row],[&](const auto& choice){return choice.first==id;});
+            const auto label=id.empty()?(row?tr("Vyberte bod"):tr("Vyberte kružnici")):
+                found==choices_[row].end()?QString::fromStdString(id):found->second;
+            fields_[row]->present(QString::fromStdString(id),label,active_reference_==row,inspected_[row]);
+            fields_[row]->field()->set_missing(!id.empty()&&found==choices_[row].end());
+        }
+    }
     void notify(){if(changed)changed();}
 };
 }

@@ -210,7 +210,7 @@ public:
             s.twist_angle->setRange(.001,36000);s.twist_angle->setValue(s.pending.angle_degrees);
             s.displayed_twist_angle=s.twist_angle->value();rows->addRow(tr("Úhel kroucení"),s.twist_angle);
             s.twist_direction=new QComboBox(s.box);s.twist_direction->setObjectName(QString("featureTwistDirection%1").arg(i));
-            s.twist_direction->addItems({tr("Doprava"),tr("Doleva")});s.twist_direction->setCurrentIndex(s.pending.twist_reverse?1:0);
+            s.twist_direction->addItem(resource_foreground_icon("rotation-clockwise"),tr("Doprava"));s.twist_direction->addItem(resource_foreground_icon("rotation-counterclockwise"),tr("Doleva"));s.twist_direction->setCurrentIndex(s.pending.twist_reverse?1:0);
             rows->addRow(tr("Směr kroucení"),s.twist_direction);
             s.twist_smooth=new QCheckBox(tr("Smooth twist transitions"),s.box);
             s.twist_smooth->setObjectName(QString("featureTwistSmooth%1").arg(i));s.twist_smooth->setChecked(s.pending.twist_smooth);

@@ -1993,7 +1993,7 @@ int verify_drawing_details_ui() {
             require((d->windowFlags()&Qt::WindowType_Mask)==Qt::SubWindow,"Detail uses a native floating dialog");
             d->findChild<QComboBox*>("detailShape")->setCurrentIndex(shape);
             d->findChild<QDoubleSpinBox*>("detailScale")->setValue(shape==0?1.5:shape==1?3:2);
-            d->findChild<QPushButton*>("detailSource")->click();flush();
+            d->findChild<QTableWidget*>("detailSource")->cellClicked(0,2);flush();
             require(detail_instruction==QObject::tr("Vybrat bod v pohledu"),"Detail source prompt did not reach the helper");
             click(canvas,source_center);
             require(!d->isVisible(),"Region input did not own the canvas");

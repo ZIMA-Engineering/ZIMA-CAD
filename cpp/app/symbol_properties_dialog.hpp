@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include "symbol_labels.hpp"
 #include <zima/symbols/definition.hpp>
 #include <zima/ui/properties_subwindow.hpp>
@@ -69,7 +70,7 @@ public:
         const std::array labels{tr("X"),tr("Y"),tr("Úhel"),tr("Měřítko")};
         const std::array values{value_.x,value_.y,value_.angle_degrees,value_.scale};
         for(std::size_t i=0;i<4;++i) {
-            values_[i]=i==3?new QDoubleSpinBox(this):coordinate_input(i==2?ui::InputQuantity::Angle:ui::InputQuantity::Length,this,sheet);values_[i]->setObjectName(QString("symbolPlacement%1").arg(i));
+            values_[i]=i==3?new ui::DecimalDoubleSpinBox(this):coordinate_input(i==2?ui::InputQuantity::Angle:ui::InputQuantity::Length,this,sheet);values_[i]->setObjectName(QString("symbolPlacement%1").arg(i));
             values_[i]->setRange(i==3?0.01:-100000,100000);if(i==3)values_[i]->setDecimals(ui::numeric_decimal_places(parent));values_[i]->setValue(values[i]);
             form->addRow(labels[i],values_[i]);connect(values_[i],&QDoubleSpinBox::valueChanged,this,[this]{update_preview();});
         }
@@ -92,7 +93,7 @@ protected:
             auto* field=new ui::UnitDoubleSpinBox(quantity,parent);
             field->set_display_decimals(ui::numeric_decimal_places(parent));return field;
         }
-        auto* field=new QDoubleSpinBox(parent);field->setDecimals(ui::numeric_decimal_places(parent));
+        auto* field=new ui::DecimalDoubleSpinBox(parent);field->setDecimals(ui::numeric_decimal_places(parent));
         field->setSuffix(quantity==ui::InputQuantity::Angle?QString::fromUtf8(" °"):QStringLiteral(" mm"));
         return field;
     }

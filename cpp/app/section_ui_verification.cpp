@@ -558,6 +558,31 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         const auto first=fixture.insert_open_part(aid,part.document_id,"Tube 1"),second=fixture.insert_open_part(aid,part.document_id,"Tube 2");assembly=fixture.open_assembly(aid)->session.document();assembly.find_occurrence(second)->placement.x=65;assembly.save(assembly_path);
         check(window.open_document_path(QString::fromStdString(assembly_path.string())),"Cannot open section Assembly");flush();section_command_location();view->set_standard_view(viewer::StandardView::Top);create->trigger();flush();line();check(dialog()!=nullptr,"Assembly Section dialog missing");auto* rows=dialog()->findChild<QTableWidget*>("sectionComponents");check(rows&&rows->rowCount()==2&&rows->item(0,0)->data(Qt::UserRole)!=rows->item(1,0)->data(Qt::UserRole),"Repeated components were merged in Section settings");
         const auto first_key=rows->item(0,0)->data(Qt::UserRole).toString().toStdString(),second_key=rows->item(1,0)->data(Qt::UserRole).toString().toStdString();
+        {
+            auto* input=dialog()->findChild<QTableWidget*>("pickSectionComponent");
+            auto* item=dynamic_cast<ui::ReferenceCellItem*>(input?input->item(0,2):nullptr);
+            check(item,"Section component locator lost the shared reference field");
+            const auto before=window.execute_console_command("documents").data;
+            const auto settings=dialog()->values().components;
+            input->cellClicked(0,2);flush();check(item->is_active_input(),"Section component input did not arm");
+            std::optional<QPointF> location;
+            for(int y=15;y<view->height()-15&&!location;y+=15)for(int x=15;x<view->width()-15&&!location;x+=15)
+                if(!view->selection_candidates_at(QPointF(x,y)).empty())location=QPointF(x,y);
+            check(location.has_value(),"Section component locator offers no displayed component");
+            for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type,*location,QPointF(view->mapToGlobal(location->toPoint())),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                    type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();
+            }
+            check(item->has_reference()&&!item->is_active_input()&&
+                (item->reference().toStdString()==first_key||item->reference().toStdString()==second_key),"Section locator did not retain the selected occurrence");
+            const auto selected=item->reference();input->cellClicked(0,2);flush();
+            for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type,*location,QPointF(view->mapToGlobal(location->toPoint())),Qt::MiddleButton,
+                    type==QEvent::MouseButtonPress?Qt::MiddleButton:Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();
+            }
+            check(!item->is_active_input()&&item->reference()==selected&&dialog()->isVisible(),"Section short MMB removed or committed the component locator");
+            check(window.execute_console_command("documents").data==before&&dialog()->values().components==settings,"Section locator edited cutting/hatching settings");
+        }
         placement_layout();own_origin();
         auto* component_rows=dynamic_cast<SectionComponentsWidget*>(rows);check(component_rows!=nullptr,"Unexpected component table");
         rows->selectAll();static_cast<QPushButton*>(rows->cellWidget(0,6))->click();
@@ -694,6 +719,10 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
                 create->findChild<QLineEdit*>("newDocumentFileName")->setText(QString::fromStdString(std::string("axis-template-")+type+document::PartDocument::create_default().document_id));
                 for(auto* radio:create->findChildren<QRadioButton*>())radio->setChecked(radio->property("documentType").toString()==type);
                 create->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                if(window.findChild<QDialog*>("newDocumentDialog")) {
+                    std::cerr<<"Template creation "<<type<<": "<<modal_error.toStdString()<<'\n';
+                    for(auto* label:create->findChildren<QLabel*>())std::cerr<<label->text().toStdString()<<'\n';
+                }
                 check(!window.findChild<QDialog*>("newDocumentDialog"),"New template creation failed");
                 auto* command=window.findChild<QAction*>(std::string(type)=="part"?"featurePrototypeAction":"insertComponentAction");
                 check(command&&command->isEnabled(),"Start template lost its active Body/component context");

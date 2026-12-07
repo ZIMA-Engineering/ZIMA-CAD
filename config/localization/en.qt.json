@@ -3988,5 +3988,7 @@
   "Show Sketcher confirmation in the View": "Show Sketcher confirmation in the View",
   "Show large OK and Cancel symbols in the upper-right corner. Tree actions remain available.": "Show large OK and Cancel symbols in the upper-right corner. Tree actions remain available.",
   "Show idle hints from Vladimír. Operation results and errors remain visible.": "Show idle hints from Vladimír. Operation results and errors remain visible.",
-  "%1 s": "%1 s"
+  "%1 s": "%1 s",
+  "Set your working directory. Then click New File or Open File.": "Set your working directory. Then click New File or Open File.",
+  "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.": "Draw one base circle in the first Sketch. Mark any additional circles as construction geometry."
 }

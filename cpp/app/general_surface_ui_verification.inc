@@ -142,10 +142,64 @@ int verify_general_surface_ui(QApplication& application,AssemblyWorkspaceWindow&
         check(sketch_properties&&sketch_properties->isVisible()&&parent->pending.general_surface.boundaries.size()==4,"Entry arrow did not add a Sketch and open its Properties");
         check(context_visible(first_sketch)&&context_visible(second_sketch)&&context_visible(third_sketch),"New Sketch Properties hid preceding boundaries");
         auto* own_references=sketch_properties->findChild<QTableWidget*>("primitiveReferenceTable");
+        {
+            const auto sources=parent->pending.general_surface.boundaries;
+            const auto source=document::general_surface_display_sketch(parent->pending,sources[0]);
+            const auto mesh=source.viewer_mesh(false);
+            const auto edge=*std::ranges::find_if(mesh.edges,[](const auto& e){return e.reference.semantic_key.starts_with("segment:");});
+            // The first endpoint coincides with the child's draggable Origin.
+            // Exercise reference entry away from that explicit manipulator.
+            const auto vertex=*std::ranges::find_if(mesh.points,[&](const auto& p){return p.reference.semantic_key.starts_with("point:")&&p.position==edge.points.back();});
+            const auto opposite=*std::ranges::find_if(mesh.points,[&](const auto& p){return p.reference.semantic_key.starts_with("point:")&&p.position==edge.points.front();});
+            const auto native_point=std::ranges::find(view->mesh().points,vertex.reference,&kernel::ViewerPoint::reference);
+            check(native_point!=view->mesh().points.end()&&native_point->position==vertex.position,
+                "Owned Sketch Properties lost the preceding Sketch's exact native point");
+            view->set_view_direction(source.resolved_normal);
+            {QEventLoop settle;QTimer::singleShot(950,&settle,&QEventLoop::quit);settle.exec();}flush();
+            view->fit_points({source.world_point(-30,-30),source.world_point(150,110)});flush();
+            const auto screen=[&](kernel::Vec3 world) {
+                const auto local=[&](QPointF p){const auto ray=view->ray_at(p);return *source.intersect_ray(ray->first,ray->second);};
+                const auto a=local({0,0}),b=local({100,0}),c=local({0,100}),q=source.local_point(world);
+                const double ux=(b[0]-a[0])/100,uy=(b[1]-a[1])/100,vx=(c[0]-a[0])/100,vy=(c[1]-a[1])/100,det=ux*vy-uy*vx;
+                return QPointF(((q[0]-a[0])*vy-(q[1]-a[1])*vx)/det,(ux*(q[1]-a[1])-uy*(q[0]-a[0]))/det);
+            };
+            const auto click=[&](QPointF at,Qt::MouseButton button) {
+                for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                    QMouseEvent event(type,at,QPointF(view->mapToGlobal(at.toPoint())),type==QEvent::MouseMove?Qt::NoButton:button,
+                        type==QEvent::MouseButtonPress?button:Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();
+                }
+            };
+            const auto p=edge.points.front(),q=edge.points.back();
+            for(const auto& [key,world]:std::vector<std::pair<std::string,kernel::Vec3>>{
+                    {vertex.reference.semantic_key,vertex.position},{edge.reference.semantic_key,{(p.x+q.x)/2,(p.y+q.y)/2,(p.z+q.z)/2}},
+                    {opposite.reference.semantic_key,opposite.position}}) {
+                own_references->cellClicked(0,1);flush();const auto at=screen(world);
+                check(dynamic_cast<ui::ReferenceCellItem*>(own_references->item(0,1))->is_active_input(),"Owned placement field did not arm reference entry");
+                const auto candidates=view->selection_candidates_at(at);
+                const auto found=std::ranges::find_if(candidates,[&](const auto& c){return c.owner_id==source.id&&c.semantic_key==key;});
+                check(found!=candidates.end(),"Preceding Sketch point/curve is missing from owned placement candidates");
+                for(auto i=candidates.begin();i!=found;++i)click(at,Qt::RightButton);
+                click(at,Qt::LeftButton);
+                const auto placed=sketch_properties->pending_value();
+                if(!std::ranges::any_of(placed.placement.references,[&](const auto& r){return r.owner_id==source.id&&r.semantic_key==key;})) {
+                    std::cerr<<"Expected owned reference "<<source.id<<" "<<key<<"; candidates="<<candidates.size()<<" selected="<<std::distance(candidates.begin(),found)<<'\n';
+                    for(const auto& r:placed.placement.references)std::cerr<<"Retained "<<r.owner_id<<" "<<r.semantic_key<<'\n';
+                    if(auto hovered=view->offered_candidate())std::cerr<<"Offered "<<hovered->owner_id<<" "<<hovered->semantic_key<<'\n';
+                    if(auto* state=window.findChild<QLabel*>("workspaceState"))std::cerr<<"Status "<<state->text().toStdString()<<'\n';
+                    throw std::runtime_error("Offered preceding Sketch reference was not retained by owned placement");
+                }
+                check(parent->pending.general_surface.boundaries==sources,"Owned placement edited its read-only source Sketch");
+            }
+            window.grab().save(QString::fromStdString((directory/"owned-sketch-native-point-placement.png").string()));
+        }
         own_references->cellClicked(0,1);flush();
         origin=row(body+":origin","document-origin");tree->setCurrentItem(origin);flush();
         check(sketch_properties->first_empty_position_index()==3,"Owned Sketch whole-Origin placement failed");
         {
+            // The preceding point/edge placement exercise may auto-select a
+            // different sketch plane. This projection fixture needs XY so none
+            // of its three source segments collapses to a point.
+            sketch_properties->findChild<QToolButton*>("featureProfilePlaneChoiceXY")->click();flush();
             const auto sources=parent->pending.general_surface.boundaries;
             sketch_properties->findChild<QPushButton*>("featureSketchButton")->click();flush();
             const auto active=*window.active_sketch_for_test();
@@ -170,6 +224,8 @@ int verify_general_surface_ui(QApplication& application,AssemblyWorkspaceWindow&
                 const auto source=document::general_surface_display_sketch(parent->pending,sources[source_index]);
                 const auto source_mesh=source.viewer_mesh(false);
                 const auto edge=*std::ranges::find_if(source_mesh.edges,[](const auto& value){return value.reference.semantic_key.starts_with("segment:");});
+                const auto pa=active.local_point(edge.points.front()),pb=active.local_point(edge.points.back());
+                check(std::hypot(pb[0]-pa[0],pb[1]-pa[1])>1e-6,"Owned reference fixture projects a source segment to a point");
                 const auto p=edge.points.front(),q=edge.points.back();const auto at=screen({(p.x+q.x)/2,(p.y+q.y)/2,(p.z+q.z)/2});
                 const auto candidates=view->selection_candidates_at(at);
                 auto selected=std::ranges::find_if(candidates,[&](const auto& candidate){return candidate.owner_id==source.id&&candidate.semantic_key==edge.reference.semantic_key;});
@@ -182,9 +238,14 @@ int verify_general_surface_ui(QApplication& application,AssemblyWorkspaceWindow&
                 for(auto i=candidates.begin();i!=selected;++i)click(at,Qt::RightButton);
                 click(at,Qt::LeftButton);
                 const auto* draft=window.active_sketch_for_test();
-                check(draft&&std::ranges::any_of(draft->external_references,[&](const auto& reference){return
-                    reference.source_owner_id==source.id&&reference.source_semantic_key==edge.reference.semantic_key&&!reference.broken;}),
-                    "Owned Sketch reference was offered but not retained");
+                if(!draft||!std::ranges::any_of(draft->external_references,[&](const auto& reference){return
+                    reference.source_owner_id==source.id&&reference.source_semantic_key==edge.reference.semantic_key&&!reference.broken;})) {
+                    std::cerr<<"Owned Sketch source="<<source_index<<" requested="<<source.id<<":"<<edge.reference.semantic_key<<'\n';
+                    if(draft)for(const auto& reference:draft->external_references)std::cerr<<"Retained "<<reference.source_owner_id<<":"<<reference.source_semantic_key<<" broken="<<reference.broken<<'\n';
+                    if(auto offered=view->offered_candidate())std::cerr<<"Offered "<<offered->owner_id<<":"<<offered->semantic_key<<'\n';
+                    if(auto* state=window.findChild<QLabel*>("workspaceState"))std::cerr<<"Status "<<state->text().toStdString()<<'\n';
+                    throw std::runtime_error("Owned Sketch reference was offered but not retained");
+                }
                 check(parent->pending.general_surface.boundaries==sources,"Reference entry modified its read-only source Sketch");
             }
             check(!window.active_sketch_for_test()->segments.empty(),"Reference outline did not create exact native geometry");

@@ -107,8 +107,8 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
         if(!sketch_drag_dimension_id_.empty())end_sketch_dimension_drag();
         auto* selector=new InlineThreadSizeEdit(viewer_);
         selector->setObjectName("inlineTwistDirectionEdit");
-        selector->addItem(QStringLiteral("R — ")+tr("Doprava"),false);
-        selector->addItem(QStringLiteral("L — ")+tr("Doleva"),true);
+        selector->addItem(resource_foreground_icon("rotation-clockwise"),QStringLiteral("R — ")+tr("Doprava"),false);
+        selector->addItem(resource_foreground_icon("rotation-counterclockwise"),QStringLiteral("L — ")+tr("Doleva"),true);
         selector->setCurrentIndex(*value==1.?1:0);
         const auto position=viewer_->candidate_dimension_label_position(candidate).value_or(viewer_->last_pointer_position());
         selector->setFixedWidth(210);

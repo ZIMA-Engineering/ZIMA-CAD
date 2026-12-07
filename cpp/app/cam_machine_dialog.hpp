@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/cam/program.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include <QComboBox>
@@ -96,7 +97,7 @@ private:
         auto* text=new QLabel(this);form->addRow(text,widget);translate_.push_back([text,key]{text->setText(tr(key));});
     }
     QDoubleSpinBox* number(const QString& id,double& value,double low,double high,const QString& unit) {
-        auto* spin=new QDoubleSpinBox(this);spin->setObjectName(id);spin->setDecimals(6);spin->setRange(low,high);spin->setSuffix(unit);spin->setValue(value);
+        auto* spin=new ui::DecimalDoubleSpinBox(this);spin->setObjectName(id);spin->setDecimals(6);spin->setRange(low,high);spin->setSuffix(unit);spin->setValue(value);
         // Connections follow initialization: unchanged confirmation retains all
         // authored precision, even when the editor displays fewer digits.
         connect(spin,&QDoubleSpinBox::valueChanged,this,[this,&value](double v){value=v;clear_status();});return spin;

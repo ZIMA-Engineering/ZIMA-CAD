@@ -1,3 +1,4 @@
+#include <zima/ui/decimal_spin_box.hpp>
 #include "import_options_dialog.hpp"
 #include <QDoubleSpinBox>
 #include <QCheckBox>
@@ -43,7 +44,7 @@ ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_defl
             }
         }
     }
-    deflection_=new QDoubleSpinBox(this);deflection_->setObjectName("importMeshDeflection");
+    deflection_=new ui::DecimalDoubleSpinBox(this);deflection_->setObjectName("importMeshDeflection");
     deflection_->setDecimals(9);deflection_->setRange(1e-9,std::max(1e6,default_deflection));
     deflection_->setValue(default_deflection);deflection_->setSingleStep(0.05);deflection_->setSuffix(tr(" mm"));
     form->addRow(tr("Jemnost zobrazení — odchylka"),deflection_);

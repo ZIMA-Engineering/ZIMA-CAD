@@ -1,3 +1,4 @@
+#include <zima/ui/decimal_spin_box.hpp>
 #include "assembly_workspace_window.hpp"
 #include "fem_body_dialog.hpp"
 #include "fem_source_identity.hpp"
@@ -148,7 +149,7 @@ public:
         };
         minimum_=length(tr("Minimum element size"),"femMeshMinimum",initial_.minimum_size_mm);
         maximum_=length(tr("Maximum element size"),"femMeshMaximum",initial_.maximum_size_mm);
-        layers_=new QDoubleSpinBox(this);
+        layers_=new ui::DecimalDoubleSpinBox(this);
         layers_->setObjectName("femMeshLayers");
         layers_->setDecimals(0);
         layers_->setRange(1,std::numeric_limits<unsigned>::max());
@@ -217,13 +218,13 @@ public:
         auto* settings=new QWidget(this);
         auto* form=new QFormLayout;
         settings->setLayout(form);
-        scale_=new QDoubleSpinBox(this);scale_->setObjectName("femMagnification");
+        scale_=new ui::DecimalDoubleSpinBox(this);scale_->setObjectName("femMagnification");
         scale_->setRange(0,1000000);scale_->setDecimals(3);scale_->setValue(scale);scale_->setSuffix(" ×");
         form->addRow(tr("Deformation magnification"),scale_);
         auto* automatic=new QPushButton(tr("Fit magnification to model"),this);
         automatic->setObjectName("femAutomaticMagnification");
         connect(automatic,&QPushButton::clicked,this,[this,suggested]{scale_->setValue(suggested);});form->addRow({},automatic);
-        duration_=new QDoubleSpinBox(this);duration_->setObjectName("femAnimationDuration");
+        duration_=new ui::DecimalDoubleSpinBox(this);duration_->setObjectName("femAnimationDuration");
         duration_->setRange(.3,30);duration_->setDecimals(2);duration_->setValue(3/speed);duration_->setSuffix(" s");
         form->addRow(tr("Cycle duration"),duration_);content_layout()->addWidget(settings);
         auto* explanation=new QLabel(tr("Animation interpolates the static result. Values and colors always show the calculated load case."),this);

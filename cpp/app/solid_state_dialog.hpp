@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/ui/reference_cell.hpp>
 #include <zima/document/part_document.hpp>
@@ -45,7 +46,7 @@ public:
         auto* form=new QFormLayout;content_layout()->addLayout(form);
         name_=new QLineEdit(QString::fromStdString(pending_.name),this);
         name_->setObjectName("solidStateName");form->addRow(tr("Název"),name_);
-        factor_=new QDoubleSpinBox(this);factor_->setObjectName("solidStateCoefficient");
+        factor_=new ui::DecimalDoubleSpinBox(this);factor_->setObjectName("solidStateCoefficient");
         factor_->setDecimals(8);factor_->setRange(.00000001,1e9);factor_->setSingleStep(.01);
         factor_->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
         factor_->setValue(pending_.coefficient);

@@ -1,4 +1,6 @@
 #pragma once
+#include "resource_icon.hpp"
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/document/cam_definition.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <zima/ui/properties_subwindow.hpp>
@@ -93,7 +95,7 @@ private:
     }
     QDoubleSpinBox* number(QWidget* parent,const QString& name,double value,double low,double high,
         const QString& suffix,std::function<void(double)> changed) {
-        auto* spin=new QDoubleSpinBox(parent);spin->setObjectName(name);spin->setDecimals(6);
+        auto* spin=new ui::DecimalDoubleSpinBox(parent);spin->setObjectName(name);spin->setDecimals(6);
         spin->setRange(low,high);spin->setSuffix(suffix);spin->setValue(value);
         // Connect after initialization so opening and unchanged OK retain the
         // complete authored precision, not the six displayed decimal places.
@@ -151,7 +153,7 @@ private:
         connect(name,&QLineEdit::textChanged,this,[this,i](const auto& value){pending_[i].name=value.toStdString();selected_->setItemText(i,value);clear_status();});
         form->addRow(tr("Cutting feed"),number(editor_,"camToolFeed",pending_[i].feed_mm_min,.000001,1e9," mm/min",[this,i](double n){pending_[i].feed_mm_min=n;}));
         form->addRow(tr("Spindle speed"),number(editor_,"camToolSpindle",pending_[i].spindle_rpm,.000001,1e9," min⁻¹",[this,i](double n){pending_[i].spindle_rpm=n;}));
-        auto* clockwise=new QCheckBox(tr("Clockwise spindle"),editor_);clockwise->setObjectName("camToolClockwise");clockwise->setChecked(pending_[i].clockwise);form->addRow(clockwise);
+        auto* clockwise=new QCheckBox(tr("Clockwise spindle"),editor_);clockwise->setObjectName("camToolClockwise");clockwise->setIcon(resource_foreground_icon("rotation-clockwise"));clockwise->setChecked(pending_[i].clockwise);form->addRow(clockwise);
         connect(clockwise,&QCheckBox::toggled,this,[this,i](bool on){pending_[i].clockwise=on;clear_status();});
         profile(layout,i,true);profile(layout,i,false);
         auto* help=new QLabel(tr("Z = 0 is the cutting/shank interface. Cutting stations run from negative Z to zero; shank stations run from zero to positive Z. Stations define exact conical or cylindrical portions."),editor_);

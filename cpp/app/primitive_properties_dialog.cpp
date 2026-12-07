@@ -762,8 +762,8 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         twist_developed_length_->setObjectName("twistedSheetDevelopedLength");
         twist_direction_ = new QComboBox(this);
         twist_direction_->setObjectName("twistedSheetDirection");
-        twist_direction_->addItem(resource_foreground_icon("helical-right"), tr("Doprava"), false);
-        twist_direction_->addItem(resource_foreground_icon("helical-left"), tr("Doleva"), true);
+        twist_direction_->addItem(resource_foreground_icon("rotation-clockwise"), tr("Doprava"), false);
+        twist_direction_->addItem(resource_foreground_icon("rotation-counterclockwise"), tr("Doleva"), true);
         twist_direction_->setCurrentIndex(initial.twisted_sheet.reverse ? 1 : 0);
         form->addRow(tr("Šířka"), width_);
         form->addRow(tr("Délka kroucení"), length_);

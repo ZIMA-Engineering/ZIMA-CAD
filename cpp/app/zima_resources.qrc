@@ -1,5 +1,14 @@
 <RCC>
   <qresource prefix="/zima">
+    <file alias="icons/rotation-clockwise.svg">../../resources/icons/rotation-clockwise.svg</file>
+    <file alias="icons/rotation-counterclockwise.svg">../../resources/icons/rotation-counterclockwise.svg</file>
+    <file alias="icons/language-cs.svg">../../resources/icons/language-cs.svg</file>
+    <file alias="icons/language-de.svg">../../resources/icons/language-de.svg</file>
+    <file alias="icons/language-en.svg">../../resources/icons/language-en.svg</file>
+    <file alias="icons/language-fr.svg">../../resources/icons/language-fr.svg</file>
+    <file alias="icons/language-ru.svg">../../resources/icons/language-ru.svg</file>
+    <file alias="icons/theme-light.svg">../../resources/icons/theme-light.svg</file>
+    <file alias="icons/theme-dark.svg">../../resources/icons/theme-dark.svg</file>
     <file alias="bending-starter-presets.json">../../config/lib/01-SHEETMETAL/02-BENDING/starter-presets.json</file>
     <file alias="icons/controller-3d.svg">../../resources/icons/controller-3d.svg</file>
     <file alias="icons/mech.svg">../../resources/icons/mech.svg</file>

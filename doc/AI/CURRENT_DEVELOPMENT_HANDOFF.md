@@ -2,14 +2,15 @@
 
 Date: 2026-12-07
 
-## Latest verified development checkpoint (2026-12-07)
+## Previous verified development checkpoint (2026-12-07)
 
 Windows 2026120701 is already public and immutable. The subsequent Sketcher
 confirmation, semantic icons and unified feedback change is committed as
 `731e803b8`. Focused Windows UI/editing, external-reference, activity and FEM
 checks passed; see `doc/verification/20261207-sketch-confirmation-status.md`.
-The verified development GUI is installed at the unchanged `zima-cad.bat`
-target. Its installed-runtime guidance check passed in 7.363 seconds. The
+That development GUI was installed at the unchanged `zima-cad.bat`
+target. Its installed-runtime guidance check passed in 7.363 seconds; it has since been
+superseded by the coordinated input/native checkpoint below. The
 previous EXE and installation receipt are preserved under
 `build/verification/postrelease-sketch-ui-delivery-20261207/`. All 224 DLLs
 carried by the tested GUI runtime matched the installed runtime. Launcher,
@@ -39,6 +40,59 @@ explicit conversion checks on copies including Toyota. Preserve ordinary
 placement semantics. Do not overwrite protected project originals. Continue
 with the approved native contract and its regression checks, then the actual
 transform-based View/authoring integration; general robot dragging remains later.
+
+## Native mechanism definition checkpoint delivered (2026-12-07)
+
+The approved schema-53 definition storage and stable placement-row IDs are
+implemented and delivered locally. Native lifecycle, copy-conversion, rebuilt
+Assembly and component-command checks passed. Both mm/in templates were rewritten
+by the new native writer and passed normal GUI New Document in all five languages. Both
+Assembly templates, GUI and CLI were then delivered together. Installed New
+Document tests passed again for both unit systems in all five languages; startup
+guidance passed too. The launcher and user config remained unchanged. Exact scope, local
+backup/inventory receipts and remaining gates are in
+`doc/verification/20261207-mechanism-native-definitions.md`. Mechanism authoring,
+reference resolution and transform-based playback remain subsequent work.
+
+## Input and presentation checkpoint (2026-12-07)
+
+Full Windows GUI checks now pass for startup guidance, General Surface, Loft,
+Surface Trim and Sections; numeric/unit/lock/expression, Drawing and five-language
+translation checks also passed. See `doc/verification/20261207-input-consistency.md`
+for exact logs, matrices, timings, deliberately preserved command differences
+and the pre-existing Helical cap-plane verification failure.
+
+- Startup Vladimír is anchored at the upper left and explains working-directory,
+  New File and Open File setup. Both themes, five languages and closing the last
+  tab passed; elapsed completion feedback no longer overwrites idle guidance.
+- Owned Surface/Loft Sketch Properties publishes exact authored point/curve
+  references. Actual point/edge placement, source immutability and subsequent
+  Sketch external-reference/outline persistence now pass. The projection fixture
+  explicitly restores XY after testing automatic placement plane selection.
+  The protected shared placement solver is unchanged.
+- Decimal input refines below one displayed unit down to display precision.
+  Unit conversion and special increments stay unchanged. Native and GUI tests
+  cover signs, boundaries, zero, off-grid ranges, 0--12 decimals, locks and
+  wheel/keyboard/arrows; the independent Loft matrix covers 96 dimension states,
+  144 edits and 108 drags plus persistence and Undo/Redo.
+- Language flags, theme sun/moon and shared azure rotation icons are implemented.
+  Flags/theme popups were visually inspected in both themes. Rotational values
+  and handedness are unchanged; linear left/right choices remain linear.
+- The shared reference-field adapter is used for Helical initial point, Surface
+  Trim retained region, Drawing Detail source and Section component locator.
+  Each preserves its own removal/replacement/read-only/inspection semantics.
+  Correspondence ordering remains a separately documented multi-point workflow.
+- After discussing the redundant base-circle field, the user explicitly asked
+  to remove it. It is now absent in source; a sole nonconstruction base circle
+  is taken from the Sketch automatically, including after redrawing. Existing
+  valid identities are retained; ambiguous circles are not chosen arbitrarily.
+  The initial-point field remains. Final Windows build, actual GUI input,
+  automatic-circle lifecycle, units and all five language checks passed; the
+  wider pre-existing cap-plane test failure remains explicitly recorded.
+
+These are local development changes. Public release 2026120701 remains immutable.
+Native mechanism GUI authoring, reference resolution and transform-only motion
+rendering remain separate subsequent work, not a finished feature here.
 
 ## Latest user sequencing (2026-12-07)
 

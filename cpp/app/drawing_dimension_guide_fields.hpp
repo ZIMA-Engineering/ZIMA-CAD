@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/drawing/drawing_document.hpp>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
@@ -14,7 +15,7 @@ public:
     explicit DrawingDimensionGuideFields(const drawing::DrawingView& view,QWidget* parent):QGroupBox(tr("Vodítka kót"),parent) {
         auto* grid=new QGridLayout(this);grid->setSpacing(6);
         count_=new QSpinBox(this);count_->setObjectName("drawingGuideCount");count_->setRange(0,100);count_->setValue(view.dimension_guide_count);
-        offset_=new QDoubleSpinBox(this);spacing_=new QDoubleSpinBox(this);
+        offset_=new ui::DecimalDoubleSpinBox(this);spacing_=new ui::DecimalDoubleSpinBox(this);
         offset_->setObjectName("drawingGuideOffset");spacing_->setObjectName("drawingGuideSpacing");
         offset_->setDecimals(3);offset_->setRange(.001,1000);offset_->setValue(view.dimension_guide_offset);
         spacing_->setDecimals(3);spacing_->setRange(.1,1000);spacing_->setValue(view.dimension_guide_spacing);

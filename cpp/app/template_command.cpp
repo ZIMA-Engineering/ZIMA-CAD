@@ -1,3 +1,4 @@
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/workspace/template_object_operations.hpp>
 #include <zima/drawing_render/template_image_import.hpp>
 #include <zima/workspace/template_operations.hpp>
@@ -40,7 +41,7 @@ public:
         const std::array labels{tr("X"),tr("Y"),tr("Šířka"),tr("Výška")};
         const std::array values{initial_.x,initial_.y,initial_.width,initial_.height};
         for(std::size_t i=0;i<fields_.size();++i) {
-            fields_[i]=new QDoubleSpinBox(this);fields_[i]->setObjectName(QString("templateImageValue%1").arg(i));
+            fields_[i]=new ui::DecimalDoubleSpinBox(this);fields_[i]->setObjectName(QString("templateImageValue%1").arg(i));
             fields_[i]->setDecimals(zima::ui::numeric_decimal_places(parent));fields_[i]->setRange(i<2?-100000:0.001,100000);
             fields_[i]->setSuffix(" mm");fields_[i]->setValue(values[i]);form->addRow(labels[i],fields_[i]);
             const std::array<const char*,4> keys{"x","y","width","height"};
@@ -53,10 +54,10 @@ public:
         vertical_=new QComboBox(this);vertical_->setObjectName("templateImageVertical");
         vertical_->addItem(tr("Dole"),"bottom");vertical_->addItem(tr("Uprostřed"),"middle");vertical_->addItem(tr("Nahoře"),"top");
         vertical_->setCurrentIndex(vertical_->findData(QString::fromStdString(initial_.vertical)));form->addRow(tr("Svislé zarovnání"),vertical_);
-        rotation_=new QDoubleSpinBox(this);rotation_->setObjectName("templateImageRotation");
+        rotation_=new ui::DecimalDoubleSpinBox(this);rotation_->setObjectName("templateImageRotation");
         rotation_->setDecimals(zima::ui::numeric_decimal_places(parent));rotation_->setRange(-36000,36000);
         rotation_->setSuffix(" deg");rotation_->setValue(initial_.rotation_degrees);form->addRow(tr("Natočení"),rotation_);
-        opacity_=new QDoubleSpinBox(this);opacity_->setObjectName("templateImageOpacity");
+        opacity_=new ui::DecimalDoubleSpinBox(this);opacity_->setObjectName("templateImageOpacity");
         opacity_->setDecimals(1);opacity_->setRange(0,100);opacity_->setSuffix(" %");
         opacity_->setValue(initial_.opacity*100);form->addRow(tr("Krytí"),opacity_);
         visible_=new QCheckBox(tr("Zobrazit obrázek"),this);visible_->setObjectName("templateImageVisible");
@@ -128,7 +129,7 @@ public:
         const std::array labels{tr("X"),tr("Y"),tr("Šířka"),tr("Výška"),tr("Rozteč opakování")};
         const std::array values{initial_.x,initial_.y,initial_.width,initial_.height,initial_.step};
         for(std::size_t i=0;i<fields_.size();++i){
-            fields_[i]=new QDoubleSpinBox(this);fields_[i]->setObjectName(QString("templateRegionValue%1").arg(i));
+            fields_[i]=new ui::DecimalDoubleSpinBox(this);fields_[i]->setObjectName(QString("templateRegionValue%1").arg(i));
             fields_[i]->setDecimals(zima::ui::numeric_decimal_places(parent));fields_[i]->setRange(i<2?-100000:0.001,100000);
             fields_[i]->setValue(values[i]);fields_[i]->setSuffix(" mm");form->addRow(labels[i],fields_[i]);
             const std::array<const char*,5> keys{"x","y","width","height","step"};

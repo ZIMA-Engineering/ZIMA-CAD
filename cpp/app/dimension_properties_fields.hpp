@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include "annotation_symbols.hpp"
 #include <QCheckBox>
 #include <QComboBox>
@@ -182,7 +183,7 @@ class DimensionPlacementFields final : public QWidget {
         const auto field = [&](const char *name, double value,ui::InputQuantity quantity=ui::InputQuantity::Length) {
             QDoubleSpinBox* f;
             if(drawing) {
-                f=new QDoubleSpinBox(this);
+                f=new ui::DecimalDoubleSpinBox(this);
                 f->setDecimals(ui::numeric_decimal_places(parent));
                 f->setSuffix(quantity==ui::InputQuantity::Angle?QString::fromUtf8("°"):QStringLiteral("mm"));
             } else {

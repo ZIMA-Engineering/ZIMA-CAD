@@ -3988,5 +3988,7 @@
   "Show Sketcher confirmation in the View": "Skizzenbestätigung in der Ansicht anzeigen",
   "Show large OK and Cancel symbols in the upper-right corner. Tree actions remain available.": "Große Symbole für OK und Abbrechen oben rechts anzeigen. Die Aktionen im Baum bleiben verfügbar.",
   "Show idle hints from Vladimír. Operation results and errors remain visible.": "Allgemeine Hinweise von Vladimír anzeigen. Ergebnisse von Vorgängen und Fehler bleiben sichtbar.",
-  "%1 s": "%1 s"
+  "%1 s": "%1 s",
+  "Set your working directory. Then click New File or Open File.": "Legen Sie Ihr Arbeitsverzeichnis fest. Klicken Sie dann auf Neue Datei oder Datei öffnen.",
+  "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.": "Zeichnen Sie einen Grundkreis in der ersten Skizze. Markieren Sie weitere Kreise als Konstruktionsgeometrie."
 }

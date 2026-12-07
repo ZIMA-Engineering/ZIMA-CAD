@@ -191,9 +191,29 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
     // Resolve stored labels only after this editor has its reference universe.
     track_tree_edit(dialog);
     dialog->request_placement=[this,dialog](std::size_t i){
+        if(auto* helical=dynamic_cast<HelicalSweepDialog*>(dialog))helical->end_reference_entry();
         feature_reference_pick_={};feature_reference_end_={};
         start_primitive_reference_selection(i);
     };
+    if(auto* helical=dynamic_cast<HelicalSweepDialog*>(dialog)) {
+        helical->request_reference=[this,helical](int row){
+            pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
+            helical->clear_reference_highlights();set_local_origin_selection_mode(false);
+            feature_reference_end_=[this,helical]{
+                feature_reference_pick_={};feature_reference_end_={};helical->end_reference_entry();
+                helical->changed();tree_->setProperty("commandSelectionActive",false);set_primitive_properties_dimension_selection();
+            };
+            feature_reference_pick_=[this,helical,row](const viewer::ViewerCandidate& candidate){
+                const std::string prefix=row?"helical:sketch:base:point:":"helical:sketch:base:circle:";
+                if(candidate.owner_id!=helical->pending.id||candidate.instance_path!=properties_dialog_instance_path_||!candidate.semantic_key.starts_with(prefix))return;
+                if(helical->accept_reference(candidate.semantic_key.substr(prefix.size()))) {
+                    feature_reference_pick_={};tree_->setProperty("commandSelectionActive",false);
+                    viewer_->clear_selection();set_primitive_properties_dimension_selection();
+                }
+            };
+            helical->changed();viewer_->clear_selection();tree_->setProperty("commandSelectionActive",true);
+        };
+    }
     if(auto* planar_editor=dynamic_cast<Sweep2DDialog*>(dialog)) {
         const auto path_plane_reference=[this,active_path=*occurrence](
                 const viewer::ViewerCandidate& offered)
@@ -387,6 +407,54 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
             }
             viewer_->set_transient_model_points(std::move(preview_mesh.points));
         } else viewer_->set_transient_points(std::move(points));
+        if(auto* helical=dynamic_cast<HelicalSweepDialog*>(dialog);helical&&
+                (helical->active_reference()>=0||helical->reference_inspected(0)||helical->reference_inspected(1))) {
+            // Reuse authored native Sketch references; never infer circle or point
+            // identity from the preview tessellation or calculate material here.
+            const auto base=sketcher::Sketch::from_serialized(c.helical.sketches[0]);
+            kernel::ViewerMesh inputs;inputs.original_references=base.placement_reference_geometry();
+            auto remap=[&](auto& reference){reference.owner_id=c.id;reference.semantic_key="helical:sketch:base:"+reference.semantic_key;};
+            for(auto& edge:inputs.original_references.edges)remap(edge.reference);
+            for(auto& point:inputs.original_references.points)remap(point.reference);
+            inputs.original_references.vertices.clear();inputs.original_references.triangles.clear();
+            inputs.original_references.triangle_references.clear();inputs.original_references.axes.clear();
+            inputs.points=inputs.original_references.points;
+            std::erase_if(inputs.points,[&](const auto& point){
+                constexpr std::string_view prefix="helical:sketch:base:point:";
+                return !point.reference.semantic_key.starts_with(prefix)||!helical->accepts_reference(1,point.reference.semantic_key.substr(prefix.size()));
+            });
+            if(!body_id.empty())if(const auto* live=workspace_.open_part(workspace_.active_document_id()))
+                inputs=live->session.document().place_body_mesh(std::move(inputs),body_id);
+            const auto display_points=inputs.points;
+            if(!viewer_->set_command_reference_mesh(std::move(inputs),properties_dialog_instance_path_))
+                throw std::logic_error("Helical native reference packet is not supported");
+            auto markers=display_points;
+            for(auto& point:markers){point.position=scene_point(point.position);point.reference.instance_path=properties_dialog_instance_path_;}
+            viewer_->set_transient_model_points(std::move(markers));
+            auto inspected=highlighted_reference_edge_keys(*dialog);
+            for(int row=0;row<2;++row)if(helical->reference_inspected(row)) {
+                const auto& id=std::as_const(*helical).reference_id(row);
+                inspected.insert({c.id,std::string(row?"helical:sketch:base:point:":"helical:sketch:base:circle:")+id,properties_dialog_instance_path_});
+            }
+            viewer_->set_constraint_reference_highlights({},std::move(inspected));
+            // Every preview publication may reset View selection. Restore the
+            // command's native input filter after publishing its current packet.
+            if(const int row=helical->active_reference();row>=0) {
+                viewer_->set_original_face_selection(false);
+                viewer_->set_visible_reference_selection(true,false);
+                viewer_->set_selection_contract(row?std::vector{viewer::CandidateKind::Vertex,viewer::CandidateKind::SketchPoint}:
+                    std::vector{viewer::CandidateKind::Edge,viewer::CandidateKind::SketchCurve});
+                viewer_->set_candidate_filter([this,helical,row](const auto& candidate){
+                    const std::string prefix=row?"helical:sketch:base:point:":"helical:sketch:base:circle:";
+                    return candidate.owner_id==helical->pending.id&&candidate.instance_path==properties_dialog_instance_path_&&
+                        candidate.semantic_key.starts_with(prefix)&&helical->accepts_reference(row,candidate.semantic_key.substr(prefix.size()));
+                });
+            }
+            if(!pending_primitive_reference_index_)feature_reference_end_=[this,helical]{
+                feature_reference_pick_={};feature_reference_end_={};helical->end_reference_entry();helical->changed();
+                tree_->setProperty("commandSelectionActive",false);set_primitive_properties_dimension_selection();
+            };
+        }
         if(!pending_primitive_reference_index_&&!feature_reference_pick_&&!local_origin_selection_active_)set_primitive_properties_dimension_selection();
     };
     dialog->edit_sketch=[this,dialog,planar,transition,general,geometry,body_id,retain_creation_scene](unsigned stage){

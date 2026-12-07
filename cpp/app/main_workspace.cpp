@@ -2757,7 +2757,62 @@ int verify_helical_sweep_command(QApplication& application,zima::app::AssemblyWo
     application.processEvents();
     auto base=zima::sketcher::Sketch::from_serialized(dialog->pending.helical.sketches[0]);
     static_cast<void>(base.add_circle(0,0,5));static_cast<void>(base.add_point(5,0));dialog->set_sketch(0,base);
+    if(!verify(!dialog->findChild<QWidget*>("helicalCircle")&&dialog->pending.helical.circle_id==base.circles.front().id,
+        "Helical base circle was not adopted directly from its Sketch"))return 1;
     if(!verify(!dialog->pending.helical.start_point_id.empty(),"Unique initial Point not selected"))return 1;
+    {
+        const auto before=window.execute_console_command("documents").data;
+        const auto calls=zima::kernel::body_calculation_count.load();
+        const auto saved_camera=placement_view->camera_state();
+        const auto authored=zima::sketcher::Sketch::from_serialized(dialog->pending.helical.sketches[0]);
+        placement_view->set_view_direction(authored.resolved_normal);
+        {QEventLoop settle;QTimer::singleShot(950,&settle,&QEventLoop::quit);settle.exec();}
+        placement_view->fit_points({authored.world_point(-10,-10),authored.world_point(10,10)});
+        const auto screen=[&](double x,double y) {
+            const auto local=[&](QPointF p){const auto ray=placement_view->ray_at(p);return *authored.intersect_ray(ray->first,ray->second);};
+            const auto a=local({0,0}),b=local({100,0}),c=local({0,100});
+            const double ux=(b[0]-a[0])/100,uy=(b[1]-a[1])/100,vx=(c[0]-a[0])/100,vy=(c[1]-a[1])/100,det=ux*vy-uy*vx;
+            return QPointF(((x-a[0])*vy-(y-a[1])*vx)/det,(ux*(y-a[1])-uy*(x-a[0]))/det);
+        };
+        const auto click=[&](QPointF at,Qt::MouseButton button) {
+            for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type,at,QPointF(placement_view->mapToGlobal(at.toPoint())),type==QEvent::MouseMove?Qt::NoButton:button,
+                    type==QEvent::MouseButtonPress?button:Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(placement_view,&event);application.processEvents();
+            }
+        };
+        for(int repeat=0;repeat<2;++repeat)for(int row:{1}) {
+            auto* field=dialog->findChild<QTableWidget*>(row?"helicalStartPoint":"helicalCircle");
+            auto* item=dynamic_cast<zima::ui::ReferenceCellItem*>(field?field->item(0,2):nullptr);
+            if(!verify(item&&item->has_reference(),"Helical input is not the common populated reference field"))return 1;
+            const auto identity=item->reference();
+            auto* eye=field->cellWidget(0,3)->findChild<QToolButton*>();eye->click();application.processEvents();
+            if(!verify(item->is_inspected()&&dialog->active_reference()<0,"Helical eye armed input"))return 1;
+            field->cellWidget(0,1)->findChild<QPushButton*>()->click();application.processEvents();
+            if(!verify(!item->has_reference()&&!item->is_inspected()&&item->is_active_input(),"Helical clear did not retire inspection and arm input"))return 1;
+            const auto at=row?screen(5,0):screen(0,5);
+            const auto candidates=placement_view->selection_candidates_at(at);
+            if(!std::ranges::any_of(candidates,[&](const auto& candidate){return candidate.owner_id==feature_id&&candidate.semantic_key.ends_with(":"+identity.toStdString());})) {
+                std::cerr<<"Helical row="<<row<<" screen="<<at.x()<<","<<at.y()<<" candidates="<<candidates.size()<<"\n";
+                for(const auto& candidate:candidates)std::cerr<<"Offered "<<int(candidate.kind)<<" "<<candidate.owner_id<<" "<<candidate.semantic_key<<"\n";
+                for(const auto& edge:placement_view->mesh().original_references.edges)if(edge.reference.owner_id==feature_id)
+                    std::cerr<<"Reference "<<edge.reference.semantic_key<<" first="<<(edge.points.empty()?0:edge.points.front().x)<<","<<(edge.points.empty()?0:edge.points.front().y)<<","<<(edge.points.empty()?0:edge.points.front().z)<<"\n";
+                const auto filter=placement_view->candidate_filter();const auto contract=placement_view->selection_contract();
+                placement_view->set_candidate_filter({});placement_view->set_selection_contract({zima::viewer::CandidateKind::Edge,zima::viewer::CandidateKind::Vertex,zima::viewer::CandidateKind::SketchCurve,zima::viewer::CandidateKind::SketchPoint});
+                for(const auto& candidate:placement_view->selection_candidates_at(at))std::cerr<<"Raw "<<int(candidate.kind)<<" "<<candidate.owner_id<<" "<<candidate.semantic_key<<"\n";
+                placement_view->set_candidate_filter(filter);placement_view->set_selection_contract(contract);
+                verify(false,"Helical native reference is not offered in the View");return 1;
+            }
+            click(at,Qt::LeftButton);
+            if(!verify(item->reference()==identity&&!item->is_active_input(),"Helical View pick did not retain the exact reference"))return 1;
+            field->cellClicked(0,2);application.processEvents();click(at,Qt::MiddleButton);
+            if(!verify(item->reference()==identity&&!item->is_active_input()&&dialog->isVisible(),"Helical short MMB removed or committed the reference"))return 1;
+        }
+        window.grab().save(QString::fromStdString((directory/"helical-reference-fields.png").string()));
+        if(!verify(window.execute_console_command("documents").data==before&&zima::kernel::body_calculation_count.load()==calls,
+            "Helical reference input calculated material or committed history"))return 1;
+        placement_view->set_camera_state(saved_camera);dialog->changed();application.processEvents();
+    }
     const auto with_start=placement_view->grabFramebuffer();
     placement_view->set_transient_points({});
     const auto without_start=placement_view->grabFramebuffer();

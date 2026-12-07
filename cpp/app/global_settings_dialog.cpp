@@ -1,4 +1,6 @@
+#include <zima/ui/decimal_spin_box.hpp>
 #include "global_settings_dialog.hpp"
+#include "resource_icon.hpp"
 #include "bending_tools_editor.hpp"
 #include <QPlainTextEdit>
 #include "desktop_integration.hpp"
@@ -95,11 +97,16 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     language_ = new QComboBox(this);
     language_->setObjectName("globalSettingsLanguage");
     language_->addItems({"cs", "de", "en", "fr", "ru"});
+    language_->setIconSize(QSize(24,24));
+    for(int i=0;i<language_->count();++i)
+        language_->setItemIcon(i,resource_icon("language-"+language_->itemText(i)));
     language_->setCurrentText(settings_.language);
     form->addRow(settings_.text("global.language", tr("Jazyk aplikace")), language_);
 
     theme_=new QComboBox(this);theme_->setObjectName("globalApplicationTheme");
-    theme_->addItem(tr("Světlý"),"light");theme_->addItem(tr("Tmavý"),"dark");
+    theme_->setIconSize(QSize(24,24));
+    theme_->addItem(resource_icon("theme-light"),tr("Světlý"),"light");
+    theme_->addItem(resource_icon("theme-dark"),tr("Tmavý"),"dark");
     theme_->setCurrentIndex(settings_.theme=="dark"?1:0);
     theme_->setToolTip(tr("Motiv se řídí tímto nastavením, nikoli motivem operačního systému."));
     form->addRow(tr("Motiv aplikace"),theme_);
@@ -255,7 +262,7 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         assembly_form->addRow(tr("Výchozí šablona sestavy"),template_row(assembly_template_,"Assembly",settings_.assembly_template,assembly_page));
         sections_->addTab(assembly_page,tr("Sestava"));
     }
-    sheet_cut_tolerance_=new QDoubleSpinBox(sheet_page);
+    sheet_cut_tolerance_=new ui::DecimalDoubleSpinBox(sheet_page);
     sheet_cut_tolerance_->setObjectName("globalSheetCutTolerance");
     sheet_cut_tolerance_->setDecimals(6);sheet_cut_tolerance_->setRange(.000001,1.);
     sheet_cut_tolerance_->setSingleStep(.01);sheet_cut_tolerance_->setSuffix(" mm");

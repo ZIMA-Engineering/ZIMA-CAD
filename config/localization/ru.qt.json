@@ -3988,5 +3988,7 @@
   "Show Sketcher confirmation in the View": "Показывать подтверждение эскиза в окне вида",
   "Show large OK and Cancel symbols in the upper-right corner. Tree actions remain available.": "Показывать крупные значки OK и «Отмена» справа вверху. Команды в дереве остаются доступными.",
   "Show idle hints from Vladimír. Operation results and errors remain visible.": "Показывать начальные подсказки Владимира. Результаты операций и ошибки остаются видимыми.",
-  "%1 s": "%1 с"
+  "%1 s": "%1 с",
+  "Set your working directory. Then click New File or Open File.": "Задайте рабочую папку. Затем нажмите «Новый файл» или «Открыть файл».",
+  "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.": "Нарисуйте одну базовую окружность в первом эскизе. Отметьте остальные окружности как вспомогательную геометрию."
 }

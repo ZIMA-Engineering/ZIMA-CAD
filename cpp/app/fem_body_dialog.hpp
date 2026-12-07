@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/document/body_history.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/ui/reference_cell.hpp>
@@ -50,9 +51,9 @@ public:
         analysis->addItem(tr("Thermal-mechanical analysis"),int(document::FemAnalysisKind::ThermalMechanical));
         analysis->setCurrentIndex(analysis->findData(int(pending.fem->analysis)));
         thermal_form->addRow(tr("Analysis type"),analysis);
-        auto* ambient=new QDoubleSpinBox(this);ambient->setObjectName("femAmbientTemperature");
+        auto* ambient=new ui::DecimalDoubleSpinBox(this);ambient->setObjectName("femAmbientTemperature");
         ambient->setRange(-273.15,1e6);ambient->setDecimals(3);ambient->setSuffix(" °C");
-        auto* transfer=new QDoubleSpinBox(this);transfer->setObjectName("femHeatTransfer");
+        auto* transfer=new ui::DecimalDoubleSpinBox(this);transfer->setObjectName("femHeatTransfer");
         transfer->setRange(0,1e9);transfer->setDecimals(6);transfer->setSuffix(" W/(m²·K)");
         const auto thermal=pending.fem->thermal.value_or(document::FemThermalSettings{});
         ambient->setValue(thermal.ambient_C);transfer->setValue(thermal.convection_W_m2K);

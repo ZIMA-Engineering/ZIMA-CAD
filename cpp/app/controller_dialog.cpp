@@ -1,3 +1,4 @@
+#include <zima/ui/decimal_spin_box.hpp>
 #include "controller_dialog.hpp"
 #include <QCheckBox>
 #include <QComboBox>
@@ -35,7 +36,7 @@ SettingsDialog::SettingsDialog(const ApplicationSettings& settings,InputService&
     auto* motion_page=new QWidget(tabs_);auto* motion_layout=new QVBoxLayout(motion_page);
     auto* speeds=new QFormLayout;
     const auto speed=[&](const QString& label,const char* name,double minimum,double maximum,double step) {
-        auto* box=new QDoubleSpinBox(motion_page);box->setObjectName(name);box->setRange(minimum,maximum);
+        auto* box=new ui::DecimalDoubleSpinBox(motion_page);box->setObjectName(name);box->setRange(minimum,maximum);
         box->setSingleStep(step);box->setDecimals(2);speeds->addRow(label,box);return box;
     };
     pan_=speed(text("controller.pan_speed","Pan sensitivity"),"controllerPanSpeed",.05,10,.05);
@@ -74,7 +75,7 @@ SettingsDialog::SettingsDialog(const ApplicationSettings& settings,InputService&
     port_=new QComboBox(connection_page);port_->setObjectName("controllerNaviGoPort");port_->setEditable(true);
     port_->addItem(QString{});port_->addItems(SerialReader::ports());port_->setCurrentText(pending_.navigo_port);
     connection_form->addRow(text("controller.navigo_port","NaviGo serial port"),port_);
-    range_=new QDoubleSpinBox(connection_page);range_->setObjectName("controllerNaviGoRange");
+    range_=new ui::DecimalDoubleSpinBox(connection_page);range_->setObjectName("controllerNaviGoRange");
     range_->setRange(.01,1000000);range_->setDecimals(2);range_->setValue(pending_.navigo_range);
     connection_form->addRow(text("controller.navigo_range","NaviGo input range"),range_);
     connection_layout->addLayout(connection_form);

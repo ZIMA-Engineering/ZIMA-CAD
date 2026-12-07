@@ -1,3 +1,4 @@
+#include <zima/ui/decimal_spin_box.hpp>
 #include "appearance_dialog.hpp"
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -178,7 +179,7 @@ AppearanceDialog::AppearanceDialog(
   texture_editor_=new QGroupBox(tr("Textura"),this);
   auto* texture_form=new QFormLayout(texture_editor_);
   const auto number=[&](const char* name,double minimum,double maximum,const QString& suffix) {
-    auto* value=new QDoubleSpinBox(texture_editor_);value->setObjectName(name);
+    auto* value=new ui::DecimalDoubleSpinBox(texture_editor_);value->setObjectName(name);
     value->setDecimals(3);value->setRange(minimum,maximum);value->setSuffix(suffix);
     connect(value,&QDoubleSpinBox::valueChanged,this,[this,value]{texture_changed(value);});return value;
   };

@@ -1,4 +1,5 @@
 #pragma once
+#include "resource_icon.hpp"
 #include <zima/document/part_document.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include <QFormLayout>
@@ -36,7 +37,7 @@ public:
             connect(starts,&QSpinBox::valueChanged,this,[this](int value){document::assign_gear_parameter(pending_,"gear_worm_starts",value);notify();});
             number(QT_TR_NOOP("Diameter quotient q"),"gear_worm_diameter_quotient",ui::InputQuantity::Scalar,1e-5,1e6,.5);
             hand_=new QComboBox(this);hand_->setObjectName("gear_worm_hand");
-            hand_->addItem(tr("Right-hand"),1);hand_->addItem(tr("Left-hand"),-1);
+            hand_->addItem(resource_foreground_icon("rotation-clockwise"),tr("Right-hand"),1);hand_->addItem(resource_foreground_icon("rotation-counterclockwise"),tr("Left-hand"),-1);
             hand_->setCurrentIndex(hand_->findData(initial.mech_gear.worm_hand));add(QT_TR_NOOP("Handedness"),hand_);
             hand_->setEnabled(!initial.value_locks.contains("gear_worm_hand"));
             connect(hand_,&QComboBox::currentIndexChanged,this,[this]{document::assign_gear_parameter(pending_,"gear_worm_hand",hand_->currentData().toInt());notify();});

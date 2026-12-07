@@ -1959,24 +1959,29 @@ void AssemblyWorkspaceWindow::create_layout() {
         cancel_sketch_action_, command_guidance_, this);
     state_ = new CommandStatusLabel(this);
     state_->setObjectName("workspaceState");
-    state_->message_changed = [this](const QString& message) {
+    const auto idle_guidance=[this] {
+        return workspace_.size()==0 && !active_browser_ && !active_file_manager_ && !active_preview_ && !active_render_page_
+            ? tr("Set your working directory. Then click New File or Open File.")
+            : tr("You can select an object or start a command.");
+    };
+    state_->message_changed = [this,idle_guidance](const QString& message) {
         if (operation_activity_->active()) { command_guidance_->set_message({}); return; }
         command_guidance_->set_message(message == tr("Připraveno.")
-            ? tr("You can select an object or start a command.") : message, message != tr("Připraveno."));
+            ? idle_guidance() : message, message != tr("Připraveno."));
     };
     operation_activity_->started = [start=operation_activity_->started,
             guidance=QPointer<CommandGuidance>(command_guidance_)] {
         if (start) start();
         if (guidance) guidance->set_message({});
     };
-    operation_activity_->finished = [finish=operation_activity_->finished,
+    operation_activity_->finished = [idle_guidance,finish=operation_activity_->finished,
             guidance=QPointer<CommandGuidance>(command_guidance_),
             state=QPointer<CommandStatusLabel>(state_)] {
         if (finish) finish();
         if (!guidance || !state) return;
         const auto message=state->text();
         const bool ready=message==QObject::tr("Připraveno.");
-        guidance->set_message(ready ? QObject::tr("You can select an object or start a command.") : message, !ready);
+        guidance->set_message(ready ? idle_guidance() : message, !ready);
     };
     // Progress visibility and changing status text must not resize the canvas.
     const int status_height=std::max(20,state_->fontMetrics().height());

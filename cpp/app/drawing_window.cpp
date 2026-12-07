@@ -1,3 +1,4 @@
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/drawing/view_orientation.hpp>
 #include "standard_view_labels.hpp"
 #include "drawing_view_description_fields.hpp"
@@ -391,11 +392,11 @@ public:
         scale_mode_->addItem(QObject::tr("Podle listu"));
         scale_mode_->addItem(QObject::tr("Vlastní"));
         scale_mode_->setCurrentIndex(value_.use_sheet_scale ? 0 : 1);
-        scale_ = new QDoubleSpinBox(content);
+        scale_ = new ui::DecimalDoubleSpinBox(content);
         scale_->setObjectName("drawingViewScale");
         scale_->setDecimals(3); scale_->setRange(0.001,1000.0); scale_->setValue(value_.scale);
         scale_->setEnabled(!value_.use_sheet_scale);
-        x_ = new QDoubleSpinBox(content); y_ = new QDoubleSpinBox(content);
+        x_ = new ui::DecimalDoubleSpinBox(content); y_ = new ui::DecimalDoubleSpinBox(content);
         for (auto* field : {x_, y_}) { field->setDecimals(3); field->setRange(-10000,10000); }
         x_->setValue(value_.x); y_->setValue(value_.y);
         x_->setObjectName("drawingViewX"); y_->setObjectName("drawingViewY");
@@ -415,6 +416,7 @@ public:
             auto* spin=new ExpressionDoubleSpinBox(row);rotation_values_[axis]=spin;
             spin->setObjectName(axis==0?"drawingRotationHorizontal":axis==1?"drawingRotationVertical":"drawingRotationRoll");
             spin->setRange(-3600,3600);spin->setDecimals(3);spin->setSingleStep(1);
+            spin->setProperty("zimaFixedNumericStep",true);
             spin->setToolTip(tr("Pootočení vůči pohledu při otevření vlastností. Krok šipek je 1°."));
             layout->addWidget(spin,1);
             for(int sign:{-1,1}) {
@@ -666,7 +668,7 @@ public:
         projection_->addItem(QObject::tr("První kvadrant"), 0);
         projection_->addItem(QObject::tr("Třetí kvadrant"), 1);
         projection_->setCurrentIndex(value_.projection_method == zima::drawing::ProjectionMethod::FirstAngle ? 0 : 1);
-        scale_ = new QDoubleSpinBox(content); scale_->setRange(0.001, 1000.0);
+        scale_ = new ui::DecimalDoubleSpinBox(content); scale_->setRange(0.001, 1000.0);
         scale_->setObjectName("drawingSheetScale");scale_->setDecimals(3); scale_->setValue(value_.default_scale);
         form->addRow(QObject::tr("Formát"), format_);
         form->addRow(QObject::tr("Promítání"), projection_);
@@ -675,7 +677,7 @@ public:
         language_->addItems({"cs","en","de","fr","ru"});language_->setEditable(true);
         language_->setCurrentText(QString::fromStdString(value_.title_block_locale));
         form->addRow(QObject::tr("Jazyk razítka"),language_);
-        thick_=new QDoubleSpinBox(content);thin_=new QDoubleSpinBox(content);red_=new QDoubleSpinBox(content);
+        thick_=new ui::DecimalDoubleSpinBox(content);thin_=new ui::DecimalDoubleSpinBox(content);red_=new ui::DecimalDoubleSpinBox(content);
         for(auto* spin:{thick_,thin_,red_}){spin->setRange(0.05,2.0);spin->setDecimals(2);spin->setSingleStep(0.05);spin->setSuffix(" mm");}
         thick_->setObjectName("drawingThickLine");thin_->setObjectName("drawingThinLine");red_->setObjectName("drawingRedLine");
         thick_->setValue(value_.thick_line_mm);thin_->setValue(value_.thin_line_mm);red_->setValue(value_.red_line_mm);
@@ -2520,8 +2522,8 @@ void DrawingWindow::create_layout() {
     remove_sheet->setFixedWidth(34); add_sheet->setFixedWidth(34);
     connect(remove_sheet, &QPushButton::clicked, this, [this] { this->remove_sheet(); });
     connect(add_sheet, &QPushButton::clicked, this, [this] { this->add_sheet(); });
-    scale_numerator_ = new QDoubleSpinBox(central);
-    scale_denominator_ = new QDoubleSpinBox(central);
+    scale_numerator_ = new ui::DecimalDoubleSpinBox(central);
+    scale_denominator_ = new ui::DecimalDoubleSpinBox(central);
     for (auto* spin : {scale_numerator_, scale_denominator_}) {
         spin->setRange(0.001, 1000.0); spin->setDecimals(3); spin->setValue(1.0);
     }
@@ -3028,7 +3030,8 @@ void DrawingWindow::show_detail_properties(drawing::DrawingView view,bool creati
             guarded->set_source(*parent);boundary(canvas_->chosen_view_point(*parent));
         },resume);
     };
-    if(!creating)dialog->findChild<QPushButton*>("detailSource")->setEnabled(false);
+    if(const auto* parent=document_.find_view(dialog->values().parent_view_id))dialog->set_source_label(QString::fromStdString(parent->name));
+    if(!creating)dialog->findChild<QTableWidget*>("detailSource")->setEnabled(false);
     canvas_->set_preview_move_handler([guarded](auto position){if(guarded)guarded->move(position);});
     connect(dialog,&QDialog::finished,this,[this,guarded] {
         canvas_->start_selection();canvas_->cancel_placement();canvas_->set_preview_move_handler({});canvas_->set_preview({});

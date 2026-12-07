@@ -187,7 +187,7 @@ void AssemblyWorkspaceWindow::finish_status_operation(
     state_->setText(message);
     // Keep the shared status publisher's diagnostic intact; elapsed time is
     // presentation, and a still-active parent owns the central feedback.
-    if (!operation_activity_->active())
+    if (!operation_activity_->active() && message != tr("Připraveno."))
         command_guidance_->set_message(operation_progress_->format(), true);
     const int generation = ++operation_progress_generation_;
     QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 1);

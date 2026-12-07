@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include "placement_reference_dialog.hpp"
 #include "fem_condition_labels.hpp"
 #include <zima/document/fem_condition.hpp>
@@ -111,13 +112,13 @@ public:
         parameters->addRow(tr("Moment frame"),moment_frame_);
         const std::array components{initial_.moment_components_Nm.x,initial_.moment_components_Nm.y,initial_.moment_components_Nm.z};
         for(unsigned i=0;i<3;++i) {
-            auto* field=moment_components_[i]=new QDoubleSpinBox(this);
+            auto* field=moment_components_[i]=new ui::DecimalDoubleSpinBox(this);
             field->setObjectName(QString("femMoment%1").arg(QChar('X'+i)));field->setDecimals(6);
             field->setRange(-1e12,1e12);field->setSuffix(" N·m");field->setValue(components[i]);
             initial_moment_components_[i]=field->value();parameters->addRow(QString("M%1").arg(QChar('x'+i)),field);
             connect(field,&QDoubleSpinBox::valueChanged,this,[this]{notify();});
         }
-        moment_=new QDoubleSpinBox(this);moment_->setObjectName("femMomentValue");moment_->setDecimals(6);moment_->setRange(0,1e12);moment_->setSuffix(" N·m");moment_->setValue(initial_.moment_Nm);
+        moment_=new ui::DecimalDoubleSpinBox(this);moment_->setObjectName("femMomentValue");moment_->setDecimals(6);moment_->setRange(0,1e12);moment_->setSuffix(" N·m");moment_->setValue(initial_.moment_Nm);
         initial_moment_display_=moment_->value();parameters->addRow(tr("Moment"),moment_);
         moment_reverse_=new QCheckBox(tr("Reverse moment"),this);moment_reverse_->setObjectName("femMomentReverse");moment_reverse_->setChecked(initial_.moment_reversed);
         parameters->addRow(moment_reverse_);
@@ -125,9 +126,9 @@ public:
         support_->addItem(tr("Translations X/Y/Z"));support_->addItem(tr("Radial support"));support_->setCurrentIndex(initial_.radial_support?1:0);
         axial_=new QCheckBox(tr("Restrain axial translation"),this);axial_->setObjectName("femAxialRestraint");axial_->setChecked(initial_.axially_restrained);
         parameters->addRow(tr("Restraint mode"),support_);parameters->addRow(axial_);
-        force_=new QDoubleSpinBox(this);force_->setObjectName("femForceValue");force_->setDecimals(6);force_->setRange(-1e12,1e12);force_->setSuffix(" N");force_->setValue(initial_.force_N);
-        pressure_=new QDoubleSpinBox(this);pressure_->setObjectName("femPressureValue");pressure_->setDecimals(6);pressure_->setRange(0,1e12);pressure_->setSuffix(" MPa");pressure_->setValue(initial_.pressure_MPa);
-        heat_=new QDoubleSpinBox(this);heat_->setObjectName("femHeatPower");heat_->setDecimals(6);heat_->setRange(-1e12,1e12);heat_->setSuffix(" W");heat_->setValue(initial_.heat_W);
+        force_=new ui::DecimalDoubleSpinBox(this);force_->setObjectName("femForceValue");force_->setDecimals(6);force_->setRange(-1e12,1e12);force_->setSuffix(" N");force_->setValue(initial_.force_N);
+        pressure_=new ui::DecimalDoubleSpinBox(this);pressure_->setObjectName("femPressureValue");pressure_->setDecimals(6);pressure_->setRange(0,1e12);pressure_->setSuffix(" MPa");pressure_->setValue(initial_.pressure_MPa);
+        heat_=new ui::DecimalDoubleSpinBox(this);heat_->setObjectName("femHeatPower");heat_->setDecimals(6);heat_->setRange(-1e12,1e12);heat_->setSuffix(" W");heat_->setValue(initial_.heat_W);
         heat_->setToolTip(tr("Total power over the selected area. Positive adds heat; negative removes heat."));
         heat_label_=new QLabel(tr("Thermal power"),this);parameters->addRow(heat_label_,heat_);
         initial_heat_display_=heat_->value();

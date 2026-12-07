@@ -6,6 +6,9 @@
 #include <QLineEdit>
 #include <QTableWidget>
 #include <QVBoxLayout>
+#include <QMouseEvent>
+#include <QWheelEvent>
+#include <QStyleOptionSpinBox>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -20,6 +23,69 @@ void near(double actual,double expected){
 void enter(UnitDoubleSpinBox& field,const QString& text) {
     field.findChild<QLineEdit*>()->setText(text);
     field.interpretText();
+}
+class StepProbe : public DecimalDoubleSpinBox {
+public:
+    using DecimalDoubleSpinBox::stepBy;
+    QPoint arrow(bool up)const {
+        QStyleOptionSpinBox option;initStyleOption(&option);
+        return style()->subControlRect(QStyle::CC_SpinBox,&option,
+            up?QStyle::SC_SpinBoxUp:QStyle::SC_SpinBoxDown,this).center();
+    }
+};
+void decimal_steps(QApplication& app) {
+    StepProbe field;field.setDecimals(3);field.setRange(.001,1e6);
+    field.setValue(2);
+    for(double expected:{1.,.9,.8,.7,.6,.5,.4,.3,.2,.1,.09,.08,.07,.06,.05,.04,.03,.02,.01,.009,.008,.007,.006,.005,.004,.003,.002,.001}) {
+        field.stepDown();near(field.value(),expected);
+    }
+    field.stepDown();near(field.value(),.001);
+    for(int i=2;i<=10;++i){field.stepUp();near(field.value(),i*.001);}
+    for(int i=2;i<=10;++i){field.stepUp();near(field.value(),i*.01);}
+    for(int i=2;i<=10;++i){field.stepUp();near(field.value(),i*.1);}
+    field.stepUp();near(field.value(),2.);
+    field.setRange(-1e6,1e6);
+    for(int precision:{0,1,2,3,6,9,12}) {
+        field.setDecimals(precision);const double quantum=std::pow(10.,-precision);
+        const auto precise=[&](double expected){check(std::abs(field.value()-expected)<quantum*1e-8,"Decimal step lost the display quantum");};
+        field.setValue(0);field.stepUp();precise(quantum);
+        field.stepDown();precise(0);field.stepDown();precise(-quantum);
+        field.stepUp();precise(0);
+    }
+    field.setDecimals(6);
+    for(double sign:{-1.,1.}) {
+        field.setValue(sign*1.001);field.stepBy(sign>0?-1:1);near(field.value(),sign);
+        field.stepBy(sign>0?-1:1);near(field.value(),sign*.9);
+        field.stepBy(sign>0?1:-1);near(field.value(),sign);
+        field.setValue(sign*.1005);field.stepBy(sign>0?-1:1);near(field.value(),sign*.1);
+        field.stepBy(sign>0?-1:1);near(field.value(),sign*.09);
+        field.setValue(sign*12.345678);field.stepBy(sign>0?-1:1);near(field.value(),sign*11.345678);
+    }
+    field.setRange(.0035,.95);field.setValue(.01);field.stepBy(-50);near(field.value(),.0035);
+    field.stepUp();near(field.value(),.0045);field.stepBy(100);near(field.value(),.95);
+    field.setRange(-1e6,1e6);
+    for(double step:{.001,.01,.05,.1,2.,5.}) {
+        field.setSingleStep(step);field.setValue(.125);field.stepDown();near(field.value(),.125-step);
+        field.stepUp();near(field.value(),.125);
+    }
+    field.setSingleStep(1);field.setProperty("zimaFixedNumericStep",true);field.setValue(1);
+    field.stepDown();near(field.value(),0);field.setProperty("zimaFixedNumericStep",false);
+    field.setValue(1);field.setReadOnly(true);field.stepDown();near(field.value(),1);field.setReadOnly(false);
+    int publications=0;QObject::connect(&field,&QDoubleSpinBox::valueChanged,[&]{++publications;});
+    field.stepBy(-10);near(field.value(),.09);check(publications==1,"Accelerated stepping published intermediate values");
+    field.resize(180,30);field.show();app.processEvents();
+    field.setValue(1);QKeyEvent down(QEvent::KeyPress,Qt::Key_Down,Qt::NoModifier);
+    QApplication::sendEvent(&field,&down);near(field.value(),.9);
+    QWheelEvent wheel(QPointF(30,15),QPointF(field.mapToGlobal(QPoint(30,15))),QPoint{},QPoint(0,120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+    QApplication::sendEvent(&field,&wheel);near(field.value(),1);
+    const auto at=QPointF(field.arrow(false));
+    for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+        QMouseEvent mouse(type,at,QPointF(field.mapToGlobal(at.toPoint())),Qt::LeftButton,
+            type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(&field,&mouse);
+    }
+    near(field.value(),.9);
+    std::cout<<"Decimal stepping: both signs, decade boundaries, zero, 0-12 decimals, off-grid ranges, fixed increments, locks, keyboard/wheel/arrows and single publication passed\n";
 }
 void placement_units(QWidget& parent,double scale,double angle_scale) {
     QWidget host(&parent);host.setLocale(QLocale::c());auto* layout=new QVBoxLayout(&host);
@@ -82,6 +148,7 @@ void placement_units(QWidget& parent,double scale,double angle_scale) {
 int main(int argc,char** argv) {
     QApplication app(argc,argv);
     try {
+        decimal_steps(app);
         for(const auto unit:{"mm","cm","m","in"})for(const auto angular:{"deg","rad"}) {
             QWidget parent;parent.setProperty("zimaDocumentUnits",QVariantMap{{"Length",unit},{"Angle",angular}});
             UnitDoubleSpinBox length(InputQuantity::Length,&parent);
@@ -92,6 +159,8 @@ int main(int argc,char** argv) {
             check(length.text().contains(QLocale::c().toString(25.4/scale,'f',3)),"Wrong displayed length");
             enter(length,length.text());near(length.value(),25.4);
             enter(length,"1.001");near(length.value(),1.001*scale);
+            length.stepDown();near(length.value(),scale);length.stepDown();near(length.value(),.9*scale);
+            length.stepUp();near(length.value(),scale);enter(length,"1.001");
             length.setSingleStep(.1);length.stepUp();near(length.value(),1.101*scale);
             length.stepDown();near(length.value(),1.001*scale);
             for(const double original:{0.12345678901234567,1e-20,-1e-20,999999.123456789}) {
@@ -101,6 +170,7 @@ int main(int argc,char** argv) {
             UnitDoubleSpinBox angle(InputQuantity::Angle,&parent);angle.setLocale(QLocale::c());angle.setRange(-360,360);angle.set_display_decimals(6);
             angle.setValue(180);enter(angle,angle.text());near(angle.value(),180);
             enter(angle,"1");near(angle.value(),QString(angular)=="rad"?180./std::numbers::pi:1.);
+            angle.stepDown();near(angle.value(),.9*(QString(angular)=="rad"?180./std::numbers::pi:1.));
             UnitDoubleSpinBox count(InputQuantity::Scalar,&parent);count.setRange(0,100);enter(count,"2");near(count.value(),2);check(count.suffix().isEmpty(),"Count acquired length units");
         }
         for(const auto* language:{"cs_CZ","en_US","de_DE","fr_FR","ru_RU"}) {

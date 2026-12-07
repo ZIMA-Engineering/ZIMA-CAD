@@ -1,3 +1,4 @@
+#include <zima/ui/decimal_spin_box.hpp>
 #include "k_factor_calibration.hpp"
 #include "bending_tools_editor.hpp"
 #include "document_tools_dialogs.hpp"
@@ -321,7 +322,7 @@ FileSettingsDialog::FileSettingsDialog(
     auto* annotation_note=new QLabel(tr("Manufacturing limits remain unchanged. ≈ marks an approximate secondary value when exact conversion is not possible."),this);
     annotation_note->setObjectName("fileAnnotationUnitsNote");annotation_note->setWordWrap(true);form->addRow(annotation_note);
     const auto precision = [&](const char* key, const char* fallback) {
-        auto* spin = new QDoubleSpinBox(this);
+        auto* spin = new ui::DecimalDoubleSpinBox(this);
         spin->setObjectName(QStringLiteral("filePrecision")+QString::fromLatin1(key));
         spin->setDecimals(9); spin->setRange(0.0, 1000000.0);
         spin->setValue(value_or(data_.precision, key, fallback).toDouble());
@@ -342,7 +343,7 @@ FileSettingsDialog::FileSettingsDialog(
         auto* general=new QWidget(pages_);general->setLayout(form);pages_->addTab(general,tr("Obecné"));
         auto* sheet=new QWidget(pages_);sheet->setObjectName("sheetMetalSettingsPage");
         auto* sheet_form=new QFormLayout(sheet);
-        thickness_=new QDoubleSpinBox(sheet);thickness_->setObjectName("sheetMetalThickness");
+        thickness_=new ui::DecimalDoubleSpinBox(sheet);thickness_->setObjectName("sheetMetalThickness");
         thickness_->setDecimals(6);thickness_->setRange(.000001,1000000);thickness_->setSuffix(" mm");
         thickness_->setValue(data_.sheet_metal->thickness_mm.value_or(1));
         sheet_form->addRow(tr("Výchozí tloušťka materiálu"),thickness_);
@@ -377,7 +378,7 @@ FileSettingsDialog::FileSettingsDialog(
         refresh_calibration_units();
         for(const auto* key:{"Length","Angle"})if(const auto found=units_.find(key);found!=units_.end())
             connect(found->second,&QComboBox::currentTextChanged,this,refresh_calibration_units);
-        sheet_cut_tolerance_=new QDoubleSpinBox(sheet);sheet_cut_tolerance_->setObjectName("sheetCutTolerance");
+        sheet_cut_tolerance_=new ui::DecimalDoubleSpinBox(sheet);sheet_cut_tolerance_->setObjectName("sheetCutTolerance");
         sheet_cut_tolerance_->setDecimals(6);sheet_cut_tolerance_->setRange(.000001,1.);
         sheet_cut_tolerance_->setSingleStep(.01);sheet_cut_tolerance_->setSuffix(" mm");
         sheet_cut_tolerance_->setValue(value_or(data_.precision,"sheet_cut_tolerance","0.05").toDouble());

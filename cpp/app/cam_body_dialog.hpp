@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include "placement_reference_dialog.hpp"
 #include <zima/document/body_history.hpp>
 #include <zima/ui/container_placement_section.hpp>
@@ -60,7 +61,7 @@ public:
         auto* origin=new QWidget(this);auto* xyz=new QHBoxLayout(origin);xyz->setContentsMargins(0,0,0,0);
         auto& point=pending_.cam->machine_work_origin;
         const std::array<double*,3> values{&point.x,&point.y,&point.z};
-        for(int i=0;i<3;++i){auto* field=new QDoubleSpinBox(origin);field->setObjectName(QString("camMachineOrigin%1").arg(QChar('X'+i)));
+        for(int i=0;i<3;++i){auto* field=new ui::DecimalDoubleSpinBox(origin);field->setObjectName(QString("camMachineOrigin%1").arg(QChar('X'+i)));
             field->setRange(-1e9,1e9);field->setDecimals(6);field->setPrefix(QString(QChar('X'+i))+" ");field->setSuffix(" mm");field->setValue(*values[i]);xyz->addWidget(field);
             connect(field,&QDoubleSpinBox::valueChanged,this,[value=values[i]](double n){*value=n;});}
         label(machine_form,QT_TR_NOOP("Work origin in machine coordinates"),origin);

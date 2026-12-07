@@ -58,7 +58,7 @@ int verify_surface_trim_ui(QApplication& application,AssemblyWorkspaceWindow& wi
             check(!indicator->findChild<QLabel*>()->isVisible()&&!indicator->findChild<QPushButton*>()->isVisible(),
                 "Populated required face exposed an unused entry or remove control");
         }
-        editor()->findChild<QPushButton*>("surfaceTrimRegion")->click();flush();
+        editor()->findChild<QTableWidget*>("surfaceTrimRegion")->cellClicked(0,2);flush();
         std::optional<QPointF> region_position;
         for(int y=20;y<view->height()-20&&!region_position;y+=6)for(int x=20;x<view->width()-20&&!region_position;x+=6) {
             const QPointF position(x,y);const auto ray=view->ray_at(position);if(!ray)continue;

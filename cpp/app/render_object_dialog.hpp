@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include "placement_reference_dialog.hpp"
 #include <zima/document/render_definition.hpp>
 #include <zima/ui/container_placement_section.hpp>
@@ -136,7 +137,7 @@ private:
         auto* label=new QLabel(tr(text),this);form->addRow(label,field);translate_.push_back([label,text]{label->setText(tr(text));});
     }
     QDoubleSpinBox* number(QFormLayout* form,const char* text,const char* id,double& value,double low,double high,const char* unit) {
-        auto* field=new QDoubleSpinBox(this);field->setObjectName(id);field->setRange(low,high);field->setDecimals(6);field->setSuffix(unit);field->setValue(value);
+        auto* field=new ui::DecimalDoubleSpinBox(this);field->setObjectName(id);field->setRange(low,high);field->setDecimals(6);field->setSuffix(unit);field->setValue(value);
         label(form,text,field);connect(field,&QDoubleSpinBox::valueChanged,this,[this,&value](double v){value=v;notify();});return field;
     }
 };

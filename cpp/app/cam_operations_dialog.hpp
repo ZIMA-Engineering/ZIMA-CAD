@@ -1,4 +1,6 @@
 #pragma once
+#include "resource_icon.hpp"
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/document/cam_definition.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <zima/ui/properties_subwindow.hpp>
@@ -108,7 +110,7 @@ private:
     void move_operation(int direction){const auto at=operation_index(ordered_),to=at+direction;if(at<0||to<0||to>=int(pending_.operations.size()))return;
         std::swap(pending_.operations[at],pending_.operations[to]);clear_status();refresh_list();rebuild_editor();}
     QDoubleSpinBox* number(QWidget* parent,const QString& name,double value,double low,double high,const QString& suffix,std::function<void(double)> changed){
-        auto* spin=new QDoubleSpinBox(parent);spin->setObjectName(name);spin->setDecimals(6);spin->setRange(low,high);spin->setSuffix(suffix);spin->setValue(value);
+        auto* spin=new ui::DecimalDoubleSpinBox(parent);spin->setObjectName(name);spin->setDecimals(6);spin->setRange(low,high);spin->setSuffix(suffix);spin->setValue(value);
         // Preserve authored precision on opening, language changes and no-op OK.
         connect(spin,&QDoubleSpinBox::valueChanged,this,[this,changed=std::move(changed)](double n){changed(n);clear_status();});return spin;
     }
@@ -187,7 +189,7 @@ private:
         double cam::ProfileMilling::* members[]{&cam::ProfileMilling::top_mm,&cam::ProfileMilling::bottom_mm,&cam::ProfileMilling::step_down_mm,&cam::ProfileMilling::step_over_mm,&cam::ProfileMilling::clearance_mm,&cam::ProfileMilling::radial_allowance_mm,&cam::ProfileMilling::axial_allowance_mm,&cam::ProfileMilling::path_tolerance_mm};
         for(int i=0;i<8;++i){if(i==3&&p.kind==cam::ProfileMillingKind::Contour)continue;
             form->addRow(tr(keys[i]),number(editor_,names[i],p.*members[i],i<2?-1e9:i==5||i==6?0:.000001,1e9," mm",[this,at,member=members[i]](double n){std::get<cam::ProfileMilling>(pending_.operations[at]).*member=n;}));}
-        auto* clockwise=new QCheckBox(tr("Clockwise tool path"),editor_);clockwise->setObjectName("camProfileClockwise");clockwise->setChecked(p.clockwise);form->addRow(clockwise);
+        auto* clockwise=new QCheckBox(tr("Clockwise tool path"),editor_);clockwise->setObjectName("camProfileClockwise");clockwise->setIcon(resource_foreground_icon("rotation-clockwise"));clockwise->setChecked(p.clockwise);form->addRow(clockwise);
         connect(clockwise,&QCheckBox::toggled,this,[this,at](bool on){std::get<cam::ProfileMilling>(pending_.operations[at]).clockwise=on;clear_status();});
     }
     static QString block_label(const cam::Block& b){switch(b.kind){case cam::BlockKind::Tool:return tr("Tool change");case cam::BlockKind::Spindle:return tr("Spindle speed");case cam::BlockKind::Feed:return tr("Cutting feed");case cam::BlockKind::Stop:return tr("Stop");case cam::BlockKind::Motion:
@@ -202,9 +204,9 @@ private:
             if(b.value<=0&&(b.kind==cam::BlockKind::Feed||b.kind==cam::BlockKind::Spindle))b.value=b.kind==cam::BlockKind::Feed?300:6000;clear_status();rebuild_editor();});
         if(block.kind==cam::BlockKind::Tool)form->addRow(tr("Tool"),tools("camBlockTool",block.tool_id,[access](auto id){access().tool_id=std::move(id);}));
         if(block.kind==cam::BlockKind::Feed||block.kind==cam::BlockKind::Spindle)form->addRow(tr("Hodnota"),number(editor_,"camBlockValue",block.value,.000001,1e9,block.kind==cam::BlockKind::Feed?" mm/min":" min⁻¹",[access](double n){access().value=n;}));
-        if(block.kind==cam::BlockKind::Spindle){auto* clockwise=new QCheckBox(tr("Clockwise spindle"),editor_);clockwise->setObjectName("camBlockClockwise");clockwise->setChecked(block.clockwise);form->addRow(clockwise);connect(clockwise,&QCheckBox::toggled,this,[this,access](bool on){access().clockwise=on;clear_status();});}
+        if(block.kind==cam::BlockKind::Spindle){auto* clockwise=new QCheckBox(tr("Clockwise spindle"),editor_);clockwise->setObjectName("camBlockClockwise");clockwise->setIcon(resource_foreground_icon("rotation-clockwise"));clockwise->setChecked(block.clockwise);form->addRow(clockwise);connect(clockwise,&QCheckBox::toggled,this,[this,access](bool on){access().clockwise=on;clear_status();});}
         if(block.kind!=cam::BlockKind::Motion)return;
-        auto* motion=new QComboBox(editor_);motion->setObjectName("camBlockMotion");for(const auto k:{cam::MotionKind::Rapid,cam::MotionKind::Linear,cam::MotionKind::ArcClockwise,cam::MotionKind::ArcCounterclockwise}){auto b=block;b.motion=k;motion->addItem(block_label(b),int(k));}
+        auto* motion=new QComboBox(editor_);motion->setObjectName("camBlockMotion");for(const auto k:{cam::MotionKind::Rapid,cam::MotionKind::Linear,cam::MotionKind::ArcClockwise,cam::MotionKind::ArcCounterclockwise}){auto b=block;b.motion=k;motion->addItem(k==cam::MotionKind::ArcClockwise?resource_foreground_icon("rotation-clockwise"):k==cam::MotionKind::ArcCounterclockwise?resource_foreground_icon("rotation-counterclockwise"):QIcon{},block_label(b),int(k));}
         motion->setCurrentIndex(motion->findData(int(block.motion)));form->addRow(tr("Motion"),motion);
         connect(motion,&QComboBox::currentIndexChanged,this,[this,motion,access](int i){access().motion=cam::MotionKind(motion->itemData(i).toInt());clear_status();rebuild_editor();});
         point(form,tr("End tool tip"),"camBlockEnd",block.end,[access](int i,double n){coordinate(access().end,i,n);});

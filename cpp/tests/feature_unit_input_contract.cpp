@@ -448,6 +448,10 @@ int verify_feature_unit_input(QApplication& app,QWidget& parent) {
                 enter(field,field->text());check(field->value()==original,"Unchanged primitive input lost precision");
                 const double authored=std::clamp(1.25,field->minimum()/factor,field->maximum()/factor);
                 enter(field,QLocale::c().toString(authored,'g',17));near(field->value(),authored*factor);
+                if(field->singleStep()==1. && field->minimum()<.9*factor && field->maximum()>=factor) {
+                    field->setValue(factor);field->stepDown();near(field->value(),.9*factor);
+                    field->stepUp();near(field->value(),factor);
+                }
             };
             inspect(length_name,scale);inspect(angle_name,angle_scale);inspect(scalar_name,1.);
             dialog->reject();app.processEvents();check(calls==0,"Primitive unit edit escaped Cancel");
@@ -575,15 +579,26 @@ int verify_feature_unit_input(QApplication& app,QWidget& parent) {
         helix->setLocale(QLocale::c());helix->show();app.processEvents();
         helix->refresh_choices();
         const auto number=[&](double value){return QLocale::c().toString(value/scale,'f',3);};
-        auto* circle_choice=helix->findChild<QComboBox*>("helicalCircle");
-        auto* point_choice=helix->findChild<QComboBox*>("helicalStartPoint");
-        check(circle_choice->currentText().endsWith(QString::fromUtf8("⌀")+number(25.4)+" "+unit)&&
-            point_choice->currentText().endsWith("["+number(-12.7)+"; "+number(50.8)+"] "+unit),
-            "H Sweep circle/point descriptions ignore document units");
+        auto* circle_choice=helix->findChild<QTableWidget*>("helicalCircle");
+        auto* point_choice=helix->findChild<QTableWidget*>("helicalStartPoint");
+        check(!circle_choice&&point_choice->item(0,2)->text().endsWith("["+number(-12.7)+"; "+number(50.8)+"] "+unit),
+            "H Sweep retains a redundant circle field or ignores point units");
         check(helix->pending.helical.sketches==helical.helical.sketches&&
-            circle_choice->currentData().toString().toStdString()==helical.helical.circle_id&&
-            point_choice->currentData().toString().toStdString()==helical.helical.start_point_id,
+            helix->pending.helical.circle_id==helical.helical.circle_id&&
+            dynamic_cast<ui::ReferenceCellItem*>(point_choice->item(0,2))->reference().toStdString()==helical.helical.start_point_id,
             "Formatting H Sweep choices changed geometry or selected identity");
+        auto multiple=base;
+        const auto replacement=multiple.add_circle(0,0,6);
+        helix->set_sketch(0,multiple);
+        check(helix->pending.helical.circle_id==helical.helical.circle_id,"Adding another circle changed the selected native identity");
+        multiple.remove_geometry(helical.helical.circle_id);helix->set_sketch(0,multiple);
+        check(helix->pending.helical.circle_id==replacement,"Redrawing a sole base circle retained its deleted identity");
+        static_cast<void>(multiple.add_circle(0,0,7));helix->pending.helical.circle_id.clear();helix->set_sketch(0,multiple);
+        check(helix->pending.helical.circle_id.empty(),"Ambiguous base circles were chosen arbitrarily");
+        multiple.circles.back().construction=true;helix->set_sketch(0,multiple);
+        check(helix->pending.helical.circle_id==replacement,"Construction circle prevented automatic base selection");
+        helix->set_sketch(0,base);
+        check(helix->pending.helical.circle_id==helical.helical.circle_id,"Restoring the base Sketch did not restore its sole circle");
         auto* pitch=helix->findChild<QDoubleSpinBox*>("helicalPitch");
         check(pitch&&pitch->suffix()==QString(" ")+unit,"H Sweep pitch ignores document units");
         enter(pitch,pitch->text());check(helix->pending.helical.pitch==helical.helical.pitch,"Opening H Sweep quantized pitch");
