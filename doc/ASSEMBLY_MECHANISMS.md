@@ -164,6 +164,77 @@ mechanism definition or pose. Final color values still require visual checking;
 the existing ordinary selection green is not a substitute for the requested
 light-green helper presentation.
 
+## Proposed simple authoring workflow (2026-12-07)
+
+The user requested adding a mechanism relation by selecting two existing members
+after activation/preparation or adoption of Assembly placement constraints. Their
+examples are a screw and nut, two gears, belt pulleys and chain sprockets. They
+also requested releasing adopted Assembly constraints specifically for motion.
+The following is the proposed UI flow; these controls and coupling types are not
+implemented by the current planar library checkpoint.
+
+1. **Prepare the members.** Reuse the current Assembly's selected immediate
+   occurrences, designate the fixed frame, and show adopted placement rows.
+   Preserve the native row identities and source ownership. Offer the rows that
+   restrict the requested coordinate for explicit mechanism-only release.
+   Do not silently release grounding, angles, distances, limits or a conflicting
+   constraint. The ordinary construction definition remains authoritative.
+2. **Add a relation.** One shared Add relation action accepts two members using
+   the established reference-entry fields, independent inspection eyes and
+   replacement/clear semantics. Preselection may fill the fields. Offer supported
+   relation types, then ask only for missing exact supports and parameters.
+   Native definitions may supply axes, pitch diameters, tooth counts, screw lead
+   and handedness. A suggested type still requires explicit confirmation. Imported
+   or ambiguous geometry requires explicit input; proximity is never a coupling.
+3. **Prepare and move.** After a changed definition, explicitly validate/prepare
+   the mechanism. Show valid purple controls and optional light-green guides.
+   One independent input drives its coupled members. Changed sources or definition
+   invalidate preparation. Reset restores construction; Escape during a drag
+   restores the drag-start pose. Moving never commits construction placement.
+
+Adopted rows expose **Use / Release for this mechanism / Restore**, not deletion
+of their Assembly source. Independently authored mechanism relations may be
+disabled or removed from that mechanism. Keep these operations distinct, including
+tooltips, Undo/Redo, repair and persistence. Default to a compact useful list with
+full adopted rows available for inspection. Show a short actionable status such
+as a fixed drive coordinate, missing reference or reached limit. Do not equate
+nonconvergence with a proven conflicting row or promise a unique minimal conflict
+set without a checked diagnostic method. Additional remaining freedoms require
+explicit constraints/drive selection, not arbitrary fixing by the solver.
+
+For the screw/nut example, axial support retains the screw in its bearing and a
+guide prevents nut rotation. Releasing the screw's construction angle and the
+nut's axial construction distance exposes two scalar coordinates. A screw relation
+couples them, leaving one input. Both releases belong only to the selected
+mechanism; restoring either requires revalidation and may immobilize the system.
+The example's display limits and values are illustrative, not library defaults.
+
+Use the existing internal Properties presentation and one create/edit dialog for
+each definition, with OK/Cancel and no intermediate Apply transaction. Avoid a
+separate general solver-settings UI in the first workflow. The Tree lists the
+mechanism and its authored relations; do not mirror every derived calculation or
+require users to recreate their assembly as a second independent sketch.
+
+### Screw relation requested on 2026-12-07
+
+A helical relation couples relative axial displacement and unwrapped relative
+rotation about explicitly chosen coaxial supports:
+`z - z0 = handedness * lead * (theta - theta0) / (2*pi)`.
+`lead` is positive axial advance per complete revolution, in native length units.
+For a multi-start thread it is pitch times start count; pitch alone is insufficient.
+Preserve the chosen axis direction, handedness and construction phase. Do not wrap
+the internal angle at 360 degrees. Existing axial/orientation guides remain
+explicit constraints; a scalar coupling alone does not establish a complete
+spatial screw joint or remove transverse freedoms.
+
+Verify both support orders, both handedness choices, reversed axes, multiple
+turns, limits, direction changes, repeated occurrences, native persistence and
+Undo/Redo when implementing it. A screw joint is spatial: do not encode axial
+motion outside a plane as a fake planar prismatic joint. Gear, belt and chain
+relations similarly require explicit member connections and checked ratio/sense
+conventions. Their initial ideal kinematics do not imply tooth contact, belt slip,
+chain polygonal dynamics or friction simulation.
+
 For native authored gearing, derive the axis, center, pitch diameter and tooth
 count from its exact gear definition. The user explicitly requested selecting
 two gears and defining their transmission connection; spatial proximity alone
@@ -816,9 +887,9 @@ joint merely from a cylindrical face, or overrule a lock without explicit intent
 
 There must be one authoritative definition of each reused placement reference,
 with a derived mechanism view of it, not two independently editable mate copies.
-Current `ComponentPlacementReference` rows have no persistent row ID. A durable
-binding strategy must therefore be agreed before persistence work; vector row
-index or display order is not acceptable identity. Added joints, drives, limits
+The approved schema now gives `ComponentPlacementReference` rows persistent IDs;
+native mechanism bindings use those IDs. Vector row index or display order is
+not acceptable identity. Added joints, drives, limits
 and couplings belong to the mechanism. A convenient entry action from placement
 may be considered later, without changing ordinary placement semantics.
 

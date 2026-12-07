@@ -2,6 +2,20 @@
 
 Date: 2026-12-07
 
+## Current steering: manual controls and simple relation entry
+
+The user explicitly requested continuing manual mechanism controls in the existing
+View. This remains the active implementation objective, not yet delivered. They
+subsequently requested a screw/nut relation and a simple Add relation flow for
+two selected members (screws, gears, belt pulleys, chain sprockets), with explicit
+mechanism-only releases of adopted Assembly rows. The proposed flow and screw
+lead/phase contract are recorded in `doc/ASSEMBLY_MECHANISMS.md`.
+An interactive conversation-only screw/nut proposal demonstrates releases,
+shared-style reference fields, preparation and motion. It is not application code
+or evidence that screw kinematics, a new dialog or manual View controls exist.
+No additional native format change was made. Existing format authorization still
+applies within its recorded scope; protect original user models and templates.
+
 ## Native motion scene bridge checkpoint (2026-12-07)
 
 `zima_assembly_motion_view` now connects exact prepared motion to retained current
