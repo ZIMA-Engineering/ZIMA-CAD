@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/assembly/assembly_session.hpp>
 #include <zima/mechanisms/planar_mechanism.hpp>
+#include <zima/kernel/rigid_transform.hpp>
 #include <memory>
 #include <stdexcept>
 
@@ -24,13 +25,9 @@ public:
 // in the immediate owning Assembly. Compose outside this frame for nested display.
 // This transforms exact references as well as positions/normals, without changing
 // the source packet or converting the transient rotation back to Euler angles.
-struct OccurrenceMotionPose {
+struct OccurrenceMotionPose : kernel::RigidTransform {
+    explicit OccurrenceMotionPose(std::string id) : occurrence_id(std::move(id)) {}
     std::string occurrence_id;
-    std::array<double,9> rotation{1,0,0,0,1,0,0,0,1};
-    kernel::Vec3 translation{};
-    [[nodiscard]] kernel::Vec3 point(kernel::Vec3) const;
-    [[nodiscard]] kernel::Vec3 direction(kernel::Vec3) const;
-    [[nodiscard]] kernel::Vec3 inverse_point(kernel::Vec3) const;
     bool operator==(const OccurrenceMotionPose&) const = default;
 };
 

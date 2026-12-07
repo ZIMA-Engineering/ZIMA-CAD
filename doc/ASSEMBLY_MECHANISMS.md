@@ -3,7 +3,9 @@
 Status: the transient planar calculation core and approved native
 definition/row-identity integration are verified and delivered locally after
 Windows 2026120701. The native reference-to-motion adapter is now verified as a
-library; interactive authoring and motion display remain pending.
+library. Shared rigid-pose picking and a GPU instance-matrix prototype now pass
+the measured checks below; interactive authoring and production motion display
+remain pending.
 Updated 2026-12-07. The explicit approval and its boundaries are recorded below.
 
 ## First calculation core (2026-12-07)
@@ -18,7 +20,7 @@ explicit branch triangles, rank checks and joint limits reject invalid motion
 without publishing a partial path or changing the last accepted pose.
 
 This is not yet a user-facing mechanism command or a general spatial/dynamics
-solver. Arbitrary manual robot dragging and renderer instance transforms remain
+solver. Arbitrary manual robot dragging and production renderer integration remain
 unimplemented. Native joint/reference preparation is verified below. Native definition storage is
 implemented in the approved integration described below.
 The existing Sketcher solver was inspected; its private projection/rank routines
@@ -31,6 +33,20 @@ The independent four-bar circle-intersection oracle passes 17,292 forward/revers
 poses across both branches, scales 0.01/1/100 and rotated frames. Shared joint
 equations also pass offset slider-crank and rotating slotted-lever cases. See
 `doc/verification/20261207-planar-mechanism-core.md` for exact scope and gaps.
+
+## Rigid display/picking preparation (2026-12-07)
+
+The native adapter and View preparation now share `kernel::RigidTransform`.
+`RigidScene` retains immutable source packets/BVHs and inverse-transforms rays;
+`RigidSceneGpuInstances` groups repeated sources and transfers only changed
+64-byte pose matrices. The ordinary View is not switched to this path yet.
+The 5,400-ray matrix, 24 independent raster comparisons, native adapter and
+ordinary selection regressions passed. Dense synthetic 10,000-instance GPU
+cases completed at approximately 3.0–3.7 ms p95 on the measured device, excluding
+production View/UI costs. See
+`doc/verification/20261207-rigid-motion-presentation-prototype.md` for exact
+scope, operation counts and remaining integration gates; these are not GUI
+responsiveness or real-Assembly performance claims.
 
 ## Approved native integration scope — 2026-12-07
 

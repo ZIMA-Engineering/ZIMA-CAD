@@ -205,7 +205,8 @@ struct EdgeKey {
     const zima::kernel::ViewerMesh& mesh,
     const zima::kernel::Vec3& ray_origin,
     const zima::kernel::Vec3& ray_direction,
-    bool include_occurrence_surfaces = false, const PickingIndex* index = nullptr);
+    bool include_occurrence_surfaces = false, const PickingIndex* index = nullptr,
+    std::string_view occurrence_prefix = {});
 
 [[nodiscard]] std::vector<ViewerCandidate> inspected_face_candidates(
     const zima::kernel::ViewerMesh& mesh, const std::set<EdgeKey>& references,

@@ -536,7 +536,7 @@ std::vector<PickCandidate> ordered_ray_candidates(
     const zima::kernel::ViewerMesh& mesh,
     const Vec3& ray_origin,
     const Vec3& ray_direction,
-    bool include_occurrence_surfaces, const PickingIndex* index) {
+    bool include_occurrence_surfaces, const PickingIndex* index,std::string_view occurrence_prefix) {
     std::vector<PickCandidate> candidates;
     std::vector<std::size_t> candidate_slots;
     if(index)candidate_slots=index->triangles(ray_origin,ray_direction);
@@ -546,10 +546,11 @@ std::vector<PickCandidate> ordered_ray_candidates(
         if (triangle >= mesh.triangle_references.size() ||
             (!mesh.triangle_references[triangle].valid() &&
              !(include_occurrence_surfaces &&
-               !mesh.triangle_references[triangle].instance_path.empty()))) continue;
+               (!mesh.triangle_references[triangle].instance_path.empty()||!occurrence_prefix.empty())))) continue;
         if (const auto distance=triangle_hit(mesh,triangle,ray_origin,ray_direction)) {
-            candidates.push_back(
-                {triangle, *distance, mesh.triangle_references[triangle]});
+            auto reference=mesh.triangle_references[triangle];
+            if(!occurrence_prefix.empty())reference.instance_path=occurrence_prefix+reference.instance_path;
+            candidates.push_back({triangle, *distance,std::move(reference)});
         }
     }
     std::stable_sort(candidates.begin(), candidates.end(),

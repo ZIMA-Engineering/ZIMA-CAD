@@ -641,6 +641,8 @@ target_link_libraries(zima_kernel_occt PRIVATE
 add_library(zima_viewer
     modules/viewer/src/mesh_view.cpp
     modules/viewer/src/measurement.cpp
+    modules/viewer/src/rigid_scene.cpp
+    modules/viewer/src/rigid_scene_gpu.cpp
     modules/viewer/src/picking.cpp)
 target_include_directories(zima_viewer PUBLIC modules/viewer/include)
 target_link_libraries(zima_viewer PUBLIC zima_kernel_api zima_measurement zima_document_core
@@ -1624,6 +1626,14 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_planar_motion_tests tests/planar_motion_tests.cpp)
     target_link_libraries(zima_cpp_planar_motion_tests PRIVATE zima_assembly_mechanisms zima_kernel_occt Qt6::Core)
     add_test(NAME zima_cpp_planar_motion_tests COMMAND zima_cpp_planar_motion_tests)
+
+    add_executable(zima_cpp_rigid_scene_tests tests/rigid_scene_tests.cpp)
+    target_link_libraries(zima_cpp_rigid_scene_tests PRIVATE zima_viewer)
+    add_test(NAME zima_cpp_rigid_scene_tests COMMAND zima_cpp_rigid_scene_tests)
+
+    add_executable(zima_cpp_rigid_scene_gpu_tests tests/rigid_scene_gpu_tests.cpp)
+    target_link_libraries(zima_cpp_rigid_scene_gpu_tests PRIVATE zima_viewer)
+    add_test(NAME zima_cpp_rigid_scene_gpu_tests COMMAND zima_cpp_rigid_scene_gpu_tests)
 
     add_executable(zima_convert_assembly_52 tools/convert_assembly_52.cpp)
     target_link_libraries(zima_convert_assembly_52 PRIVATE zima_assembly)

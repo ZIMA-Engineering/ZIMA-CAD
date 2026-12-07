@@ -27,13 +27,6 @@ RowKey key(const PlacementReferenceBinding& b){return {b.occurrence_id,b.row_id}
 MotionPreparationError::MotionPreparationError(MotionPreparationIssue code,std::string id)
     :std::runtime_error("Planar motion preparation issue "+std::to_string(static_cast<int>(code))+": "+id),issue(code),identity(std::move(id)){}
 
-Vec3 OccurrenceMotionPose::direction(Vec3 p) const{return kernel::inertia_transform(rotation,p);}
-Vec3 OccurrenceMotionPose::point(Vec3 p) const{return add(direction(p),translation);}
-Vec3 OccurrenceMotionPose::inverse_point(Vec3 p) const {
-    p=sub(p,translation);return {rotation[0]*p.x+rotation[3]*p.y+rotation[6]*p.z,
-        rotation[1]*p.x+rotation[4]*p.y+rotation[7]*p.z,rotation[2]*p.x+rotation[5]*p.y+rotation[8]*p.z};
-}
-
 PreparedPlanarMotion::PreparedPlanarMotion(const AssemblySession& session,const std::string& id)
     :session_(&session),document_(&session.document()),generation_(session.source_geometry_generation()),document_id_(session.document().document_id) {
     const auto& document=session.document();
@@ -71,7 +64,7 @@ PreparedPlanarMotion::PreparedPlanarMotion(const AssemblySession& session,const 
         const double angle=std::atan2(dot(direction,y_axis_),dot(direction,x_axis_));
         members.emplace(member.occurrence_id,definition.bodies.size());
         definition.bodies.push_back({member.occurrence_id,{projected({p.x,p.y,p.z}),angle},member.grounded});
-        poses_.push_back({member.occurrence_id});
+        poses_.emplace_back(member.occurrence_id);
     }
     const auto member_count=definition.bodies.size();
     std::optional<std::size_t> owning_ground;

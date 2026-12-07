@@ -2,6 +2,21 @@
 
 Date: 2026-12-07
 
+## Rigid presentation prototype checkpoint (2026-12-07)
+
+Shared `kernel::RigidTransform`, immutable `RigidScene` source/BVH instances and
+`RigidSceneGpuInstances` matrix batching are implemented and verified. They are
+not connected to the production MeshView/command flow. No format change or GUI
+delivery occurred. The installed tangent checkpoint remains current.
+The 5,400-ray matrix, 24 native raster comparisons, 18 synthetic GPU benchmarks,
+native motion adapter, ordinary picking/source-wire GPU regressions and five-
+language translation contract passed. See
+`doc/verification/20261207-rigid-motion-presentation-prototype.md`.
+Next connect actual native source snapshots/occurrence frames, then preserve all
+appearance, silhouettes, overlays, clipping and the single shared selection list
+in the production motion display. Measure real pointer-to-presented-frame costs
+before claiming responsiveness. No build/test process is left running.
+
 ## Native motion adapter checkpoint (2026-12-07)
 
 `zima_assembly_mechanisms` now prepares exact native reference/row bindings and
