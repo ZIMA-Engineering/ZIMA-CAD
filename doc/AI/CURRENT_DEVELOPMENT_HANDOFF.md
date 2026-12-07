@@ -56,6 +56,32 @@ Implementation and verification remain pending. This note adds no UI text.
 
 ## Latest release verification checkpoint
 
+Clean attempt 05 at `41e28babd7bb28ebdabcee50cec1fb772c03a25a` supersedes
+the functional results below: all 17 Sheet gates pass (1428.96 s), all three
+FEM gates pass (101.63 s), the toolbar GUI gate passes (15.18 s), both Spline
+gates pass (60.96 s), and all three Gear gates pass (124.17 s). The clean
+GUI/CLI report that commit with `source_modified: false`. Packaging then stops
+before archive creation on stale website-output hashes for already converted
+native guide examples. The generated inventory has now been refreshed; all
+12 native example hashes match their earlier verified conversion receipt.
+The five native Surface from Solid guide screenshots have also been visually
+reviewed and their capture-manifest hashes refreshed without changing pixels.
+Website validation passes all 932 HTML pages, 26,957 local references,
+five-language coverage and the exact public/runtime inventory. See
+`doc/verification/20261207-release-website-manifests.md`.
+
+No signed package or new GitHub release exists yet. The local unpublished tag
+currently points to `41e28bab`; it must follow the committed manifest correction
+before the next clean candidate. Additional kernel/reference gates and the
+final packaged acceptance still need to run against that candidate. Automatic
+approval review rejected deleting the failed attempt's generated directory
+`C:/zcb/releases/0701/r/p-k4jofbu3` with reason `blocked by policy`. It is
+retained; lossless filesystem compression is being used instead. Do not retry
+that deletion through another command, API or move. Attempt 05's receipt is
+`build/verification/release-0701-resume-05.json`; its disk guard did not trigger.
+
+### Earlier candidate checkpoint (superseded by attempt 05 above)
+
 The last completed clean-build attempt uses source commit
 `c379e17f9bae330e1c6c3a4f9efa9d7cb00c81b9`, pushed to
 `origin/codex/sketcher-mechanisms`. The local annotated tag
