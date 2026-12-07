@@ -69,6 +69,12 @@ struct SymbolHandles {
     std::string id;
     kernel::Vec3 contact,grip,normal;
 };
+// Transient mechanism controls. Helpers are presentation strokes, never native
+// reference geometry. The command owns exact anchors and the input lifecycle.
+struct MotionControl {
+    kernel::Vec3 grip;
+    std::vector<std::pair<kernel::Vec3,kernel::Vec3>> guides;
+};
 struct ExtentManipulator {
     std::string start_key;
     std::string end_key;
@@ -154,6 +160,10 @@ public:
         std::function<bool(kernel::Vec3,kernel::Vec3)> begin,OriginRayCallback move,
         std::function<void(bool)> finish);
     [[nodiscard]] std::optional<QPointF> placement_origin_handle_position() const;
+    void set_motion_control_callbacks(std::function<std::optional<MotionControl>()> provider,
+        std::function<bool(kernel::Vec3,kernel::Vec3)> begin,OriginRayCallback move,
+        std::function<void(bool)> finish);
+    [[nodiscard]] std::optional<QPointF> motion_control_handle_position() const;
     [[nodiscard]] std::optional<QPointF> symbol_handle_position(int index) const;
     void set_object_frame_provider(std::function<std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope>(const kernel::ViewerMesh&)>);
 
@@ -513,6 +523,8 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
 
 private:
+    void finish_motion_control(bool cancel);
+    [[nodiscard]] std::optional<QPointF> project_motion_control_point(kernel::Vec3) const;
     std::optional<kernel::AnnotationStroke> symbol_handle_annotation() const;
     [[nodiscard]] std::optional<std::string> interactive_label_at(
         const QPointF& position) const;

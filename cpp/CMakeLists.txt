@@ -648,7 +648,8 @@ target_include_directories(zima_viewer PUBLIC modules/viewer/include)
 target_link_libraries(zima_viewer PUBLIC zima_kernel_api zima_measurement zima_document_core
     Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets Qt6::Svg)
 
-add_library(zima_assembly_motion_view modules/assembly/src/planar_motion_scene.cpp)
+add_library(zima_assembly_motion_view modules/assembly/src/planar_motion_scene.cpp
+    modules/assembly/src/planar_motion_input.cpp)
 target_link_libraries(zima_assembly_motion_view PUBLIC zima_assembly_mechanisms zima_viewer)
 
 add_library(zima_drawing_render modules/drawing_render/src/template_image_import.cpp modules/drawing_render/src/sheet_renderer.cpp modules/drawing_render/src/pdf_export.cpp modules/drawing_render/src/dxf_export.cpp modules/drawing_render/src/image_export.cpp)
@@ -1633,6 +1634,14 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_planar_motion_gpu_tests tests/planar_motion_gpu_tests.cpp)
     target_link_libraries(zima_cpp_planar_motion_gpu_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
     add_test(NAME zima_cpp_planar_motion_gpu_tests COMMAND zima_cpp_planar_motion_gpu_tests)
+
+    add_executable(zima_cpp_planar_motion_input_tests tests/planar_motion_input_tests.cpp)
+    target_link_libraries(zima_cpp_planar_motion_input_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
+    add_test(NAME zima_cpp_planar_motion_input_tests COMMAND zima_cpp_planar_motion_input_tests)
+
+    add_executable(zima_cpp_motion_control_gui_tests tests/motion_control_gui_tests.cpp)
+    target_link_libraries(zima_cpp_motion_control_gui_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
+    add_test(NAME zima_cpp_motion_control_gui_tests COMMAND zima_cpp_motion_control_gui_tests)
 
     add_executable(zima_cpp_rigid_scene_tests tests/rigid_scene_tests.cpp)
     target_link_libraries(zima_cpp_rigid_scene_tests PRIVATE zima_viewer)

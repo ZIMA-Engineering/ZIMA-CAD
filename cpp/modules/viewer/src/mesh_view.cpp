@@ -681,6 +681,12 @@ struct MeshView::Impl {
     std::function<void(bool)> placement_origin_finish;
     bool placement_origin_dragging{};
     QPointF placement_origin_press;
+    std::function<std::optional<MotionControl>()> motion_control;
+    std::function<bool(kernel::Vec3,kernel::Vec3)> motion_control_begin;
+    OriginRayCallback motion_control_move;
+    std::function<void(bool)> motion_control_finish;
+    bool motion_control_dragging{};
+    QPointF motion_control_press;
     std::function<std::optional<SymbolHandles>()> symbol_handles;
     std::function<void(const std::string&,int,kernel::Vec3,double)> symbol_handle_move;
     struct SymbolDrag {std::string id;kernel::AnnotationStroke annotation;kernel::Vec3 right,up,normal,anchor;bool left;int index;};
@@ -1633,6 +1639,7 @@ void MeshView::discard_retained_scene(const std::string& key) {
 #include "mesh_view_translation_preview.inc"
 
 void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view) {
+    set_motion_control_callbacks({},{},{},{});
     impl_->rigid_translation_preview.reset();
     impl_->clear_command_references();
     const bool parked=!pending_scene_key_.empty()&&pending_scene_revision_==impl_->base_mesh_revision;
@@ -2144,6 +2151,30 @@ std::optional<QPointF> MeshView::placement_origin_handle_position() const {
     const auto p=impl_->placement_origin();if(!p)return {};
     auto clip=impl_->projection(width(),height())*impl_->view()*QVector4D(p->x,p->y,p->z,1);
     if(clip.w()<=1e-9)return {};clip/=clip.w();
+    return QPointF((clip.x()+1)*width()/2.,(1-clip.y())*height()/2.);
+}
+void MeshView::finish_motion_control(bool cancel) {
+    if(!impl_->motion_control_dragging)return;
+    impl_->motion_control_dragging=false;
+    const auto finish=impl_->motion_control_finish;
+    if(finish)finish(cancel);
+    update();
+}
+void MeshView::set_motion_control_callbacks(std::function<std::optional<MotionControl>()> provider,
+    std::function<bool(kernel::Vec3,kernel::Vec3)> begin,OriginRayCallback move,std::function<void(bool)> finish) {
+    finish_motion_control(true);
+    impl_->motion_control=std::move(provider);impl_->motion_control_begin=std::move(begin);
+    impl_->motion_control_move=std::move(move);impl_->motion_control_finish=std::move(finish);update();
+}
+std::optional<QPointF> MeshView::motion_control_handle_position() const {
+    if(!impl_->motion_control||width()<=0||height()<=0)return {};
+    const auto control=impl_->motion_control();if(!control)return {};
+    return project_motion_control_point(control->grip);
+}
+std::optional<QPointF> MeshView::project_motion_control_point(kernel::Vec3 p) const {
+    auto clip=impl_->projection(width(),height())*impl_->view()*QVector4D(p.x,p.y,p.z,1);
+    if(!std::isfinite(clip.w())||clip.w()<=1e-9)return {};clip/=clip.w();
+    if(!std::isfinite(clip.x())||!std::isfinite(clip.y())||clip.z()<-1||clip.z()>1)return {};
     return QPointF((clip.x()+1)*width()/2.,(1-clip.y())*height()/2.);
 }
 void MeshView::set_symbol_handle_callbacks(std::function<std::optional<SymbolHandles>()> provider,
@@ -4924,6 +4955,8 @@ void MeshView::set_dimension_relations(std::map<std::pair<std::string,std::strin
     impl_->dimension_relations=std::move(values);impl_->relation_marks->labels.clear();impl_->relation_marks->update();update();
 }
 bool MeshView::event(QEvent* event) {
+    if(impl_&&(event->type()==QEvent::Hide||event->type()==QEvent::WindowDeactivate||event->type()==QEvent::UngrabMouse))
+        finish_motion_control(true);
     if(event->type()==QEvent::ToolTip) {
         const auto candidate=hovered_candidate();
         if(candidate&&candidate->kind==CandidateKind::Dimension) {
@@ -6832,7 +6865,7 @@ if (impl_->show_origins) {
         !impl_->read_only_profile_context.edges.empty() || !impl_->read_only_profile_context.points.empty() ||
         !impl_->interactive_labels.empty() ||
         impl_->sketch_cursor.has_value() ||
-        impl_->component_origin_handle || impl_->placement_origin || !impl_->extent_manipulators.empty() ||
+        impl_->component_origin_handle || impl_->placement_origin || impl_->motion_control || !impl_->extent_manipulators.empty() ||
         !impl_->operation_direction_indicators.empty() ||
         // Every candidate kind has an overlay below.  Restricting entry to
         // point/edge/axis candidates accidentally made Face, Container and
@@ -8516,6 +8549,12 @@ if (impl_->show_origins) {
                 color!=impl_->command_snap_point_colors.end()?color->second:
                 point.construction?interaction::selected:palette().color(QPalette::Text),6.0);
         }
+        if(impl_->motion_control)if(const auto control=impl_->motion_control()) {
+            painter.setPen(QPen(palette().color(QPalette::Window).lightness()>128?QColor("#538A35"):QColor("#A2E88A"),1.5));
+            for(const auto& [a,b]:control->guides)painter.drawLine(project(a),project(b));
+            if(const auto point=project_motion_control_point(control->grip))
+                draw_circular_marker(painter,*point,QColor("#D05CFF"),6.0);
+        }
         if(const auto point=placement_origin_handle_position())
             draw_circular_marker(painter,*point,QColor("#D05CFF"),6.0);
         if (impl_->component_origin_handle) {
@@ -8695,6 +8734,15 @@ MeshView::ray_at(const QPointF& position) const {
 }
 
 void MeshView::mousePressEvent(QMouseEvent* event) {
+    if(event->button()!=Qt::LeftButton)finish_motion_control(true);
+    if(event->button()==Qt::LeftButton)if(const auto point=motion_control_handle_position();
+        point&&QLineF(*point,event->position()).length()<=9.*devicePixelRatioF()) {
+        const auto ray=ray_at(event->position());
+        if(ray&&impl_->motion_control_begin&&impl_->motion_control_begin(ray->first,ray->second)) {
+            impl_->motion_control_dragging=true;impl_->motion_control_press=event->position();
+            event->accept();update();return;
+        }
+    }
     const bool profile_reference_pick=qEnvironmentVariableIsSet("ZIMA_PROFILE_REFERENCE_PICK") &&
         event->button()==Qt::LeftButton;
     QElapsedTimer pick_timer;
@@ -9121,6 +9169,10 @@ void MeshView::mousePressEvent(QMouseEvent* event) {
 }
 
 void MeshView::mouseDoubleClickEvent(QMouseEvent* event) {
+    if(event->button()==Qt::LeftButton)if(const auto point=motion_control_handle_position();
+        point&&QLineF(*point,event->position()).length()<=9.*devicePixelRatioF()) {
+        finish_motion_control(true);event->accept();return;
+    }
     impl_->pending_dimension_drag.reset();
     impl_->layout_drag.reset();
     impl_->last_pointer = event->position().toPoint();
@@ -9163,6 +9215,13 @@ void MeshView::mouseDoubleClickEvent(QMouseEvent* event) {
 }
 
 void MeshView::mouseMoveEvent(QMouseEvent* event) {
+    if(impl_->motion_control_dragging&&!(event->buttons()&Qt::LeftButton))finish_motion_control(true);
+    if(impl_->motion_control_dragging&&(event->buttons()&Qt::LeftButton)) {
+        if((event->position()-impl_->motion_control_press).manhattanLength()>=QApplication::startDragDistance())
+            if(const auto ray=ray_at(event->position());ray&&impl_->motion_control_move)
+                impl_->motion_control_move(ray->first,ray->second);
+        event->accept();update();return;
+    }
     if(impl_->placement_origin_dragging&&(event->buttons()&Qt::LeftButton)) {
         if((event->position()-impl_->placement_origin_press).manhattanLength()>=QApplication::startDragDistance())
             if(const auto ray=ray_at(event->position());ray&&impl_->placement_origin_move)
@@ -9400,6 +9459,9 @@ void MeshView::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void MeshView::mouseReleaseEvent(QMouseEvent* event) {
+    if(event->button()==Qt::LeftButton&&impl_->motion_control_dragging) {
+        finish_motion_control(false);event->accept();return;
+    }
     if(event->button()==Qt::LeftButton&&impl_->placement_origin_dragging) {
         impl_->placement_origin_dragging=false;if(impl_->placement_origin_finish)impl_->placement_origin_finish(false);
         event->accept();update();return;
@@ -9580,12 +9642,16 @@ void MeshView::mouseReleaseEvent(QMouseEvent* event) {
 }
 
 void MeshView::wheelEvent(QWheelEvent* event) {
+    finish_motion_control(true);
     const float steps = event->angleDelta().y() / 120.0F;
     navigate_camera({},QQuaternion{},std::log(1.15)*steps,event->position());
     event->accept();
 }
 
 void MeshView::keyPressEvent(QKeyEvent* event) {
+    if(event->key()==Qt::Key_Escape&&impl_->motion_control_dragging) {
+        finish_motion_control(true);event->accept();return;
+    }
     if(event->key()==Qt::Key_Escape&&impl_->placement_origin_dragging) {
         impl_->placement_origin_dragging=false;if(impl_->placement_origin_finish)impl_->placement_origin_finish(true);
         event->accept();update();return;

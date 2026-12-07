@@ -203,6 +203,10 @@ AssemblyMotionResult PreparedPlanarMotion::move_to(const AssemblySession& sessio
     if(result.valid()&&before!=mechanism_->input())update_poses();
     return {false,result};
 }
+bool PreparedPlanarMotion::restore_pose(const AssemblySession& session,const PoseCheckpoint& saved) {
+    if(!source_current(session)||!mechanism_->restore_pose(saved))return false;
+    update_poses();return true;
+}
 void PreparedPlanarMotion::reset(){mechanism_->reset();update_poses();}
 void PreparedPlanarMotion::update_poses() {
     const auto& current=mechanism_->poses();const auto& construction=mechanism_->definition().bodies;

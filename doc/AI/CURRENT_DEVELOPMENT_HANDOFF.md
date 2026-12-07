@@ -2,6 +2,26 @@
 
 Date: 2026-12-07
 
+## Pointer input and View control checkpoint (2026-12-07)
+
+The user accepted the simple mechanism workflow and delegated detailed decisions.
+`PlanarMotionInput` now converts the ordinary View's rays into unwrapped angular
+or directed slider input, handles drive limits and exact drag-start cancellation,
+and rejects stale source preparation. `MeshView` has separate light-green guide /
+purple-control callbacks, tested with real mouse/key/window events in both camera
+projections, two control palettes and interrupted-gesture cases. The native
+4,608-pose pointer matrix, existing 2,304-pose adapter, planar core, ordinary source
+wire GPU regression and five-language catalogs passed. See
+`doc/verification/20261207-motion-input-controls.md` for exact scope and timings.
+
+This is not a delivered manual mechanism command: the View control harness changes
+the native mechanism poses and grip, while its ordinary material scene remains at
+construction. Next connect those poses to production material rendering and the
+workspace command before enabling it. Preserve appearance, transparent ordering,
+silhouettes, clipping, passive context and common selection. No GUI/CLI install,
+format/template change, user-model write or release was performed. No build/test
+process is left running.
+
 ## Current steering: manual controls and simple relation entry
 
 The user explicitly requested continuing manual mechanism controls in the existing

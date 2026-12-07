@@ -47,6 +47,14 @@ public:
     PreparedPlanarMotion(const AssemblySession&, const std::string& mechanism_id);
     [[nodiscard]] bool source_current(const AssemblySession&) const;
     [[nodiscard]] AssemblyMotionResult move_to(const AssemblySession&, double input);
+    using PoseCheckpoint = mechanisms::PlanarMechanism::PoseCheckpoint;
+    [[nodiscard]] PoseCheckpoint capture_pose() const { return mechanism_->capture_pose(); }
+    [[nodiscard]] bool restore_pose(const AssemblySession&, const PoseCheckpoint&);
+    [[nodiscard]] const std::vector<mechanisms::PlanarPose>& planar_poses() const { return mechanism_->poses(); }
+    // Exact mechanism-plane frame in the owning Assembly, independent of display.
+    [[nodiscard]] kernel::RigidTransform plane_frame() const {
+        return {{x_axis_.x,y_axis_.x,normal_.x,x_axis_.y,y_axis_.y,normal_.y,x_axis_.z,y_axis_.z,normal_.z},origin_};
+    }
     void reset();
     [[nodiscard]] double input() const { return mechanism_->input(); }
     [[nodiscard]] double coordinate(std::size_t joint) const { return mechanism_->coordinate(joint); }

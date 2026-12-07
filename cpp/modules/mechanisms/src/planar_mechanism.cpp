@@ -246,6 +246,10 @@ MotionResult PlanarMechanism::move_to(double target) {
     poses_=std::move(candidate);input_=target;return result;
 }
 
+bool PlanarMechanism::restore_pose(const PoseCheckpoint& saved) {
+    if(saved.owner_!=this)return false;
+    poses_=saved.poses_;input_=saved.input_;return true;
+}
 void PlanarMechanism::reset() {
     for(std::size_t i=0;i<poses_.size();++i)poses_[i]=definition_.bodies[i].construction;
     input_=coordinate(definition_.driven_joint);

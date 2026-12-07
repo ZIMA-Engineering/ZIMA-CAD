@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace zima::mechanisms {
@@ -85,8 +86,20 @@ struct MotionResult {
 // intact. Construction poses are immutable; reset restores them exactly.
 class PlanarMechanism {
 public:
+    // Opaque accepted state for canceling an interaction without another solve.
+    // Only its originating immutable preparation may restore it.
+    class PoseCheckpoint {
+        friend class PlanarMechanism;
+        PoseCheckpoint(const PlanarMechanism* owner, std::vector<PlanarPose> poses, double input)
+            : owner_(owner), poses_(std::move(poses)), input_(input) {}
+        const PlanarMechanism* owner_;
+        std::vector<PlanarPose> poses_;
+        double input_;
+    };
     explicit PlanarMechanism(PlanarDefinition definition);
     [[nodiscard]] MotionResult move_to(double input);
+    [[nodiscard]] PoseCheckpoint capture_pose() const { return {this, poses_, input_}; }
+    [[nodiscard]] bool restore_pose(const PoseCheckpoint&);
     void reset();
     [[nodiscard]] double input() const { return input_; }
     [[nodiscard]] const std::vector<PlanarPose>& poses() const { return poses_; }
