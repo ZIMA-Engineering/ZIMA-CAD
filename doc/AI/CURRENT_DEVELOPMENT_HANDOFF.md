@@ -69,6 +69,14 @@ responsiveness. Preserve native construction geometry and measure real
 pointer-to-presented-frame cost. The concrete mapping and acceptance plan are
 in `doc/ASSEMBLY_MECHANISMS.md`.
 
+Latest refinement: allow multiple selected features of that one Body and select
+a whole spring easily. Prepare the region from the final trimmed/Boolean result,
+including end caps and downstream trim faces, so cuts follow the deformed spring.
+Keep rigid hooks separate, resolve stable ancestry and shared boundaries once,
+and invalidate preparation on source/history edits. Do not restore an untrimmed
+H-sweep or recompute a cut on every frame. Native face overrides are a secondary
+selection/repair option. The added trimmed-spring matrix is still future work.
+
 The user explicitly approved the corresponding `.prtz` definitions and `.asmz`
 mechanism-binding format changes, retaining extensions. Do not reask the same
 permission. Inventory/backups, factory/template updates and verified isolated

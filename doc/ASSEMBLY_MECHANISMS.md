@@ -393,6 +393,44 @@ default Drawing and mass data during motion. The first preparation deliverable
 must describe the deformation equations, feature-region mapping and unsupported
 interfaces before implementing native storage or authoring dialogs.
 
+#### Multiple selected features and retained trims (user clarification, 2026-12-07)
+
+A flexibility definition may select several features inside its one target Body.
+The primary interaction should select a complete spring or feature group without
+requiring the user to click every face. Explicit native face-region overrides are
+a secondary option for cases that cannot be described by a feature selection;
+they must not be required for an ordinary trimmed spring.
+
+Resolve the deforming region on the **current calculated final Body**, after
+trimming, cuts, fillets and Boolean operations. Do not recover the untrimmed
+H-sweep and substitute it for the user's finished shape. Surviving fragments and
+the new end/trim faces that close the selected spring must travel with that
+region. The accepted display mapping transforms this prepared final geometry;
+it does not reapply a stationary cutter or recalculate the Boolean on each frame.
+Thus a cut end remains a cut end while the spring compresses or extends.
+
+Bind the selection to stable native feature/face identities and their proven
+result ancestry. Triangle indices are disposable preparation data, never the
+persisted selection. A subsequent source/history change invalidates the region
+and its motion mesh. Re-resolve the authored selection; report missing or
+ambiguous ancestry rather than silently selecting adjacent rigid material.
+
+Resolve overlaps between several selected features once and assign each final
+vertex one consistent deformation role. Trim caps, seam duplicates and shared
+interfaces must receive compatible coordinates and normals, without cracks or
+double deformation. Preserve the fixed-hook / deforming-coil / rigid-moving-hook
+roles. Selecting a trim operation must not make unrelated regions cut by the same
+operation flexible. If result ancestry cannot determine the intended boundary,
+require an explicit region repair instead of guessing from triangle proximity.
+
+Add acceptance cases for a spring cut at one and both ends, several selected
+features with overlapping ancestry, a fillet applied after trimming, and a
+Boolean-combined rigid hook/housing. Check compression and extension through
+limits, closed seams, retained cut surfaces, unchanged rigid regions, source
+edits/loss, Reset, persistence and Undo/Redo. Compare the simplified motion mesh
+with the same final-region boundary. These are preparation requirements, not
+claims of implemented or tested flexibility.
+
 #### Agreed simple H-spring display mapping (preparation, not runtime support)
 
 After the cross-section-preserving proposal, the user explicitly accepted wire
