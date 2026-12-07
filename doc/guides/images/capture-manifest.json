@@ -9568,6 +9568,151 @@
         "width": 1400,
         "height": 950
       }
+    },
+    {
+      "path": "commands/cs/defineMechanismAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "a8f5a957a54b01cb9aa6eae59d26204a6f3c7ff747554c880acf4d886db69904",
+      "action": "defineMechanismAction",
+      "text": "Definovat rovinný mechanismus",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/manualMechanismAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "1a865b2fd35235aeb6140e53b4091f62eddabd9def2a19f49780795f6a0c7203",
+      "action": "manualMechanismAction",
+      "text": "Ruční ovládání mechanismu",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/cs/mechanism-definition.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "9ed86f1885725e7d1e9ab09d028afbf30ee5f9ffefe822ae18ca010653cf62bc",
+      "case": "mechanism-definition",
+      "parent_size": {
+        "width": 1400,
+        "height": 950
+      }
+    },
+    {
+      "path": "commands/en/defineMechanismAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "3715929c522f4745d2705b325b5a04b6f669e445f4c12929f232e9158d9efc9e",
+      "action": "defineMechanismAction",
+      "text": "Define planar mechanism",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/manualMechanismAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "031306a014f2905160168c22bc1083694f14ad3d412957b7fe35bd61d7410922",
+      "action": "manualMechanismAction",
+      "text": "Manual mechanism control",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/en/mechanism-definition.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "4c64d8ff3b54639cd18c6430fe765123cd4b3f7ac8e887a95a595adad99b26e4",
+      "case": "mechanism-definition",
+      "parent_size": {
+        "width": 1400,
+        "height": 950
+      }
+    },
+    {
+      "path": "commands/de/defineMechanismAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "22b7fd2b4eef434e54b98eba97f8d88529a54a2bc1581c5c9658a4085b97d018",
+      "action": "defineMechanismAction",
+      "text": "Ebenen Mechanismus definieren",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/manualMechanismAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "b22e1976d7929075ae9acd00cbc9abac5379c5da1c338b075f38354c8842adcf",
+      "action": "manualMechanismAction",
+      "text": "Manuelle Mechanismussteuerung",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/de/mechanism-definition.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "70a2f7e6d253520491f352f52fc5e63a925d79879eb2268a736240af71f1b699",
+      "case": "mechanism-definition",
+      "parent_size": {
+        "width": 1400,
+        "height": 950
+      }
+    },
+    {
+      "path": "commands/fr/defineMechanismAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "232374c0f493ab19f493eb1971e5b853f5c51efcc8c26d164a109b603d8ff6d4",
+      "action": "defineMechanismAction",
+      "text": "Définir un mécanisme plan",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/manualMechanismAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "162aff15371a0be0a085c91494ba4d6e3e0dde2c8bcc9e0fa8bf4d1f3a1d5b2e",
+      "action": "manualMechanismAction",
+      "text": "Commande manuelle du mécanisme",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/fr/mechanism-definition.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "e454fc13a5ac182e2be0a04b65c1ffa040f1dce0b66560b69269cee8720740b1",
+      "case": "mechanism-definition",
+      "parent_size": {
+        "width": 1400,
+        "height": 950
+      }
+    },
+    {
+      "path": "commands/ru/defineMechanismAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "9dffa284803686c5b6a87a0d76ea7bd17a7186e70f540092cc9cc72a4017c670",
+      "action": "defineMechanismAction",
+      "text": "Определить плоский механизм",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/manualMechanismAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "14528bd6f15b1369bfc9b1c549f74ac8b55e8e8cc1a89b28ce2bc27e12838624",
+      "action": "manualMechanismAction",
+      "text": "Ручное управление механизмом",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/ru/mechanism-definition.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "acb921e29c51411d2ca571fd68a85931cb72435744388f28b2b898aa8b7b19ea",
+      "case": "mechanism-definition",
+      "parent_size": {
+        "width": 1400,
+        "height": 950
+      }
     }
   ]
 }

@@ -8,6 +8,8 @@
 #include "../command_button_paint.hpp"
 #include "../documentation.hpp"
 #include "../manual_mechanism_dialog.hpp"
+#include "../mechanism_definition_dialog.hpp"
+#include "../component_reference_kind.hpp"
 #include <QScopeGuard>
 
 namespace zima::app {
@@ -825,6 +827,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     }
     if (active_application_ == ApplicationMode::Mechanisms) {
         add_command(selection_action_);
+#include "../mechanism_definition_command.inc"
         auto* manual=findChild<QAction*>("manualMechanismAction");
         if(!manual) {
             manual=new QAction(resource_icon("mech"),tr("Manual mechanism control"),this);

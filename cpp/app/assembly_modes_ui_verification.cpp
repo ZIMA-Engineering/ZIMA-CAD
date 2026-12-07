@@ -3,6 +3,12 @@
 #include "application_settings.hpp"
 #include "section_properties_dialog.hpp"
 #include "manual_mechanism_dialog.hpp"
+#include "mechanism_definition_dialog.hpp"
+#include <zima/ui/reference_cell.hpp>
+#include <zima/ui/unit_spin_box.hpp>
+#include <QTableWidget>
+#include <QComboBox>
+#include <QCheckBox>
 #include "../tests/planar_motion_fixture.hpp"
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
@@ -152,7 +158,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
             auto* manual_action=window.findChild<QAction*>("manualMechanismAction");
             check(manual_action&&manual_action->isEnabled()&&toolbar->actions().contains(manual_action)&&
                 !toolbar->actions().contains(window.findChild<QAction*>("insertComponentAction"))&&
-                window.command_insert_menu_->actions()==QList<QAction*>{manual_action},"Mechanisms command scope is incorrect");
+                window.command_insert_menu_->actions()==QList<QAction*>{window.findChild<QAction*>("defineMechanismAction"),manual_action},"Mechanisms command scope is incorrect");
             manual_action->trigger();flush();
             check(window.properties_dialog_&&window.properties_dialog_->windowTitle()==settings.qt_translations.value("Manual mechanism control")&&
                 !window.properties_dialog_->findChild<QPushButton*>("prepareMechanismMotion")->isEnabled()&&
@@ -203,6 +209,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
             const auto saved=assembly::AssemblyDocument::load(top_path);
             check(saved.components.size()==2&&saved.components.front().occurrence_id==outer.occurrence_id&&saved.complete_history_order()==top.complete_history_order(),"Presentation groups changed native Assembly history");
 #include "manual_mechanism_ui_verification.inc"
+#include "mechanism_definition_ui_verification.inc"
         }
         std::cout<<"Assembly modes: five languages, Light/Dark/Light, ordered groups, empty application, mouse activation, nested ownership, history cursor/reorder, native save and zero calculation passed\n";
         std::cout<<"Manual mechanism workspace: 15 four-bar/nested/limited-slider cases, five localized unsupported-drive rejections, real drag/reset/Escape/middle-OK/Cancel/source replacement, resizing and unchanged native state passed\n";

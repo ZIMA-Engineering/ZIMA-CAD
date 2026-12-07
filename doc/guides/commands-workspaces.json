@@ -3147,5 +3147,151 @@
       }
     },
     "dialogCapture": "gearing-worm-wheel"
+  },
+  "defineMechanismAction": {
+    "slug": "command-define-planar-mechanism",
+    "group": "assembly",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mechanism_definition_dialog.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Definovat rovinný mechanismus",
+        "intro": "Sestaví rovinný mechanismus z vybraných součástí, otočných kloubů a posuvných vazeb.",
+        "prerequisites": "Aktivujte vlastnící sestavu a aplikaci Mechanismy. Součásti musí mít dostupnou vypočtenou geometrii.",
+        "steps": [
+          "Zvolte rovinu pohybu. Zelenou šipkou nebo polem přidejte součásti ze stromu či View a označte pevnou součást.",
+          "U sestavových vazeb zvolte zachování, převzetí jako kloubu nebo uvolnění jen pro tento mechanismus.",
+          "Další klouby zadejte dvojicí přesných bodů nebo os. Oko referenci prohlíží; červený křížek vymaže její zadání.",
+          "Zvolte ovládaný kloub, případné meze a potvrďte OK. Pozdější vlastnosti otevřete dvojklikem na mechanismus ve stromu."
+        ],
+        "result": "Definice se uloží do sestavy v jediném kroku Undo. Ruční ovládání následně připraví pohyb.",
+        "note": "Jde o rovinné otočné a posuvné vazby. Šroubové, ozubené, řemenové a řetězové převody ani prostorový pohyb zatím tento editor nenabízí. Vazby sestavy s limity nelze zatím převzít nebo uvolnit; kloub chránící větev řešení nelze odstranit."
+      },
+      "en": {
+        "title": "Define planar mechanism",
+        "intro": "Builds a planar mechanism from selected components, revolute joints and sliding joints.",
+        "prerequisites": "Activate the owning Assembly and the Mechanisms application. Components need available calculated geometry.",
+        "steps": [
+          "Choose the motion plane. Use the green arrow or field to select components in Tree or View, and mark a fixed component.",
+          "For Assembly placement constraints, choose preservation, adoption as a joint or release only for this mechanism.",
+          "Define additional joints with pairs of exact points or axes. The eye inspects a reference; the red cross clears its input.",
+          "Choose a driven joint, optional limits and OK. Double-click the mechanism in Tree to reopen the same properties."
+        ],
+        "result": "The Assembly stores the definition in one Undo step. Manual control then prepares motion.",
+        "note": "This editor supports planar revolute and sliding joints. Screw, gear, belt and chain couplings and spatial motion are not yet available. Limited Assembly constraints cannot yet be adopted or released; joints protecting a solution branch cannot be removed."
+      },
+      "de": {
+        "title": "Ebenen Mechanismus definieren",
+        "intro": "Erstellt einen ebenen Mechanismus aus ausgewählten Komponenten, Dreh- und Schubgelenken.",
+        "prerequisites": "Aktivieren Sie die besitzende Baugruppe und die Anwendung Mechanismen. Berechnete Komponentengeometrie muss verfügbar sein.",
+        "steps": [
+          "Wählen Sie die Bewegungsebene. Fügen Sie Komponenten über den grünen Pfeil oder das Feld im Baum oder in der Ansicht hinzu und markieren Sie eine feste Komponente.",
+          "Behalten Sie Baugruppenbedingungen bei, übernehmen Sie sie als Gelenke oder lösen Sie sie nur für diesen Mechanismus.",
+          "Definieren Sie weitere Gelenke durch Paare exakter Punkte oder Achsen. Das Auge zeigt die Referenz; das rote Kreuz löscht ihre Eingabe.",
+          "Wählen Sie das angetriebene Gelenk, optionale Grenzen und OK. Ein Doppelklick auf den Mechanismus im Baum öffnet dieselben Eigenschaften."
+        ],
+        "result": "Die Definition wird mit einem Rückgängig-Schritt in der Baugruppe gespeichert. Die manuelle Steuerung bereitet anschließend die Bewegung vor.",
+        "note": "Der Editor unterstützt ebene Dreh- und Schubgelenke. Schrauben-, Zahnrad-, Riemen- und Kettenkopplungen sowie räumliche Bewegungen fehlen noch. Begrenzte Baugruppenbedingungen können noch nicht übernommen oder gelöst werden; Gelenke eines geschützten Lösungszweigs können nicht entfernt werden."
+      },
+      "fr": {
+        "title": "Définir un mécanisme plan",
+        "intro": "Construit un mécanisme plan avec des composants sélectionnés et des liaisons pivot ou glissière.",
+        "prerequisites": "Activez l’assemblage propriétaire et l’application Mécanismes. La géométrie calculée des composants doit être disponible.",
+        "steps": [
+          "Choisissez le plan du mouvement. Ajoutez les composants dans l’arbre ou la vue avec la flèche verte ou le champ, puis désignez un composant fixe.",
+          "Conservez les contraintes d’assemblage, reprenez-les comme liaisons ou libérez-les uniquement pour ce mécanisme.",
+          "Définissez d’autres liaisons par des paires de points ou d’axes exacts. L’œil inspecte la référence ; la croix rouge efface sa saisie.",
+          "Choisissez une liaison motrice, des limites éventuelles et OK. Double-cliquez sur le mécanisme dans l’arbre pour rouvrir les mêmes propriétés."
+        ],
+        "result": "La définition est enregistrée dans l’assemblage en une étape Annuler. La commande manuelle prépare ensuite le mouvement.",
+        "note": "Cet éditeur propose des liaisons planes pivot et glissière. Les couplages vis, engrenage, courroie et chaîne ainsi que le mouvement spatial restent indisponibles. Les contraintes d’assemblage limitées ne peuvent pas encore être reprises ou libérées ; une liaison protégeant une branche de solution ne peut pas être supprimée."
+      },
+      "ru": {
+        "title": "Определить плоский механизм",
+        "intro": "Создаёт плоский механизм из выбранных компонентов, вращательных шарниров и поступательных пар.",
+        "prerequisites": "Активируйте сборку-владельца и приложение «Механизмы». Компоненты должны иметь доступную рассчитанную геометрию.",
+        "steps": [
+          "Выберите плоскость движения. Зелёной стрелкой или полем добавьте компоненты из дерева или вида и укажите неподвижный компонент.",
+          "Сохраните связи сборки, перенесите их как шарниры или освободите только для этого механизма.",
+          "Задайте дополнительные шарниры парами точных точек или осей. Глаз показывает опору; красный крестик очищает её ввод.",
+          "Выберите ведущий шарнир, при необходимости пределы и нажмите OK. Двойной щелчок по механизму в дереве открывает те же свойства."
+        ],
+        "result": "Определение сохраняется в сборке за один шаг отмены. Затем ручное управление подготавливает движение.",
+        "note": "Редактор поддерживает плоские вращательные и поступательные пары. Винтовые, зубчатые, ремённые и цепные передачи, а также пространственное движение пока недоступны. Связи сборки с пределами пока нельзя перенять или освободить; шарнир, защищающий ветвь решения, нельзя удалить."
+      }
+    },
+    "dialogCapture": "mechanism-definition"
+  },
+  "manualMechanismAction": {
+    "slug": "command-manual-mechanism",
+    "group": "assembly",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/manual_mechanism_dialog.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Ruční ovládání mechanismu",
+        "intro": "Připraví uložený rovinný mechanismus a dovolí jej ovládat fialovým bodem ve View.",
+        "prerequisites": "Aktivujte vlastnící sestavu a aplikaci Mechanismy. Součásti musí mít dostupnou vypočtenou geometrii.",
+        "steps": [
+          "Vyberte uložený mechanismus a stiskněte Připravit pohyb.",
+          "Táhněte fialovým ovladačem. Světle zelené čáry znázorňují mechanismus; neplatný pohyb a překročení mezí jsou odmítnuty.",
+          "Konstrukční poloha obnoví výchozí stav. Escape během tažení vrátí začátek tohoto tahu; zavření dialogu vrátí konstrukční zobrazení."
+        ],
+        "result": "Pohyb mění pouze dočasné polohy, nikoli geometrii dílů, sestavové umístění nebo historii.",
+        "note": "Ovládaný kloub nyní potřebuje jednu pevnou oporu. Pohyb je rovinný a nepředstavuje dynamickou simulaci ani automatický přehrávač."
+      },
+      "en": {
+        "title": "Manual mechanism control",
+        "intro": "Prepares a stored planar mechanism and exposes its purple control in View.",
+        "prerequisites": "Activate the owning Assembly and the Mechanisms application. Components need available calculated geometry.",
+        "steps": [
+          "Select a stored mechanism and press Prepare motion.",
+          "Drag the purple control. Light-green lines show the mechanism; invalid movement and exceeded limits are rejected.",
+          "Construction position resets the pose. Escape during a drag restores that gesture’s start; closing the dialog restores construction display."
+        ],
+        "result": "Movement changes transient poses only, leaving Part geometry, Assembly placement and history unchanged.",
+        "note": "The driven joint currently needs one fixed support. Motion is planar; this is not dynamics or an automatic player."
+      },
+      "de": {
+        "title": "Manuelle Mechanismussteuerung",
+        "intro": "Bereitet einen gespeicherten ebenen Mechanismus vor und zeigt seinen violetten Griff in der Ansicht.",
+        "prerequisites": "Aktivieren Sie die besitzende Baugruppe und die Anwendung Mechanismen. Berechnete Komponentengeometrie muss verfügbar sein.",
+        "steps": [
+          "Wählen Sie einen gespeicherten Mechanismus und drücken Sie Bewegung vorbereiten.",
+          "Ziehen Sie den violetten Griff. Hellgrüne Linien zeigen den Mechanismus; ungültige Bewegungen und Grenzüberschreitungen werden abgelehnt.",
+          "Konstruktionsposition setzt die Lage zurück. Escape während des Ziehens stellt den Gestenbeginn wieder her; Schließen stellt die Konstruktionsansicht wieder her."
+        ],
+        "result": "Nur vorübergehende Lagen ändern sich. Teilgeometrie, Baugruppenplatzierung und Verlauf bleiben unverändert.",
+        "note": "Das angetriebene Gelenk benötigt derzeit eine feste Referenz. Die Bewegung ist eben, ohne Dynamik oder automatische Wiedergabe."
+      },
+      "fr": {
+        "title": "Commande manuelle du mécanisme",
+        "intro": "Prépare un mécanisme plan enregistré et affiche sa poignée violette dans la vue.",
+        "prerequisites": "Activez l’assemblage propriétaire et l’application Mécanismes. La géométrie calculée des composants doit être disponible.",
+        "steps": [
+          "Sélectionnez un mécanisme enregistré et appuyez sur Préparer le mouvement.",
+          "Faites glisser la poignée violette. Les lignes vert clair représentent le mécanisme ; les mouvements invalides et les dépassements de limites sont refusés.",
+          "Position de construction réinitialise la pose. Échap pendant le glissement rétablit le début du geste ; fermer le dialogue restaure l’affichage de construction."
+        ],
+        "result": "Seules les poses temporaires changent ; la géométrie des pièces, le placement de l’assemblage et l’historique sont conservés.",
+        "note": "La liaison motrice nécessite actuellement un appui fixe. Le mouvement est plan, sans simulation dynamique ni lecteur automatique."
+      },
+      "ru": {
+        "title": "Ручное управление механизмом",
+        "intro": "Подготавливает сохранённый плоский механизм и показывает фиолетовый управляющий маркер в виде.",
+        "prerequisites": "Активируйте сборку-владельца и приложение «Механизмы». Компоненты должны иметь доступную рассчитанную геометрию.",
+        "steps": [
+          "Выберите сохранённый механизм и нажмите «Подготовить движение».",
+          "Перетаскивайте фиолетовый маркер. Светло-зелёные линии показывают механизм; недопустимое движение и превышение пределов отклоняются.",
+          "«Конструктивное положение» сбрасывает позу. Escape при перетаскивании возвращает начало жеста; закрытие диалога восстанавливает конструктивный вид."
+        ],
+        "result": "Меняются только временные положения. Геометрия деталей, размещение сборки и история сохраняются.",
+        "note": "Ведущему шарниру пока нужна одна неподвижная опора. Движение плоское, без динамического расчёта или автоматического проигрывания."
+      }
+    }
   }
 }

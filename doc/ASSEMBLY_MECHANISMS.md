@@ -6,7 +6,8 @@ Windows 2026120701. The native reference-to-motion adapter is now verified as a
 library. Shared rigid-pose picking, native calculated source packets and the
 production View material pipeline now pass the measured checks below. The workspace
 manual command is connected and its five-language interaction matrix has passed;
-interactive definition and coupling authoring remain pending.
+planar definition authoring now passes its five-language GUI matrix. Coupling
+authoring remains pending.
 Updated 2026-12-07. The explicit approval and its boundaries are recorded below.
 
 ## First calculation core (2026-12-07)
@@ -77,6 +78,18 @@ The current interaction requires a driven joint with one grounded support and
 visible member geometry. It does not create definitions or coupling relations.
 See `doc/verification/20261207-manual-mechanism-workspace.md` for exact coverage,
 delivery evidence and remaining limits.
+
+**Define planar mechanism** now creates and edits the existing native planar
+definitions. Shared Tree/View reference entry selects immediate members and exact
+point/axis supports. Placement-row adoption, mechanism-only release/restoration,
+explicit grounding release, motion planes, authored joint limits and a driven
+joint are supported. Construction placement remains unchanged. Prepare stays
+explicit in Manual mechanism control. Mechanism Tree rows expose the same editor
+and definition deletion with Undo. See
+`doc/verification/20261207-mechanism-definition-editor.md` for the tested root,
+nested, revolute and slider cases, native equations, localization and remaining
+coverage gaps. This does not yet expose screw/gear/belt/chain couplings or the
+adapter for existing Assembly placement limits.
 
 ## Approved native integration scope — 2026-12-07
 

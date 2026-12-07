@@ -2,6 +2,40 @@
 
 Date: 2026-12-07
 
+## Planar mechanism authoring installed and verified (2026-12-07)
+
+The next agreed step, shared component/reference selection and explicit
+mechanism-only adoption/release, is implemented. **Define planar mechanism**
+creates/edits existing native planar definitions; Tree rows reopen Properties
+and offer deletion. Immediate owner, source grounding, original placement rows,
+solution branch identities and construction geometry remain separate from motion.
+No native format or protected placement-solver change was made.
+
+The final candidate is
+`build/cpp-windows-release/command-audit-runtime/zima-cad-cpp.exe`, SHA-256
+`04979bcd2dd4cdc24aefa525e677b47fa91b3e996a3feadf33bc7dab69d91e38`.
+Build `mechanism-definition-build-1207-d.log` completed. GUI authoring and existing
+manual regression passed in `manual-mechanism-workspace-1207-definition-b`
+(100.651 s) and all five translation catalogs/coverage passed (24.307 s).
+Native planar core and CAD adapter regressions passed. All five native dialog
+captures were inspected; two localized command guides and 15 exact native images
+are included. Website checks passed 942 pages and 27,247 local references.
+
+The local delivery is recorded in
+`build/verification/postrelease-mechanism-definition-delivery-20261207/receipt.json`;
+its final status is `installed-and-verified`. It preserves the previous GUI;
+the installed application passed the same full GUI matrix in 101.303 s and all
+224 runtime DLLs matched. The normal BAT, CLI, user configuration, templates and originals remain
+unchanged. See `doc/verification/20261207-mechanism-definition-editor.md` for the
+precise matrix and explicit gaps. Do not treat all mechanisms as completed.
+
+Next work remains the screw/nut relation and the agreed gear/belt/chain couplings,
+native coordinate/phase mapping of adopted limits, connected-curve cam contact,
+general spatial/manual robot motion and drive/player. Part Variable preparation
+is future scoped work. The reported H-sweep deformation remains explicitly
+deferred. The public Windows release must wait for the agreed release scope;
+no push or release has been performed here.
+
 ## Active continuation: Assembly Render and remaining mechanisms (2026-12-07)
 
 The user asked to complete the agreed list plus Assembly Render, then prepare
@@ -60,8 +94,8 @@ Installed Render GUI smoke passed in 36.385 s; all 224 runtime DLLs matched.
 This supersedes the older local delivery hashes below. Linux, large-Assembly
 latency and the public release remain unverified/unpublished.
 
-After the Render checks, resume component-selection mechanism authoring, starting
-with the screw/nut relation and explicit mechanism-only release of adopted rows.
+Component-selection planar mechanism authoring and explicit mechanism-only
+release of adopted rows are now verified above. Resume with the screw/nut relation.
 Existing manual planar control is delivered; authoring screw/gear/belt/chain
 couplings, general spatial/manual robot control, the connected-curve cam and
 drive/player remain separate outstanding implementation steps. Part flexibility

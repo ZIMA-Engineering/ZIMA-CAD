@@ -2113,6 +2113,7 @@ void AssemblyWorkspaceWindow::create_layout() {
             }
             if(item->data(0,Qt::UserRole+3)=="assembly-model-group"||
                item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"||
+               item->data(0,Qt::UserRole+3)=="mechanism-definition"||
                item->data(0,Qt::UserRole+3)=="document-renders"||
                item->data(0,Qt::UserRole+3)=="assembly-render"||
                item->data(0,Qt::UserRole+3)=="inactive-render-object") {
@@ -2155,6 +2156,19 @@ void AssemblyWorkspaceWindow::create_layout() {
                 candidate.kind=workspace_.open_part(workspace_.active_document_id())?zima::viewer::CandidateKind::Container:zima::viewer::CandidateKind::Occurrence;
                 if(accept_relation_dimension(candidate))return;
                 if(accept_family_reference(candidate))return;
+            }
+            if(properties_dialog_&&properties_dialog_->objectName()=="mechanismDefinitionDialog"&&feature_reference_pick_) {
+                const auto role=item->data(0,Qt::UserRole+3).toString();viewer::ViewerCandidate candidate;
+                if(role.endsWith("-occurrence"))candidate.kind=viewer::CandidateKind::Occurrence;
+                else if(role=="origin-reference") {
+                    candidate.semantic_key=item->data(0,Qt::UserRole+5).toString().toStdString();
+                    candidate.kind=candidate.semantic_key.starts_with("origin:axis:")?viewer::CandidateKind::Axis:
+                        candidate.semantic_key.starts_with("origin:plane:")?viewer::CandidateKind::Plane:viewer::CandidateKind::Vertex;
+                    candidate.geometry=viewer::CandidateGeometry::OriginalReference;
+                }else return;
+                candidate.owner_id=item->data(0,item->data(0,Qt::UserRole+6).isValid()?Qt::UserRole+6:Qt::UserRole).toString().toStdString();
+                candidate.instance_path=item->data(0,Qt::UserRole+1).toString().toStdString();
+                const auto filter=viewer_->candidate_filter();if(filter&&filter(candidate)){const auto pick=feature_reference_pick_;pick(candidate);}return;
             }
                 if(accept_cam_tree_reference(item)||accept_render_tree_reference(item)||accept_fem_tree_reference(item)||accept_body_scale_tree_reference(item)||accept_derived_copy_tree_reference(item))return;
             if(properties_dialog_&&(properties_dialog_->objectName()=="sheetStateDialog"||properties_dialog_->objectName()=="solidStateDialog"||properties_dialog_->objectName()=="boundarySurfaceDialog"||properties_dialog_->objectName()=="sheetFromBodyDialog")&&feature_reference_pick_) {
@@ -2588,6 +2602,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         &AssemblyWorkspaceWindow::update_body_color_actions);
     connect(tree_, &QTreeWidget::itemClicked, this,
         [this, synchronize_tree_selection](QTreeWidgetItem* item, int) {
+            if(properties_dialog_&&properties_dialog_->objectName()=="mechanismDefinitionDialog") {synchronize_tree_selection();return;}
             if(item&&(accept_fem_distance_tree_reference(item)||accept_cam_tree_reference(item)||accept_render_tree_reference(item)||accept_fem_tree_reference(item)||accept_body_scale_tree_reference(item)))return;
             if (extrusion_target_dialog_ && item) {
                 // Tree confirmation normally changes presentation only. An
@@ -2660,6 +2675,12 @@ void AssemblyWorkspaceWindow::create_layout() {
             auto owner=item->data(0,Qt::UserRole).toString().toStdString();
             const auto path=item->data(0,Qt::UserRole+1).toString().toStdString();
             if(role.startsWith("document-section")&&!section_tree_editable(item))return;
+            if(role=="mechanism-definition") {
+                if(item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
+                    item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
+                const auto id=item->data(0,Qt::UserRole);set_active_application(ApplicationMode::Mechanisms);
+                if(auto* action=findChild<QAction*>("defineMechanismAction")){action->setData(id);action->trigger();}return;
+            }
             if(role=="assembly-model-group"||role=="assembly-mechanisms-group") {
                 activate_assembly_group(item);return;
             }
@@ -2730,6 +2751,27 @@ void AssemblyWorkspaceWindow::create_layout() {
                 }
             }
             if(measurement_context_menu(item,position)||section_context_menu(item,position))return;
+            if(item&&item->data(0,Qt::UserRole+3)=="mechanism-definition") {
+                if(properties_dialog_||!active_sketch_id_.empty()||
+                    item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
+                    item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
+                const auto id=item->data(0,Qt::UserRole).toString();
+                QMenu menu(this);auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
+                properties->setObjectName("editMechanismDefinitionAction");
+                auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));remove->setObjectName("removeMechanismDefinitionAction");
+                const auto* selected=exec_tree_menu(menu,item,position);
+                if(selected==properties) {
+                    set_active_application(ApplicationMode::Mechanisms);
+                    if(auto* action=findChild<QAction*>("defineMechanismAction")){action->setData(id);action->trigger();}
+                }else if(selected==remove) {
+                    if(auto* owner=workspace_.open_assembly(workspace_.active_document_id())) {
+                        auto next=owner->session.document();
+                        if(std::erase_if(next.mechanisms,[&](const auto& m){return m.id==id.toStdString();}))owner->session.commit(std::move(next));
+                        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+                    }
+                }
+                return;
+            }
             if(item&&(item->data(0,Qt::UserRole+3)=="assembly-model-group"||
                       item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group")) {
                 if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
