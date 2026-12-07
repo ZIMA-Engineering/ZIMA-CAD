@@ -2,6 +2,22 @@
 
 Date: 2026-12-07
 
+## Native motion scene bridge checkpoint (2026-12-07)
+
+`zima_assembly_motion_view` now connects exact prepared motion to retained current
+component `BodySnapshot` packets and shared GPU matrices. Native nested leaf
+identity, nonidentity child/ancestor frames, passive repeated sources and source
+invalidation are covered. The 2,304-pose native matrix and 384 independently
+expected CAD-to-GPU frames passed, including limits, unchanged repaint and Reset.
+Only 192 matrix bytes are transferred per moving four-bar frame; no material
+calculation, source vertex reupload or native transaction occurs. These are small
+library/harness checks, not production GUI latency evidence. See
+`doc/verification/20261207-native-motion-scene.md` for measurements and limitations.
+No native format or installed executable changed. Next integrate the production
+View's appearance, helper layers, silhouettes, clipping and common selection list,
+then the manual command/authoring flow. Preserve exact source/occurrence identity
+and measure complete interactions on representative Assembly copies.
+
 ## Rigid presentation prototype checkpoint (2026-12-07)
 
 Shared `kernel::RigidTransform`, immutable `RigidScene` source/BVH instances and
@@ -12,7 +28,7 @@ The 5,400-ray matrix, 24 native raster comparisons, 18 synthetic GPU benchmarks,
 native motion adapter, ordinary picking/source-wire GPU regressions and five-
 language translation contract passed. See
 `doc/verification/20261207-rigid-motion-presentation-prototype.md`.
-Next connect actual native source snapshots/occurrence frames, then preserve all
+Actual native source snapshots/occurrence frames are connected above; next preserve all
 appearance, silhouettes, overlays, clipping and the single shared selection list
 in the production motion display. Measure real pointer-to-presented-frame costs
 before claiming responsiveness. No build/test process is left running.

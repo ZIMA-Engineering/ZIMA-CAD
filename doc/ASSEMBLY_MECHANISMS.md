@@ -3,9 +3,9 @@
 Status: the transient planar calculation core and approved native
 definition/row-identity integration are verified and delivered locally after
 Windows 2026120701. The native reference-to-motion adapter is now verified as a
-library. Shared rigid-pose picking and a GPU instance-matrix prototype now pass
-the measured checks below; interactive authoring and production motion display
-remain pending.
+library. Shared rigid-pose picking, native calculated source packets and a GPU
+instance-matrix prototype now pass the measured checks below; interactive
+authoring and production motion display remain pending.
 Updated 2026-12-07. The explicit approval and its boundaries are recorded below.
 
 ## First calculation core (2026-12-07)
@@ -47,6 +47,14 @@ production View/UI costs. See
 `doc/verification/20261207-rigid-motion-presentation-prototype.md` for exact
 scope, operation counts and remaining integration gates; these are not GUI
 responsiveness or real-Assembly performance claims.
+
+`PreparedPlanarMotionScene` now retains the actual calculated component snapshots
+without copying vertices, shares repeated sources and composes native construction,
+motion and ancestor frames. Native nested picking/identity checks and 384 CAD-to-GPU
+raster comparisons passed, including limits and Reset. See
+`doc/verification/20261207-native-motion-scene.md`. Production appearance, helpers,
+silhouettes, clipping and common selection integration remain pending; this is not
+an enabled motion command or a new file-format delivery.
 
 ## Approved native integration scope — 2026-12-07
 
