@@ -26,6 +26,169 @@ do not infer a joint hierarchy from screen distance or sequentially break links.
 The user authorizes independent example creation for the mechanism tests after
 publication, beginning with a four-bar and then a multi-joint dragging example.
 
+## Post-release diameter/radius text dragging in all views (2026-12-07)
+
+The five supplied UI screenshots for the Bend layout, diameter/radius dimensions,
+toolbar popup direction and Sketcher header are preserved locally under
+`.local-backups/20261207-post-release-ui-reports/`, with byte counts and verified
+source/copy SHA-256 values in `manifest.json`. These private screenshots are not
+release assets. The H-sweep model and image have their separate backup below.
+
+After completing the Windows release, investigate and fix the reported older
+Drawing defect: the diameter dimension text cannot be dragged inside the circle
+to the middle of its dimension line, between its arrows. The supplied screenshot
+shows dimension `d2`, diameter 38.86, in `EQWEQE.drwz`, with its text outside.
+Screenshot: `codex-clipboard-5b328141-006d-4cdb-bba8-582b900bee8b.png`.
+The user reports the same problem with the shown radius dimension `d4` in
+`codex-clipboard-4c885c1d-2a75-456b-ac47-d444fd41c182.png`. Include both diameter
+and radius presentations and dragging text between outside and inside positions.
+The user also reports the problem in Sketcher and requests checking the 3D View.
+Scope therefore covers Drawings, Sketcher and model-view dimension inspection.
+Text movement must preserve the measured/driving value, constraints, source
+references and authored geometry. Follow the mandatory Sketcher dimension/edit/
+drag matrix where that implementation is affected, including actual mouse use.
+The user's latest instruction is to record this request only for now and continue
+the Windows release; do not start its implementation before publication.
+Reproduce actual mouse dragging on an isolated drawing; preserve diameter value,
+source references and ordinary selection. Verify inside/outside text placement,
+orientation, view scale, save/reopen, Undo/Redo and PDF/vector export. The current
+Windows candidate remains unchanged. Implementation and verification are pending;
+this documentation-only note introduces no user-visible text.
+
+## Post-release reported H-sweep deformation (2026-12-07)
+
+The user reports a collapsed/deformed H-sweep near the end of the helix in
+`EQWEQE.prtz` and explicitly requests preserving the case for later diagnosis.
+The saved original was found in
+`C:/Users/vladi/Prace/ZIMA-Engineering/03-CAD/01-ACTIVE_PROJECTS/ZE-CAD/`.
+Its byte-identical copy and the supplied screenshot
+`codex-clipboard-6601e829-66aa-4f58-a2fc-d87790d05cb5.png` are retained locally at
+`.local-backups/20261207-reported-h-sweep-EQWEQE/`, with file sizes and SHA-256
+values in `manifest.json`. Source hashes were unchanged before and after copying.
+Do not modify the original. Reproduction, native solid validation and separation
+of a geometry defect from a presentation defect are pending after publication;
+the screenshot alone does not establish a cause. No product change was made.
+
+## Post-release toolbar dropdown direction (2026-12-07)
+
+The user requests that the Basic views and Selection / All toolbar dropdowns
+open downward immediately below their fields. Do not shift the popup upward
+to align its currently selected row with the field. The screenshot
+`codex-clipboard-e707842c-5b18-4a4e-8d5a-3a9ab12b9c46.png` shows the Basic views
+popup extending above the toolbar. Preserve icons, selection, keyboard behavior
+and localization; verify the popup position across selected items, DPI/scaling
+and application window sizes. This is recorded for work after the current
+Windows release; no implementation change has been made.
+
+## Post-release placement picking through occlusion (2026-12-07)
+
+The user reports a regression in right-button candidate cycling during placement:
+cycling currently offers objects at the visible hit, but no longer offers occluded
+faces of a visible feature under the cursor. Restore access to those exact faces
+for component placement in Assemblies, feature placement in Assemblies and feature
+placement in Parts. Occluded faces of visible features are distinct from hidden
+or suppressed objects; preserve existing visibility and ownership contracts.
+Reproduce actual right-click cycling and left-click confirmation in all three
+contexts, preserving reference identity, wire-only inspection, Cancel, save/reopen
+and Undo/Redo. Measure candidate discovery and reference confirmation on a large
+Assembly while preserving geometric correctness. No cause has been established.
+The user explicitly requests recording this for future work; do not modify the
+current Windows candidate or the protected shared placement contract now.
+
+## Post-release website tab from the application wordmark (2026-12-07)
+
+The user requests that clicking the `ZIMA-CAD` wordmark at the top right open
+`https://zima-cad.org` in a new application web tab. Reuse the established browser
+tab-opening path and preserve existing document tabs and editing state. Provide
+the existing clickable-link affordance and localize any added tooltip/accessibility
+text in all five languages. This is a future-work note only; implementation and
+verification remain pending after the current Windows release.
+
+## Post-release Assembly render command and Tree group (2026-12-07)
+
+The user reports the missing Create render command in Assemblies and requests
+a top-level Renders group immediately below Sections in the Assembly Tree,
+consistent with Parts. Inspect and reuse the existing Part rendering command,
+properties and saved-render workflow. Preserve Assembly occurrence transforms,
+visibility, materials and textures. Verify creation, later editing/opening,
+save/reopen and Undo/Redo as applicable, and localize new controls in all five
+languages. This is recorded for future work after the current Windows release;
+no implementation or verification has been performed yet.
+
+## Post-release render compatibility with embedded textures (2026-12-07)
+
+Separately, the user requests checking whether the renderer supports the newly
+added embedded material/surface textures. Inspect the render input path before
+claiming support. Compare rendered Parts and repeated/nested Assembly occurrences
+against the 3D View for texture presence, assignment, UV orientation and scale,
+including transformed occurrences and embedded-image persistence after reopen.
+Account for intentional lighting differences when comparing appearance. Reuse
+the existing texture data and mapping; preserve native embedded ownership and
+avoid required external image dependencies. Record any missing renderer support
+and implement the necessary focused integration after the current Windows
+release. No compatibility result is established by this note.
+
+## Post-release localized Sketcher Tree heading and icon (2026-12-07)
+
+The user requests reviewing the plain `SKETCHER` heading above the editing Tree:
+localize it and prepend the existing shared Sketch icon. Use the established
+Sketcher term in each catalog (Czech `Skicář`) across cs/en/de/fr/ru, consistent
+with the rest of the application. Verify readability, alignment and icon contrast
+in Light and Dark themes, including a live language/theme change. This is a
+presentation-only follow-up after the current release; preserve Sketcher state
+and editing behavior. Screenshot: `codex-clipboard-4f774ba0-1fa3-420e-986a-170ffe36b902.png`.
+The user subsequently requested and explicitly approved moving the existing Sketcher OK and Cancel
+actions from the right tool panel into this same Tree header, directly after
+the Sketcher title. Agreed layout: shared Sketch icon and localized title on
+the left, OK/checkmark and Cancel/cross on the right. Keep both actions accessible
+when the Tree narrows and translated labels grow. Preserve commit/discard
+semantics, keyboard handling and middle-button confirmation; do not introduce
+an extra transaction or independent confirmation path. Scope is the Sketcher
+header, not a global relocation of all Properties actions. Review the compact
+layout together with the localized heading after publication.
+No implementation change has been made.
+
+## Post-release optional Sketcher confirmation overlay (2026-12-07)
+
+In addition to the agreed Tree header actions, the user proposes prominent OK
+and Cancel controls inside the Sketcher View. The Tree actions
+must remain available regardless of this overlay's visibility. The user clarified
+that this must be transparent graphics integrated into the View, not a window,
+framed control box or floating panel. Their reference was another application's
+transparent triangular corner graphic; use that as a functional reference, not
+as a detailed design to copy. Explore an original ZIMA-CAD corner motif with
+clear separate hit areas, a green confirmation check and red cancellation cross,
+consistent with the shared style and both themes. Preserve readable/accessible
+action names even if the primary presentation uses graphical symbols.
+The user explicitly authorizes creating a visual proposal after completing the
+release, to review its appearance before integration. They confirm a large,
+clearly legible checkmark and X as the primary controls on a transparent
+background. Keep this proposal/review step distinct from finished implementation.
+Placement remains to be reviewed: the user subsequently suggests the lower-right
+corner as a natural completion point after inspecting the work. Prepare otherwise
+identical upper-right and lower-right visual proposals; try the lower-right
+position as the initial preference, with adequate edge spacing and clearance
+from existing controls. The user confirmed this comparison plan and initial
+lower-right preference; the final visual choice remains for the proposal review.
+Make the overlay optional through a persisted user-configuration preference.
+Use the same existing confirmation/cancellation actions as the Tree, including
+enabled states, commit/discard behavior and keyboard/middle-button handling;
+duplicate presentation must not create duplicate callbacks or transactions.
+Keep it confined to active Sketcher editing and avoid obscuring important view
+controls or swallowing model navigation outside the buttons. Review narrow
+views, DPI, five-language labels and Light/Dark appearance. This remains a
+future design/integration task; no overlay has been implemented for this release.
+
+## Post-release semantic Sketcher dimension and constraint icons (2026-12-07)
+
+The user requests yellow dimension-command icons and green constraint-command
+icons in Sketcher, so the two groups are easy to distinguish and correspond to
+their View annotations. Reuse shared icon generators and existing semantic
+palette colors. Verify Light/Dark themes, live theme changes and normal, hovered,
+pressed and disabled states. Preserve action behavior, translated labels/tooltips
+and ordinary selection-state ownership; this is a scoped presentation change.
+Implementation and verification remain future work after the current release.
+
 ## Next-release Bend dialog layout (2026-12-07)
 
 The user requests moving the existing Bend Properties `Symmetric` checkbox
@@ -54,7 +217,22 @@ Verify actual View selection, source
 updates, detach/Cancel, save/reopen and Undo/Redo in Part and Assembly contexts.
 Implementation and verification remain pending. This note adds no UI text.
 
-## Latest release verification checkpoint
+## Published Windows 2026120701 acceptance
+
+The verified Windows release is public at
+https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026120701
+since `2026-12-07T10:40:15Z`. Immutable source/tag identity is
+`c49e1e139f0d06d0f155809969dd3e87e0a76316`. All required native, signed-package, 22-case GUI,
+anonymous download/signature and current/previous updater checks passed.
+The normal root `zima-cad.bat` launches the accepted binaries, with previous
+executables backed up and personal configuration preserved. See
+`doc/verification/20261207-windows-0701-public.md` and its JSON evidence.
+The source tag remains immutable; this acceptance documentation is a later commit.
+All future-work notes above remain pending. The next implementation stage is
+the authorized independent planar four-bar mechanism example, using the existing
+mechanism design and separate construction/motion transforms.
+
+### Earlier release verification checkpoint (superseded by publication)
 
 The candidate and signed archive from `fb751b2d46aeeb61b9445d982848522ed9c0d5ba`
 have completed packaging smoke, all 17 Sheet gates, 1,705 factory native loads,
@@ -64,7 +242,7 @@ archive. The signed archive is still local and **must not be published**: the
 final packaged GUI matrix stopped at the reference-repair Cancel check.
 
 That check exposed lost authored frame metadata in retained Assembly annotation
-layers. The current corrective working-tree change now passes the complete
+layers. Corrective commit `c49e1e139f0d06d0f155809969dd3e87e0a76316` passes the complete
 repair-guide GUI, scene annotation pixels/choices/restoration, eight valid and
 unresolved rotated frame cases with native save/reopen, and repeated nested
 source edit/Undo/Redo frame/reference checks. See
@@ -76,14 +254,42 @@ also passes with unchanged source hashes: reference confirmation 0.168 s, change
 Save 2.440 s, unchanged Save 0.206 s and reopen 30.350 s. Saves do not evaluate
 history or republish/upload material. Final clean package/public acceptance
 remains pending, with both annotation contracts added to 31 additional gates.
-The published release
-is still 2026120401. The local unpublished 2026120701 tag still points to fb751b2d
-and must follow the verified corrective commit before the replacement build.
-The user's normal development executable has not been replaced by this diagnostic
-build; the corrected local GUI is in `command-audit-runtime`. Two identical
+The clean replacement candidate at that commit passed all 17 Sheet, three FEM,
+one toolbar, two Spline and three Gear gates. Attempt 08 was stopped by the disk
+reserve guard during extraction, after its complete ZIP had been created.
+Attempt 09 revalidated every archived member and restored 9,826 incomplete or
+missing extraction members; full package/native-reader/GUI/FEM smoke passed.
+The accepted unsigned archive SHA-256 is
+`57f75ec924c623c88cf70cbd835a707617befed1e89845abfd339539aef0d4f7`.
+All 31 additional clean gates passed in 404.573 s and both dependent kernel gates
+passed in 4.883 s, with the exact clean GUI/CLI hashes. Signing produced archive
+SHA-256 `8a2d09ae783e3123231c969b3f2741e8ced9582b66a1c2b2979daafb435d9e26`,
+but its temporary validation extraction exhausted disk space. The complete ZIP,
+manifest and signature were retained; no signed acceptance receipt was issued.
+`build/release-0701/finish-signed-archive.py` verifies publisher and installed-build
+signatures, exact candidate correspondence, source/runtime inventories, every
+member SHA-256, CRC and safe paths, then reuses one extraction for full signed
+package smoke and all 22 GUI cases. All checks passed: signed package smoke
+took 505.318 s and the 22 GUI cases totalled 490.724 s; packaged hashes are unchanged.
+Public upload/download/updater acceptance remains pending at this checkpoint.
+The published release is still 2026120401. The 2026120701 tag now identifies
+c49e1e1 and is pushed; the source commit is pushed to the development branch.
+The user saved and closed the normal application, and the fully verified GUI,
+CLI and updater were installed under the stable root BAT before public upload
+finished. Previous EXEs are backed up, all 350 stage/local DLLs match, and personal
+configuration, BAT and Qt configuration are preserved. Evidence is in
+`build/verification/accepted-local-delivery-0701/manifest.json`; public verification
+was explicitly pending at local delivery. Two identical
 superseded unsigned fb751 ZIP copies were removed after digest verification;
-the signed archive, receipts and source remain retained. No previously rejected
-deletion target was retried.
+the signed archive, receipts and source remain retained. Two old extraction
+directories were subsequently removed manually by the user after signed-archive
+comparison and verified backup of differing test/configuration files; automatic
+recursive deletion was rejected as `blocked by policy`. No previously rejected
+deletion target was retried. Further lossless compression preserved every file's
+bytes and modification time: receipt 09 records 868,488,408 bytes saved, and
+receipt 10 records another 370,468,056 bytes across 491 completed staging/test
+files. Actual recovered allocation is distinct from concurrent changes in total
+free disk space.
 
 ### Earlier candidate checkpoint (superseded by the frame correction above)
 

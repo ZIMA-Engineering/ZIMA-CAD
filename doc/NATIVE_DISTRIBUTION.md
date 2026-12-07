@@ -1,5 +1,22 @@
 # Native versioned distribution
 
+Signed Windows [2026120701](verification/20261207-windows-0701-public.md) was
+published at `2026-12-07T10:40:15Z` from immutable source
+`c49e1e139f0d06d0f155809969dd3e87e0a76316`. It includes shared current Part geometry in Assemblies,
+faster saving and filtered reference entry, linked Sketch profiles, external
+Revolution axes, occurrence-aware placement, component previews, textures and
+updated factory libraries. The representative warm Assembly measurement is
+2.440 s changed Save, 0.206 s unchanged Save and 30.350 s reopen.
+All 17 mandatory Sheet gates, FEM/toolbar/Spline/Gear gates, 31 additional gates,
+two dependent kernel gates, 22 signed-runtime GUI cases and 1,705 native factory
+loads passed. Candidate/signed smoke, anonymous downloads, Ed25519 verification,
+archive/member checks and current 0701/previous 0101 updater checks passed.
+Signed verification recovered from disk exhaustion using the unchanged archive
+and one retained extraction. The stable root `zima-cad.bat` launches the same
+accepted GUI/CLI/updater; previous binaries and personal configuration were
+preserved. Mechanisms and the newly reported UI/picking/modeling follow-ups remain
+subsequent work. Native Linux execution remains unverified.
+
 Signed Windows [2026120401](verification/20261204-windows-0401-public.md) was
 published at `2026-12-04T16:31:35Z` from immutable source
 `cdbd8913cc7fd41cabb5b8e2bfb9ff9d56105574`. It includes the completed Assembly
