@@ -67,14 +67,10 @@ AssemblyWorkspaceWindow::AssemblyWorkspaceWindow(const QString& working_director
         }
         return QString{};
     });
-    auto* update_notice = new QLabel(this);
-    update_notice->setObjectName("updateAvailableNotice");
-    update_notice->hide();
-    statusBar()->addPermanentWidget(update_notice);
-    connect(updates, &UpdateService::changed, this, [updates, update_notice] {
+    auto* update_notice = command_guidance_->notice_label();
+    connect(updates, &UpdateService::changed, this, [this, updates] {
         const auto version = updates->offer()["availableVersion"].toString();
-        update_notice->setText(QStringLiteral("<a href=\"updates\">%1</a>").arg(tr("Nová verze %1").arg(version).toHtmlEscaped()));
-        update_notice->setVisible(!version.isEmpty());
+        command_guidance_->set_notice(version.isEmpty() ? QString{} : QStringLiteral("<a href=\"updates\">%1</a>").arg(tr("Nová verze %1").arg(version).toHtmlEscaped()));
     });
     connect(update_notice, &QLabel::linkActivated, this, [this] {
         show_global_settings();

@@ -641,7 +641,7 @@
   "Přidat skicu": "Přidat skicu",
   "Výchozí varianta": "Výchozí varianta",
   "Názvy variant musí být vyplněné a jedinečné.": "Názvy variant musí být vyplněné a jedinečné.",
-  "SKETCHER": "SKETCHER",
+  "SKETCHER": "Skicář",
   "Výchozí text musí být jednou z povolených možností.": "Výchozí text musí být jednou z povolených možností.",
   "Seznam musí obsahovat také hodnoty použité ve variantách.": "Seznam musí obsahovat také hodnoty použité ve variantách.",
   "Základní značka": "Základní značka",
@@ -3984,5 +3984,9 @@
   "Insert into Assembly": "Vložit do sestavy",
   "Select a plane or a source Sketch in the View.": "Vyberte rovinu nebo zdrojovou skicu ve View.",
   "Remove the source Sketch assignment.": "Zrušit přiřazení zdrojové skici.",
-  "Take an independent copy of the source Sketch and edit it?": "Převzít zdrojovou skicu bez návazností a upravit ji?"
+  "Take an independent copy of the source Sketch and edit it?": "Převzít zdrojovou skicu bez návazností a upravit ji?",
+  "Show Sketcher confirmation in the View": "Zobrazovat potvrzení skicáře ve View",
+  "Show large OK and Cancel symbols in the upper-right corner. Tree actions remain available.": "Zobrazí velké symboly OK a Zrušit vpravo nahoře. Akce ve stromu zůstávají dostupné.",
+  "Show idle hints from Vladimír. Operation results and errors remain visible.": "Zobrazovat úvodní rady Vladimíra. Výsledky operací a chyby zůstávají viditelné.",
+  "%1 s": "%1 s"
 }

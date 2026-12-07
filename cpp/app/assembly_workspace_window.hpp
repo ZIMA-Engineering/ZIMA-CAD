@@ -63,6 +63,7 @@ namespace zima::command_host { class Host; struct Change; }
 namespace zima::browser { class Runtime; class Tab; }
 
 namespace zima::app {
+class SketchConfirmationControls;
 namespace controller {class InputService;struct Target;}
 
 class CommandConsole;
@@ -289,6 +290,7 @@ private:
     DrawingWindow* drawing_workspace_{};
     CommandStatusLabel* state_{};
     CommandGuidance* command_guidance_{};
+    SketchConfirmationControls* sketch_confirmation_{};
     QProgressBar* operation_progress_{};
     zima::ui::OperationActivity* operation_activity_{};
     std::uint64_t status_activity_token_{};

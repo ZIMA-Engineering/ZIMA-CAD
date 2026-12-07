@@ -11,6 +11,8 @@
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include "workspace_internal.hpp"
+#include "../sketch_confirmation_controls.hpp"
+#include "../feedback_header.hpp"
 #include "../assembly_visibility_action.hpp"
 #include <zima/ui/operation_elapsed.hpp>
 #include "../work_plane_selection.hpp"
@@ -1952,18 +1954,37 @@ void AssemblyWorkspaceWindow::create_layout() {
     setCentralWidget(central);
     command_guidance_ = new CommandGuidance(viewer_);
     command_guidance_->set_guidance_enabled(application_settings_.vladimir);
+    layout->insertWidget(1, new FeedbackHeader(central, command_guidance_));
+    sketch_confirmation_ = new SketchConfirmationControls(tree_, viewer_, finish_sketch_action_,
+        cancel_sketch_action_, command_guidance_, this);
     state_ = new CommandStatusLabel(this);
     state_->setObjectName("workspaceState");
     state_->message_changed = [this](const QString& message) {
+        if (operation_activity_->active()) { command_guidance_->set_message({}); return; }
         command_guidance_->set_message(message == tr("Připraveno.")
-            ? tr("You can select an object or start a command.") : message);
+            ? tr("You can select an object or start a command.") : message, message != tr("Připraveno."));
+    };
+    operation_activity_->started = [start=operation_activity_->started,
+            guidance=QPointer<CommandGuidance>(command_guidance_)] {
+        if (start) start();
+        if (guidance) guidance->set_message({});
+    };
+    operation_activity_->finished = [finish=operation_activity_->finished,
+            guidance=QPointer<CommandGuidance>(command_guidance_),
+            state=QPointer<CommandStatusLabel>(state_)] {
+        if (finish) finish();
+        if (!guidance || !state) return;
+        const auto message=state->text();
+        const bool ready=message==QObject::tr("Připraveno.");
+        guidance->set_message(ready ? QObject::tr("You can select an object or start a command.") : message, !ready);
     };
     // Progress visibility and changing status text must not resize the canvas.
     const int status_height=std::max(20,state_->fontMetrics().height());
     state_->setFixedHeight(status_height);
     state_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
     state_->setText(tr("Připraveno."));
-    statusBar()->addWidget(state_, 1);
+    state_->hide(); // Retain the shared publisher, with Vladimír as its presentation.
+    statusBar()->hide();
     drawing_workspace_->set_status_handler([this](const QString& message) {
         if (workspace_stack_->currentWidget() == drawing_workspace_)
             state_->setText(message);
@@ -1978,7 +1999,6 @@ void AssemblyWorkspaceWindow::create_layout() {
     operation_progress_->setSizePolicy(progress_policy);
     operation_progress_->setTextVisible(true);
     operation_progress_->hide();
-    statusBar()->addPermanentWidget(operation_progress_);
     auto* elapsed_timer=new QTimer(operation_progress_);
     elapsed_timer->setObjectName("operationElapsedTimer");
     elapsed_timer->setInterval(250);

@@ -99,6 +99,7 @@ void AssemblyWorkspaceWindow::populate_sketch_tree(
         ? *sketch_trim_preview_ : source.id == active_sketch_id_ && active_sketch()
             ? *active_sketch() : source;
     tree_->setHeaderLabels({tr("SKETCHER")});
+    tree_->headerItem()->setIcon(0, resource_icon("sketch"));
     if(sketch.drawing_template) {
         const auto* part=workspace_.open_part(workspace_.active_document_id());
         tree_->setHeaderLabels({QString::fromStdString(part->path.empty()?part->session.document().name:part->path.filename().string())});
@@ -219,10 +220,10 @@ void AssemblyWorkspaceWindow::populate_sketch_tree(
     geometry->setIcon(0, resource_icon("sketch"));
     geometry->setFlags(Qt::ItemIsEnabled);
     auto* constraints = new QTreeWidgetItem(tree_, {tr("Vazby")});
-    constraints->setIcon(0, resource_icon("sketch-constraints"));
+    constraints->setIcon(0, resource_tree_icon("sketch-constraints"));
     constraints->setFlags(Qt::ItemIsEnabled);
     auto* dimensions = new QTreeWidgetItem(tree_, {tr("Kóty")});
-    dimensions->setIcon(0, resource_icon("sketch-dimensions"));
+    dimensions->setIcon(0, resource_tree_icon("sketch-dimensions"));
     dimensions->setFlags(Qt::ItemIsEnabled);
     const auto geometry_item = [&](const std::string& id, const QString& label,
                                    const QString& icon) {
@@ -327,7 +328,7 @@ void AssemblyWorkspaceWindow::populate_sketch_tree(
         auto* item = new QTreeWidgetItem(dimensions, {
             sketch_dimension_label(dimension,sketch.plane) + QStringLiteral(" · %1")
                 .arg(++dimension_index, 3, 10, QLatin1Char('0'))});
-        item->setIcon(0, resource_icon("sketch-dimensions"));
+        item->setIcon(0, resource_tree_icon("sketch-dimensions"));
         item->setData(0, Qt::UserRole, QString::fromStdString(dimension.id));
         item->setData(0, Qt::UserRole + 3, "part-sketch-dimension");
         item->setData(0, Qt::UserRole + 4, QString::fromStdString(sketch.id));
@@ -340,7 +341,7 @@ void AssemblyWorkspaceWindow::populate_sketch_tree(
         auto* item = new QTreeWidgetItem(dimensions, {
             sketch_dimension_label(display,sketch.plane) + QStringLiteral(" · %1")
                 .arg(++dimension_index, 3, 10, QLatin1Char('0'))});
-        item->setIcon(0, resource_icon("sketch-dimensions"));
+        item->setIcon(0, resource_tree_icon("sketch-dimensions"));
         item->setData(0, Qt::UserRole, QString::fromStdString(corner.id));
         item->setData(0, Qt::UserRole + 3, "part-sketch-dimension");
         item->setData(0, Qt::UserRole + 4, QString::fromStdString(sketch.id));

@@ -81,6 +81,7 @@ public:
         spinner->setFixedSize(compact ? 20 : 26, compact ? 20 : 26);
         spinner->installEventFilter(this);
         row->addWidget(spinner);
+        spinner->setVisible(compact);
         label = new QLabel(QObject::tr("Pracuji…"), this);
         label->setWordWrap(!compact);
         label->setMaximumWidth(compact ? 180 : 320);
@@ -209,7 +210,7 @@ void OperationActivity::refresh() {
     auto* indicator = static_cast<ActivityIndicator*>(overlay_);
     const auto elapsed=operation_elapsed_milliseconds(*this);
     overlay_->setProperty("elapsedSeconds",elapsed/1000);
-    indicator->label->setText(operation_elapsed_text(frames_.back().message,elapsed));
+    indicator->label->setText(QObject::tr("%1 s").arg(std::max<qint64>(0,elapsed)/1000));
     for (const auto& frame : frames_) if (frame.indicator) {
         if(auto* compact=dynamic_cast<ActivityIndicator*>(frame.indicator.data()))
             compact->label->setText(operation_elapsed_text(QObject::tr("Pracuji…"),elapsed));

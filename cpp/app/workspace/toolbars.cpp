@@ -1,5 +1,6 @@
 #include "../fem_condition_labels.hpp"
 #include "workspace_internal.hpp"
+#include "../sketch_confirmation_controls.hpp"
 #include <zima/workspace/shell_operations.hpp>
 #include <zima/document/sheet_transition.hpp>
 #include <zima/workspace/solid_state_operations.hpp>
@@ -31,6 +32,19 @@ void AssemblyWorkspaceWindow::update_document_area_visibility() {
     if(browser_stack_)browser_stack_->setVisible(web);
     if(file_manager_stack_)file_manager_stack_->setVisible(files);
     if (document_splitter_ != nullptr) document_splitter_->setVisible(has_document);
+    if (command_guidance_) {
+        QWidget* feedback_view = web ? static_cast<QWidget*>(browser_stack_)
+            : files ? static_cast<QWidget*>(file_manager_stack_)
+            : preview ? static_cast<QWidget*>(preview_stack_)
+            : render ? static_cast<QWidget*>(render_stack_) : centralWidget();
+        if (has_document) {
+            feedback_view = workspace_.open_drawing(workspace_.displayed_document_id())
+                ? drawing_workspace_->findChild<QWidget*>("drawingCanvas") : viewer_;
+        }
+        command_guidance_->set_view(has_document ? feedback_view
+            : centralWidget()->findChild<QWidget*>("workspaceFeedbackHeader"));
+        operation_activity_->set_view(feedback_view);
+    }
     if (centralWidget() != nullptr) centralWidget()->update();
     save_action_->setEnabled(has_document||render);
     save_as_action_->setEnabled(has_document||render);
@@ -199,6 +213,12 @@ void AssemblyWorkspaceWindow::update_assembly_group_states() {
 }
 
 void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
+    const auto* confirmation_part = workspace_.open_part(workspace_.active_document_id());
+    if (sketch_confirmation_) sketch_confirmation_->set_editing(
+        !active_sketch_id_.empty() && !active_browser_ && !active_file_manager_ &&
+        !active_preview_ && !active_render_page_ &&
+        (!template_sketch() || (confirmation_part && confirmation_part->native_drawing_template)),
+        application_settings_.sketch_view_confirmation);
     if (tools_toolbar_ == nullptr) return;
     if(fem_results_menu_) {
         fem_results_menu_->setTitle(tr("Results"));
@@ -472,17 +492,6 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     }
 
     if (!active_sketch_id_.empty()) {
-        const auto* template_part=workspace_.open_part(workspace_.active_document_id());
-        if(!template_sketch()||(template_part&&template_part->native_drawing_template)) {
-            tools_toolbar_->addSeparator();
-            for(auto* action:{finish_sketch_action_,cancel_sketch_action_}) {
-                add_command(action,false);
-                if(auto* button=qobject_cast<QToolButton*>(tools_toolbar_->widgetForAction(action))) {
-                    button->setMinimumHeight(40);button->setIconSize(QSize(26,26));
-                }
-            }
-            add_group_separator();
-        }
         if(symbol_document_sketch()) {
             family_table_action_->setEnabled(!properties_dialog_);
             add_command(family_table_action_,false);

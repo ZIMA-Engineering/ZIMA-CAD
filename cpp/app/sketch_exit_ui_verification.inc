@@ -34,6 +34,17 @@ static int verify_sketch_exit_ui(QApplication& application,AssemblyWorkspaceWind
             };
             enter();auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>("modelWorkspace"));
             auto* ok=window.findChild<QAction*>("finishSketchAction");auto* cancel=window.findChild<QAction*>("cancelSketchAction");
+            const auto click_exit=[&](bool confirm) {
+                const auto name=cases%2 ? (confirm?"sketchTreeOk":"sketchTreeCancel")
+                                       : (confirm?"sketchViewOk":"sketchViewCancel");
+                auto* button=window.findChild<QToolButton*>(name);
+                check(button&&button->isVisible()&&button->isEnabled(),"Sketch confirmation button is unavailable");
+                const QPointF point=button->rect().center();
+                QMouseEvent press(QEvent::MouseButtonPress,point,button->mapToGlobal(point.toPoint()),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+                QApplication::sendEvent(button,&press);
+                QMouseEvent release(QEvent::MouseButtonRelease,point,button->mapToGlobal(point.toPoint()),Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(button,&release);flush();
+            };
             check(ok&&cancel&&ok->isEnabled()&&cancel->isEnabled(),"Sketch OK/Cancel are disabled");
             for(auto* action:{ok,cancel}) {
                 QToolButton* button{};for(auto* object:action->associatedObjects())if(auto* b=qobject_cast<QToolButton*>(object);b&&b->isVisible())button=b;
@@ -77,14 +88,14 @@ static int verify_sketch_exit_ui(QApplication& application,AssemblyWorkspaceWind
             window.findChild<QAction*>("undoAction")->trigger();flush();window.findChild<QAction*>("redoAction")->trigger();flush();
             check(window.active_sketch_for_test()->serialized()==changed,"Draft Undo/Redo lost an edit");
             if(cases==0)window.grab().save(QString::fromStdString(document::path_to_utf8(directory/"sketch-ok-cancel-1080p.png")));
-            cancel->trigger();flush();check(!window.active_sketch_for_test()&&properties(),"Sketch Cancel did not return to Properties");
+            click_exit(false);check(!window.active_sketch_for_test()&&properties(),"Sketch Cancel did not return to Properties");
             properties()->findChild<QPushButton*>("sketchOpenButton")->click();flush();
             check(window.active_sketch_for_test()->serialized()==entry,"Sketch Cancel retained draft edits");
-            edit(11);ok->trigger();flush();check(properties(),"Sketch OK did not return to Properties");
+            edit(11);click_exit(true);check(properties(),"Sketch OK did not return to Properties");
             properties()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
             check(window.execute_console_command("save").ok,"Cannot save cancelled Sketch fixture");
             check(document::PartDocument::load(path).sketches.front().circles.front().radius==8,"Properties Cancel committed a Sketch edit");
-            enter();edit(12);ok->trigger();flush();properties()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            enter();edit(12);click_exit(true);properties()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             check(window.execute_console_command("save").ok,"Cannot save confirmed Sketch fixture");
             check(document::PartDocument::load(path).sketches.front().circles.front().radius==12,"Confirmed Sketch did not reopen with its edited radius");
             window.findChild<QAction*>("undoAction")->trigger();flush();window.findChild<QAction*>("redoAction")->trigger();flush();

@@ -28,6 +28,13 @@ QIcon svg_icon(const QString& path, bool palette_color, bool neutral_origin = fa
     if (palette_color && qApp != nullptr) {
         color = qApp->palette().color(QPalette::WindowText).name();
     }
+    const bool dimension = path.endsWith("/sketch-dimensions.svg");
+    const bool constraint = path.endsWith("/sketch-constraints.svg");
+    const bool semantic = dimension || constraint;
+    if (semantic) {
+        const bool dark = qApp && qApp->palette().color(QPalette::Window).lightness() < 128;
+        color = dimension ? (dark ? "#ffd84a" : "#997000") : (dark ? "#7edb4a" : "#28730a");
+    }
     const QString cache_key = path + QLatin1Char('|') + color +
         QString::number(neutral_origin) + QString::number(qApp ? qApp->palette().cacheKey() : 0);
     static QHash<QString, QIcon> cache;
@@ -44,7 +51,10 @@ QIcon svg_icon(const QString& path, bool palette_color, bool neutral_origin = fa
     QSvgRenderer renderer(svg);
     if (!renderer.isValid()) return {};
     QIcon icon;
-    for (const int size : {16, 18, 20, 24, 32, 48}) {
+    QList<int> raster_sizes{16, 18, 20, 24, 32, 48};
+    if (path.endsWith("/active-check.svg") || path.endsWith("/dialog-cancel.svg"))
+        raster_sizes.append({64, 96, 128, 192});
+    for (const int size : raster_sizes) {
         QPixmap pixmap(QSize(size, size));
         pixmap.fill(Qt::transparent);
         QPainter painter(&pixmap);
@@ -54,14 +64,14 @@ QIcon svg_icon(const QString& path, bool palette_color, bool neutral_origin = fa
         // Checked tool controls use the bright azure surface. Keep semantic
         // colours (confirmation green, Origin red) and contrast neutral marks.
         auto checked_svg=original;
-        checked_svg.replace("currentColor", "#102027");
+        checked_svg.replace("currentColor", semantic ? (dimension ? QByteArray("#775600") : QByteArray("#1d5e0b")) : QByteArray("#102027"));
         checked_svg.replace("#00D1FF", "#102027");
         QSvgRenderer checked_renderer(checked_svg);
         QPixmap checked(QSize(size,size));checked.fill(Qt::transparent);
         QPainter checked_painter(&checked);checked_renderer.render(&checked_painter);checked_painter.end();
         icon.addPixmap(checked,QIcon::Normal,QIcon::On);
         icon.addPixmap(checked,QIcon::Active,QIcon::On);
-        if((path.endsWith("/origin.svg") && !neutral_origin) || path.endsWith("/active-check.svg")) {
+        if(semantic || (path.endsWith("/origin.svg") && !neutral_origin) || path.endsWith("/active-check.svg")) {
             icon.addPixmap(pixmap,QIcon::Active);
             icon.addPixmap(pixmap,QIcon::Selected);
         } else if (palette_color && original.contains("currentColor") && qApp) {

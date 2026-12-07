@@ -170,6 +170,7 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     result.edit_new_sketch_dimension =
         value("Sketcher/EditNewDimension", "true").compare("false", Qt::CaseInsensitive) != 0;
     result.vladimir = value("Application/Vladimir", "YES").compare("NO", Qt::CaseInsensitive) != 0;
+    result.sketch_view_confirmation = value("Sketcher/ViewConfirmation", "true").compare("false", Qt::CaseInsensitive) != 0;
     result.sheet_flat_variant_suffix=value("SheetMetal/FlatVariantSuffix","_flat");
     result.bending_tables_enabled=value("SheetMetal/UseBendingTables","false")=="true";
     result.bending_material_group=value("SheetMetal/BendingMaterialGroup","");
@@ -466,6 +467,7 @@ bool ApplicationSettings::save(QString* error) const {
         {"Application/Vladimir", vladimir ? "YES" : "NO"},
         {"Dimensions/ToleranceLayout", stacked_tolerances ? "stacked" : "inline"},
         {"Sketcher/EditNewDimension", edit_new_sketch_dimension},
+        {"Sketcher/ViewConfirmation", sketch_view_confirmation},
         {"DocumentNames/Uppercase", document_naming.uppercase},
         {"DocumentNames/RemoveDiacritics", document_naming.remove_diacritics},
         {"DocumentNames/ReplaceSpaces", document_naming.replace_spaces},

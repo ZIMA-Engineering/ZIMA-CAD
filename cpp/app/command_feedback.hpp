@@ -35,14 +35,23 @@ public:
         setAttribute(Qt::WA_NoSystemBackground);
         setFocusPolicy(Qt::NoFocus);
         document_.setDocumentMargin(0);
+        notice_ = new QLabel(view);
+        notice_->setObjectName("updateAvailableNotice");
+        notice_->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+        notice_->setWordWrap(true);
+        notice_->hide();
         set_view(view);
     }
+    ~CommandGuidance() override { delete notice_.data(); }
+    QLabel* notice_label() const { return notice_; }
+    void set_notice(const QString& text) { notice_->setText(text); place(); }
     void set_view(QWidget* view) {
         if (view_ == view) return;
         if (view_ != view) {
             if (view_) view_->removeEventFilter(this);
             view_ = view;
             setParent(view);
+            if (notice_) notice_->setParent(view);
             if (view_) view_->installEventFilter(this);
         }
         place();
@@ -51,9 +60,14 @@ public:
         enabled_ = enabled;
         place();
     }
-    void set_message(const QString& message) {
-        if (message_ == message) return;
+    void set_right_clearance(int width) {
+        if (right_clearance_ == width) return;
+        right_clearance_ = width; place();
+    }
+    void set_message(const QString& message, bool required = false) {
+        if (message_ == message && required_ == required) return;
         message_ = message;
+        required_ = required;
         setProperty("guidanceText", message);
         setAccessibleName(QStringLiteral("Vladimír"));
         setAccessibleDescription(message);
@@ -88,21 +102,34 @@ private:
         update();
     }
     void place() {
-        if (!view_ || !enabled_ || message_.isEmpty() || view_->width() <= 32 || view_->height() <= 32) {
+        const bool header = view_ && view_->property("zimaFeedbackHeader").toBool();
+        if (!view_ || view_->width() <= 32 || (!header && view_->height() <= 32)) {
             hide();
+            if (notice_) notice_->hide();
             return;
         }
-        const int available = std::max(1, view_->width() - 24);
+        const int available = std::max(1, view_->width() - 24 - right_clearance_);
         document_.setTextWidth(std::min(620, available));
+        const int text_height = static_cast<int>(std::ceil(document_.size().height()));
         setGeometry(12, 12, std::min(620, available),
-            std::min(view_->height() - 24, static_cast<int>(std::ceil(document_.size().height()))));
-        show();
+            header ? text_height : std::min(view_->height() - 24, text_height));
+        setVisible((enabled_ || required_) && !message_.isEmpty());
         raise();
+        if (notice_) {
+            notice_->setVisible(!notice_->text().isEmpty());
+            notice_->setFixedWidth(std::min(620, available));
+            notice_->adjustSize();
+            notice_->move(12, isHidden() ? 12 : geometry().bottom() + 6);
+            notice_->raise();
+        }
     }
     QPointer<QWidget> view_;
+    QPointer<QLabel> notice_;
     QTextDocument document_;
     QString message_;
     bool enabled_{true};
+    bool required_{};
+    int right_clearance_{};
 };
 
 } // namespace zima::app

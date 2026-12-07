@@ -1,6 +1,7 @@
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/metadata_operations.hpp>
 #include "workspace_internal.hpp"
+#include "../sketch_confirmation_controls.hpp"
 #include <zima/ui/operation_elapsed.hpp>
 #include "ordinary_selection.hpp"
 #include "../thumbnail_image.hpp"
@@ -145,15 +146,13 @@ void AssemblyWorkspaceWindow::begin_status_operation(
     operation_progress_->setProperty("operationMessage",message);
     operation_progress_->setFormat(ui::operation_elapsed_text(message,ui::operation_elapsed_milliseconds(*operation_activity_)));
     operation_progress_->findChild<QTimer*>("operationElapsedTimer")->start();
-    operation_progress_->show();
     state_->setText(message);
     QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 1);
 }
 
 void AssemblyWorkspaceWindow::update_status_operation(
     const QString& message, int value, int maximum) {
-    operation_activity_->update_message(status_activity_token_, message);
-    if (!operation_progress_->isVisible()) {
+    if (!operation_activity_->update_message(status_activity_token_, message)) {
         begin_status_operation(message);
     }
     if (maximum == 0) {
@@ -185,8 +184,11 @@ void AssemblyWorkspaceWindow::finish_status_operation(
     operation_progress_->setRange(0, 100);
     operation_progress_->setValue(success ? 100 : 0);
     operation_progress_->setFormat(elapsed<0?message:ui::operation_elapsed_text(message,elapsed));
-    operation_progress_->show();
     state_->setText(message);
+    // Keep the shared status publisher's diagnostic intact; elapsed time is
+    // presentation, and a still-active parent owns the central feedback.
+    if (!operation_activity_->active())
+        command_guidance_->set_message(operation_progress_->format(), true);
     const int generation = ++operation_progress_generation_;
     QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 1);
     QTimer::singleShot(1400, this, [this, generation] {
@@ -464,6 +466,7 @@ void AssemblyWorkspaceWindow::change_working_directory(const std::filesystem::pa
         drawing_workspace_->set_formats_directory(application_settings_.resolved_paths.value("Formats"));
         drawing_workspace_->set_view_defaults(application_settings_);
         command_guidance_->set_guidance_enabled(application_settings_.vladimir);
+        sketch_confirmation_->set_overlay_enabled(application_settings_.sketch_view_confirmation);
         if(browser_runtime_)browser_runtime_->configure(application_settings_.browser);
         apply_application_appearance(*qApp,application_settings_);
         apply_application_font(*qApp,application_settings_);
@@ -731,6 +734,7 @@ void AssemblyWorkspaceWindow::show_global_settings(bool system_setup,bool first_
         }
         application_settings_ = std::move(next);
         command_guidance_->set_guidance_enabled(application_settings_.vladimir);
+        sketch_confirmation_->set_overlay_enabled(application_settings_.sketch_view_confirmation);
         reload_file_managers();
         if(browser_runtime_)browser_runtime_->configure(application_settings_.browser);
         drawing_workspace_->set_formats_directory(application_settings_.resolved_paths.value("Formats"));

@@ -68,6 +68,7 @@ struct ApplicationSettings {
     bool use_iso_application_font{false};
     bool stacked_tolerances{};
     bool edit_new_sketch_dimension{true};
+    bool sketch_view_confirmation{true};
     bool vladimir{true};
     browser::Preferences browser;
     FileManagerPreferences file_manager;

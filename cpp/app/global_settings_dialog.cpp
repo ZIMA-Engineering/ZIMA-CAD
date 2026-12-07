@@ -112,7 +112,7 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     vladimir_ = new QCheckBox(tr("Show Vladimír guidance"), this);
     vladimir_->setObjectName("globalVladimirGuidance");
     vladimir_->setChecked(settings_.vladimir);
-    vladimir_->setToolTip(tr("Show command guidance in the upper-left corner of the View."));
+    vladimir_->setToolTip(tr("Show idle hints from Vladimír. Operation results and errors remain visible."));
     form->addRow(vladimir_);
     tolerance_layout_ = new QComboBox(this);
     tolerance_layout_->setObjectName("globalToleranceLayout");
@@ -129,6 +129,11 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     edit_new_sketch_dimension_->setToolTip(tr(
         "Po umístění nové řídicí kóty otevře její hodnotu pro okamžité zadání."));
     form->addRow(edit_new_sketch_dimension_);
+    sketch_view_confirmation_ = new QCheckBox(tr("Show Sketcher confirmation in the View"), this);
+    sketch_view_confirmation_->setObjectName("globalSketchViewConfirmation");
+    sketch_view_confirmation_->setChecked(settings_.sketch_view_confirmation);
+    sketch_view_confirmation_->setToolTip(tr("Show large OK and Cancel symbols in the upper-right corner. Tree actions remain available."));
+    form->addRow(sketch_view_confirmation_);
 
     auto* naming_page = new QWidget(sections_);
     auto* naming_layout = new QVBoxLayout(naming_page);
@@ -651,6 +656,7 @@ bool GlobalSettingsDialog::submit() {
     settings_.edit_new_sketch_dimension =
         edit_new_sketch_dimension_->isChecked();
     settings_.vladimir = vladimir_->isChecked();
+    settings_.sketch_view_confirmation = sketch_view_confirmation_->isChecked();
     settings_.browser.home=browser_home_->text().trimmed();
     if(!settings_.browser.home.isEmpty()&&!browser::allowed_url(QUrl(settings_.browser.home))){
         show_browser();QMessageBox::warning(this,tr("Web browser"),tr("Enter a valid HTTP or HTTPS address."));return false;

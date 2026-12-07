@@ -80,6 +80,7 @@ private:
     QCheckBox* vladimir_{};
     QComboBox* tolerance_layout_{};
     QCheckBox* edit_new_sketch_dimension_{};
+    QCheckBox* sketch_view_confirmation_{};
     QCheckBox* names_uppercase_{};
     QCheckBox* names_diacritics_{};
     QCheckBox* names_spaces_{};

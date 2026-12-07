@@ -641,7 +641,7 @@
   "Přidat skicu": "Добавить эскиз",
   "Výchozí varianta": "Вариант по умолчанию",
   "Názvy variant musí být vyplněné a jedinečné.": "Названия вариантов должны быть непустыми и уникальными.",
-  "SKETCHER": "SKETCHER",
+  "SKETCHER": "Редактор эскиза",
   "Výchozí text musí být jednou z povolených možností.": "Текст по умолчанию должен быть одним из допустимых значений.",
   "Seznam musí obsahovat také hodnoty použité ve variantách.": "Список должен также содержать значения, используемые в вариантах.",
   "Základní značka": "Основной символ",
@@ -3984,5 +3984,9 @@
   "Insert into Assembly": "Вставить в сборку",
   "Select a plane or a source Sketch in the View.": "Выберите плоскость или исходный эскиз в окне модели.",
   "Remove the source Sketch assignment.": "Удалить связь с исходным эскизом.",
-  "Take an independent copy of the source Sketch and edit it?": "Создать независимую копию исходного эскиза и отредактировать её?"
+  "Take an independent copy of the source Sketch and edit it?": "Создать независимую копию исходного эскиза и отредактировать её?",
+  "Show Sketcher confirmation in the View": "Показывать подтверждение эскиза в окне вида",
+  "Show large OK and Cancel symbols in the upper-right corner. Tree actions remain available.": "Показывать крупные значки OK и «Отмена» справа вверху. Команды в дереве остаются доступными.",
+  "Show idle hints from Vladimír. Operation results and errors remain visible.": "Показывать начальные подсказки Владимира. Результаты операций и ошибки остаются видимыми.",
+  "%1 s": "%1 с"
 }

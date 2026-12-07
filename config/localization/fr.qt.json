@@ -641,7 +641,7 @@
   "Přidat skicu": "Ajouter une esquisse",
   "Výchozí varianta": "Variante par défaut",
   "Názvy variant musí být vyplněné a jedinečné.": "Les noms des variantes doivent être renseignés et uniques.",
-  "SKETCHER": "SKETCHER",
+  "SKETCHER": "Esquisseur",
   "Výchozí text musí být jednou z povolených možností.": "Le texte par défaut doit correspondre à une valeur autorisée.",
   "Seznam musí obsahovat také hodnoty použité ve variantách.": "La liste doit aussi contenir les valeurs utilisées par les variantes.",
   "Základní značka": "Symbole de base",
@@ -3984,5 +3984,9 @@
   "Insert into Assembly": "Insérer dans un assemblage",
   "Select a plane or a source Sketch in the View.": "Sélectionnez un plan ou une esquisse source dans la vue.",
   "Remove the source Sketch assignment.": "Supprimer la liaison à l’esquisse source.",
-  "Take an independent copy of the source Sketch and edit it?": "Créer une copie indépendante de l’esquisse source et la modifier ?"
+  "Take an independent copy of the source Sketch and edit it?": "Créer une copie indépendante de l’esquisse source et la modifier ?",
+  "Show Sketcher confirmation in the View": "Afficher la confirmation de l’esquisse dans la vue",
+  "Show large OK and Cancel symbols in the upper-right corner. Tree actions remain available.": "Afficher de grands symboles OK et Annuler en haut à droite. Les actions de l’arbre restent accessibles.",
+  "Show idle hints from Vladimír. Operation results and errors remain visible.": "Afficher les conseils de Vladimír au repos. Les résultats des opérations et les erreurs restent visibles.",
+  "%1 s": "%1 s"
 }

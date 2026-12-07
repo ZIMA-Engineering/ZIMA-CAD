@@ -15647,7 +15647,7 @@ int verify_startup_contract(
     save->trigger();
     application.processEvents();
     if (!verify(std::filesystem::exists(saved_part_path) &&
-                    file_progress->isVisible() &&
+                    !file_progress->isVisible() && window.findChild<QWidget*>("vladimirGuidanceOverlay")->isVisible() &&
                     file_progress->format().contains(QStringLiteral("uložen"),
                         Qt::CaseInsensitive),
                 "Save did not expose its completed status progress") ||
@@ -15685,7 +15685,7 @@ int verify_startup_contract(
                     QStringLiteral("part-container")) ++reopened_history_items;
         }
     }
-    if (!verify(reopened && file_progress->isVisible() &&
+    if (!verify(reopened && !file_progress->isVisible() && window.findChild<QWidget*>("vladimirGuidanceOverlay")->isVisible() &&
                     file_progress->format().startsWith(
                         QStringLiteral("Otevřeno")),
                 "Open did not expose its completed status progress") ||

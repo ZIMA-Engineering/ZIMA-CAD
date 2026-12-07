@@ -245,15 +245,15 @@ int main(int argc, char** argv) {
         const auto initial_elapsed=elapsed();
         const auto inner=activity.begin("Inner phase");
         check(elapsed()>=initial_elapsed,"Nested phase reset elapsed time");
-        check(activity.overlay()->findChild<QLabel*>()->text()==ui::operation_elapsed_text("Inner phase",elapsed()),"Nested phase text did not update");
+        check(activity.overlay()->findChild<QLabel*>()->text()==QObject::tr("%1 s").arg(elapsed()/1000),"Nested work replaced the seconds-only display");
         wait(1100);
         check(activity.overlay()->property("elapsedSeconds").toLongLong()>=1&&
-            activity.overlay()->findChild<QLabel*>()->text()==ui::operation_elapsed_text("Inner phase",elapsed()),
+            activity.overlay()->findChild<QLabel*>()->text()==QObject::tr("%1 s").arg(elapsed()/1000),
             "Elapsed seconds did not advance while waiting");
         check(activity.update_message(inner,"Next phase")&&elapsed()>=initial_elapsed,
             "Progress message change reset elapsed time");
         activity.end(inner);
-        check(activity.active()&&activity.overlay()->findChild<QLabel*>()->text()==ui::operation_elapsed_text("Outer operation",elapsed()),"Nested completion retired its parent");
+        check(activity.active()&&activity.overlay()->findChild<QLabel*>()->text()==QObject::tr("%1 s").arg(elapsed()/1000),"Nested completion retired its parent");
         view.resize(700,700);app.processEvents();
         check((activity.overlay()->geometry().center()-QRect(view.mapTo(&window,QPoint{}),view.size()).center()).manhattanLength()<=2,"Activity did not follow View resize");
         static_cast<void>(activity.begin("Unfinished child"));activity.end(outer);

@@ -31,9 +31,6 @@
 #include <QMenuBar>
 #include <QProgressBar>
 #include <QRegularExpression>
-#include <QProxyStyle>
-#include <QStyleFactory>
-#include <QStyleOption>
 #include <QToolBar>
 #include <QPushButton>
 #include <QTreeWidget>
@@ -53,20 +50,6 @@
 #endif
 
 namespace zima::app {
-namespace {
-class FemProgressPaintSpy final : public QProxyStyle {
-public:
-    FemProgressPaintSpy():QProxyStyle(QStyleFactory::create("Fusion")){}
-    mutable QString painted_text;
-    void drawControl(ControlElement element,const QStyleOption* option,QPainter* painter,
-            const QWidget* widget=nullptr) const override {
-        if(element==CE_ProgressBar)
-            if(const auto* progress=qstyleoption_cast<const QStyleOptionProgressBar*>(option))
-                painted_text=progress->text;
-        QProxyStyle::drawControl(element,option,painter,widget);
-    }
-};
-}
 int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,const std::filesystem::path& directory) {
     try {
         const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
@@ -116,7 +99,7 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
             bool solving=false,capture_attempted=false,progress_captured=false;
             QTimer observer;
             QObject::connect(&observer,&QTimer::timeout,&observer,[&] {
-                if(!window.operation_activity_->active()||!progress->isVisible()||!progress->format().startsWith("FEM"))return;
+                if(!window.operation_activity_->active()||!window.operation_activity_->overlay()->isVisible()||!progress->format().startsWith("FEM"))return;
                 ++(solving?solve_ticks:mesh_ticks);
                 const auto prefix=QObject::tr("FEM: solving the system (iteration %1)…").section("%1",0,0);
                 if(solving&&!capture_attempted&&progress->format().startsWith(prefix)) {
@@ -745,25 +728,26 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 settings.theme=theme;apply_application_appearance(application,settings);flush();
 #ifdef ZIMA_ENABLE_FEM_MESHER
                 auto* progress=window.operation_progress_;
-                auto* spy=new FemProgressPaintSpy;spy->setParent(progress);progress->setStyle(spy);
                 const auto progress_label=QObject::tr("FEM: assembling the system…");
-                window.begin_status_operation(progress_label);
+                window.begin_status_operation(progress_label,true);
                 window.update_status_operation(progress_label,1,4);
-                static_cast<void>(progress->grab());
-                check(spy->painted_text.contains(progress_label)&&spy->painted_text.contains("25%")&&
-                    !spy->painted_text.contains("%p%"),"Progress painting lost the phase or displayed a literal percentage placeholder");
+                auto* seconds=window.operation_activity_->overlay()->findChild<QLabel*>();
+                const auto seconds_pattern=QRegularExpression::anchoredPattern(
+                    QRegularExpression::escape(QObject::tr("%1 s").arg("ELAPSEDSECONDS"))
+                        .replace("ELAPSEDSECONDS","[0-9]+"));
+                check(seconds&&seconds->isVisible()&&!progress->isVisible()&&
+                    QRegularExpression(seconds_pattern).match(seconds->text()).hasMatch(),
+                    "FEM activity must display only localized elapsed seconds, without a percentage bar");
+                check(!seconds->grab().isNull(),"Elapsed seconds did not render");
                 window.grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string("fem-progress-")+language+"-"+theme+".png"))));
                 const auto iteration_label=QObject::tr("FEM: solving the system (iteration %1)…").arg(12);
                 window.update_status_operation(iteration_label,-1,0);
-                static_cast<void>(progress->grab());
-                const auto timed_iteration=QRegularExpression::anchoredPattern(
-                    QRegularExpression::escape(QObject::tr("%1 — %2 s").arg(iteration_label,"ELAPSEDSECONDS"))
-                        .replace("ELAPSEDSECONDS","[0-9]+"));
-                check(QRegularExpression(timed_iteration).match(spy->painted_text).hasMatch(),
-                    "Indeterminate solver progress lost its translated iteration text or elapsed seconds");
+                check(seconds->isVisible()&&!progress->isVisible()&&
+                    QRegularExpression(seconds_pattern).match(seconds->text()).hasMatch(),
+                    "Indeterminate solver work replaced the seconds-only display");
                 window.finish_status_operation(QObject::tr("FEM mesh generated."));
-                check(!window.operation_activity_->active(),"Progress presentation remained active after completion");
-                progress->setStyle(nullptr);delete spy;progress->hide();
+                check(!window.operation_activity_->active()&&!seconds->isVisible()&&!progress->isVisible(),
+                    "Progress presentation remained active after completion");
 #endif
                 window.show_fem_body_properties(fem);flush();dialog=current();check(dialog,"Localized FEM dialog missing");
                 check(dialog->windowTitle()==QObject::tr("FEM Body properties"),"FEM title did not translate");
@@ -1277,6 +1261,10 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 "Failed FEM worker left running or successful progress");
             check(window.state_->text()==QObject::tr("Set a valid Young's modulus and Poisson ratio in the Part material.")&&
                 pressure_session.revision()==failed_revision,"FEM worker failure lost its diagnostic or modified the document");
+            check(window.command_guidance_->isVisible()&&
+                window.command_guidance_->message()==window.operation_progress_->format()&&
+                window.command_guidance_->message().contains(window.state_->text()),
+                "Failed FEM diagnostic and elapsed time are missing from Vladimir");
             check(pressure_session.undo(),"Material Undo after FEM failure failed");
             window.refresh_scene();window.rebuild_application_toolbar();flush();
             window.solve_fem_statics();flush();
@@ -1284,7 +1272,7 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 !window.operation_activity_->active(),"FEM result did not recover after failed-worker input repair");
 #include "fem_thermal_ui_verification.inc"
             std::cout<<"FEM pressure GUI: body face, planar/projected Sketch, solve/display, Cancel, magnitude/reversal, Undo/Redo and native reopen passed\n";
-            std::cout<<"FEM progress GUI: translated phases, actual percentage painting, busy iteration text, cached commands and failed-worker cleanup passed\n";
+            std::cout<<"FEM activity GUI: localized seconds only, no percentage bar, determinate/indeterminate work, cached commands and failed-worker cleanup passed\n";
         }
 #endif
         std::cout<<"FEM GUI: shared Body/Boolean source, entry, inspection, middle confirmation, Cancel, unchanged OK, activation, readonly CAD, Undo/Redo, save/reopen, five languages and two themes passed\n";
