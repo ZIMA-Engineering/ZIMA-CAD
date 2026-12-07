@@ -26,9 +26,75 @@ do not infer a joint hierarchy from screen distance or sequentially break links.
 The user authorizes independent example creation for the mechanism tests after
 publication, beginning with a four-bar and then a multi-joint dragging example.
 
+## Next-release Bend dialog layout (2026-12-07)
+
+The user requests moving the existing Bend Properties `Symmetric` checkbox
+from the right of the two extent fields to its own left-aligned row immediately
+above the `Side 1` / `Side 2` labels. It controls both sides and should read as
+their shared setting. This is explicitly assigned to the next release, after
+the current Windows candidate; implementation and GUI verification are pending.
+Keep the existing symmetry behavior and localized labels. Verify creation/edit,
+checked/unchecked states, resizing, both themes and all five UI languages.
+The supplied screenshot is `codex-clipboard-9395ff20-5988-475e-9b80-b909f0a38b17.png`.
+This documentation-only update adds no user-visible text.
+
+## Next-release external Sketch selection through a solid (2026-12-07)
+
+The user requests selecting a solid in a feature's external Sketch input when
+its authored source Sketch is hidden. First inspect whether the existing picker
+already resolves that selection to the source Sketch; if not, extend the shared
+linked-Sketch entry path after the current Windows release. The user clarified
+that selection takes the complete source Sketch, exactly as direct Sketch
+selection does, without a new partial-curve selection workflow. Reuse the authored
+Sketch definition and its existing reference/detachment contract, not geometry
+reconstructed from tessellated or calculated solid boundaries. Keep source and
+occurrence identity explicit. Resolve the selected feature's authored source;
+imported solids without an authored Sketch cannot supply such a reference.
+Verify actual View selection, source
+updates, detach/Cancel, save/reopen and Undo/Redo in Part and Assembly contexts.
+Implementation and verification remain pending. This note adds no UI text.
+
 ## Latest release verification checkpoint
 
-No commit, push, tag, release or development-BAT promotion has occurred.
+Source commit `606cb16825038b3af0e3430a625f56170c9893a8` is pushed to
+`origin/codex/sketcher-mechanisms`. The local annotated tag
+`ZIMA-CAD-2026120701` points to it; the tag is not yet pushed and the signed
+Windows release is not published. A clean detached packaging worktree exists
+at `C:/zcb/releases/0701/tree`. The clean Release GUI/CLI and required Sheet
+test executables have built in `C:/zcb/releases/0701/r/b`; the fresh CLI reports
+version `2026120701`, commit `606cb16825038b3af0e3430a625f56170c9893a8`,
+`source_modified: false`, MSVC 19.51.36248, Qt 6.11.0 and OCCT 8.0.1.
+That initial clean build passed 16 of 17 mandatory Sheet tests and stopped
+packaging on the drafted-box correction operation count. The corrective change
+computes the Bend path anchor in the authored local plane, removing a spurious
+world-coordinate cancellation residual without rounding geometry. Its 720 frame
+cases, focused drafted-box geometry/persistence matrix and 36 attachment cases
+pass; see `doc/verification/20261207-bend-local-anchor.md`. The local unpublished
+release tag must move to the corrective commit before the complete committed
+pipeline is rerun. Candidate, signed-package and publication acceptance remain
+pending. The verified development GUI/CLI below are
+installed at the ordinary root `zima-cad.bat` target with prior executables
+backed up under `build/verification/local-delivery-2026120701-v1`.
+Their build identity remains the pre-commit development identity, not a clean
+release build. Personal configuration and the root launcher are unchanged.
+
+Disk preparation retained every original Git object: nine bounded loose-object
+packs were verified before removing their redundant loose copies, followed by
+a passing full Git integrity check. Lossless NTFS compression of 7,172 retained
+files recovered 4,201,066,702 allocated bytes with unchanged SHA-256 and timestamps.
+The clean obsolete `lazy-body-evaluation` worktree was removed through Git after
+verifying its exact tracked inventory and reachable commit; the dirty
+`ordered-feature-limits` worktree was retained. The clean packaging checkout is
+sparse, while its separate exported build source remains complete. Evidence is
+under `build/verification/` in `git-loose-batches-0701/receipt.json`,
+`compressed-retained-copies-0701.json`, `retired-lazy-worktree-0701.json` and
+`sparse-packaging-tree-0701.json`. The owned packaging process is guarded against
+free disk space falling below 2 GB. Automatic review rejected removing the old
+local signed 0101 ZIP; it remains untouched. Do not retry that deletion through
+another API. The user already removed the extracted 0401 package, so the planned
+previous-version updater check uses the intact 0101 installation and records that
+actual version explicitly; its updater implementation matches 0401.
+
 `VERSION` is `2026120701`. The current CLI and first GUI candidate were built
 successfully; their hashes are in
 `build/verification/release-2026120701-runtime-identity-v1.json`.

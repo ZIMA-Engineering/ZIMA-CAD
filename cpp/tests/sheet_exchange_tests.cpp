@@ -3718,6 +3718,9 @@ int main(int argc,char** argv) {
         if(argc==2&&std::string_view(argv[1])=="--boundary-skeleton") {
             boundary_skeleton_box_contract();sheet_source_edit_contract();return 0;
         }
+        if(argc==3&&std::string_view(argv[1])=="--boundary-skeleton-box") {
+            boundary_skeleton_box_contract(argv[2]);return 0;
+        }
         if(argc==2&&std::string_view(argv[1])=="--source-edits") {
             sheet_source_edit_contract();return 0;
         }

@@ -210,13 +210,16 @@ void check_independent_overlap(const TopoDS_Shape& shape) {
     near(overlap,0,1e-6);
 }
 
-void boundary_skeleton_box_contract() {
+void boundary_skeleton_box_contract(std::string_view selected_box={}) {
     QTemporaryDir temporary("build/sheet-skeleton-matrix-XXXXXX");
     check(temporary.isValid(),"Box matrix temporary directory is unavailable");
     const std::filesystem::path root(temporary.path().toStdString());
     prepare_box_fixtures(root/"sources");
+    std::size_t verified_boxes{};
     for(const auto* name:{"rectangular","trapezoidal","chamfered-corner",
             "drafted","drafted-chamfer","drafted-asymmetric"}) {
+        if(!selected_box.empty()&&selected_box!=name)continue;
+        ++verified_boxes;
         std::vector<kernel::BodyResult> cache;
         auto part=document::PartDocument::load(root/"sources"/(std::string(name)+".prtz"),&cache);
         const auto authored=part.serialized();
@@ -277,8 +280,13 @@ void boundary_skeleton_box_contract() {
         }
         check(creation_counts[1]<creation_counts[0],"Boundary preparation did not remove intermediate material evaluations");
         check(correction_counts[0].size()==correction_counts[1].size(),"Box edit sequence changed");
-        for(std::size_t i=0;i<correction_counts[0].size();++i)
+        for(std::size_t i=0;i<correction_counts[0].size();++i) {
+            if(correction_counts[1][i]>correction_counts[0][i])
+                std::cerr<<"box="<<name<<" correction="<<i
+                    <<" materialized="<<correction_counts[0][i]
+                    <<" boundary="<<correction_counts[1][i]<<std::endl;
             check(correction_counts[1][i]<=correction_counts[0][i],"Boundary correction added material evaluations");
+        }
         for(const auto* artifact:{"converted.prtz","nominal-unfolded.prtz","box-probe-corrected.prtz","box-probe-unfolded.prtz"}) {
             std::vector<kernel::BodyResult> first_cache,second_cache;
             auto first=document::PartDocument::load(root/name/"0"/artifact,&first_cache);
@@ -296,6 +304,7 @@ void boundary_skeleton_box_contract() {
             compare_independent_branch_solids(converted_body_shape(first,first_cache),converted_body_shape(second,second_cache));
         }
     }
+    check(verified_boxes>0,"Unknown boundary skeleton box fixture");
     bend_allowance_equation_probe();
-    std::cout<<"Six-box boundary preparation, corrections, persistence, cold geometry, unfold and release passed"<<std::endl;
+    std::cout<<"Boundary preparation, corrections, persistence, cold geometry, unfold and release passed: boxes="<<verified_boxes<<std::endl;
 }

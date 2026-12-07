@@ -305,8 +305,11 @@ void revolution_anchors(const document::PartDocument& source,const kernel::Viewe
     std::cout<<"Sheet Revolution anchor checks="<<checked<<'\n';
 }
 }
+#include "bend_frame_anchor_contract.inc"
 int main(int argc,char** argv) {
     try {
+        bend_frame_anchor_contract();
+        if(argc==2&&std::string_view(argv[1])=="--frame-anchor")return 0;
         const auto output=std::filesystem::absolute(argc==3?argv[2]:"build/verification/bend-side-attachment");std::filesystem::create_directories(output);
         workspace::Workspace live;kernel::OcctKernel kernel;
         const auto id=argc==3?workspace::insert_native_document(live,workspace::read_native_document(std::filesystem::absolute(argv[1]))):generated_fixture(live,kernel,output);

@@ -35,7 +35,15 @@ BendFrame frame(const HistoryContainer& feature,const sketcher::Sketch& sketch) 
     if(!std::isfinite(f.width)||f.width<.001)throw std::invalid_argument("Bend width must be at least 0.001 mm.");
     f.along=scale(direction,1/f.width);f.normal=sketch.resolved_normal;f.inward=cross(f.normal,f.along);
     f.first_coordinate=dot(add(f.first,scale(sketch.resolved_origin,-1)),f.along);
-    f.anchor=add(f.first,scale(f.along,-f.first_coordinate));
+    // Project the Sketch origin onto the authored line in its local plane.
+    // Subtracting a world-space projection from a translated endpoint loses
+    // cancellation at zero corrections and changes the embedded path frame.
+    // The local perpendicular offset is independent of motion along the line;
+    // no coordinate rounding or tolerance-based geometry replacement is used.
+    const double dx=last->x-first->x,dy=last->y-first->y;
+    const double local_width=std::hypot(dx,dy),nx=-dy/local_width,ny=dx/local_width;
+    const double offset=first->x*nx+first->y*ny;
+    f.anchor=sketch.world_point(nx*offset,ny*offset);
     f.segment=segment.id;f.first_point=segment.first_point_id;f.last_point=segment.second_point_id;return f;
 }
 std::string child(const HistoryContainer& feature,const std::string& role,const std::string& parent) {
