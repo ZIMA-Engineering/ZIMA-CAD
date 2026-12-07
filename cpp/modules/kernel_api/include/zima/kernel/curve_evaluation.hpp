@@ -11,7 +11,10 @@ inline Vec3 bspline_derivative(const BSplineGeometry& c, double t) {
     const auto evaluate = [&](const std::vector<H>& poles,
                               const std::vector<double>& knots, unsigned degree) {
         const auto n = poles.size();
-        const auto span = t >= 1 ? n - 1 : std::size_t(std::upper_bound(
+        // A fraction just below one can round to the upper native knot when
+        // its domain has a nonzero origin. Select the last valid span from
+        // the mapped parameter, including for the derivative's smaller net.
+        const auto span = u >= knots[n] ? n - 1 : std::size_t(std::upper_bound(
             knots.begin() + degree, knots.begin() + n + 1, u) - knots.begin() - 1);
         std::vector<H> d(degree + 1);
         for (unsigned j = 0; j <= degree; ++j) d[j] = poles[span - degree + j];

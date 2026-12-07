@@ -20,7 +20,7 @@ public:
         setEditTriggers(QAbstractItemView::NoEditTriggers);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        for(int column:{0,1,3}){horizontalHeader()->setSectionResizeMode(column,QHeaderView::Fixed);setColumnWidth(column,30);}
+        for(int column:{0,1,3}){horizontalHeader()->setSectionResizeMode(column,QHeaderView::Fixed);setColumnWidth(column,column==0?30:34);}
         horizontalHeader()->setSectionResizeMode(2,QHeaderView::Stretch);
         auto* order=new QTableWidgetItem(QString::number(number));order->setTextAlignment(Qt::AlignCenter);setItem(0,0,order);
         indicator_=ui::build_reference_row_indicator([this]{if(clear)clear();});

@@ -294,7 +294,7 @@ inline Vec3 bspline_value(const BSplineGeometry& curve, double fraction) {
     const auto degree = curve.degree;
     const double u = curve.knots[degree] + std::clamp(fraction, 0.0, 1.0) *
         (curve.knots[n] - curve.knots[degree]);
-    const auto span = fraction >= 1.0 ? n - 1 : static_cast<std::size_t>(
+    const auto span = u >= curve.knots[n] ? n - 1 : static_cast<std::size_t>(
         std::upper_bound(curve.knots.begin() + degree, curve.knots.begin() + n + 1, u)
         - curve.knots.begin() - 1);
     std::vector<std::array<double, 4>> d(degree + 1);

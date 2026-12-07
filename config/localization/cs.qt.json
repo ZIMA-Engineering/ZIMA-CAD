@@ -3990,5 +3990,17 @@
   "Show idle hints from Vladimír. Operation results and errors remain visible.": "Zobrazovat úvodní rady Vladimíra. Výsledky operací a chyby zůstávají viditelné.",
   "%1 s": "%1 s",
   "Set your working directory. Then click New File or Open File.": "Nastavte si pracovní adresář. Potom klikněte na Nový soubor nebo Otevřít soubor.",
-  "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.": "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční."
+  "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.": "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.",
+  "Základní obrys": "Základní obrys",
+  "1. Základní obrys a počáteční bod…": "1. Základní obrys a počáteční bod…",
+  "V první skice nakreslete jeden uzavřený základní obrys a vyberte jeho počáteční bod. Pomocné čáry označte jako konstrukční.": "V první skice nakreslete jeden uzavřený základní obrys a vyberte jeho počáteční bod. Pomocné čáry označte jako konstrukční.",
+  "Základní skica musí obsahovat jeden uzavřený obrys bez větvení.": "Základní skica musí obsahovat jeden uzavřený obrys bez větvení.",
+  "Nelze vyhodnotit základní obrys v požadované přesnosti.": "Nelze vyhodnotit základní obrys v požadované přesnosti.",
+  "Úseky základního obrysu musí navazovat tečně.": "Úseky základního obrysu musí navazovat tečně.",
+  "Počáteční bod musí jednoznačně ležet na základním obrysu.": "Počáteční bod musí jednoznačně ležet na základním obrysu.",
+  "Chybí základní kružnice. Opravte základní skicu.": "Chybí základní kružnice. Opravte základní skicu.",
+  "Počáteční bod základního obrysu nesmí ležet na ose.": "Počáteční bod základního obrysu nesmí ležet na ose.",
+  "Po směru hodinových ručiček": "Po směru hodinových ručiček",
+  "Proti směru hodinových ručiček": "Proti směru hodinových ručiček",
+  "Směr rotace": "Směr rotace"
 }

@@ -7100,6 +7100,8 @@ double corner_form_integrals(const TopoDS_Shape& shape,GProp_GProps& properties,
     return error;
 }
 
+#include "spline_span_properties.inc"
+
 void calculate_aggregate_properties(const TopoDS_Shape& shape,BodyResult& result,
     bool surface_result,bool imported_step,bool parallel_corner_volume,
     const std::function<void(const char*)>& profile=[](const char*){}) {
@@ -7146,7 +7148,12 @@ void calculate_aggregate_properties(const TopoDS_Shape& shape,BodyResult& result
     std::optional<double> rational_volume;
     const auto integration_start=profile_calc?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
     double tensor_seconds=0.,volume_seconds=0.;
-    if (rational_surface) {
+    double span_volume=0.;
+    if (rational_surface&&spline_span_volume_properties(volume_shape,volume_properties,span_volume)) {
+        rational_volume=span_volume;
+        if(profile_calc)tensor_seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-integration_start).count();
+    }
+    else if (rational_surface) {
         // The adaptive Gauss overload includes all physical properties.
         // GK defaults to volume only; enabling its centroid/inertia flags
         // is substantially slower on trimmed FORM skins at this precision.

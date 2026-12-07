@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/document/part_document.hpp>
+#include <zima/document/helical_base_curve.hpp>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -173,16 +174,54 @@ inline void accept_guide_sketch(HistoryContainer& container,const sketcher::Sket
 struct Path {
     V origin,radial,axis,azimuth;
     double radius{},pitch{}; bool left{};
+    std::optional<BaseContour> contour;
+    V base_x,base_y;
+    double start_station{};
     std::vector<Curve> curves;
+    V from_base(V p)const{return add(mul(base_x,p.x),mul(base_y,p.y));}
     V at(std::size_t i,double u) const {
         const auto q=curves[i].at(u);double r=radius+q[0],a=(left?-1:1)*2*std::numbers::pi*q[1]/pitch;
+        if(contour) {
+            const auto p=contour->at(start_station+(left?-1:1)*contour->length()*q[1]/pitch).first;
+            return add(origin,add(mul(axis,q[1]),mul(from_base(sub(p,contour->center())),r/radius)));
+        }
         return add(origin,add(mul(axis,q[1]),mul(add(mul(radial,std::cos(a)),mul(azimuth,std::sin(a))),r)));
     }
     V derivative(std::size_t i,double u) const {
         const double h=1e-5; // fourth-order interior / one-sided boundary derivative
+        if(contour) {
+            // Differentiate the authored radial law separately from the exact
+            // orbit tangent. Never difference across a line/arc curvature join.
+            const auto law=[&](double v){const auto q=curves[i].at(v);return V{q[0],q[1],0};};
+            V d;
+            if(u<2*h)d=mul(add(add(mul(law(u),-25),mul(law(u+h),48)),add(add(mul(law(u+2*h),-36),mul(law(u+3*h),16)),mul(law(u+4*h),-3))),1/(12*h));
+            else if(u>1-2*h)d=mul(add(add(mul(law(u),25),mul(law(u-h),-48)),add(add(mul(law(u-2*h),36),mul(law(u-3*h),-16)),mul(law(u-4*h),3))),1/(12*h));
+            else d=mul(add(sub(law(u-2*h),law(u+2*h)),mul(sub(law(u+h),law(u-h)),8)),1/(12*h));
+            const auto q=curves[i].at(u);
+            const auto [p,t]=contour->at(start_station+(left?-1:1)*contour->length()*q[1]/pitch);
+            return add(mul(axis,d.y),from_base(add(mul(sub(p,contour->center()),d.x/radius),
+                mul(t,(left?-1:1)*contour->length()*d.y/pitch*(radius+q[0])/radius))));
+        }
         if(u<2*h)return mul(add(add(mul(at(i,u),-25),mul(at(i,u+h),48)),add(add(mul(at(i,u+2*h),-36),mul(at(i,u+3*h),16)),mul(at(i,u+4*h),-3))),1/(12*h));
         if(u>1-2*h)return mul(add(add(mul(at(i,u),25),mul(at(i,u-h),-48)),add(add(mul(at(i,u-2*h),36),mul(at(i,u-3*h),-16)),mul(at(i,u-4*h),3))),1/(12*h));
         return mul(add(sub(at(i,u-2*h),at(i,u+2*h)),mul(sub(at(i,u+h),at(i,u-h)),8)),1/(12*h));
+    }
+    std::vector<double> intervals(std::size_t i)const {
+        std::vector<double> result{0.,1.};if(!contour)return result;
+        const auto& curve=curves[i];const double y0=curve.start[1],y1=curve.end[1],sign=left?-1.:1.;
+        const double a=start_station/contour->length()+sign*y0/pitch,b=start_station/contour->length()+sign*y1/pitch;
+        for(double station:contour->boundaries()) {
+            const double fraction=station/contour->length();
+            for(int turn=static_cast<int>(std::floor(std::min(a,b)-fraction));turn<=static_cast<int>(std::ceil(std::max(a,b)-fraction));++turn) {
+                const double height=sign*pitch*(turn+fraction-start_station/contour->length());
+                if(height<=std::min(y0,y1)+1e-10||height>=std::max(y0,y1)-1e-10)continue;
+                double lo=0,hi=1;
+                for(int j=0;j<52;++j){const double mid=(lo+hi)*.5;if((curve.at(mid)[1]<height)==(y1>y0))lo=mid;else hi=mid;}
+                result.push_back((lo+hi)*.5);
+            }
+        }
+        std::sort(result.begin(),result.end());
+        result.erase(std::unique(result.begin(),result.end(),[](double a,double b){return std::abs(a-b)<1e-12;}),result.end());return result;
     }
 };
 inline Path path(const HistoryContainer& c,bool require_guide=true) {
@@ -190,12 +229,23 @@ inline Path path(const HistoryContainer& c,bool require_guide=true) {
     if(!std::isfinite(p.pitch)||p.pitch<=1e-6)throw std::runtime_error("Stoupání musí být kladné");
     auto s=sketcher::Sketch::from_serialized(p.sketches[0]);
     const auto circle=std::ranges::find_if(s.circles,[&](auto& a){return a.id==p.circle_id&&!a.construction;});
-    if(circle==s.circles.end())throw std::runtime_error("Vyberte základní kružnici");
-    const auto center=point(s,circle->center_point_id),start=point(s,p.start_point_id);
-    if(circle->radius<=1e-7||std::abs(distance(center,start)-circle->radius)>1e-6)throw std::runtime_error("Počáteční bod musí ležet na kružnici");
-    Path result;result.origin=s.world_point(center[0],center[1]);result.axis=unit(s.resolved_normal);
+    Path result;P center;
+    if(circle!=s.circles.end()) {center=point(s,circle->center_point_id);result.radius=circle->radius;}
+    else {
+        // A stored circle reference remains authoritative. Its loss must not
+        // silently rebind to unrelated geometry during regeneration.
+        if(!p.circle_id.empty())throw std::runtime_error("Chybí základní kružnice. Opravte základní skicu.");
+        result.contour.emplace(s);const auto c=result.contour->center();center={c.x,c.y};
+        result.base_x=s.resolved_x_axis;result.base_y=s.resolved_y_axis;
+    }
+    const auto start=point(s,p.start_point_id);
+    if(result.contour) {
+        result.start_station=result.contour->station({start[0],start[1],0});result.radius=distance(center,start);
+        if(result.radius<=1e-7)throw std::runtime_error("Počáteční bod základního obrysu nesmí ležet na ose.");
+    }else if(circle->radius<=1e-7||std::abs(distance(center,start)-circle->radius)>1e-6)throw std::runtime_error("Počáteční bod musí ležet na kružnici");
+    result.origin=s.world_point(center[0],center[1]);result.axis=unit(s.resolved_normal);
     result.radial=unit(sub(s.world_point(start[0],start[1]),result.origin));
-    result.azimuth=unit(cross(result.axis,result.radial));result.radius=circle->radius;result.pitch=p.pitch;result.left=p.left_handed;
+    result.azimuth=unit(cross(result.axis,result.radial));result.pitch=p.pitch;result.left=p.left_handed;
     if(!require_guide)return result;
     result.curves=guide_curves(sketcher::Sketch::from_serialized(p.sketches[1]),p.guide_start_point_id);
     const double dy=result.curves.back().end[1];

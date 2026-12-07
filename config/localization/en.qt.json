@@ -3990,5 +3990,17 @@
   "Show idle hints from Vladimír. Operation results and errors remain visible.": "Show idle hints from Vladimír. Operation results and errors remain visible.",
   "%1 s": "%1 s",
   "Set your working directory. Then click New File or Open File.": "Set your working directory. Then click New File or Open File.",
-  "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.": "Draw one base circle in the first Sketch. Mark any additional circles as construction geometry."
+  "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.": "Draw one base circle in the first Sketch. Mark any additional circles as construction geometry.",
+  "Základní obrys": "Base contour",
+  "1. Základní obrys a počáteční bod…": "1. Base contour and initial point…",
+  "V první skice nakreslete jeden uzavřený základní obrys a vyberte jeho počáteční bod. Pomocné čáry označte jako konstrukční.": "Draw one closed base contour in the first Sketch and select its initial point. Mark helper curves as construction geometry.",
+  "Základní skica musí obsahovat jeden uzavřený obrys bez větvení.": "The base Sketch must contain one closed contour without branches.",
+  "Nelze vyhodnotit základní obrys v požadované přesnosti.": "The base contour cannot be evaluated to the required precision.",
+  "Úseky základního obrysu musí navazovat tečně.": "Base contour segments must join tangentially.",
+  "Počáteční bod musí jednoznačně ležet na základním obrysu.": "The initial point must lie unambiguously on the base contour.",
+  "Chybí základní kružnice. Opravte základní skicu.": "The base circle is missing. Repair the base Sketch.",
+  "Počáteční bod základního obrysu nesmí ležet na ose.": "The initial point of the base contour must not lie on the axis.",
+  "Po směru hodinových ručiček": "Clockwise",
+  "Proti směru hodinových ručiček": "Counterclockwise",
+  "Směr rotace": "Rotation direction"
 }

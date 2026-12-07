@@ -947,60 +947,60 @@
         "intro": "Vytvořte samostatnou šroubovicovou dráhu bez taženého průřezu.",
         "prerequisites": "Aktivujte upravitelné těleso dílu.",
         "steps": [
-          "Zvolte základní rovinu, nakreslete kružnici a vyberte přesný počáteční bod.",
+          "Zvolte základní rovinu a nakreslete jeden uzavřený obrys s tečnými spoji: kružnici, elipsu, zaoblený obdélník nebo uzavřenou spline. Vyberte přesný počáteční bod; pomocné křivky označte jako konstrukční.",
           "Nakreslete radiální vedení v odvozené rovině.",
           "Nastavte kladné stoupání a pravý či levý směr a potvrďte OK."
         ],
-        "result": "Šroubovicová dráha sleduje základní kružnici a radiální vedení.",
-        "note": "Výška vedení musí postupovat jedním směrem a poloměr nesmí dosáhnout osy."
+        "result": "Dráha sleduje základní obrys a radiální vedení.",
+        "note": "Stoupání udává osovou výšku jednoho celého oběhu obrysu. Radiální vedení mění měřítko celého obrysu kolem jeho těžiště a zachovává proporce. Výška musí postupovat jedním směrem; obrys se nesmí zhroutit na osu."
       },
       "en": {
         "title": "Helical curve",
         "intro": "Create a standalone helical route without a swept cross-section.",
         "prerequisites": "Activate an editable Part Body.",
         "steps": [
-          "Choose the base plane; draw a circle and select its exact start point.",
+          "Choose the base plane and draw one closed contour with tangent joins: a circle, ellipse, rounded rectangle or closed spline. Select its exact initial point; mark helper curves as construction geometry.",
           "Draw the radial guide in its derived plane.",
           "Set positive pitch and right/left winding, then confirm OK."
         ],
-        "result": "A helical path follows the base circle and radial guide.",
-        "note": "Guide height must progress in one direction and radius must not reach the axis."
+        "result": "The path follows the base contour and radial guide.",
+        "note": "Pitch is the axial height of one complete contour circuit. The radial guide scales the whole contour about its area centroid while preserving proportions. Height must progress in one direction; the contour must not collapse onto the axis."
       },
       "de": {
         "title": "Schraubenlinie",
         "intro": "Erstellen Sie einen eigenständigen Helixpfad ohne geführten Querschnitt.",
         "prerequisites": "Aktivieren Sie einen bearbeitbaren Bauteilkörper.",
         "steps": [
-          "Wählen Sie die Basisebene, zeichnen Sie einen Kreis und wählen Sie seinen exakten Startpunkt.",
+          "Wählen Sie die Basisebene und zeichnen Sie eine geschlossene Kontur mit tangentialen Übergängen: Kreis, Ellipse, abgerundetes Rechteck oder geschlossener Spline. Wählen Sie den exakten Startpunkt und markieren Sie Hilfskurven als Konstruktionsgeometrie.",
           "Zeichnen Sie die radiale Führung in ihrer abgeleiteten Ebene.",
           "Setzen Sie positive Steigung und Rechts-/Linksdrehung und bestätigen Sie OK."
         ],
-        "result": "Ein Helixpfad folgt Grundkreis und radialer Führung.",
-        "note": "Die Führungshöhe muss in einer Richtung fortschreiten; der Radius darf die Achse nicht erreichen."
+        "result": "Der Pfad folgt der Grundkontur und der radialen Führung.",
+        "note": "Die Steigung ist die axiale Höhe eines vollständigen Konturumlaufs. Die radiale Führung skaliert die gesamte Kontur um ihren Flächenschwerpunkt unter Beibehaltung der Proportionen. Die Höhe muss in einer Richtung fortschreiten; die Kontur darf nicht auf die Achse zusammenfallen."
       },
       "fr": {
         "title": "Courbe hélicoïdale",
         "intro": "Créez un parcours hélicoïdal indépendant sans section balayée.",
         "prerequisites": "Activez un corps de pièce modifiable.",
         "steps": [
-          "Choisissez le plan de base, dessinez un cercle et sélectionnez son point de départ exact.",
+          "Choisissez le plan de base et dessinez un contour fermé à raccords tangents : cercle, ellipse, rectangle arrondi ou spline fermée. Sélectionnez son point initial exact et marquez les courbes auxiliaires comme géométrie de construction.",
           "Dessinez le guide radial dans son plan dérivé.",
           "Réglez un pas positif et le sens droit ou gauche, puis validez par OK."
         ],
-        "result": "Un parcours hélicoïdal suit le cercle de base et le guide radial.",
-        "note": "La hauteur du guide doit progresser dans un seul sens et le rayon ne doit pas atteindre l’axe."
+        "result": "Le parcours suit le contour de base et le guide radial.",
+        "note": "Le pas est la hauteur axiale d’un tour complet du contour. Le guide radial met tout le contour à l’échelle autour de son centre de gravité surfacique en conservant ses proportions. La hauteur doit progresser dans un seul sens ; le contour ne doit pas se réduire à l’axe."
       },
       "ru": {
         "title": "Винтовая кривая",
         "intro": "Создайте отдельную винтовую траекторию без протягиваемого сечения.",
         "prerequisites": "Активируйте редактируемое тело детали.",
         "steps": [
-          "Выберите базовую плоскость, начертите окружность и укажите точную начальную точку.",
+          "Выберите базовую плоскость и начертите один замкнутый контур с касательными сопряжениями: окружность, эллипс, скруглённый прямоугольник или замкнутый сплайн. Укажите точную начальную точку; вспомогательные кривые сделайте построительными.",
           "Начертите радиальную направляющую в её производной плоскости.",
           "Задайте положительный шаг и правое либо левое направление, затем нажмите OK."
         ],
-        "result": "Винтовой путь следует базовой окружности и радиальной направляющей.",
-        "note": "Высота направляющей должна изменяться в одном направлении, а радиус не должен достигать оси."
+        "result": "Траектория следует базовому контуру и радиальной направляющей.",
+        "note": "Шаг задаёт осевую высоту полного обхода контура. Радиальная направляющая масштабирует весь контур относительно центра тяжести его площади, сохраняя пропорции. Высота должна изменяться в одном направлении; контур не должен стягиваться к оси."
       }
     }
   },
@@ -1018,60 +1018,65 @@
         "intro": "Táhněte průřez po řízené šroubovicové dráze.",
         "prerequisites": "Aktivujte upravitelné těleso dílu.",
         "steps": [
-          "Definujte základní kružnici, počáteční bod a skicu radiálního vedení.",
+          "Zvolte základní rovinu a nakreslete jeden uzavřený obrys s tečnými spoji: kružnici, elipsu, zaoblený obdélník nebo uzavřenou spline. Vyberte přesný počáteční bod; pomocné křivky označte jako konstrukční.",
+          "Nakreslete radiální vedení v odvozené rovině.",
           "Nastavte kladné stoupání a směr, potom nakreslete průřez na začátku dráhy.",
           "Zvolte těleso, tenkostěnný výsledek nebo plochu a potvrďte OK."
         ],
         "result": "Profil sleduje šroubovici až ke konci radiálního vedení.",
-        "note": "Konec může být uprostřed závitu; počet otáček určuje osová výška dělená stoupáním, nikoli délka vedení."
+        "note": "Stoupání udává osovou výšku jednoho celého oběhu obrysu. Radiální vedení mění měřítko celého obrysu kolem jeho těžiště a zachovává proporce. Výška musí postupovat jedním směrem; obrys se nesmí zhroutit na osu. Konec může být uprostřed závitu; počet otáček určuje osová výška dělená stoupáním, nikoli délka vedení."
       },
       "en": {
         "title": "Helix Sweep",
         "intro": "Sweep a cross-section along a controlled helical path.",
         "prerequisites": "Activate an editable Part Body.",
         "steps": [
-          "Define the base circle/start point and the radial-guide Sketch.",
+          "Choose the base plane and draw one closed contour with tangent joins: a circle, ellipse, rounded rectangle or closed spline. Select its exact initial point; mark helper curves as construction geometry.",
+          "Draw the radial guide in its derived plane.",
           "Set positive pitch and winding direction, then draw the cross-section at the path start.",
           "Choose Solid, Thin or Surface and confirm OK."
         ],
         "result": "The profile follows the helix up to the radial-guide endpoint.",
-        "note": "The endpoint can end mid-turn; turns depend on axial height divided by pitch, not guide arc length."
+        "note": "Pitch is the axial height of one complete contour circuit. The radial guide scales the whole contour about its area centroid while preserving proportions. Height must progress in one direction; the contour must not collapse onto the axis. The endpoint can end mid-turn; turns depend on axial height divided by pitch, not guide arc length."
       },
       "de": {
         "title": "Helix-Sweep",
         "intro": "Führen Sie einen Querschnitt entlang eines gesteuerten Helixpfads.",
         "prerequisites": "Aktivieren Sie einen bearbeitbaren Bauteilkörper.",
         "steps": [
-          "Definieren Sie Grundkreis, Startpunkt und radiale Führungsskizze.",
+          "Wählen Sie die Basisebene und zeichnen Sie eine geschlossene Kontur mit tangentialen Übergängen: Kreis, Ellipse, abgerundetes Rechteck oder geschlossener Spline. Wählen Sie den exakten Startpunkt und markieren Sie Hilfskurven als Konstruktionsgeometrie.",
+          "Zeichnen Sie die radiale Führung in ihrer abgeleiteten Ebene.",
           "Setzen Sie positive Steigung und Drehsinn und zeichnen Sie den Querschnitt am Pfadanfang.",
           "Wählen Sie Volumen, Dünn oder Fläche und bestätigen Sie OK."
         ],
         "result": "Das Profil folgt der Helix bis zum Endpunkt der radialen Führung.",
-        "note": "Das Ende kann innerhalb einer Windung liegen; die Windungszahl folgt aus axialer Höhe geteilt durch Steigung, nicht aus der Führungslänge."
+        "note": "Die Steigung ist die axiale Höhe eines vollständigen Konturumlaufs. Die radiale Führung skaliert die gesamte Kontur um ihren Flächenschwerpunkt unter Beibehaltung der Proportionen. Die Höhe muss in einer Richtung fortschreiten; die Kontur darf nicht auf die Achse zusammenfallen. Das Ende kann innerhalb einer Windung liegen; die Windungszahl folgt aus axialer Höhe geteilt durch Steigung, nicht aus der Führungslänge."
       },
       "fr": {
         "title": "Balayage hélicoïdal",
         "intro": "Balayez une section sur un parcours hélicoïdal contrôlé.",
         "prerequisites": "Activez un corps de pièce modifiable.",
         "steps": [
-          "Définissez cercle de base, point de départ et esquisse du guide radial.",
+          "Choisissez le plan de base et dessinez un contour fermé à raccords tangents : cercle, ellipse, rectangle arrondi ou spline fermée. Sélectionnez son point initial exact et marquez les courbes auxiliaires comme géométrie de construction.",
+          "Dessinez le guide radial dans son plan dérivé.",
           "Réglez le pas positif et le sens, puis dessinez la section au départ du parcours.",
           "Choisissez Solide, Mince ou Surface et validez par OK."
         ],
         "result": "Le profil suit l’hélice jusqu’à l’extrémité du guide radial.",
-        "note": "L’extrémité peut interrompre un tour ; le nombre de tours dépend de la hauteur axiale divisée par le pas, pas de la longueur du guide."
+        "note": "Le pas est la hauteur axiale d’un tour complet du contour. Le guide radial met tout le contour à l’échelle autour de son centre de gravité surfacique en conservant ses proportions. La hauteur doit progresser dans un seul sens ; le contour ne doit pas se réduire à l’axe. L’extrémité peut interrompre un tour ; le nombre de tours dépend de la hauteur axiale divisée par le pas, pas de la longueur du guide."
       },
       "ru": {
         "title": "Выдавливание по спирали",
         "intro": "Проведите сечение вдоль управляемой винтовой траектории.",
         "prerequisites": "Активируйте редактируемое тело детали.",
         "steps": [
-          "Задайте базовую окружность, начальную точку и эскиз радиальной направляющей.",
+          "Выберите базовую плоскость и начертите один замкнутый контур с касательными сопряжениями: окружность, эллипс, скруглённый прямоугольник или замкнутый сплайн. Укажите точную начальную точку; вспомогательные кривые сделайте построительными.",
+          "Начертите радиальную направляющую в её производной плоскости.",
           "Установите положительный шаг и направление, затем начертите сечение в начале пути.",
           "Выберите объём, тонкую стенку или поверхность и нажмите OK."
         ],
         "result": "Профиль следует винтовой линии до конца радиальной направляющей.",
-        "note": "Конец может находиться внутри витка; число витков определяется осевой высотой, делённой на шаг, а не длиной направляющей."
+        "note": "Шаг задаёт осевую высоту полного обхода контура. Радиальная направляющая масштабирует весь контур относительно центра тяжести его площади, сохраняя пропорции. Высота должна изменяться в одном направлении; контур не должен стягиваться к оси. Конец может находиться внутри витка; число витков определяется осевой высотой, делённой на шаг, а не длиной направляющей."
       }
     },
     "dialogCapture": "helix"

@@ -1182,10 +1182,15 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
             [extent = extent_mode_, cycle_combo] { cycle_combo(extent); });
         extrusion_direction_ = new QComboBox(this);
         extrusion_direction_->setObjectName("extrusionDirection");
-        extrusion_direction_->addItem(revolve ? QStringLiteral("↻") : QStringLiteral("↑"),
-                                      "forward");
-        extrusion_direction_->addItem(revolve ? QStringLiteral("↺") : QStringLiteral("↓"),
-                                      "reverse");
+        if(revolve) {
+            extrusion_direction_->addItem(resource_foreground_icon("rotation-clockwise"),
+                tr("Po směru hodinových ručiček"), "forward");
+            extrusion_direction_->addItem(resource_foreground_icon("rotation-counterclockwise"),
+                tr("Proti směru hodinových ručiček"), "reverse");
+        }else {
+            extrusion_direction_->addItem(QStringLiteral("↑"), "forward");
+            extrusion_direction_->addItem(QStringLiteral("↓"), "reverse");
+        }
         const char* direction = direction_mode ==
                 zima::document::ExtrusionDirection::Reverse ? "reverse" : "forward";
         extrusion_direction_->setCurrentIndex(
@@ -1197,7 +1202,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         direction_flip_button_->setIcon(resource_icon("swap-sides"));
         direction_layout->addWidget(extrusion_direction_, 1);
         direction_layout->addWidget(direction_flip_button_);
-        form->addRow(tr("Směr"), direction_row);
+        form->addRow(revolve ? tr("Směr rotace") : tr("Směr"), direction_row);
         connect(direction_flip_button_, &QPushButton::clicked, this,
             [this] {
                 extrusion_direction_->setCurrentIndex(

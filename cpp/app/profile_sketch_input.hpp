@@ -15,7 +15,7 @@ public:
         view_->clearContents();view_->setColumnCount(4);
         view_->horizontalHeader()->setMinimumSectionSize(0);
         view_->horizontalHeader()->setSectionResizeMode(QHeaderView::Fixed);
-        view_->setColumnWidth(0,24);view_->setColumnWidth(1,28);view_->setColumnWidth(3,32);
+        view_->setColumnWidth(0,24);view_->setColumnWidth(1,34);view_->setColumnWidth(3,34);
         view_->verticalHeader()->setMinimumSectionSize(34);view_->verticalHeader()->setDefaultSectionSize(34);
         view_->setRowHeight(0,34);view_->setFixedHeight(34+2*view_->frameWidth());
         view_->horizontalHeader()->setSectionResizeMode(2,QHeaderView::Stretch);

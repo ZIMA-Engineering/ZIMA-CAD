@@ -241,10 +241,13 @@ static kernel::HistoryOutputPolicy history_output_policy(
     // requested faces (for example Hole walls) and still omit the rest of the
     // shaded solid. Publish its exact input during explicit calculation so
     // opening Properties does not mistake that partial packet for a full one.
+    // H commands likewise need their complete rollback input while editing
+    // the owned base/guide/section sketches; retain it at explicit calculation.
     for(const auto& feature:document.history)
         if(feature.feature_kind==document::FeatureKind::Fillet||
                 feature.feature_kind==document::FeatureKind::Chamfer||
-                feature.feature_kind==document::FeatureKind::DrillPoint)
+                feature.feature_kind==document::FeatureKind::DrillPoint||
+                feature.feature_kind==document::FeatureKind::HelicalSweep)
             result.input_boundary_consumers.insert(feature.id);
     // Native point limits need the same real rollback input for replacement
     // and inspection. Retain it during the explicit calculation; opening the
@@ -270,6 +273,7 @@ static kernel::HistoryOutputPolicy history_output_policy(
         if(!feature||feature->suppressed||
                 (feature->feature_kind!=document::FeatureKind::Fillet&&
                  feature->feature_kind!=document::FeatureKind::Chamfer&&
+                 feature->feature_kind!=document::FeatureKind::HelicalSweep&&
                  !std::visit([&](const auto& request){return native_point_limit(native_point_limit,request);},operations[index].primitive)))continue;
         for(std::size_t previous=index;previous>0;--previous)
             if(operations[previous-1].body.id==operations[index].body.id) {

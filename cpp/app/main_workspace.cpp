@@ -2622,6 +2622,7 @@ int verify_sweep2d_command(QApplication& application,zima::app::AssemblyWorkspac
     std::cout<<"2D Sweep UI contracts passed\n";return 0;
 }
 
+#include "helical_contour_verification.inc"
 int verify_helical_sweep_command(QApplication& application,zima::app::AssemblyWorkspaceWindow& window,
         const std::filesystem::path& directory) {
     if(const auto input=qEnvironmentVariable("ZIMA_VERIFY_SWEEP_NOOP_DOCUMENT");!input.isEmpty()) {
@@ -13354,6 +13355,8 @@ int verify_startup_contract(
         return zima::app::verify_sweep_sketch_frame_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_SWEEP2D_ONLY"))
         return verify_sweep2d_command(application,window,test_directory);
+    if (qEnvironmentVariableIsSet("ZIMA_VERIFY_HELICAL_CONTOURS_ONLY"))
+        return verify_helical_contours(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_HELICAL_SWEEP_ONLY"))
         return verify_helical_sweep_command(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_SHAFT_THREAD_ONLY"))

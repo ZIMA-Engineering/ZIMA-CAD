@@ -302,6 +302,7 @@ add_library(zima_document_core
     modules/document_core/src/feature_up_to.cpp
     modules/document_core/src/feature_result_geometry.cpp
     modules/document_core/src/part_document.cpp
+    modules/document_core/src/helical_base_curve.cpp
     modules/document_core/src/pattern_path.cpp
     modules/document_core/src/hole_profiles.cpp
     modules/document_core/src/holes.cpp
@@ -1376,6 +1377,8 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_cpp_helical_sweep_contract_tests PRIVATE zima_document_core zima_kernel_occt)
     add_test(NAME zima_cpp_helical_sweep_contract_tests COMMAND zima_cpp_helical_sweep_contract_tests)
     add_test(NAME zima_cpp_helical_result_modes_contract COMMAND zima_cpp_helical_sweep_contract_tests --result-modes-only)
+    add_test(NAME zima_cpp_helical_base_contour_contract COMMAND zima_cpp_helical_sweep_contract_tests --contours-only)
+    set_tests_properties(zima_cpp_helical_base_contour_contract PROPERTIES TIMEOUT 180)
     add_executable(zima_cpp_shaft_thread_contract_tests tests/shaft_thread_contract_tests.cpp)
     target_link_libraries(zima_cpp_shaft_thread_contract_tests PRIVATE zima_document_core zima_kernel_occt)
     add_test(NAME zima_cpp_shaft_thread_contract_tests COMMAND zima_cpp_shaft_thread_contract_tests)

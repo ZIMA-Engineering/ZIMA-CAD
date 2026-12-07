@@ -3990,5 +3990,17 @@
   "Show idle hints from Vladimír. Operation results and errors remain visible.": "Allgemeine Hinweise von Vladimír anzeigen. Ergebnisse von Vorgängen und Fehler bleiben sichtbar.",
   "%1 s": "%1 s",
   "Set your working directory. Then click New File or Open File.": "Legen Sie Ihr Arbeitsverzeichnis fest. Klicken Sie dann auf Neue Datei oder Datei öffnen.",
-  "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.": "Zeichnen Sie einen Grundkreis in der ersten Skizze. Markieren Sie weitere Kreise als Konstruktionsgeometrie."
+  "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.": "Zeichnen Sie einen Grundkreis in der ersten Skizze. Markieren Sie weitere Kreise als Konstruktionsgeometrie.",
+  "Základní obrys": "Grundkontur",
+  "1. Základní obrys a počáteční bod…": "1. Grundkontur und Startpunkt…",
+  "V první skice nakreslete jeden uzavřený základní obrys a vyberte jeho počáteční bod. Pomocné čáry označte jako konstrukční.": "Zeichnen Sie in der ersten Skizze eine geschlossene Grundkontur und wählen Sie ihren Startpunkt. Kennzeichnen Sie Hilfskurven als Konstruktionsgeometrie.",
+  "Základní skica musí obsahovat jeden uzavřený obrys bez větvení.": "Die Basisskizze muss eine geschlossene Kontur ohne Verzweigungen enthalten.",
+  "Nelze vyhodnotit základní obrys v požadované přesnosti.": "Die Grundkontur kann nicht mit der geforderten Genauigkeit ausgewertet werden.",
+  "Úseky základního obrysu musí navazovat tečně.": "Die Abschnitte der Grundkontur müssen tangential anschließen.",
+  "Počáteční bod musí jednoznačně ležet na základním obrysu.": "Der Startpunkt muss eindeutig auf der Grundkontur liegen.",
+  "Chybí základní kružnice. Opravte základní skicu.": "Der Grundkreis fehlt. Reparieren Sie die Basisskizze.",
+  "Počáteční bod základního obrysu nesmí ležet na ose.": "Der Startpunkt der Grundkontur darf nicht auf der Achse liegen.",
+  "Po směru hodinových ručiček": "Im Uhrzeigersinn",
+  "Proti směru hodinových ručiček": "Gegen den Uhrzeigersinn",
+  "Směr rotace": "Drehrichtung"
 }

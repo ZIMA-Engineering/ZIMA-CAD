@@ -447,6 +447,20 @@ int verify_translations(QApplication& application, QWidget& parent) {
         delete activity_indicator;
         check(ui::operation_elapsed_text("Import",12000)==settings.qt_translations.value("%1 — %2 s").arg("Import","12"),
               "Operation elapsed seconds are not localized");
+        for(bool sheet:{false,true}) {
+            auto feature=document::PartDocument::create_revolution_container("rotation-sketch");
+            feature.revolution.sheet_metal=sheet;
+            app::PrimitivePropertiesDialog dialog(feature,false,false,[](auto){},&parent);
+            dialog.setAttribute(Qt::WA_DeleteOnClose,false);
+            auto* direction=dialog.findChild<QComboBox*>("extrusionDirection");
+            check(direction&&direction->itemData(0)=="forward"&&direction->itemData(1)=="reverse","Rotation labels changed persisted direction values");
+            check(!direction->itemIcon(0).isNull()&&!direction->itemIcon(1).isNull(),"Rotation direction icons missing");
+            check(direction->itemText(0)==settings.qt_translations.value("Po směru hodinových ručiček")&&
+                direction->itemText(1)==settings.qt_translations.value("Proti směru hodinových ručiček"),"Rotation directions are untranslated");
+            const auto labels=dialog.findChildren<QLabel*>();
+            check(std::ranges::any_of(labels,[&](auto* l){return l->text()==settings.qt_translations.value("Směr rotace");}),"Rotation direction row is untranslated");
+            for(int index:{1,0,1}){direction->setCurrentIndex(index);check((dialog.pending_value().revolution.direction==document::ExtrusionDirection::Reverse)==(index==1),"Rotation direction label changed the pending value");}
+        }
         for(const bool fillet:{true,false}) {
             const std::vector<kernel::EdgeReference> seed{{"source","edge",{}}};
             auto feature=fillet?document::PartDocument::create_fillet_container(seed):
@@ -583,9 +597,21 @@ int verify_translations(QApplication& application, QWidget& parent) {
             {
                 app::HelicalSweepDialog empty(document::PartDocument::create_helical_sweep_container(),[](auto){},&parent);
                 empty.setAttribute(Qt::WA_DeleteOnClose,false);empty.set_status({});empty.show();application.processEvents();
-                const auto instruction=settings.qt_translations.value("V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.");
+                const auto instruction=settings.qt_translations.value("V první skice nakreslete jeden uzavřený základní obrys a vyberte jeho počáteční bod. Pomocné čáry označte jako konstrukční.");
                 check(!instruction.isEmpty()&&std::ranges::any_of(empty.findChildren<QLabel*>(),[&](auto* label){return label->text()==instruction;}),
                     "Automatic base-circle instruction is not localized");
+                auto mixed=sketcher::Sketch::from_serialized(empty.pending.helical.sketches[0]);
+                static_cast<void>(mixed.add_circle(0,0,10));static_cast<void>(mixed.add_segment(30,0,40,0));
+                empty.set_sketch(0,mixed);
+                check(empty.pending.helical.circle_id.empty(),"New H base silently ignored a second authored contour");
+                mixed.segments.front().construction=true;empty.set_sketch(0,mixed);
+                check(empty.pending.helical.circle_id==mixed.circles.front().id,"Sole circle with construction helper was not accepted");
+                mixed.segments.front().construction=false;empty.set_sketch(0,mixed);
+                check(empty.pending.helical.circle_id.empty(),"Edited H base silently retained a subset circle");
+                mixed.segments.front().construction=true;empty.set_sketch(0,mixed);
+                auto broken=empty.pending;broken.helical.circle_id="missing-circle";
+                app::HelicalSweepDialog missing(broken,[](auto){},&parent);
+                check(missing.pending.helical.circle_id=="missing-circle","Opening H Properties silently replaced a lost circle identity");
                 empty.reject();application.processEvents();
             }
             auto profile=sketcher::Sketch::create_default();static_cast<void>(profile.add_segment(0,0,25.4,50.8));

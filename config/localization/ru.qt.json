@@ -3990,5 +3990,17 @@
   "Show idle hints from Vladimír. Operation results and errors remain visible.": "Показывать начальные подсказки Владимира. Результаты операций и ошибки остаются видимыми.",
   "%1 s": "%1 с",
   "Set your working directory. Then click New File or Open File.": "Задайте рабочую папку. Затем нажмите «Новый файл» или «Открыть файл».",
-  "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.": "Нарисуйте одну базовую окружность в первом эскизе. Отметьте остальные окружности как вспомогательную геометрию."
+  "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.": "Нарисуйте одну базовую окружность в первом эскизе. Отметьте остальные окружности как вспомогательную геометрию.",
+  "Základní obrys": "Базовый контур",
+  "1. Základní obrys a počáteční bod…": "1. Базовый контур и начальная точка…",
+  "V první skice nakreslete jeden uzavřený základní obrys a vyberte jeho počáteční bod. Pomocné čáry označte jako konstrukční.": "Нарисуйте один замкнутый базовый контур в первом эскизе и выберите его начальную точку. Отметьте вспомогательные кривые как построечную геометрию.",
+  "Základní skica musí obsahovat jeden uzavřený obrys bez větvení.": "Базовый эскиз должен содержать один замкнутый контур без разветвлений.",
+  "Nelze vyhodnotit základní obrys v požadované přesnosti.": "Невозможно вычислить базовый контур с требуемой точностью.",
+  "Úseky základního obrysu musí navazovat tečně.": "Участки базового контура должны сопрягаться по касательной.",
+  "Počáteční bod musí jednoznačně ležet na základním obrysu.": "Начальная точка должна однозначно лежать на базовом контуре.",
+  "Chybí základní kružnice. Opravte základní skicu.": "Базовая окружность отсутствует. Исправьте базовый эскиз.",
+  "Počáteční bod základního obrysu nesmí ležet na ose.": "Начальная точка базового контура не должна лежать на оси.",
+  "Po směru hodinových ručiček": "По часовой стрелке",
+  "Proti směru hodinových ručiček": "Против часовой стрелки",
+  "Směr rotace": "Направление вращения"
 }

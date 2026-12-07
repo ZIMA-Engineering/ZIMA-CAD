@@ -1428,7 +1428,7 @@
       "path": "dialogs/cs/default-revolution.png",
       "language": "cs",
       "kind": "native dialog",
-      "sha256": "3ec4de651a7d1bb06ab692583f1bfc07e9bbe25261a2def6e4db7fefcdc64119",
+      "sha256": "41914f8376a2da4afdc05b534bf7cf7495b18770c3462ffa84c83f4cbf12311a",
       "case": "default-revolution",
       "parent_size": {
         "height": 1080,
@@ -1494,7 +1494,7 @@
       "path": "dialogs/cs/helix.png",
       "language": "cs",
       "kind": "native dialog",
-      "sha256": "a87f2ad18137214ce0bb0ff64c5e55250519da02b78a394781af8276514bd54b",
+      "sha256": "4a9a29faea8729d7ffc3d2cecf8119a0e0b1e70ca2a9e84fcc3664fa7040aa1d",
       "case": "helix",
       "parent_size": {
         "height": 1080,
@@ -1538,7 +1538,7 @@
       "path": "dialogs/cs/revolved-sheet.png",
       "language": "cs",
       "kind": "native dialog",
-      "sha256": "2b743bcbef3a4ce5c86705c2cb8cbdda388000f4a2adb01be80f8224df8a1eeb",
+      "sha256": "229f81513c6531ecf03ca9249e93b9c21162061222314adc164abac0ba88ea4b",
       "case": "revolved-sheet",
       "parent_size": {
         "height": 1080,
@@ -3184,7 +3184,7 @@
       "path": "dialogs/en/default-revolution.png",
       "language": "en",
       "kind": "native dialog",
-      "sha256": "a4b9e13e78fc7b57cdbb8b91ec9f54c5e1875cedc18adc918a730f35a8977ef8",
+      "sha256": "2b788a2061b8b71227ff0fa7079c5cdb1414acd05c697d5daa1b04d28200c112",
       "case": "default-revolution",
       "parent_size": {
         "height": 1080,
@@ -3250,7 +3250,7 @@
       "path": "dialogs/en/helix.png",
       "language": "en",
       "kind": "native dialog",
-      "sha256": "c6db01f1f9ca84354f10b80af6c3e00f4b9772d15c8cfc765e695dc5711672f9",
+      "sha256": "d76e3a03047648ca630b0b1d02bef4712c17611a31966078fcb1ec93daea6ef3",
       "case": "helix",
       "parent_size": {
         "height": 1080,
@@ -3294,7 +3294,7 @@
       "path": "dialogs/en/revolved-sheet.png",
       "language": "en",
       "kind": "native dialog",
-      "sha256": "e3b36bacca958a21062476b08abb6efe212ef868e4c156b67575df83945cf01e",
+      "sha256": "65a003a6e31e2938b79d9664fcdec352ca9ed42b6030f49dbfda17092cbffc90",
       "case": "revolved-sheet",
       "parent_size": {
         "height": 1080,
@@ -4940,7 +4940,7 @@
       "path": "dialogs/de/default-revolution.png",
       "language": "de",
       "kind": "native dialog",
-      "sha256": "2e5bfdfddde1a59629af3071d226872d480f44f63963285b6c95d7eee0fbc299",
+      "sha256": "f6fa53bbe57d01feead96c530f3b58306cc410d2e19ffbe47014ec80c4c36288",
       "case": "default-revolution",
       "parent_size": {
         "height": 1080,
@@ -5006,7 +5006,7 @@
       "path": "dialogs/de/helix.png",
       "language": "de",
       "kind": "native dialog",
-      "sha256": "ae69ebc1de555246ffce1dec7e919af3cd4b8964f7e64bda12634761685e258a",
+      "sha256": "92f1e8d203833833718ef096343b349df07f8b3cdb54e840d656ea6a1307fa93",
       "case": "helix",
       "parent_size": {
         "height": 1080,
@@ -5050,7 +5050,7 @@
       "path": "dialogs/de/revolved-sheet.png",
       "language": "de",
       "kind": "native dialog",
-      "sha256": "0ef82d66f2f1138db83bb0980d03ee34dfce4f0e3ad79add4875e05928bab433",
+      "sha256": "114f08398da8e465fc94ffbd4504293e394bc04e244554d44fd15d44250f4d0e",
       "case": "revolved-sheet",
       "parent_size": {
         "height": 1080,
@@ -6696,7 +6696,7 @@
       "path": "dialogs/fr/default-revolution.png",
       "language": "fr",
       "kind": "native dialog",
-      "sha256": "e3515f60fb0d383b7487ff3acf36885c6c08e0ad2505138a326cb5f97abef8ec",
+      "sha256": "0de22485dabed77ef538b4fe689bb68e8296240c3b70e6e69a0ace8cc6c670a2",
       "case": "default-revolution",
       "parent_size": {
         "height": 1080,
@@ -6762,7 +6762,7 @@
       "path": "dialogs/fr/helix.png",
       "language": "fr",
       "kind": "native dialog",
-      "sha256": "46696cb5b50895e18d7e7e9d19f66783483dec0888767316afa8f00bfd2f4dab",
+      "sha256": "5937249df43d423e022337790965fe877aed7df97abd6edbd7a98ae5b8c4e86e",
       "case": "helix",
       "parent_size": {
         "height": 1080,
@@ -6806,7 +6806,7 @@
       "path": "dialogs/fr/revolved-sheet.png",
       "language": "fr",
       "kind": "native dialog",
-      "sha256": "4d376361beb365c0e31c7970e37ec3c5ae5f0d958747fe2316c9a5cbc6807b45",
+      "sha256": "0392777d9c0c7d25d47fe22b6bdeb910ea636a6f6f7bfa1a3d98f0d4252d1b71",
       "case": "revolved-sheet",
       "parent_size": {
         "height": 1080,
@@ -8452,7 +8452,7 @@
       "path": "dialogs/ru/default-revolution.png",
       "language": "ru",
       "kind": "native dialog",
-      "sha256": "f5f5ec69e3efb304298735ae34737ccb892aed5eade0fe48a93598ba05bde167",
+      "sha256": "cbef51affff9d72bbc6e22222829b493a658dedf3d8999004f74f0645120a17a",
       "case": "default-revolution",
       "parent_size": {
         "height": 1080,
@@ -8518,7 +8518,7 @@
       "path": "dialogs/ru/helix.png",
       "language": "ru",
       "kind": "native dialog",
-      "sha256": "8dfb3b7666d0c5db98be32f172509eb3594ed351957c3eac1942df510339679f",
+      "sha256": "f3da54143aa9677373670ffaeaca02d4f0562bff269b96d23ef789dc17f342f4",
       "case": "helix",
       "parent_size": {
         "height": 1080,
@@ -8562,7 +8562,7 @@
       "path": "dialogs/ru/revolved-sheet.png",
       "language": "ru",
       "kind": "native dialog",
-      "sha256": "84276bea43c930667b80ed1b70f3adba71f8b6c74a29a48ad51393b3a11b634f",
+      "sha256": "a9878e8d157bfd6856eb2c3d1c69d9d8289553f746011a73764af28eabd983ac",
       "case": "revolved-sheet",
       "parent_size": {
         "height": 1080,

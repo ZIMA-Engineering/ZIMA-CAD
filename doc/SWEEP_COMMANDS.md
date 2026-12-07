@@ -334,6 +334,13 @@ container receives a new ID.
 {"command":"helical.create","arguments":{"base_sketch":"<BASE>","guide_sketch":"<GUIDE>","profile_sketch":"<PROFILE>","circle":"<CIRCLE>","start_point":"<POINT_ON_CIRCLE>","guide_start_point":"<GUIDE_ORIGIN>","pitch_mm":5,"left_handed":false}}
 ```
 
+For a noncircular base contour, pass `"circle":""` and the native ID of an
+exact point on the single closed tangent contour. Ellipses, rounded rectangles,
+closed splines and tangent combinations use the same command and persisted
+Sketches. `circle` remains a required argument; its empty value selects the
+contour definition. A nonempty missing circle ID is an unresolved reference,
+not an instruction to select another curve.
+
 Optional arguments: `name`, `combine`, `placement`, `pitch_mm`, `left_handed`,
 `base_offset_mm` and `document`. Units are mm/degrees; pitch range is
 0.0001–1,000,000 mm. Existing Helical Sweep geometry rules apply, including

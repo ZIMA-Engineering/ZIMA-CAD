@@ -3990,5 +3990,17 @@
   "Show idle hints from Vladimír. Operation results and errors remain visible.": "Afficher les conseils de Vladimír au repos. Les résultats des opérations et les erreurs restent visibles.",
   "%1 s": "%1 s",
   "Set your working directory. Then click New File or Open File.": "Définissez votre répertoire de travail. Cliquez ensuite sur Nouveau fichier ou Ouvrir un fichier.",
-  "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.": "Dessinez un cercle de base dans la première esquisse. Définissez les autres cercles comme géométrie de construction."
+  "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.": "Dessinez un cercle de base dans la première esquisse. Définissez les autres cercles comme géométrie de construction.",
+  "Základní obrys": "Contour de base",
+  "1. Základní obrys a počáteční bod…": "1. Contour de base et point initial…",
+  "V první skice nakreslete jeden uzavřený základní obrys a vyberte jeho počáteční bod. Pomocné čáry označte jako konstrukční.": "Dessinez un seul contour de base fermé dans la première esquisse et sélectionnez son point initial. Marquez les courbes auxiliaires comme géométrie de construction.",
+  "Základní skica musí obsahovat jeden uzavřený obrys bez větvení.": "L’esquisse de base doit contenir un seul contour fermé sans ramifications.",
+  "Nelze vyhodnotit základní obrys v požadované přesnosti.": "Le contour de base ne peut pas être évalué avec la précision requise.",
+  "Úseky základního obrysu musí navazovat tečně.": "Les segments du contour de base doivent se raccorder tangentiellement.",
+  "Počáteční bod musí jednoznačně ležet na základním obrysu.": "Le point initial doit se trouver sans ambiguïté sur le contour de base.",
+  "Chybí základní kružnice. Opravte základní skicu.": "Le cercle de base est manquant. Réparez l’esquisse de base.",
+  "Počáteční bod základního obrysu nesmí ležet na ose.": "Le point initial du contour de base ne doit pas se trouver sur l’axe.",
+  "Po směru hodinových ručiček": "Dans le sens horaire",
+  "Proti směru hodinových ručiček": "Dans le sens antihoraire",
+  "Směr rotace": "Sens de rotation"
 }

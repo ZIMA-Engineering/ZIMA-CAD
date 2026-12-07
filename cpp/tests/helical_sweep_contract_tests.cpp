@@ -72,7 +72,11 @@ static void verify_redrawn_guide_frames(){
     }
     std::cout<<"Helical redrawn-guide frame matrix passed (36 edits, all base planes, winding/height signs, native reopen)\n";
 }
+#include "helical_contour_contract.hpp"
 int main(int argc,char** argv){try{
+    if(argc==2&&(std::string_view(argv[1])=="--contours-only"||std::string_view(argv[1])=="--contour-equations-only")) {
+        verify_contour_edit_matrix();verify_generalized_contours(std::string_view(argv[1])=="--contours-only");return 0;
+    }
     verify_redrawn_guide_frames();
     if((argc==4||argc==5)&&std::string_view(argv[1])=="--benchmark-native") {
         require(!std::filesystem::exists(std::filesystem::u8path(argv[3])),"Benchmark output must be a new file");

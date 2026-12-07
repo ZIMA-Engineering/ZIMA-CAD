@@ -10574,7 +10574,7 @@ HistoryContainer PartDocument::create_helical_sweep_container() {
     c.sweep3d={};
     for(unsigned i=0;i<3;++i){
         auto s=zima::sketcher::Sketch::create_default();s.owner_container_id=c.id;s.plane=zima::sketcher::SketchPlane::XY;s.refresh_default_frame();
-        s.name=i==0?"Základní kružnice":i==1?"Radiální dráha":"Průřez";
+        s.name=i==0?"Základní obrys":i==1?"Radiální dráha":"Průřez";
         if(i==1){c.helical.guide_start_point_id=s.add_point(0,0);s.set_point_fixed(c.helical.guide_start_point_id,true);}
         c.helical.sketches[i]=s.serialized();
     }
@@ -10635,7 +10635,10 @@ zima::kernel::Sweep3DRequest helical_path_request(const HistoryContainer& c,doub
         // These locators belong only to the transient approximation, never to persisted topology.
         request.path_point_ids.push_back(p.curves[i].id+":sample:"+std::to_string(b));
     };
-    for(std::size_t i=0;i<p.curves.size();++i)approximate(i,0,1,0);
+    for(std::size_t i=0;i<p.curves.size();++i) {
+        const auto intervals=p.intervals(i);
+        for(std::size_t j=1;j<intervals.size();++j)approximate(i,intervals[j-1],intervals[j],0);
+    }
     return request;
 }
 }
@@ -10680,7 +10683,11 @@ zima::kernel::ViewerMesh PartDocument::helical_axis_geometry(const HistoryContai
     if(circle!=base.circles.end()) {
         const auto center=point(base,circle->center_point_id);
         origin=base.world_point(center[0],center[1]);parent=circle->id;
-    } else if(!provisional)throw std::logic_error("Helical rotation axis requires its base circle");
+    } else try {
+        if(!c.helical.circle_id.empty())throw std::runtime_error("Chybí základní kružnice. Opravte základní skicu.");
+        const BaseContour contour(base);const auto center=contour.center();
+        origin=base.world_point(center.x,center.y);
+    } catch(const std::exception&) {if(!provisional)throw;}
     double height=std::isfinite(c.helical.pitch)&&c.helical.pitch>1e-6?c.helical.pitch:5.;
     try {
         const auto curves=guide_curves(zima::sketcher::Sketch::from_serialized(c.helical.sketches[1]),c.helical.guide_start_point_id);

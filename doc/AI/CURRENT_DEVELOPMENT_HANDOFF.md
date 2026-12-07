@@ -2,6 +2,44 @@
 
 Date: 2026-12-07
 
+## Verified contour-H checkpoint (2026-12-07)
+
+The installed local checkpoint generalizes H-Curve/H-Sweep to one closed tangent
+contour (ellipse, rounded rectangle and closed spline), keeps the redundant
+circle selector removed, and adds shared direction icons/text to Revolution
+and Revolved Sheet. Native storage is unchanged. See
+`doc/verification/20261207-helical-base-contours.md` for exact scope and gaps.
+All nine native/GUI gates, a repeated contour matrix, 72 layout cases and the
+five-language guide checks passed. The installed GUI repeated the four H cases;
+GUI/CLI backups and hashes are in
+`build/verification/postrelease-helical-native-delivery-20261207/receipt.json`.
+
+Verification found a shared rational-spline endpoint span bug, an OCCT integration
+span omission for rounded-base pipes, and missing retained H editing input.
+Those fixes passed the final Windows rebuild and focused regression checks.
+Preserve the user's running application, local configuration and production files.
+
+The user confirmed the mechanism skeleton: joint points/axes, rigid links,
+prismatic guides and pitch circles with angular markers. Native gear parameters
+can supply pitch circles/axes/tooth counts, but connecting two gears remains an
+explicit authored action. The next mechanism stage is still the exact planar
+linkage/slider display and authoring progression; gear coupling follows.
+The confirmed design and its persistence/ownership boundaries are in
+`doc/ASSEMBLY_MECHANISMS.md`.
+
+The user now explicitly requested an Assembly tangent mate, first sphere/plane,
+and authorized the relevant file changes. Trace and extend only that Assembly
+mate contract, preserve side choice and all unconstrained motion, and verify
+both source/target orders, source loss/repair, native persistence and GUI entry.
+No tangent-mate code has been added yet. The broader mechanism discussion is
+recorded: authored Sketch/spatial skeletons, a guided point on a connected cam
+curve as the first cam case, explicit preparation then fast incremental manual
+motion, a player using the same input, and released construction angles retained
+as initial pose plus limits. Use light-green helper geometry and purple controls.
+The spring-mesh compression/extension idea is explicitly a note only, not current
+implementation scope. Reuse existing exact Sketch/connected-route references;
+do not assume they support only straight segments.
+
 ## Previous verified development checkpoint (2026-12-07)
 
 Windows 2026120701 is already public and immutable. The subsequent Sketcher

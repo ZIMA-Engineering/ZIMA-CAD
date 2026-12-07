@@ -69,7 +69,7 @@ public:
             auto base=sketcher::Sketch::from_serialized(pending.helical.sketches[0]);base.plane_offset=value;
             pending.helical.sketches[0]=base.serialized();notify();
         });
-        const std::array<QString,3> names{tr("1. Kružnice a počáteční bod…"),tr("2. Radiální vodicí skica…"),tr("3. Skica průřezu…")};
+        const std::array<QString,3> names{tr("1. Základní obrys a počáteční bod…"),tr("2. Radiální vodicí skica…"),tr("3. Skica průřezu…")};
         QPushButton* section{};
         for(unsigned i=0;i<3;++i){
             auto* button=new QPushButton(names[i],this);
@@ -131,7 +131,7 @@ public:
         connect(side,&QComboBox::currentIndexChanged,this,[this](int i){pending.helical.thin_mode=i==0?document::ThinMode::OneSide:i==1?document::ThinMode::OtherSide:document::ThinMode::Symmetric;notify();});
         update_thin();
         {
-            constexpr int row=1; // The base circle comes directly from its Sketch.
+            constexpr int row=1; // The base contour comes directly from its Sketch.
             fields_[row]=new ReferenceInputField(this,1);
             fields_[row]->setObjectName("helicalStartPoint");
             form->addRow(tr("Počáteční bod"),fields_[row]);
@@ -150,12 +150,28 @@ public:
         status_=new QLabel(this);status_->setWordWrap(true);form->addRow(status_);content_layout()->addLayout(form);install_operation_buttons();update_thin();refresh_choices();
     }
     void set_status(const QString& text){
-        const bool circle_valid=std::ranges::any_of(choices_[0],[&](const auto& choice){return choice.first==pending.helical.circle_id;});
-        status_->setText(circle_valid?text:tr("V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční."));
+        const auto base=sketcher::Sketch::from_serialized(pending.helical.sketches[0]);
+        const auto any=[](const auto& values){return std::ranges::any_of(values,[](const auto& v){return !v.construction;});};
+        const bool has_contour=any(base.circles)||any(base.ellipses)||any(base.segments)||any(base.arcs)||any(base.elliptical_arcs)||any(base.bsplines);
+        status_->setText(has_contour?text:tr("V první skice nakreslete jeden uzavřený základní obrys a vyberte jeho počáteční bod. Pomocné čáry označte jako konstrukční."));
     }
     void set_sketch(unsigned stage,const sketcher::Sketch& sketch){
         if(stage==1)document::helical_geometry::accept_guide_sketch(pending,sketch);
-        else pending.helical.sketches.at(stage)=sketch.serialized();
+        else {
+            pending.helical.sketches.at(stage)=sketch.serialized();
+            // An accepted base edit defines the whole authored contour. A
+            // previously automatic circle must not hide an added real curve.
+            if(stage==0&&!single_base_circle(sketch)&&std::ranges::any_of(sketch.circles,
+                    [&](const auto& c){return c.id==pending.helical.circle_id&&!c.construction;}))
+                pending.helical.circle_id.clear();
+            // Only accepting an explicit base-Sketch edit may switch away from
+            // its removed circular definition. Evaluation never repairs an ID.
+            if(stage==0&&!pending.helical.circle_id.empty()&&
+                std::ranges::none_of(sketch.circles,[&](const auto& c){return c.id==pending.helical.circle_id&&!c.construction;})) {
+                try {const document::helical_geometry::BaseContour contour(sketch);pending.helical.circle_id.clear();}
+                catch(const std::exception&){}
+            }
+        }
         if(stage==0)refresh_choices();notify();
     }
     std::function<void(int)> request_reference;
@@ -186,19 +202,29 @@ public:
         const double scale=document::length_unit_mm(unit.toStdString());
         const auto number=[&](double value){return locale().toString(value/scale,'f',ui::numeric_decimal_places(this));};
         for(const auto& c:s.circles){centers.insert(c.center_point_id);if(!c.construction)choices_[0].emplace_back(c.id,tr("Kružnice %1 — ⌀%2 %3").arg(choices_[0].size()+1).arg(number(2*c.radius),unit));}
+        for(const auto& c:s.ellipses)centers.insert(c.center_point_id);
+        for(const auto& c:s.arcs)centers.insert(c.center_point_id);
+        for(const auto& c:s.elliptical_arcs)centers.insert(c.center_point_id);
         for(const auto& p:s.points)if(!centers.contains(p.id))choices_[1].emplace_back(p.id,tr("Bod %1 [%2; %3] %4").arg(choices_[1].size()+1).arg(number(p.x),number(p.y),unit));
         // Preserve an existing valid identity, including in an authored sketch
-        // with helper circles. A deleted/redrawn circle can be replaced only
-        // when there is exactly one nonconstruction candidate.
-        if(!std::ranges::any_of(choices_[0],[&](const auto& choice){return choice.first==pending.helical.circle_id;})&&choices_[0].size()==1)
+        // with helper circles. New input must be one whole contour: a circle
+        // beside another authored curve must not silently hide that curve.
+        if(pending.helical.circle_id.empty()&&single_base_circle(s))
             pending.helical.circle_id=choices_[0].front().first;
-        for(int row=0;row<2;++row)if(reference_id(row).empty()&&choices_[row].size()==1)reference_id(row)=choices_[row].front().first;
+        if(reference_id(1).empty()&&choices_[1].size()==1)reference_id(1)=choices_[1].front().first;
         refresh_fields();
     }
 
 protected:
     bool submit() override {try{document::PartDocument::reframe_helical_sketches(pending);commit_(pending);return true;}catch(const std::exception& e){set_status(tr(e.what()));return false;}}
 private:
+    static bool single_base_circle(const sketcher::Sketch& s) {
+        const auto authored=[](const auto& values){return std::ranges::any_of(values,[](const auto& value){return !value.construction;});};
+        return std::ranges::count_if(s.circles,[](const auto& c){return !c.construction;})==1&&
+            !authored(s.segments)&&!authored(s.arcs)&&!authored(s.ellipses)&&
+            !authored(s.elliptical_arcs)&&!authored(s.bsplines)&&
+            std::ranges::none_of(s.texts,[](const auto& text){return text.modeling_geometry;});
+    }
     std::function<void(document::HistoryContainer)> commit_;QLabel* status_{};
     std::array<ReferenceInputField*,2> fields_{};
     std::array<std::vector<std::pair<std::string,QString>>,2> choices_;
