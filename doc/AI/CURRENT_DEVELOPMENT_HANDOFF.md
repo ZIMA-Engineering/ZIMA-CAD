@@ -2,6 +2,25 @@
 
 Date: 2026-12-07
 
+## Latest verified development checkpoint (2026-12-07)
+
+Windows 2026120701 is already public and immutable. The subsequent Sketcher
+confirmation, semantic icons and unified feedback change is committed as
+`731e803b8`. Focused Windows UI/editing, external-reference, activity and FEM
+checks passed; see `doc/verification/20261207-sketch-confirmation-status.md`.
+The verified development GUI is installed at the unchanged `zima-cad.bat`
+target. Its installed-runtime guidance check passed in 7.363 seconds. The
+previous EXE and installation receipt are preserved under
+`build/verification/postrelease-sketch-ui-delivery-20261207/`. All 224 DLLs
+carried by the tested GUI runtime matched the installed runtime. Launcher,
+user settings, CLI and updater were unchanged by delivery. This is a local
+development update, not another public release.
+
+The spring guide source and configurable dimension-style follow-ups are recorded
+below. Neither a complete spring tutorial nor dimension-style implementation is
+claimed. The agreed mechanisms stage has not started yet and remains next in
+the previously agreed implementation sequence; PDF viewing is recorded backlog.
+
 ## Latest user sequencing (2026-12-07)
 
 Complete and publish the verified Windows repair release, then immediately start
@@ -146,7 +165,10 @@ semantics, keyboard handling and middle-button confirmation; do not introduce
 an extra transaction or independent confirmation path. Scope is the Sketcher
 header, not a global relocation of all Properties actions. Review the compact
 layout together with the localized heading after publication.
-No implementation change has been made.
+Native implementation is complete after publication: the Tree header
+and View controls reuse the existing QAction objects. Windows GUI
+checks passed in all five languages and both themes. Verification is
+tracked in `doc/verification/20261207-sketch-confirmation-status.md`.
 
 ## Post-release optional Sketcher confirmation overlay (2026-12-07)
 
@@ -164,12 +186,11 @@ The user explicitly authorizes creating a visual proposal after completing the
 release, to review its appearance before integration. They confirm a large,
 clearly legible checkmark and X as the primary controls on a transparent
 background. Keep this proposal/review step distinct from finished implementation.
-Placement remains to be reviewed: the user subsequently suggests the lower-right
-corner as a natural completion point after inspecting the work. Prepare otherwise
-identical upper-right and lower-right visual proposals; try the lower-right
-position as the initial preference, with adequate edge spacing and clearance
-from existing controls. The user confirmed this comparison plan and initial
-lower-right preference; the final visual choice remains for the proposal review.
+The first proposal compared otherwise identical upper-right and lower-right
+positions, initially preferring the lower-right corner. After reviewing it,
+the user explicitly approved the check/cross size and colors and requested
+trying the upper-right corner as the preferred position. Preserve those approved
+visual properties and adequate edge spacing and clearance from existing controls.
 Make the overlay optional through a persisted user-configuration preference.
 Use the same existing confirmation/cancellation actions as the Tree, including
 enabled states, commit/discard behavior and keyboard/middle-button handling;
@@ -177,7 +198,25 @@ duplicate presentation must not create duplicate callbacks or transactions.
 Keep it confined to active Sketcher editing and avoid obscuring important view
 controls or swallowing model navigation outside the buttons. Review narrow
 views, DPI, five-language labels and Light/Dark appearance. This remains a
-future design/integration task; no overlay has been implemented for this release.
+development change after the immutable published release. The native overlay
+and persisted setting have been implemented, verified and installed locally.
+
+A conversation-only visual proposal is now prepared after publication of
+Windows 2026120701. It compares `Nahoře vpravo` and `Dole vpravo`, now
+showing the upper-right variant first, with transparent large check/cross actions and
+the Tree header actions retained. Shared preview options cover Light/Dark,
+symbol size, labels and overlay visibility. The preview also illustrates the
+requested yellow dimension and green constraint icons. Browser checks cover
+both variants and themes at outer widths 1024, 736 and 320 px, confirmation
+feedback, Tree cancellation and hiding the overlay while retaining Tree actions.
+These are mockup checks only, not validation of native Sketcher behavior.
+Review feedback approves the constraint link icon and check/cross appearance;
+the revised dimension icon must depict a yellow dimension line with two arrows
+and extension lines, rather than a ruler. The revised proposal also removes the
+bottom status strip and routes its simulated feedback through the existing
+Vladimir message location inside the View. This proposal preceded the native
+implementation now verified. Native controls and their setting are
+localized in all five catalogs.
 
 ## Post-release semantic Sketcher dimension and constraint icons (2026-12-07)
 
@@ -187,7 +226,110 @@ their View annotations. Reuse shared icon generators and existing semantic
 palette colors. Verify Light/Dark themes, live theme changes and normal, hovered,
 pressed and disabled states. Preserve action behavior, translated labels/tooltips
 and ordinary selection-state ownership; this is a scoped presentation change.
-Implementation and verification remain future work after the current release.
+The user approves the green link-shaped constraint icon shown in the proposal.
+The dimension icon must visually represent a yellow engineering dimension:
+dimension line, two arrowheads and extension lines, not a ruler pictogram.
+Native dimension/constraint artwork and semantic palette colors are implemented;
+the recorded theme/DPI and interaction checks passed.
+
+## Post-release unified status and progress presentation (2026-12-07)
+
+The user approves removing the bottom status/progress strip to recover model
+View space. Ordinary status, guidance and errors must use the existing Vladimir
+message presentation; long-running operation progress uses the existing central
+progress presentation. The user explicitly confirms that any information found
+only in the old strip must be transferred to Vladimir rather than discarded.
+Before removing native controls, trace all status/progress publishers and verify
+that errors and operation completion remain visible, with cancellation and
+overlapping-operation behavior preserved. Localize any changed visible messages
+in all five languages and verify both themes. This is a requested follow-up;
+the native implementation is now verified and installed locally. During native review the
+user explicitly rejected the percentage bar and requested only counting seconds.
+The final central presentation therefore contains only localized elapsed seconds,
+without a bar, phase text or spinner. Completion messages and elapsed seconds
+move to Vladimir. Keep the hidden status publisher's diagnostic unchanged.
+The update-available link retains its Settings action.
+
+## Follow-up configurable dimension terminators (2026-12-07)
+
+The user requests selectable dimension marker styles for mechanical and
+construction use. Offer three explicit visual choices: closed triangular arrow,
+open two-arm arrow and oblique slash tick. Users choose their preferred styles;
+do not force a construction preset. A dedicated dimensioning section in Global
+Settings should show recognizable previews and marker sizes. Distinguish linear
+and chain dimensions from angular, diameter and radius dimensions. A chain
+dimension uses one tick at a shared segment boundary, not two overlapping ticks.
+Keep the diameter/radius symbols and measured values independent of terminators.
+
+Initial research on 2026-12-07:
+
+- The [Czech standards catalogue](https://csnonline.agentura-cas.cz/Detailnormy.aspx?k=70625)
+  lists CSN 01 3420 for construction general-arrangement drawings. Its public
+  preview does not expose all dimensioning clauses.
+- [ISO 129-1:2018](https://www.iso.org/standard/64007.html), with
+  [Amendment 1:2020](https://www.iso.org/standard/75971.html), covers general
+  dimension presentation. [ISO 7519:2025](https://www.iso.org/standard/89718.html)
+  is the current international construction-drawing edition; do not describe
+  the withdrawn 2024 edition as current or assume an identical Czech adoption date.
+- [VSB construction teaching material, section 1.8.8](https://otto.vsb.cz/~acad/studijni-materialy/ps1esf/pravidla-tvorby-vykresu.html)
+  distinguishes oblique ticks for lengths from arrows for planar angles and
+  radius/diameter dimensions on circular arcs. It describes right-leaning
+  45-degree ticks in the reading direction. This is teaching evidence, not
+  verification of every clause of the current standards.
+- [Autodesk's terminator reference](https://help.autodesk.com/cloudhelp/2026/ENU/AutoCAD-LT-MAC/files/GUID-6E09DCCA-313F-4FF4-BB1B-F41B512B9CC9.htm)
+  documents closed, open and oblique/architectural markers. Its
+  [dimension-line extension reference](https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-Core/files/GUID-8EA3CEFF-F842-4EFD-B7D8-3D9BA6AFBBCF.htm)
+  also distinguishes line extension beyond ticks. Plan this geometry explicitly,
+  rather than replacing an arrow polygon without reviewing line endings.
+
+Implementation has not started. Trace the common annotation layout and both
+interactive and PDF/print/DXF output before editing. The Drawing renderer also
+uses the arrow helper for section traces; a dimension setting must not silently
+change unrelated arrows. Preserve measured geometry, picking, text placement,
+reference identity and Undo/Redo. Agree any native persistence change separately:
+global defaults versus document-owned portable appearance remains a design
+decision. Verify chain boundaries, short segments, rotations, zoom-independent
+paper sizes and all dimension kinds; localize new controls in all five languages.
+No claim of full standards compliance has been established from public previews.
+
+## Spring example preserved for guides (2026-12-07)
+
+At the user's request, the saved `SPRING.prtz` from the local `ZE-CAD-01`
+project was copied without modification to
+`www/0300-documentation/work-examples/03-SPRING/SPRING.prtz`.
+The 5,232,455-byte source and copy have SHA-256
+`6a568aa286efc3c55a598fcb7f39185238b76ea4fb046f32797d76d8c163a0f7`;
+the source hash was rechecked after copying. The supplied screenshot shows a
+variable-coil spring with `H-tažení 01` and `Tažení 01` in the Body history.
+It is a guide source, not a newly validated spring-design tutorial.
+
+The original screenshot and provenance manifest are retained privately in
+`.local-backups/20261207-spring-guide-source/`. The full desktop screenshot
+contains chat and must not become a public guide image. Before adding the
+example to guide navigation, verify its editable construction on a copy and
+prepare the instructions and clean application screenshots in cs/en/de/fr/ru.
+No guide navigation, published website or original user model was changed.
+
+## Follow-up integrated PDF viewer (2026-12-07)
+
+The user proposes a simple internal PDF viewer: opening a PDF, especially an
+exported ZIMA-CAD Drawing, from the application File Manager should open a new
+application tab. Keep a Tree on the left and the PDF in the central area.
+The user's subsequent refinement places Print in the Tree header, in the same
+position as Sketcher OK/Cancel, so the first viewer needs no right command panel.
+Initial scope is viewing, page
+navigation, zoom/fit and printing. Reuse an established PDF rendering/printing
+engine rather than inventing a PDF format implementation. The user specifically
+suggests Poppler; its existing Qt 6 binding is a candidate
+(https://poppler.freedesktop.org/api/qt6/). Select an existing engine after checking
+needed capabilities, dependency packaging and license compatibility. Do not change system
+file associations as part of this internal navigation feature.
+Later Tree extensions may expose embedded PDF layers and annotations and allow
+visibility changes when the document actually contains those structures; do not
+infer authored layers from an arbitrary flattened export. Localize controls in
+all five languages and verify both themes, multipage documents and print output.
+This is recorded follow-up work; implementation has not started. The currently
+approved Sketcher/status work and agreed mechanisms plan remain active.
 
 ## Next-release Bend dialog layout (2026-12-07)
 

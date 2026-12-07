@@ -99,3 +99,21 @@ The published Windows 2026120701 archive remains immutable. These source changes
 belong to subsequent development and are not represented as already included
 in that release. PDF viewing/printing remains recorded follow-up work; Print
 belongs in the future PDF Tree header, without a right command panel.
+
+## Local development delivery
+
+The implementation was committed as `731e803b8` and the accepted GUI copied to
+`build/cpp-windows-release/zima-cad-cpp.exe`, the unchanged root BAT target.
+Installed SHA-256:
+`5929d26c76760c061744bf32aeff7a9b43303d04b070c183c47f82e469cf4e35`.
+All 224 DLLs carried by the tested GUI runtime matched the installed copies.
+The prior GUI was backed up and hash-checked. The BAT, user configuration,
+`qt.conf`, CLI and updater were hash-checked unchanged. No user process was
+terminated for delivery. The actual installed GUI then passed the isolated
+guidance/seconds/Settings test in 7.363 seconds (exit 0).
+
+Private delivery receipt, prior GUI and installed-runtime smoke evidence:
+`build/verification/postrelease-sketch-ui-delivery-20261207/`.
+The local executable was built from the reviewed working changes before the
+commit; its embedded base build identity is not a new signed release identity.
+No public tag, published package or website was changed by this delivery.
