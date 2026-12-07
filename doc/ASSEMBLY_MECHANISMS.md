@@ -1,8 +1,8 @@
 # Assembly mechanisms: preparation and design
 
-Status: navigation preparation exists; the first transient planar calculation
-core is under verification after Windows 2026120701. Updated 2026-12-07. The proposal below does not
-authorize changes to protected placement or native persistence contracts.
+Status: the transient planar calculation core is verified; the approved native
+definition/row-identity integration is being verified after Windows 2026120701.
+Updated 2026-12-07. The explicit approval and its boundaries are recorded below.
 
 ## First calculation core (2026-12-07)
 
@@ -17,7 +17,8 @@ without publishing a partial path or changing the last accepted pose.
 
 This is not yet a user-facing mechanism command or a general spatial/dynamics
 solver. Arbitrary manual robot dragging, renderer instance transforms, native
-joint/reference binding and mechanism persistence remain unimplemented.
+joint/reference resolution remain unimplemented. Native definition storage is
+under verification in the approved integration described below.
 The existing Sketcher solver was inspected; its private projection/rank routines
 are not a reusable rigid-body least-squares API. No working Sketcher code was
 changed or copied into a second Sketch implementation. The small dense QR solver
@@ -69,6 +70,9 @@ explicitly approved the following native schema and placement-reference scope
    save/reopen, Undo/Redo, ordinary placement regression and unchanged source
    Parts. Native Linux verification remains a separate host requirement.
 
+Native progress and remaining GUI/delivery gates are recorded in
+[Native mechanism definitions](verification/20261207-mechanism-native-definitions.md).
+
 The independent calculation core itself changes no schema, template,
 placement-reference record or protected project. The next implementation may
 apply the approved scope above. Original project replacement is not authorized.
@@ -89,8 +93,9 @@ stage and subsequent multi-joint manual dragging; do not modify their robot
 fixture or protected production project to create those examples.
 Verify closed-loop equations, forward/reverse motion, reachable limits and
 solution-branch identity before extending the same primitives to a slider-crank.
-The overall direction is approved; a concrete change to protected placement or
-the native schema still needs its required scoped review before implementation.
+The overall direction and the concrete native persistence/row-identity scope
+above are approved. Additional changes outside that scope retain the protected
+placement and format review requirements.
 
 Further optimization of the exceptional large Toyota STEP Part is explicitly
 deferred. Its last measured complete Cut confirmation was 31.934 s and first

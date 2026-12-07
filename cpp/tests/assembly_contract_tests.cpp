@@ -880,6 +880,7 @@ int main(int argc,char** argv) {
                 "Second occurrence missing before redundant point-reference test");
         redundant_point_it->placement_references.push_back(
             placement_solved->placement_references.front());
+        redundant_point_it->placement_references.back().id=zima::kernel::make_stable_id();
         redundant_point_assembly.calculate_placement_references();
         require(redundant_point_assembly.remaining_degrees_of_freedom(second_id) == 3,
                 "Redundant placement reference was counted as three new constraints");
@@ -1320,6 +1321,7 @@ int main(int argc,char** argv) {
             axial_freedom.coordinate_free == std::array{false,false,true,false,false,true},
             "Coaxial origins must retain only axial translation and rotation");
         free_component.placement_references.push_back(free_component.placement_references.front());
+        free_component.placement_references.back().id=zima::kernel::make_stable_id();
         require(freedom_document.component_constraint_state(second_id).remaining_dof == 2,
             "Redundant coaxial rows removed additional freedoms");
         free_component.placement_references.pop_back();

@@ -14,7 +14,7 @@ Json reference(const assembly::MateReference& ref){return {{"kind",ref.kind==ass
 Json direct_details(const assembly::PartOccurrence& item) {
     Json rows=Json::array();for(const auto& row:item.placement_references) {
         const auto* kind=row.mate_type==assembly::MateKind::PlaneCoincident?"plane_coincident":row.mate_type==assembly::MateKind::AxisCoincident?"axis_coincident":row.mate_type==assembly::MateKind::PointCoincident?"point_coincident":"plane_angle";
-        rows.push_back({{"kind",kind},{"component",reference(row.component_reference)},{"target",reference(row.target_reference)},{"offset",row.offset},{"flip",row.flip},{"locked",row.offset_locked},
+        rows.push_back({{"id",row.id},{"kind",kind},{"component",reference(row.component_reference)},{"target",reference(row.target_reference)},{"offset",row.offset},{"flip",row.flip},{"locked",row.offset_locked},
             {"lower_limit",row.lower_limit?Json(*row.lower_limit):Json(nullptr)},{"upper_limit",row.upper_limit?Json(*row.upper_limit):Json(nullptr)}});
     }
     return {{"source_path",document::path_to_utf8(item.source_path)},{"placement_references",std::move(rows)},

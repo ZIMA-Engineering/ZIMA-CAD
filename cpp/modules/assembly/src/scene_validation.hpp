@@ -10,6 +10,7 @@
 namespace zima::assembly::detail {
 
 inline void validate_scene_definition(const AssemblyDocument& source) {
+    source.validate_mechanisms();
     if(std::ranges::count_if(source.components,[](const auto& value){return is_skeleton(value);})>1)
         throw std::runtime_error("An Assembly can contain only one Skeleton.");
     std::unordered_set<std::string> cut_ids,dependency_ids;

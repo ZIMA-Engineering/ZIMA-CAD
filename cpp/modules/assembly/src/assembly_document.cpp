@@ -1,4 +1,5 @@
 #include "scene_validation.hpp"
+#include "mechanism_serialization.hpp"
 #include <zima/document/named_views.hpp>
 #include <zima/kernel/exact_surface.hpp>
 #include <zima/document/pattern_dimensions.hpp>
@@ -440,6 +441,7 @@ MateReference load_mate_reference(const nlohmann::json& value) {
 nlohmann::json serialize_placement_reference(
     const ComponentPlacementReference& reference) {
     nlohmann::json serialized{
+        {"id", reference.id},
         {"mate_type", mate_kind_name(reference.mate_type)},
         {"component_reference", serialize_mate_reference(reference.component_reference)},
         {"target_reference", serialize_mate_reference(reference.target_reference)},
@@ -452,6 +454,7 @@ nlohmann::json serialize_placement_reference(
 
 ComponentPlacementReference load_placement_reference(const nlohmann::json& value) {
     ComponentPlacementReference reference;
+    reference.id=value.at("id").get<std::string>();
     reference.mate_type = mate_kind_from_name(value.at("mate_type").get<std::string>());
     reference.component_reference =
         load_mate_reference(value.at("component_reference"));
@@ -2550,7 +2553,7 @@ AssemblyDocument AssemblyDocument::load(const std::filesystem::path& path, const
     return document;
 }
 AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
-    if (root.value("format", "") != "zima-cad-cpp" || root.at("format_version") != 52 ||
+    if (root.value("format", "") != "zima-cad-cpp" || root.at("format_version") != 53 ||
         root.value("type", "") != "assembly") {
         throw std::runtime_error("Invalid Assembly Container data");
     }
@@ -2571,6 +2574,7 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
         return result;
     };
     AssemblyDocument document;
+    document.mechanisms=detail::mechanisms_from_json(root.at("mechanisms"));
     document.document_id = root.at("document_id").get<std::string>();
     document.name = root.at("name").get<std::string>();
     const auto& cursor=root.at("history_cursor");
@@ -2940,7 +2944,8 @@ nlohmann::json AssemblyDocument::serialized(
         history_json.push_back({{"kind",kind},{"id",entry.id}});
     }
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 52},
+        {"format", "zima-cad-cpp"}, {"format_version", 53},
+        {"mechanisms",detail::mechanisms_json(mechanisms)},
         {"history_order",std::move(history_json)},{"history_cursor",effective_history_cursor()},
         {"type", "assembly"}, {"document_id", document_id}, {"name", name},
         {"user_parameters", user_parameters},

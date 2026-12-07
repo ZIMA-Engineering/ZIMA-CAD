@@ -92,6 +92,7 @@ bool AssemblySession::is_dirty() const {
 bool AssemblySession::can_undo() const {return !undo_.empty();}
 bool AssemblySession::can_redo() const {return !redo_.empty();}
 void AssemblySession::replace(AssemblyDocument document) {
+    document.validate_mechanisms();
     document.synchronize_history();
     zima::document::validate_physical_units(document);
     if (std::ranges::count_if(document.components, [](const auto& value) { return is_skeleton(value); }) > 1)
@@ -105,6 +106,7 @@ void AssemblySession::replace(AssemblyDocument document) {
     saved_sketch_views_=std::move(saved_views);
 }
 void AssemblySession::commit(AssemblyDocument document) {
+    document.validate_mechanisms();
     document.synchronize_history();
     zima::document::validate_physical_units(document);
     const auto intercept=commit_interceptor;if(intercept&&intercept(document))return;

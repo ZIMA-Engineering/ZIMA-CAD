@@ -105,6 +105,26 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     set(second,{{"placement_references",Json::array({faces})}});near(current(second).placement.z,45);
     const auto rows=get(second).at("placement_references");set(second,{{"placement_references",rows}});
     require(current(second).placement_references.front().component_reference.owner_id==box,"Original geometry was replaced with result topology");
+    const auto row_id=current(second).placement_references.front().id;
+    require(rows.at(0).at("id")==row_id,"Component inspection omitted placement-row identity");
+    const auto row_revision=live.open_assembly(id)->session.revision();
+    require(!set(second,{{"placement_references",rows}}).data.at("changed").get<bool>()&&
+        live.open_assembly(id)->session.revision()==row_revision,"Unchanged reference rows created an Undo step");
+    auto replacement=rows;replacement.at(0)["target"]["key"]=z_min_key;
+    set(second,{{"placement_references",replacement}});
+    require(current(second).placement_references.front().id==row_id,"Replacing a support changed row identity");
+    run(host,"undo");require(get(second).at("placement_references")==rows,"Reference replacement Undo lost identity");
+    run(host,"redo");require(get(second).at("placement_references")==replacement,"Reference replacement Redo lost identity");
+    set(second,{{"placement_references",rows}});
+    set(second,{{"placement_references",Json::array({faces,faces})}});
+    auto redundant=get(second).at("placement_references");
+    require(redundant.at(0).at("id")!=redundant.at(1).at("id"),"Separate redundant rows share an identity");
+    std::swap(redundant.at(0),redundant.at(1));set(second,{{"placement_references",redundant}});
+    require(get(second).at("placement_references")==redundant,"Reordering duplicate supports changed their identities");
+    rejected({{"placement_references",Json::array({redundant.at(0),redundant.at(0)})}},"invalid_arguments");
+    auto unknown_row=rows;unknown_row.at(0)["id"]="missing-row";
+    rejected({{"placement_references",unknown_row}},"invalid_arguments");
+    set(second,{{"placement_references",rows}});
     auto broken=faces;broken["component"]["key"]="missing";rejected({{"placement_references",Json::array({broken})}},"missing_reference");
     broken=faces;broken["target"]["instance_path"]=path(second);rejected({{"placement_references",Json::array({broken})}},"invalid_reference");
     broken=faces;broken["component"]["instance_path"]=path(first);rejected({{"placement_references",Json::array({broken})}},"invalid_reference");
@@ -183,6 +203,7 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
         // Several valid rows may depend on the same target occurrence.
         auto& rows=candidate.find_occurrence(chain[0])->placement_references;
         rows.push_back(rows.front());
+        rows.back().id=kernel::make_stable_id();
         candidate.calculate_placement_references();
         near(candidate.find_occurrence(chain[0])->placement.z,15);
         near(candidate.find_occurrence(chain[1])->placement.z,13);

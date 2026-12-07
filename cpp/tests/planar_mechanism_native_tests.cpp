@@ -3,6 +3,7 @@
 #include <zima/assembly/assembly_session.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
+#include <nlohmann/json.hpp>
 #include <QTemporaryDir>
 #include <array>
 #include <cmath>
@@ -14,6 +15,61 @@
 using namespace zima;
 namespace {
 void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+
+void verify_definition_lifecycle(assembly::AssemblyDocument native,const std::filesystem::path& directory) {
+    using namespace assembly;
+    const auto origin=[&](std::size_t i) {const auto& c=native.components[i];return MateReference{
+        MateReferenceKind::Point,InstancePath{}.child(c.occurrence_id),c.source_document_id+":origin","origin:point"};};
+    const auto moving=native.components[1].occurrence_id;
+    ComponentPlacementReference row{MateKind::PointCoincident,origin(1),origin(0)};
+    auto redundant=row;redundant.id=kernel::make_stable_id();
+    native.components[1].placement_references={row,redundant};
+    const auto construction=native.components[1].placement;
+    native.calculate_placement_references();
+    check(native.components[1].placement==construction,"Row IDs changed ordinary placement");
+    PlanarMechanismDefinition definition;definition.name="Native pivot study";
+    definition.plane_reference=MateReference{MateReferenceKind::Face,{},native.document_id+":origin","origin:plane:xy"};
+    definition.components={{native.components[0].occurrence_id,true,false},{moving,false,false}};
+    MechanismJoint joint;joint.name="Pivot";joint.placement_reference=PlacementReferenceBinding{moving,row.id};joint.lower=-10.;joint.upper=10.;
+    definition.joints={joint};definition.driven_joint_id=joint.id;
+    definition.released_placement_references={{moving,redundant.id}};
+    AssemblySession session(native);auto pending=native;pending.mechanisms={definition};session.commit(pending);
+    const auto path=directory/"definition.asmz";session.document().save(path);
+    auto restored=AssemblyDocument::load(path);
+    check(restored.mechanisms==pending.mechanisms&&restored.find_placement_reference({moving,row.id})->id==row.id,"Mechanism definition or row IDs did not reopen");
+    check(session.undo()&&session.document().mechanisms.empty()&&session.redo(),"Definition insertion Undo/Redo failed");
+
+    auto reordered=session.document();std::swap(reordered.components[1].placement_references[0],reordered.components[1].placement_references[1]);
+    session.commit(reordered);
+    check(session.document().find_placement_reference({moving,row.id})->id==row.id,"Reordering detached mechanism binding");
+    check(session.undo()&&session.document().components[1].placement_references[0].id==row.id&&session.redo(),"Row reordering Undo/Redo failed");
+    auto missing=session.document();auto& rows=missing.components[1].placement_references;
+    std::erase_if(rows,[&](const auto& r){return r.id==row.id;});session.commit(missing);
+    session.document().save(directory/"missing-row.asmz");restored=AssemblyDocument::load(directory/"missing-row.asmz");
+    check(!restored.find_placement_reference({moving,row.id})&&restored.mechanisms==missing.mechanisms&&
+        restored.components[1].placement==construction,"Missing row lost definition or last valid construction");
+    check(session.undo()&&session.document().find_placement_reference({moving,row.id})&&session.redo(),"Missing-row Undo/Redo failed");
+    auto repaired=session.document();repaired.mechanisms[0].joints[0].placement_reference->row_id=redundant.id;
+    repaired.mechanisms[0].released_placement_references.clear();session.commit(repaired);
+    check(session.document().find_placement_reference(*session.document().mechanisms[0].joints[0].placement_reference),"Explicit binding repair failed");
+    const auto revision=session.revision();const auto prior=session.document().serialized();
+    auto invalid=session.document();invalid.mechanisms[0].driven_joint_id="missing-joint";
+    bool rejected=false;try{session.commit(invalid);}catch(const std::invalid_argument&){rejected=true;}
+    check(rejected&&session.revision()==revision&&session.document().serialized()==prior,"Invalid mechanism edit was not atomic");
+    invalid=session.document();invalid.components[1].placement_references.push_back(invalid.components[1].placement_references.front());
+    rejected=false;try{invalid.validate_mechanisms();}catch(const std::invalid_argument&){rejected=true;}
+    check(rejected,"Duplicate row identity was accepted");
+
+    const auto copied_path=directory/"definition-copy.asmz";const auto new_id=kernel::make_stable_id();
+    session.document().save(copied_path,{new_id,path,copied_path});const auto copied=AssemblyDocument::load(copied_path);
+    check(copied.document_id==new_id&&copied.mechanisms[0].plane_reference->owner_id==new_id+":origin"&&
+        copied.mechanisms[0].joints[0].placement_reference==session.document().mechanisms[0].joints[0].placement_reference,
+        "Document copy did not preserve scoped mechanism identities");
+    auto old=session.document().serialized();old["format_version"]=52;old.erase("mechanisms");
+    rejected=false;try{static_cast<void>(AssemblyDocument::from_serialized(old));}catch(const std::exception&){rejected=true;}
+    check(rejected,"Product loader silently accepted the previous schema");
+    std::cout<<"Native mechanism definitions: persistence, stable row binding/reordering, missing-reference retention/repair, atomic invalid edits, Undo/Redo and document copy passed\n";
+}
 }
 int main(int argc,char** argv) {
     try {
@@ -75,6 +131,7 @@ int main(int argc,char** argv) {
         const auto reopened=assembly::AssemblyDocument::load(path);
         for(std::size_t i=0;i<4;++i)check(reopened.components[i].placement==loaded.components[i].placement,"Saved construction contains motion pose");
         std::cout<<"Native four-bar: four authored Parts, current-format Assembly reopen, 720 transient poses, zero per-frame body calculations, unchanged construction/IDs/source sharing/revision/Undo passed\n";
+        verify_definition_lifecycle(loaded,directory);
         if(argc>1)std::cout<<"Construction-only example: "<<path.string()<<'\n';
         return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

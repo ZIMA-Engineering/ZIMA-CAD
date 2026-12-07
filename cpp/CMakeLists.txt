@@ -375,6 +375,7 @@ target_include_directories(zima_mechanisms PUBLIC modules/mechanisms/include)
 
 add_library(zima_assembly
     modules/assembly/src/assembly_document.cpp
+    modules/assembly/src/assembly_mechanisms.cpp
     modules/assembly/src/assembly_sketches.cpp
     modules/assembly/src/assembly_history.cpp
     modules/assembly/src/assembly_session.cpp modules/assembly/src/file_relocation.cpp)
@@ -1613,6 +1614,9 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_planar_mechanism_native_tests tests/planar_mechanism_native_tests.cpp)
     target_link_libraries(zima_cpp_planar_mechanism_native_tests PRIVATE zima_mechanisms zima_assembly zima_kernel_occt Qt6::Core)
     add_test(NAME zima_cpp_planar_mechanism_native_tests COMMAND zima_cpp_planar_mechanism_native_tests)
+
+    add_executable(zima_convert_assembly_52 tools/convert_assembly_52.cpp)
+    target_link_libraries(zima_convert_assembly_52 PRIVATE zima_assembly)
 
     add_executable(zima_cpp_assembly_contract_tests tests/assembly_contract_tests.cpp)
     target_link_libraries(zima_cpp_assembly_contract_tests PRIVATE

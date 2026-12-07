@@ -3,6 +3,7 @@
 #include <zima/document/measurement_record.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <zima/kernel/appearance.hpp>
+#include <zima/kernel/stable_id.hpp>
 #include <zima/document/section.hpp>
 
 #include <array>
@@ -123,7 +124,66 @@ struct ComponentPlacementReference {
     std::optional<double> lower_limit;
     std::optional<double> upper_limit;
     bool offset_locked{};
+    // Identity belongs to the row, not its index or current geometric support.
+    std::string id{zima::kernel::make_stable_id()};
     bool operator==(const ComponentPlacementReference&) const = default;
+};
+
+struct PlacementReferenceBinding {
+    std::string occurrence_id;
+    std::string row_id;
+    bool operator==(const PlacementReferenceBinding&) const = default;
+};
+
+enum class MechanismJointKind { Revolute, Prismatic };
+struct MechanismReferencePair {
+    MateReference first;
+    MateReference second;
+    bool operator==(const MechanismReferencePair&) const = default;
+};
+struct MechanismJoint {
+    std::string id{zima::kernel::make_stable_id()};
+    std::string name;
+    MechanismJointKind kind{MechanismJointKind::Revolute};
+    // Exactly one source: reuse an authoritative placement row, or author a
+    // pair of native references for a joint (including loop closure).
+    std::optional<PlacementReferenceBinding> placement_reference;
+    std::optional<MechanismReferencePair> references;
+    std::optional<double> lower; // radians or mm, according to joint kind
+    std::optional<double> upper;
+    bool operator==(const MechanismJoint&) const = default;
+};
+struct MechanismComponent {
+    std::string occurrence_id; // immediate member of this owning Assembly
+    bool grounded{};
+    bool release_grounding{}; // explicit release of construction grounding
+    bool operator==(const MechanismComponent&) const = default;
+};
+struct MechanismJointPoint {
+    std::string joint_id;
+    bool second{};
+    bool operator==(const MechanismJointPoint&) const = default;
+};
+struct MechanismBranch {
+    std::array<MechanismJointPoint,3> points;
+    int side{1}; // oriented triangle in the authored mechanism plane
+    bool operator==(const MechanismBranch&) const = default;
+};
+struct PlanarMechanismDefinition {
+    std::string id{zima::kernel::make_stable_id()};
+    std::string name;
+    // Exact authored/last-valid frame, retained when a plane reference is lost.
+    zima::kernel::Vec3 origin{};
+    zima::kernel::Vec3 x_axis{1,0,0};
+    zima::kernel::Vec3 y_axis{0,1,0};
+    std::optional<MateReference> plane_reference;
+    std::vector<MechanismComponent> components;
+    std::vector<MechanismJoint> joints;
+    std::vector<PlacementReferenceBinding> released_placement_references;
+    std::vector<MechanismBranch> branches;
+    std::string driven_joint_id;
+    double drive_speed{1}; // radians/s or mm/s
+    bool operator==(const PlanarMechanismDefinition&) const = default;
 };
 
 struct ComponentConstraintState {
@@ -310,6 +370,11 @@ public:
     std::vector<AssemblyCut> cuts;
     std::vector<zima::document::ConstructionObject> constructions;
     std::vector<ComponentDependency> dependencies;
+    std::vector<PlanarMechanismDefinition> mechanisms;
+    // Structural checks retain unresolved native references for later repair.
+    void validate_mechanisms() const;
+    [[nodiscard]] const ComponentPlacementReference* find_placement_reference(
+        const PlacementReferenceBinding&) const;
 
     [[nodiscard]] static AssemblyDocument create_default();
     [[nodiscard]] zima::document::HistoryContainer* find_sketch_container(const std::string&);
