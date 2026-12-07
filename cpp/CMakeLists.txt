@@ -780,6 +780,7 @@ add_executable(zima-cad-cpp
     app/mech_groove_ui_verification.cpp
     app/mech_gear_ui_verification.cpp
     app/assembly_modes_ui_verification.cpp
+    app/manual_mechanism_dialog.cpp
     app/assembly_navigation_ui_verification.cpp
     app/pattern_exclusion_ui_verification.cpp
     app/planar_pattern_ui_verification.cpp
@@ -811,6 +812,7 @@ endif()
 
 target_include_directories(zima-cad-cpp PRIVATE app)
 target_link_libraries(zima-cad-cpp PRIVATE
+    zima_assembly_motion_view
     zima_controller
     zima_update_ui zima_ai zima_dxf_preview
     zima_edge_treatment_preview

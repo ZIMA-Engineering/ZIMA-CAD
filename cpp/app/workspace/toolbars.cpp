@@ -7,6 +7,7 @@
 #include <zima/workspace/operation_input.hpp>
 #include "../command_button_paint.hpp"
 #include "../documentation.hpp"
+#include "../manual_mechanism_dialog.hpp"
 #include <QScopeGuard>
 
 namespace zima::app {
@@ -813,15 +814,45 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     }
     if (active_application_ == ApplicationMode::Mechanisms) {
         add_command(selection_action_);
-        auto* placeholder=findChild<QAction*>("mechanismsPlaceholderAction");
-        if(!placeholder) {
-            placeholder=new QAction(this);
-            placeholder->setObjectName("mechanismsPlaceholderAction");
+        auto* manual=findChild<QAction*>("manualMechanismAction");
+        if(!manual) {
+            manual=new QAction(resource_icon("mech"),tr("Manual mechanism control"),this);
+            manual->setObjectName("manualMechanismAction");
+            connect(manual,&QAction::triggered,this,[this]{
+                if(properties_dialog_||!active_sketch_id_.empty())return;
+                const auto id=workspace_.active_document_id(),top=workspace_.displayed_document_id();
+                const auto* owner=workspace_.open_assembly(id);const auto* displayed=workspace_.open_assembly(top);
+                if(!owner||!displayed)return;
+                const auto path=workspace_.active_occurrence_path();
+                const auto prefix=zima::assembly::InstancePath::decode(path);
+                zima::kernel::RigidTransform parent;
+                if(!path.empty()) {
+                    const auto x=workspace_.occurrence_direction_to_scene(top,prefix,{1,0,0});
+                    const auto y=workspace_.occurrence_direction_to_scene(top,prefix,{0,1,0});
+                    const auto z=workspace_.occurrence_direction_to_scene(top,prefix,{0,0,1});
+                    parent={{x.x,y.x,z.x,x.y,y.y,z.y,x.z,y.z,z.z},workspace_.occurrence_point_to_scene(top,prefix,{})};
+                }
+                const auto identity=owner->runtime_identity,display_identity=displayed->runtime_identity;
+                const auto display_generation=displayed->session.data_generation();
+                auto* dialog=new ManualMechanismDialog(this,viewer_,owner->session,prefix,parent,
+                    [this,id,top,path,identity,display_identity,display_generation]{
+                        const auto* current=workspace_.open_assembly(id);const auto* shown=workspace_.open_assembly(top);
+                        return current&&shown&&current->runtime_identity==identity&&shown->runtime_identity==display_identity&&
+                            (path.empty()||shown->session.data_generation()==display_generation)&&workspace_.active_document_id()==id&&
+                            workspace_.displayed_document_id()==top&&workspace_.active_occurrence_path()==path;
+                    });
+                properties_dialog_=dialog;tree_->setProperty("commandSelectionActive",true);viewer_->clear_selection();
+                connect(dialog,&QDialog::finished,this,[this,dialog]{
+                    if(properties_dialog_==dialog)properties_dialog_=nullptr;
+                    tree_->setProperty("commandSelectionActive",false);
+                    update_application_actions();rebuild_application_toolbar();
+                });
+                connect(dialog,&QObject::destroyed,this,[this,dialog]{if(properties_dialog_==dialog)properties_dialog_=nullptr;});
+                update_application_actions();rebuild_application_toolbar();dialog->show();dialog->raise();
+            });
         }
-        placeholder->setText(tr("In preparation"));
-        placeholder->setToolTip(tr("No mechanisms yet. Motion tools are being prepared."));
-        placeholder->setEnabled(false);
-        add_command(placeholder,false);
+        manual->setEnabled(!properties_dialog_&&active_sketch_id_.empty()&&workspace_.open_assembly(workspace_.active_document_id()));
+        add_command(manual);
         return;
     }
     if (active_application_ == ApplicationMode::Assembly) {

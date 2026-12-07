@@ -2,6 +2,8 @@
 #include "console_ui_verification.hpp"
 #include "application_settings.hpp"
 #include "section_properties_dialog.hpp"
+#include "manual_mechanism_dialog.hpp"
+#include "../tests/planar_motion_fixture.hpp"
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/viewer/mesh_view.hpp>
@@ -12,9 +14,13 @@
 #include <QMouseEvent>
 #include <QDialogButtonBox>
 #include <QEventLoop>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QLabel>
+#include <QLineF>
+#include <QPushButton>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -25,6 +31,7 @@
 #include <array>
 #include <cmath>
 #include <iostream>
+#include <numbers>
 
 namespace zima::app {
 int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
@@ -60,6 +67,31 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
         const auto outer_path=assembly::InstancePath{{outer.occurrence_id}}.encoded();
         const auto inner_path=assembly::InstancePath{{outer.occurrence_id,component.occurrence_id}}.encoded();
         const auto repeated_path=assembly::InstancePath{{repeated.occurrence_id}}.encoded();
+        const auto motion_directory=directory/"manual-motion";std::filesystem::create_directories(motion_directory);
+        const auto motion_fixture=test::motion_fixture::fixture(motion_directory,1,1,false,false);
+        auto motion_parent=assembly::AssemblyDocument::create_default();
+        auto moving_group=assembly::AssemblyDocument::create_assembly_occurrence("Moving group",motion_fixture.document.document_id,
+            motion_directory/"linkage.asmz",motion_fixture.document);
+        moving_group.placement.x=180;moving_group.placement.y=-60;moving_group.placement.rotation_z=35;
+        auto passive_group=moving_group;passive_group.occurrence_id=kernel::make_stable_id();passive_group.name="Passive repeated group";
+        passive_group.placement.x=-180;motion_parent.components={moving_group,passive_group};
+        motion_parent.save(motion_directory/"parent.asmz");
+        auto slider_fixture=motion_fixture;
+        auto& slider=slider_fixture.document;slider.document_id=kernel::make_stable_id();slider.components.resize(2);
+        auto& fixed=slider.components[0];auto& sliding=slider.components[1];const auto sliding_id=sliding.occurrence_id;
+        sliding=fixed;sliding.occurrence_id=sliding_id;sliding.grounded=false;fixed.placement={};sliding.placement={};sliding.placement.x=17;
+        fixed.placement_references.clear();sliding.placement_references.clear();
+        assembly::PlanarMechanismDefinition slider_definition;slider_definition.name="Limited slider";
+        slider_definition.components={{fixed.occurrence_id,true,false},{sliding.occurrence_id,false,false}};
+        assembly::MechanismJoint slider_joint;slider_joint.kind=assembly::MechanismJointKind::Prismatic;
+        slider_joint.references=assembly::MechanismReferencePair{
+            test::motion_fixture::reference(slider_fixture,0,false,true,"origin:axis:x"),
+            test::motion_fixture::reference(slider_fixture,1,false,true,"origin:axis:x")};
+        slider_joint.lower=5;slider_joint.upper=25;slider_definition.joints={slider_joint};slider_definition.driven_joint_id=slider_joint.id;
+        slider.mechanisms={slider_definition};slider.synchronize_history();slider.save(motion_directory/"slider.asmz");
+        auto moving_drive=motion_fixture.document;moving_drive.document_id=kernel::make_stable_id();
+        moving_drive.mechanisms[0].driven_joint_id=moving_drive.mechanisms[0].joints[1].id;
+        moving_drive.save(motion_directory/"moving-drive.asmz");
         for(const auto* language:{"cs","en","de","fr","ru"}) {
             nested.save(nested_path);top.save(top_path);
             QTemporaryDir settings_dir;check(settings_dir.isValid(),"Assembly mode settings directory failed");
@@ -116,8 +148,16 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
                 "Expanding passive Sections activated or calculated a document");
             window.mechanisms_mode_button_->click();flush();
             check(mechanisms_action->isChecked()&&!assembly_action->isChecked(),"Mechanisms button did not activate its application");
-            check(std::ranges::any_of(toolbar->actions(),[](auto* a){return a->objectName()=="mechanismsPlaceholderAction"&&!a->isEnabled();})&&
-                !toolbar->actions().contains(window.findChild<QAction*>("insertComponentAction"))&&window.command_insert_menu_->actions().empty(),"Mechanisms placeholder exposes modeling commands");
+            auto* manual_action=window.findChild<QAction*>("manualMechanismAction");
+            check(manual_action&&manual_action->isEnabled()&&toolbar->actions().contains(manual_action)&&
+                !toolbar->actions().contains(window.findChild<QAction*>("insertComponentAction"))&&
+                window.command_insert_menu_->actions()==QList<QAction*>{manual_action},"Mechanisms command scope is incorrect");
+            manual_action->trigger();flush();
+            check(window.properties_dialog_&&window.properties_dialog_->windowTitle()==settings.qt_translations.value("Manual mechanism control")&&
+                !window.properties_dialog_->findChild<QPushButton*>("prepareMechanismMotion")->isEnabled()&&
+                window.properties_dialog_->findChild<QLabel*>("manualMechanismStatus")->text()==settings.qt_translations.value("No mechanism is defined in this Assembly."),
+                "Empty manual command is not localized or offers invalid preparation");
+            window.properties_dialog_->reject();flush();
             check(window.viewer_->mesh().triangles.data()==triangles,"Empty mode switch republished geometry");
             activate_group("assembly-model-group",{});check(assembly_action->isChecked(),"Assembly Tree activation failed");
             activate_group("assembly-mechanisms-group",{});check(mechanisms_action->isChecked(),"Mechanisms Tree activation failed");
@@ -161,8 +201,10 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
             window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
             const auto saved=assembly::AssemblyDocument::load(top_path);
             check(saved.components.size()==2&&saved.components.front().occurrence_id==outer.occurrence_id&&saved.complete_history_order()==top.complete_history_order(),"Presentation groups changed native Assembly history");
+#include "manual_mechanism_ui_verification.inc"
         }
         std::cout<<"Assembly modes: five languages, Light/Dark/Light, ordered groups, empty application, mouse activation, nested ownership, history cursor/reorder, native save and zero calculation passed\n";
+        std::cout<<"Manual mechanism workspace: 15 four-bar/nested/limited-slider cases, five localized unsupported-drive rejections, real drag/reset/Escape/middle-OK/Cancel/source replacement, resizing and unchanged native state passed\n";
         return 0;
     }catch(const std::exception& error){std::cerr<<"Assembly modes: "<<error.what()<<'\n';return 1;}
 }

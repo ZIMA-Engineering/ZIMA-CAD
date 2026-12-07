@@ -2,6 +2,41 @@
 
 Date: 2026-12-07
 
+## Manual mechanism workspace delivered locally (2026-12-07)
+
+The Mechanisms application now opens **Manual mechanism control** for existing
+native planar definitions. Prepare explicitly, drag the purple View grip, reset
+with Construction position and close to restore construction. Light-green guides,
+native limits, nested occurrence ownership and passive repeated sources are
+preserved. The current drive must have one grounded support. The shared internal
+dialog, Escape, middle-button double-click OK, Cancel, resizing, source replacement
+and reprepare passed for 15 root/nested/slider cases in all five languages; five
+unsupported-drive cases and empty-definition feedback also passed. All catalogs
+and coverage passed. Native construction/history, source vertices and material
+calculation counts remain unchanged during manual interaction.
+
+See `doc/verification/20261207-manual-mechanism-workspace.md`. Final workspace
+measurement: 795 event-to-frame samples, per-case p50 33.28–33.67 ms and p95
+52.91–56.75 ms including event processing and synchronous frame readback; 720
+synchronous input-handler samples measured p50 0.0583–0.0774 ms. This is small
+fixture evidence, not OS presentation or large-Assembly latency. No speedup is
+claimed. Actual Light/Dark UI captures were visually inspected.
+
+The GUI is installed at the root BAT's unchanged target with SHA-256
+`91597493e336bc464f4331dc851c7187a33fe87ff8b0aae07ad193b0bbc2c303`.
+Delivery receipt: `build/verification/postrelease-manual-mechanism-delivery-20261207/receipt.json`.
+Installed GUI smoke passed; 224 runtime DLLs matched. Verified backup exists.
+CLI, configuration, templates, launcher and private user models are unchanged.
+No native format change, release or push was performed. Windows is verified;
+Linux and representative large-Assembly measurements remain outstanding.
+
+The next unfinished implementation is definition/relation authoring: select
+members, show adopted rows, explicitly Use/Release/Restore for this mechanism,
+then add supported connections. Screw/gear/belt/chain couplings and flexible Part
+deformation are not implemented by this manual command. The sample native file
+`build/verification/manual-mechanism-workspace-1207-f/work/manual-motion/linkage.asmz`
+can exercise the installed command before authoring is available.
+
 ## Production View motion checkpoint (2026-12-07)
 
 The production MeshView now moves real material from retained occurrence geometry,
@@ -11,8 +46,9 @@ restores construction presentation and ordinary selection. The final Windows
 build and 410 independent raster comparisons, actual mouse/cancellation matrix,
 ordinary source-wire regression and five-language catalogs all passed. See
 `doc/verification/20261207-production-motion-view.md` for scope and measured costs.
-No installed runtime or native format changed. The active next step is workspace
-manual-command integration; authoring and coupling relations remain incomplete.
+At that checkpoint no installed runtime or native format changed. Workspace
+integration has since been delivered above; authoring and coupling relations
+remain incomplete.
 
 ## Pointer input and View control checkpoint (2026-12-07)
 
@@ -37,14 +73,14 @@ process is left running.
 ## Current steering: manual controls and simple relation entry
 
 The user explicitly requested continuing manual mechanism controls in the existing
-View. This remains the active implementation objective, not yet delivered. They
+View. The first planar command is now delivered as described above. They
 subsequently requested a screw/nut relation and a simple Add relation flow for
 two selected members (screws, gears, belt pulleys, chain sprockets), with explicit
 mechanism-only releases of adopted Assembly rows. The proposed flow and screw
 lead/phase contract are recorded in `doc/ASSEMBLY_MECHANISMS.md`.
 An interactive conversation-only screw/nut proposal demonstrates releases,
 shared-style reference fields, preparation and motion. It is not application code
-or evidence that screw kinematics, a new dialog or manual View controls exist.
+or evidence that screw kinematics or its relation editor exist.
 No additional native format change was made. Existing format authorization still
 applies within its recorded scope; protect original user models and templates.
 

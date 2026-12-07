@@ -3,9 +3,10 @@
 Status: the transient planar calculation core and approved native
 definition/row-identity integration are verified and delivered locally after
 Windows 2026120701. The native reference-to-motion adapter is now verified as a
-library. Shared rigid-pose picking, native calculated source packets and a GPU
-instance-matrix prototype now pass the measured checks below; interactive
-authoring and production motion display remain pending.
+library. Shared rigid-pose picking, native calculated source packets and the
+production View material pipeline now pass the measured checks below. The workspace
+manual command is connected and its five-language interaction matrix has passed;
+interactive definition and coupling authoring remain pending.
 Updated 2026-12-07. The explicit approval and its boundaries are recorded below.
 
 ## First calculation core (2026-12-07)
@@ -19,9 +20,10 @@ solve; Reset restores construction poses exactly. Bounded input continuation,
 explicit branch triangles, rank checks and joint limits reject invalid motion
 without publishing a partial path or changing the last accepted pose.
 
-This is not yet a user-facing mechanism command or a general spatial/dynamics
-solver. Arbitrary manual robot dragging and production renderer integration remain
-unimplemented. Native joint/reference preparation is verified below. Native definition storage is
+The first calculation core alone is not a user-facing command or a general
+spatial/dynamics solver. Arbitrary manual robot dragging remains unimplemented;
+production rendering has since been connected as described below.
+Native joint/reference preparation is verified below. Native definition storage is
 implemented in the approved integration described below.
 The existing Sketcher solver was inspected; its private projection/rank routines
 are not a reusable rigid-body least-squares API. No working Sketcher code was
@@ -52,9 +54,29 @@ responsiveness or real-Assembly performance claims.
 without copying vertices, shares repeated sources and composes native construction,
 motion and ancestor frames. Native nested picking/identity checks and 384 CAD-to-GPU
 raster comparisons passed, including limits and Reset. See
-`doc/verification/20261207-native-motion-scene.md`. Production appearance, helpers,
-silhouettes, clipping and common selection integration remain pending; this is not
-an enabled motion command or a new file-format delivery.
+`doc/verification/20261207-native-motion-scene.md`. At that checkpoint, production
+appearance, helpers, silhouettes and clipping were not integrated.
+
+The production `MeshView` now accepts prepared rigid occurrence deltas and retains
+its material buffers, textures, surface images and passive context. Current bounds,
+transparent ordering and silhouettes follow motion. Manual mode owns control-only
+input; it restores ordinary construction selection when closed. The 410-frame
+native rendering oracle, actual control-event matrix and ordinary source-wire
+regression passed. See `doc/verification/20261207-production-motion-view.md`.
+This changes no native document format and does not establish a general moving
+reference-entry contract or large-Assembly latency.
+
+The Mechanisms application now exposes **Manual mechanism control** for existing
+native planar definitions. **Prepare motion** resolves the current native inputs
+and installs the production View control. Dragging its purple grip changes only
+transient poses. **Construction position** resets them; Escape during a drag
+restores its starting pose; closing the shared internal dialog restores ordinary
+construction display. Immediate Assembly ownership is retained inside a nested
+displayed occurrence, while passive repeated occurrences remain stationary.
+The current interaction requires a driven joint with one grounded support and
+visible member geometry. It does not create definitions or coupling relations.
+See `doc/verification/20261207-manual-mechanism-workspace.md` for exact coverage,
+delivery evidence and remaining limits.
 
 ## Approved native integration scope — 2026-12-07
 
@@ -667,9 +689,10 @@ nested component activation. A single click selects the group without pretending
 that it is a component or an exact geometric reference. Activated Parts retain
 their ordinary Part applications and the displayed top-level Assembly context.
 
-Mechanisms currently exposes Selection and a disabled preparation message. It
-does not create mechanisms, drives, joints or a simulation result. The current
-construction geometry remains visible while this empty application is selected.
+That first navigation stage exposed Selection and a disabled preparation message.
+The manual command described above has now replaced that message. Definition,
+drive and joint authoring remain unimplemented; selecting the application alone
+continues to show construction geometry.
 Switching between these applications only updates commands and Tree feedback;
 it must not republish model geometry, solve mates, invoke OCCT, dirty a document
 or create an Undo step. No native format extension or required sidecar is added.

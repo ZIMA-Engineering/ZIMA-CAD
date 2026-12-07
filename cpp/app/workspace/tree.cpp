@@ -1093,7 +1093,7 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
         }
     }
     auto* mechanisms=group("assembly-mechanisms-group",tr("Mechanisms"),"mech");
-    mechanisms->setToolTip(0,tr("No mechanisms yet. Motion tools are being prepared."));
+    mechanisms->setToolTip(0,tr("Manual mechanism control"));
     parent=group("assembly-model-group",tr("Sestava"),"assembly");
     parent->setExpanded(true);
     return parent;
