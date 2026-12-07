@@ -18,8 +18,27 @@ development update, not another public release.
 
 The spring guide source and configurable dimension-style follow-ups are recorded
 below. Neither a complete spring tutorial nor dimension-style implementation is
-claimed. The agreed mechanisms stage has not started yet and remains next in
-the previously agreed implementation sequence; PDF viewing is recorded backlog.
+claimed. The agreed mechanisms stage has started with the shared planar
+calculation core below; PDF viewing remains recorded backlog.
+
+## First planar mechanism core (2026-12-07)
+
+`zima_mechanisms` now solves simultaneous revolute/prismatic equations with an
+analytic Jacobian and column-pivoted Householder QR. Independent four-bar,
+slider-crank, slotted-lever, branch, limit, failure and reset tests passed. The
+four-bar matrix includes 17,292 poses; native isolation adds four real Parts,
+Assembly reopening and 720 transient poses with unchanged construction,
+shared source snapshots, revision and Undo state and no body calculations.
+See `doc/verification/20261207-planar-mechanism-core.md` for measured scope.
+No GUI mechanism authoring, motion renderer or persisted mechanism is claimed.
+
+The user explicitly approved the concrete native integration scope in
+`doc/ASSEMBLY_MECHANISMS.md`: mechanism definitions inside `.asmz`, stable
+placement-reference row IDs, both Assembly templates, verified backups and
+explicit conversion checks on copies including Toyota. Preserve ordinary
+placement semantics. Do not overwrite protected project originals. Continue
+with the approved native contract and its regression checks, then the actual
+transform-based View/authoring integration; general robot dragging remains later.
 
 ## Latest user sequencing (2026-12-07)
 

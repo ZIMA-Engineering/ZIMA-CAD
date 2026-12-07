@@ -1,8 +1,81 @@
 # Assembly mechanisms: preparation and design
 
-Status: navigation preparation exists; motion is a design for the release after
-the current repair release. Updated 2026-12-05. The proposal below does not
+Status: navigation preparation exists; the first transient planar calculation
+core is under verification after Windows 2026120701. Updated 2026-12-07. The proposal below does not
 authorize changes to protected placement or native persistence contracts.
+
+## First calculation core (2026-12-07)
+
+`zima_mechanisms` now contains a shared C++ planar rigid-body evaluator, independent
+of Qt, OCCT, Sketcher, native serialization and the ordinary placement solver.
+It solves revolute and prismatic joint equations simultaneously with one scalar
+drive and grounded bodies, using scaled analytic Jacobians and column-pivoted
+Householder QR. Motion lives in separate pose vectors. Unchanged input does no
+solve; Reset restores construction poses exactly. Bounded input continuation,
+explicit branch triangles, rank checks and joint limits reject invalid motion
+without publishing a partial path or changing the last accepted pose.
+
+This is not yet a user-facing mechanism command or a general spatial/dynamics
+solver. Arbitrary manual robot dragging, renderer instance transforms, native
+joint/reference binding and mechanism persistence remain unimplemented.
+The existing Sketcher solver was inspected; its private projection/rank routines
+are not a reusable rigid-body least-squares API. No working Sketcher code was
+changed or copied into a second Sketch implementation. The small dense QR solver
+belongs only to the initial mechanism subsystem; sparse large-system performance
+has not been established.
+
+The independent four-bar circle-intersection oracle passes 17,292 forward/reverse
+poses across both branches, scales 0.01/1/100 and rotated frames. Shared joint
+equations also pass offset slider-crank and rotating slotted-lever cases. See
+`doc/verification/20261207-planar-mechanism-core.md` for exact scope and gaps.
+
+## Approved native integration scope — 2026-12-07
+
+After the independent calculation and native source-isolation checks, the user
+explicitly approved the following native schema and placement-reference scope
+("Schvaluji popsaný rozsah"):
+
+1. Add stable IDs to component placement-reference rows. Mechanisms bind to
+   `(owning Assembly, immediate occurrence ID, reference-row ID)` rather than
+   row number; reordering must not change the binding. Existing reference
+   definitions remain authoritative. Do not copy their mutable definitions or
+   change ordinary solving, orientation, offset, lock or preview semantics.
+2. Store named mechanism definitions inside the owning `.asmz`: stable mechanism
+   and joint IDs, plane/frame, immediate component membership and grounding,
+   exact native reference bindings, explicitly selected moving coordinates,
+   joint/drive limits and initial branch choice. A definition must explicitly
+   identify the construction constraints released for motion. Other constraints
+   remain active; a fully constrained component must not move by inference.
+3. Keep evaluated poses, playback time and preview state transient. Save,
+   ordinary Drawings and BOM continue to consume construction placements. A
+   frame creates no Undo transaction; editing a definition uses one ordinary
+   Assembly transaction. Returning to Assembly restores construction display.
+4. Increase the internal C++ Assembly schema from 52 to 53; keep `.asmz` and
+   the outer native container envelope. No Part format change or required
+   sidecar. Update both `START_ASSEMBLY_mm.asmz` and `START_ASSEMBLY_in.asmz`.
+   The initial tracked factory inventory contains these two Assembly assets;
+   re-inventory dependencies before implementation rather than assume this is
+   a permanent count.
+5. Prepare verified backups and an explicit conversion/re-authoring procedure
+   on isolated copies before replacing any existing native Assembly. Do not
+   add silent legacy loading or fallback branches to the product. Initial
+   read-only local inventory finds six `.asmz` files in `ZE-CAD`, none in
+   `ZE-CAD-01`, and one in the protected `ZE0176-TOYOTA-G92K1X` project.
+   Resolve nested sources and inventory other affected active projects before
+   any installation that requires the new format. Protected originals remain
+   unchanged until their separately reviewed replacement gate passes.
+6. Verify definition creation/edit/Cancel, reference loss and repair, source
+   identity and last valid frames, template-based new-Assembly activation,
+   save/reopen, Undo/Redo, ordinary placement regression and unchanged source
+   Parts. Native Linux verification remains a separate host requirement.
+
+The independent calculation core itself changes no schema, template,
+placement-reference record or protected project. The next implementation may
+apply the approved scope above. Original project replacement is not authorized.
+Detailed renderer work
+must first demonstrate an exact transform-based motion/picking prototype and
+measured publication cost; the existing CPU translation shortcut is insufficient
+for general rotating mechanism instances.
 
 ## Confirmed next stage (2026-12-07)
 

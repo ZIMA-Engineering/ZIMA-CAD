@@ -370,6 +370,9 @@ find_package(Threads REQUIRED)
 target_include_directories(zima_render PUBLIC modules/render/include)
 target_link_libraries(zima_render PUBLIC zima_document_core zima_kernel_api PRIVATE Threads::Threads)
 
+add_library(zima_mechanisms modules/mechanisms/src/planar_mechanism.cpp)
+target_include_directories(zima_mechanisms PUBLIC modules/mechanisms/include)
+
 add_library(zima_assembly
     modules/assembly/src/assembly_document.cpp
     modules/assembly/src/assembly_sketches.cpp
@@ -1603,6 +1606,14 @@ if(ZIMA_BUILD_TESTS)
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 120)
     target_link_libraries(zima_cpp_viewer_contract_tests PRIVATE zima_viewer)
     add_test(NAME zima_cpp_viewer_contract_tests COMMAND zima_cpp_viewer_contract_tests)
+    add_executable(zima_cpp_planar_mechanism_tests tests/planar_mechanism_tests.cpp)
+    target_link_libraries(zima_cpp_planar_mechanism_tests PRIVATE zima_mechanisms)
+    add_test(NAME zima_cpp_planar_mechanism_tests COMMAND zima_cpp_planar_mechanism_tests)
+
+    add_executable(zima_cpp_planar_mechanism_native_tests tests/planar_mechanism_native_tests.cpp)
+    target_link_libraries(zima_cpp_planar_mechanism_native_tests PRIVATE zima_mechanisms zima_assembly zima_kernel_occt Qt6::Core)
+    add_test(NAME zima_cpp_planar_mechanism_native_tests COMMAND zima_cpp_planar_mechanism_native_tests)
+
     add_executable(zima_cpp_assembly_contract_tests tests/assembly_contract_tests.cpp)
     target_link_libraries(zima_cpp_assembly_contract_tests PRIVATE
         zima_assembly zima_kernel_occt zima_viewer)
