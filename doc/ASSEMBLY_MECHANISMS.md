@@ -1,7 +1,8 @@
 # Assembly mechanisms: preparation and design
 
-Status: the transient planar calculation core is verified; the approved native
-definition/row-identity integration is being verified after Windows 2026120701.
+Status: the transient planar calculation core and approved native
+definition/row-identity integration are verified and delivered locally after
+Windows 2026120701. Interactive authoring and motion display remain pending.
 Updated 2026-12-07. The explicit approval and its boundaries are recorded below.
 
 ## First calculation core (2026-12-07)
@@ -18,7 +19,7 @@ without publishing a partial path or changing the last accepted pose.
 This is not yet a user-facing mechanism command or a general spatial/dynamics
 solver. Arbitrary manual robot dragging, renderer instance transforms, native
 joint/reference resolution remain unimplemented. Native definition storage is
-under verification in the approved integration described below.
+implemented in the approved integration described below.
 The existing Sketcher solver was inspected; its private projection/rank routines
 are not a reusable rigid-body least-squares API. No working Sketcher code was
 changed or copied into a second Sketch implementation. The small dense QR solver
@@ -102,6 +103,195 @@ deferred. Its last measured complete Cut confirmation was 31.934 s and first
 Save 89.042 s; these are remaining costs, not accepted responsiveness targets.
 Historical Toyota project recovery remains a separate task and must not overwrite
 the protected originals while geometric equivalence is unresolved.
+
+## Confirmed mechanism skeleton in the View (2026-12-07)
+
+The user proposed a visible manipulation skeleton and explicitly confirmed the
+following presentation. This is the intended interactive design, not a claim
+that the controls or gear coupling are implemented:
+
+- Revolute joints appear as clear points with their rotation axes.
+- Rigid links appear as connecting segments with manipulation handles.
+- Prismatic joints expose their guide and direction arrow.
+- Gearing is represented by pitch circles with a point or short radial arm
+  showing each angular position. Show transmission ratio and rotation direction;
+  detailed modeled teeth are not required for this kinematic representation.
+- The skeleton can be displayed over the Assembly and hidden independently.
+  Dragging an eligible point or link drives the coupled mechanism under its
+  joint equations, limits and retained solution branch. Hiding controls does
+  not alter the mechanism definition or move its components.
+
+The user subsequently specified light green for mechanism helper geometry
+(paths, link segments and guides), and purple for manipulation/control points
+and handles. Keep these semantic base colors distinct from ordinary authored
+model geometry. Verify contrast in both Light and Dark themes and preserve the
+shared hover/confirmed-selection feedback. Independent skeleton visibility must
+hide both painting and its offered interaction candidates without changing the
+mechanism definition or pose. Final color values still require visual checking;
+the existing ordinary selection green is not a substitute for the requested
+light-green helper presentation.
+
+For native authored gearing, derive the axis, center, pitch diameter and tooth
+count from its exact gear definition. The user explicitly requested selecting
+two gears and defining their transmission connection; spatial proximity alone
+must never infer coupling. The connection determines ratio and rotation sense,
+with the relevant external/internal gearing convention. Changes to source gear
+parameters must invalidate the derived mechanism data. Imported geometry without
+these semantic parameters needs explicit reference/parameter entry rather than
+radius or tooth-count guesses from its display mesh.
+
+Reuse immediate-Assembly ownership, stable reference bindings and transient
+motion poses from the approved design. Shape-independent skeleton feedback is
+not permission to approximate exact joint references with displayed polylines,
+release construction constraints implicitly, change the protected placement
+solver, or add a new persisted gear contract without the existing format review.
+The first delivery remains the verified planar linkage/slider progression;
+gear coupling follows with an independently checked ratio/phase contract.
+
+Implementation tracing confirms that `AssemblyDocument::resolve_point`,
+`resolve_axis` and `resolve_plane` expose the existing exact native reference
+resolution. The motion adapter should consume these public results without
+changing the placement solver. Resolve in the immediate owning Assembly and
+retain the occurrence path separately from source IDs.
+The current View uses one prepared geometry packet and shader transforms;
+its general motion prototype still needs per-occurrence pose application to
+positions, normals, edges, overlays and the common picker. Demonstrate rotating
+and translated instances, nested passive context, exact reset and zero geometry
+uploads during pose-only changes before exposing authoring/playback controls.
+This is an implementation plan, not a completed rendering capability.
+
+### Geometry-first authoring proposal (2026-12-07)
+
+The user additionally proposed expressing the mechanism through authored
+Sketches and spatial reference geometry. A possible workflow starts with a
+standalone kinematic skeleton, verifies its motion, then binds real Assembly
+components to its rigid links. Points locate joints, segments describe links,
+axes define rotation/translation directions, pitch circles describe gearing,
+and exact curves can supply paths. Planar and spatial definitions must retain
+their real degrees of freedom; a 3D drawing alone does not establish a spatial
+mechanism solver.
+
+Keep geometry and mechanical meaning explicit. Shared or touching geometry
+does not automatically declare a rigid connection, joint, drive or gear mesh.
+Ordinary Sketch constraints continue to define the authored construction shape;
+runtime mechanism coordinates belong to the transient motion state. Bind links
+and references by native identity, preserve source ownership, and do not distort
+the source Sketch or Part on each motion frame. This authoring proposal extends
+the intended workflow; standalone link persistence and spatial solving are not
+implemented by the current component-based planar definitions.
+
+The user clarified that one Sketch may contain both contacting profiles and an
+initial contact point. Assign the selected geometry explicitly to distinct rigid
+links; shared Sketch ownership alone must not weld those links or make ordinary
+Sketch constraints into runtime mechanism constraints. A user-authored initial
+point can seed the intended contact branch. The current contact location is a
+derived result and need not be a persistent authored point.
+
+Plan for a common point-on-chain primitive over an ordered sequence of exact
+native curves. It must cross connected segment/arc/spline boundaries, preserve
+curve identities, direction, branch and selected side, and handle periodic seams.
+Sharp corners, disconnected chains, ambiguity and deleted supports need explicit
+outcomes; neither the display polyline nor a silent nearest-curve substitution
+can define the reference. Reusing the H contour evaluator's exact curve and
+arc-length paths is worth evaluating, but its closed C1 contour restrictions
+must not be imposed on every future open guide or contact chain.
+
+Read-only tracing found that the existing placement path already resolves exact
+individual Sketch lines, circles, arcs, ellipses, elliptical arcs and splines.
+`kernel/placement_route.hpp` also constructs a connected route from a selected
+native Sketch member, retains its direction/seam and rejects ambiguous branches.
+The current native curve-placement regression passed on 2026-12-07; this does
+not establish continuous cam motion or every GUI route-entry case. Reuse these
+paths where their contracts fit instead of assuming Sketch references support
+only straight segments. No shared placement solver change is authorized by
+this investigation.
+
+Cam authoring should expose contact between two selected shapes. A point follower
+is one supported special case, followed by roller, flat-faced and general planar
+curve contact; spatial surface contact is a later solver capability. Joint and
+guide constraints determine the allowed motion of both links. Solve contact
+parameters on both shapes, verify the intended side and absence of penetration,
+and retain branch continuity. Geometric contact alone does not establish rolling
+without slip or that a real follower remains loaded against the cam. The existing
+kinematics/dynamics distinction below remains in force.
+
+The user also proposed explicit preparation before manual motion. Preparation
+resolves exact references and chains, checks degrees of freedom and constraints,
+and establishes a valid initial pose/contact branch. Subsequent dragging still
+solves the changed pose and contact from the last accepted state, while reusing
+valid prepared structure and rigid render geometry. Failed motion retains the
+last accepted pose. Definition or source changes invalidate affected preparation;
+this is not advance enumeration of every possible motion or material calculation
+on each pointer event. The existing unchanged-input/no-solve contract still holds.
+
+Manual input responsiveness is the first acceptance step; a player and time-based
+drive then feed the same accepted input coordinate. Measure pointer-to-presented
+frame latency, not just solver duration, and avoid recalculating static constraint
+groups or rebuilding rigid shape packets. Do not promise interactive speed until
+the complete motion path has been measured on representative Assemblies.
+
+The user highlighted transfer of angle constraints as a risk. Classify each
+selected angle as a retained construction constraint, explicitly released motion
+coordinate, drive or limit. Preserve directed axes, the construction angle/phase,
+unwrapped turns and the selected solution branch. Test positive/negative axes,
+nonzero initial angles, wrap crossings, multiple turns and fixed versus released
+rows. A mechanism must not silently release every angular mate or treat a modulo
+display angle as the continuous driven coordinate.
+
+The user confirmed the following angle-transfer behavior: for an explicitly
+movable joint coordinate, the ordinary construction angle supplies its initial
+pose, and applicable authored limits supply its stops. The mechanism then solves
+the current angle. Preserve fixed-link orientation and axis alignment; only the
+identified moving coordinate is released. Ordinary placement remains unchanged
+outside the transient mechanism session.
+
+Wrapped angle display must not erase continuous turn count. The user cited
+0..360 degrees; the current Assembly plane-angle editor specifically accepts
+-180..180 degrees. Distinguish
+30..120-degree stops, a directed 350-degree interval through zero to 20 degrees
+(for example the continuous interval 350..380), a bounded single turn 0..360,
+and unrestricted rotation. Verify both endpoints, reversed motion, negative axis
+orientation and the crossing of the displayed zero. Do not silently interpret a
+cross-zero interval as its complementary long arc or allow modulo wrapping to
+bypass a stop. The planar core already uses unwrapped radians; authoring and
+placement binding still need these explicit checks.
+
+### Authorized Assembly tangency work (2026-12-07)
+
+The user explicitly requested a new tangent mate in the Assembly, with a spherical
+face tangent to a planar face as the first concrete example, and authorized file
+changes ("máš povolení menit soubory ... pudje o sestavu"). Treat this as a scoped
+extension of Assembly mating. Preserve ordinary Part/container placement and all
+existing mate types. First implement exact sphere/plane support, both reference
+orders and the selected contact side, using persisted analytic source geometry.
+Only one positional equation is added; a sphere/plane contact must not falsely
+lock the component's tangential translation or sphere rotation. Follow the normal
+reference-entry, explicit calculation, last-valid-pose and Undo/Redo contracts.
+
+Before local delivery, verify independent signed-distance/radius equations,
+additional constraints and conflicts, both sides and axis orientations, nested
+target ownership, source changes/loss/repair, actual GUI entry/Cancel/unchanged OK,
+native save/reopen and template creation. Re-inventory the affected native assets
+and protect the existing project originals using the established copy/backup
+procedure. This does not authorize replacing production documents or generalized
+surface/surface mating without an independently verified implementation.
+
+## Future note: spring display driven by a mechanism (2026-12-07)
+
+The user explicitly requested recording this idea only, without implementing it
+in the current scope. Represent the spring's two attachments by an authored
+segment. Its current endpoint positions and length drive compression/extension
+of an already prepared spring display mesh. Reuse its topology and update the
+display vertices rather than calculating new native solids or saving a separate
+model state for every motion frame. Retain the original native spring definition,
+construction geometry and source identity, with an exact reset to their display.
+
+When this work is scheduled, define the attachment frames, rest length and visual
+deformation rule. Update normals, bounds and relevant picking consistently with
+the displayed shape. Specify behavior at zero length, invalid attachment and
+excessive compression. This is a proposed kinematic visualization, not an already
+implemented spring-force, stress or contact simulation. No spring implementation
+is authorized by this note-only request.
 
 ## Retained hypoid scope (2026-12-05)
 
@@ -424,6 +614,18 @@ solution can be ambiguous. Do not stop all mechanisms merely because the piston
 velocity is momentarily zero.
 
 ### Stage 3: cam, path and follower
+
+First cam scope was reaffirmed on 2026-12-07: one exact cam curve (including a
+connected native Sketch chain), one guided follower point and one drive. Prove
+correct, responsive motion before extending it. General shape/shape contact,
+rollers and spatial cams remain later work; do not make a generalized contact
+framework a prerequisite for this first useful example.
+
+The user noted the common spherical contact tip. A later rounded-tip variant
+must account for its radius and selected normal side when solving the tip's
+centre; it cannot attach the centre directly to the cam flank. A planar circular
+section model is valid only under its stated coplanar contact assumptions and
+must not be presented as general three-dimensional sphere/surface contact.
 
 The user's Sketch proposal is suitable if its exact native curve is attached to
 the cam's moving occurrence frame. A point on a curve alone leaves follower
