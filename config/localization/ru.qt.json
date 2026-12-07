@@ -1,4 +1,7 @@
 {
+  "Tečná": "Касательная",
+  "Přepnout stranu tečného dotyku s rovinou": "Переключить сторону касания плоскости",
+  "Tangency requires a sphere or cylinder and a plane, zero offset and no limits.": "Для касания требуются сфера или цилиндр и плоскость, нулевое смещение и отсутствие пределов.",
   "The source Sketch is unavailable.": "Исходный эскиз недоступен.",
   "Osa ze skici": "Ось эскиза",
   "Zrušit referenci a použít osu ze skici": "Удалить ссылку и использовать ось эскиза",

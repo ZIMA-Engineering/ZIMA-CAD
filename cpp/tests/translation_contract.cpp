@@ -764,6 +764,22 @@ int verify_translations(QApplication& application, QWidget& parent) {
             check(diagnostic&&!diagnostic->isHidden()&&diagnostic->text()==expected,"Unavailable dimension diagnostic is untranslated");
             check(editor->extraSelections().size()==2,"Unavailable relation rows are not both marked");
         }
+        for(auto kind:{assembly::MateReferenceKind::SphereFace,assembly::MateReferenceKind::CylinderFace}) {
+            assembly::PartOccurrence occurrence;occurrence.name="Tangent component";
+            occurrence.placement_references={{assembly::MateKind::Tangent,
+                {kind,{},"round","round-face"},
+                {assembly::MateReferenceKind::Face,{},"plane","plane-face"}}};
+            app::ComponentPropertiesDialog dialog(occurrence,[](auto){},&parent);
+            dialog.setAttribute(Qt::WA_DeleteOnClose,false);
+            auto* table=dialog.findChild<QTableWidget*>("componentPlacementTable");
+            auto* type=qobject_cast<QComboBox*>(table->cellWidget(0,3));
+            check(type && type->count()==1 && type->currentText()==settings.qt_translations.value("Tečná"),"Tangent mate type is untranslated or offers incompatible equations");
+            const auto text=settings.qt_translations.value("Přepnout stranu tečného dotyku s rovinou");
+            bool found=false;for(auto* child:table->cellWidget(0,5)->findChildren<QWidget*>())if(child->toolTip()==text)found=true;
+            check(found,"Tangent side tooltip is untranslated");
+            check(!table->cellWidget(0,4)->isEnabled(),"Tangent offset is editable");
+            check(!dialog.findChild<QToolButton*>("mateLimitsButton0")->isEnabled(),"Tangent limits are editable");
+        }
         {
             assembly::PartOccurrence occurrence;occurrence.name="Source";
             occurrence.placement={12.25,-3.5,7.125,15.,-20.,35.};

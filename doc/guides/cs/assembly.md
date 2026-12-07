@@ -19,6 +19,26 @@ vložený výskyt má vlastní identitu a umístění.
    nástroje; podsestava vlastní nástroje sestavy. Zpět se vraťte příkazem
    **Zpět do sestavy**.
 
+## Koule nebo válec na rovině
+
+Vyberte kulovou nebo válcovou plochu jedné komponenty a rovinnou plochu nebo pomocnou rovinu
+druhé. Řádek automaticky nabídne vazbu **Tečná**. Pohyblivé komponentě může patřit
+koule, válec i rovina. Přepínačem strany zvolte, ze které strany se kulová nebo válcová plocha roviny dotýká;
+obě oka slouží k nezávislé kontrole referencí. Potvrďte **OK**.
+
+Kouli zůstává pět stupňů volnosti. Válci zůstávají čtyři: jeho osa je rovnoběžná
+s rovinou a vzdálená od ní o poloměr. Tečná vazba nepropojuje otáčení s posuvem
+jako valení bez prokluzu. Nemá odsazení ani meze. Dotyk se vztahuje
+k nosné rovině; nekontroluje hranici oříznuté plochy ani kolize s další geometrií.
+
+![Válec tečný k rovině: čtyři zbývající stupně volnosti.](../images/dialogs/cs/tangent-cylinder.png)
+
+Válec tečný k rovině: čtyři zbývající stupně volnosti.
+
+![Koule tečná k rovině: pět zbývajících stupňů volnosti.](../images/dialogs/cs/tangent-sphere.png)
+
+Koule tečná k rovině: pět zbývajících stupňů volnosti.
+
 ## Co zkontrolovat
 
 Komponentu umisťuje pouze její bezprostředně nadřazená sestava. Před úpravou

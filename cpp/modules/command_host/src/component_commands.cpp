@@ -13,7 +13,7 @@ Json placement(const assembly::ComponentPlacement& p){return {{"x_mm",p.x},{"y_m
 Json reference(const assembly::MateReference& ref){return {{"kind",ref.kind==assembly::MateReferenceKind::SphereFace?"sphere_face":ref.kind==assembly::MateReferenceKind::CylinderFace?"cylinder_face":ref.kind==assembly::MateReferenceKind::Face?"face":ref.kind==assembly::MateReferenceKind::Axis?"axis":"point"},{"instance_path",ref.instance_path.encoded()},{"owner",ref.owner_id},{"key",ref.semantic_key}};}
 Json direct_details(const assembly::PartOccurrence& item) {
     Json rows=Json::array();for(const auto& row:item.placement_references) {
-        const auto* kind=row.mate_type==assembly::MateKind::PlaneCoincident?"plane_coincident":row.mate_type==assembly::MateKind::AxisCoincident?"axis_coincident":row.mate_type==assembly::MateKind::PointCoincident?"point_coincident":"plane_angle";
+        const auto* kind=row.mate_type==assembly::MateKind::PlaneCoincident?"plane_coincident":row.mate_type==assembly::MateKind::AxisCoincident?"axis_coincident":row.mate_type==assembly::MateKind::PointCoincident?"point_coincident":row.mate_type==assembly::MateKind::Tangent?"tangent":"plane_angle";
         rows.push_back({{"id",row.id},{"kind",kind},{"component",reference(row.component_reference)},{"target",reference(row.target_reference)},{"offset",row.offset},{"flip",row.flip},{"locked",row.offset_locked},
             {"lower_limit",row.lower_limit?Json(*row.lower_limit):Json(nullptr)},{"upper_limit",row.upper_limit?Json(*row.upper_limit):Json(nullptr)}});
     }

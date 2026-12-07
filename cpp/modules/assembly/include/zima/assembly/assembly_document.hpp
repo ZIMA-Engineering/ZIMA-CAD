@@ -86,11 +86,18 @@ enum class MateReferenceKind { Face, Axis, Point, CylinderFace, SphereFace };
 [[nodiscard]] constexpr bool is_axis_reference(MateReferenceKind kind) {
     return kind == MateReferenceKind::Axis || kind == MateReferenceKind::CylinderFace;
 }
+[[nodiscard]] constexpr bool is_round_surface_reference(MateReferenceKind kind) {
+    return kind == MateReferenceKind::SphereFace || kind == MateReferenceKind::CylinderFace;
+}
+[[nodiscard]] constexpr bool round_plane_pair(MateReferenceKind a, MateReferenceKind b) {
+    return (is_round_surface_reference(a) && b == MateReferenceKind::Face) ||
+        (is_round_surface_reference(b) && a == MateReferenceKind::Face);
+}
 [[nodiscard]] constexpr bool compatible_reference_kinds(MateReferenceKind a, MateReferenceKind b) {
-    return a == b || (is_axis_reference(a) && is_axis_reference(b));
+    return a == b || (is_axis_reference(a) && is_axis_reference(b)) || round_plane_pair(a,b);
 }
 enum class MateKind {
-    PlaneCoincident, AxisCoincident, PointCoincident, PlaneAngle
+    PlaneCoincident, AxisCoincident, PointCoincident, PlaneAngle, Tangent
 };
 enum class MateStatus { Uncalculated, Valid, MissingReference, UnsupportedGeometry };
 
@@ -115,6 +122,8 @@ struct MateReference {
 // the opposite target plane normal. Signed angles follow the target reference
 // orientation; Flip retains the opposite-normal (supplementary) choice.
 // It has no effect on a point coincidence.
+// Tangent uses one sphere or cylinder and one plane support. Offset is zero, limits are
+// absent, and Flip selects the negative side of the plane's oriented normal.
 struct ComponentPlacementReference {
     MateKind mate_type{MateKind::PlaneCoincident};
     MateReference component_reference;
@@ -318,6 +327,18 @@ struct PointResolution {
     zima::kernel::Vec3 point;
 };
 
+struct SphereResolution {
+    MateStatus status{MateStatus::MissingReference};
+    zima::kernel::Vec3 center;
+    double radius{};
+};
+
+struct CylinderResolution {
+    MateStatus status{MateStatus::MissingReference};
+    ResolvedAxis axis;
+    double radius{};
+};
+
 class AssemblyDocument {
 public:
     enum class HistoryKind { Component, Sketch, Cut, Construction };
@@ -480,6 +501,10 @@ public:
     [[nodiscard]] AxisResolution resolve_axis(
         const MateReference& reference) const;
     [[nodiscard]] PointResolution resolve_point(
+        const MateReference& reference) const;
+    [[nodiscard]] SphereResolution resolve_sphere(
+        const MateReference& reference) const;
+    [[nodiscard]] CylinderResolution resolve_cylinder(
         const MateReference& reference) const;
     // Solves PartOccurrence::placement_references for every non-grounded
     // component -- the embedded per-component reference-row model (see

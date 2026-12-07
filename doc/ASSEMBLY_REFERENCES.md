@@ -37,11 +37,30 @@ point and X/Y axes. The exact owner and occurrence are saved; a Body Origin is n
 replaced by the document Origin. Individual planes, axes and points remain
 manually selectable.
 
-Geometry determines mate type: point–point, axis–axis or face–face. Faces also
+Geometry determines mate type: point–point, axis–axis, face–face, sphere–plane or cylinder–plane. Faces also
 allow an angle mate. Axes offer coaxiality only; Axis Angle was removed. The menu
 prevents types incompatible with the geometry. Changing reference kind clears an
 incompatible opposite side. On opening, the dialog also normalizes an incorrect
 type in a pending row; only **OK** saves that change.
+
+Sphere–sphere reference pairs retain the existing coincident-centre mate. A
+spherical or cylindrical face paired with a planar face or datum plane instead selects
+**Tangent**. Either support can belong to the moving component. The exact
+equation is `dot(C - P, n) = side * R`, using the native sphere centre/radius and
+the oriented plane normal. Flip selects the opposite contact side, including
+after replacement and native reopening. Sphere tangency adds one scalar constraint,
+leaving five rigid-body freedoms in isolation; it does not align sphere axes.
+For a cylinder, C is a point on its exact axis, and the additional equation
+`dot(axis_direction, n) = 0` keeps that axis parallel to the plane. An isolated
+cylinder/plane mate therefore leaves four freedoms. It does not impose rolling
+without slip. Cylinder/cylinder pairs retain their existing coaxiality mate.
+Offset and limit controls are disabled. The contact is with the infinite
+supporting plane, without a trimmed-face containment or collision test.
+
+The tangent definition uses the existing native placement row and stable ID.
+An unresolved support retains the last valid component frame for explicit
+reference repair. See the [verification record](verification/20261207-assembly-sphere-plane-tangency.md)
+for the tested scope and platform status.
 
 Properties show remaining degrees of freedom and calculated X/Y/Z and RX/RY/RZ.
 Coordinates determined by valid mates are not editable. Freedom counts derive from

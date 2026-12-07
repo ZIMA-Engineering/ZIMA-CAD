@@ -21,6 +21,28 @@ Chaque occurrence insérée possède sa propre identité et son propre placement
    outils de modélisation ; un sous-assemblage expose ses propres outils
    d’assemblage. Utilisez **Retour à l’assemblage** pour revenir.
 
+## Sphère ou cylindre contre un plan
+
+Sélectionnez une face sphérique ou cylindrique d’un composant et une face plane ou un plan de
+référence de l’autre. La ligne propose automatiquement **Tangente**. La sphère, le cylindre
+ou le plan peut appartenir au composant mobile. Choisissez le côté de contact
+avec le bouton d’inversion ; les deux icônes en forme d’œil permettent
+d’inspecter les références indépendamment. Confirmez avec **OK**.
+
+Une sphère conserve cinq degrés de liberté. Un cylindre en conserve quatre : son
+axe reste parallèle au plan, à une distance égale à son rayon. La tangence ne
+couple pas rotation et translation comme le ferait un roulement sans glissement. Elle ne comporte ni décalage
+ni limites. Le contact porte sur le plan support ; les limites de la face
+découpée et les collisions avec d’autres géométries ne sont pas vérifiées.
+
+![Cylindre tangent à un plan : quatre degrés de liberté restants.](../images/dialogs/fr/tangent-cylinder.png)
+
+Cylindre tangent à un plan : quatre degrés de liberté restants.
+
+![Sphère tangente à un plan : cinq degrés de liberté restants.](../images/dialogs/fr/tangent-sphere.png)
+
+Sphère tangente à un plan : cinq degrés de liberté restants.
+
 ## Points à vérifier
 
 Seul l’assemblage propriétaire immédiat positionne un composant. Activez un

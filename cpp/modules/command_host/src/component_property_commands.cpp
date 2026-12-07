@@ -43,10 +43,20 @@ std::vector<assembly::ComponentPlacementReference> references(const Json& values
         else if(value.at("kind")=="plane_angle")row.mate_type=MateKind::PlaneAngle;
         else if(value.at("kind")=="axis_coincident")row.mate_type=MateKind::AxisCoincident;
         else if(value.at("kind")=="point_coincident")row.mate_type=MateKind::PointCoincident;
+        else if(value.at("kind")=="tangent")row.mate_type=MateKind::Tangent;
         else throw Error("invalid_arguments","Unknown component mate type.");
         const auto kind=row.mate_type==MateKind::AxisCoincident?MateReferenceKind::Axis:row.mate_type==MateKind::PointCoincident?MateReferenceKind::Point:MateReferenceKind::Face;
-        row.offset_locked=kind!=MateReferenceKind::Face;
-        row.component_reference=reference(value.at("component"),kind);row.target_reference=reference(value.at("target"),kind);
+        row.offset_locked=kind!=MateReferenceKind::Face || row.mate_type==MateKind::Tangent;
+        const auto read=[&](const Json& ref) {
+            auto selected=kind;
+            if(row.mate_type==MateKind::Tangent) {
+                const auto name=ref.value("kind",std::string{});
+                if(name=="sphere_face")selected=MateReferenceKind::SphereFace;
+                else if(name=="cylinder_face")selected=MateReferenceKind::CylinderFace;
+            }
+            return reference(ref,selected);
+        };
+        row.component_reference=read(value.at("component"));row.target_reference=read(value.at("target"));
         const auto same=[&](const auto& old){return old.mate_type==row.mate_type&&old.component_reference==row.component_reference&&old.target_reference==row.target_reference;};
         const auto used=[&](const auto& old){return std::ranges::any_of(result,[&](const auto& added){return added.id==old.id;});};
         auto stored=before.references.end();

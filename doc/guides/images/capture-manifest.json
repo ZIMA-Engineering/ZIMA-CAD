@@ -9433,6 +9433,86 @@
       "language": "ru",
       "kind": "native dialog",
       "sha256": "4acd04f5a32909fe99ab94478907788c56f43fbb59b6b6b11e1cc181f51ee8b1"
+    },
+    {
+      "path": "dialogs/cs/tangent-cylinder.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "6f7fd33cfb61d016a2f5c67c6b8cf281ac3240ae328fa0314454af2b24033227",
+      "case": "tangent-cylinder",
+      "verification": "ZIMA_VERIFY_TANGENT_MATE_ONLY"
+    },
+    {
+      "path": "dialogs/cs/tangent-sphere.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "950bef57759618a12a32feee899454aad4404e717fbe6ea49c1a24ecce94019c",
+      "case": "tangent-sphere",
+      "verification": "ZIMA_VERIFY_TANGENT_MATE_ONLY"
+    },
+    {
+      "path": "dialogs/en/tangent-cylinder.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "adb4d230dd70a6af33909754deaced7fe2dc8710852c83e43f7f52a1b89e8d53",
+      "case": "tangent-cylinder",
+      "verification": "ZIMA_VERIFY_TANGENT_MATE_ONLY"
+    },
+    {
+      "path": "dialogs/en/tangent-sphere.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "0cbe98763d36eedbdf49da8f28359b7e19af4c626ba2fb673b47bccfe4be0762",
+      "case": "tangent-sphere",
+      "verification": "ZIMA_VERIFY_TANGENT_MATE_ONLY"
+    },
+    {
+      "path": "dialogs/de/tangent-cylinder.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "067e9182f690f2dbcebffadb7d0093e15fee60b0debb912de2058a254011e9c2",
+      "case": "tangent-cylinder",
+      "verification": "ZIMA_VERIFY_TANGENT_MATE_ONLY"
+    },
+    {
+      "path": "dialogs/de/tangent-sphere.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "30ecc3833c9cc0e1e403bf437ff3e804bc24f7d8036b038af4a4f119ac12429a",
+      "case": "tangent-sphere",
+      "verification": "ZIMA_VERIFY_TANGENT_MATE_ONLY"
+    },
+    {
+      "path": "dialogs/fr/tangent-cylinder.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "5ce5fc83a6178cca297fd53297a46972dc5e1b6fcaef888bed9391a5343651b4",
+      "case": "tangent-cylinder",
+      "verification": "ZIMA_VERIFY_TANGENT_MATE_ONLY"
+    },
+    {
+      "path": "dialogs/fr/tangent-sphere.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "5158930d0f8b8af477a68036df5e919d9a5d5ff14427a7ce57345c7c0f913998",
+      "case": "tangent-sphere",
+      "verification": "ZIMA_VERIFY_TANGENT_MATE_ONLY"
+    },
+    {
+      "path": "dialogs/ru/tangent-cylinder.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "84208399312d329ce44ced86e6b70f91840fb7dbc8f58e98d72bc9ac9a8c8130",
+      "case": "tangent-cylinder",
+      "verification": "ZIMA_VERIFY_TANGENT_MATE_ONLY"
+    },
+    {
+      "path": "dialogs/ru/tangent-sphere.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "1808620df7fddbaebfc0629a783a80baa0baa04215ca0fa418fb2c78bf923224",
+      "case": "tangent-sphere",
+      "verification": "ZIMA_VERIFY_TANGENT_MATE_ONLY"
     }
   ]
 }

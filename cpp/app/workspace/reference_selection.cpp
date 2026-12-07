@@ -1751,6 +1751,15 @@ bool AssemblyWorkspaceWindow::component_placement_reference_candidate_allowed(
         candidate.kind != CandidateKind::Face && candidate.kind != CandidateKind::Plane) return false;
     const auto kind = component_reference_kind(candidate);
     const auto& rows = component_placement_dialog_->placement_references();
+    bool tangent_entry=false;
+    if(*pending_component_placement_index_<rows.size()) {
+        const auto& row=rows[*pending_component_placement_index_];
+        const auto& other=pending_component_placement_component_side_?row.target_reference:row.component_reference;
+        tangent_entry=row.mate_type==zima::assembly::MateKind::Tangent ||
+            (!other.owner_id.empty() && zima::assembly::is_round_surface_reference(other.kind));
+        if(tangent_entry && candidate.kind==CandidateKind::Face && kind==zima::assembly::MateReferenceKind::Face &&
+            !component_reference_kind_index_.is_plane(placement_reference_source_candidate(candidate)))return false;
+    }
     if (match_other_side && !pending_component_placement_component_side_ && *pending_component_placement_index_ < rows.size()) {
         const auto& source = rows[*pending_component_placement_index_].component_reference;
         if (!source.owner_id.empty() && !zima::assembly::compatible_reference_kinds(source.kind,kind)) return false;
@@ -1761,7 +1770,8 @@ bool AssemblyWorkspaceWindow::component_placement_reference_candidate_allowed(
         const auto path = zima::assembly::InstancePath::decode(candidate.instance_path);
         if (path == prefix) return !pending_component_placement_component_side_;
         const auto depth=prefix.occurrence_ids.size();
-        const bool cylinder=kind==zima::assembly::MateReferenceKind::CylinderFace || kind==zima::assembly::MateReferenceKind::SphereFace;
+        const bool cylinder=kind==zima::assembly::MateReferenceKind::CylinderFace || kind==zima::assembly::MateReferenceKind::SphereFace ||
+            (tangent_entry && kind==zima::assembly::MateReferenceKind::Face);
         if ((cylinder ? path.occurrence_ids.size() <= depth : path.occurrence_ids.size() != depth + 1) ||
             !std::equal(prefix.occurrence_ids.begin(), prefix.occurrence_ids.end(), path.occurrence_ids.begin())) return false;
         // A cylinder inside an inserted subassembly locates that immediate
@@ -1820,14 +1830,31 @@ void AssemblyWorkspaceWindow::accept_component_placement_reference(
     // value and can therefore return from the opposite orientation reliably.
     std::optional<bool> initial_flip;
     const auto& existing=component_placement_dialog_->placement_references();
-    if (selected_index<existing.size() && !zima::assembly::is_point_reference(kind)) {
+    if (selected_index<existing.size()) {
         const auto other=component_side?existing[selected_index].target_reference:existing[selected_index].component_reference;
         const auto* assembly=workspace_.open_assembly(component_placement_assembly_document_id_);
         if (assembly && !other.owner_id.empty() && zima::assembly::compatible_reference_kinds(other.kind,kind)) {
             auto geometry=assembly->session.document();
             *geometry.find_occurrence(component_placement_occurrence_id_)=component_placement_dialog_->pending_value();
             const auto source=component_side?reference:other,target=component_side?other:reference;
-            if (zima::assembly::is_axis_reference(kind)) {
+            if(zima::assembly::round_plane_pair(source.kind,target.kind)) {
+                const auto& old=existing[selected_index];
+                if(old.mate_type==zima::assembly::MateKind::Tangent &&
+                    !old.component_reference.owner_id.empty() && !old.target_reference.owner_id.empty())initial_flip=old.flip;
+                else {
+                    const bool moving_round=zima::assembly::is_round_surface_reference(source.kind);
+                    const auto& round=moving_round?source:target;
+                    const auto sphere=geometry.resolve_sphere(round);
+                    const auto cylinder=geometry.resolve_cylinder(round);
+                    const auto plane=geometry.resolve_plane(moving_round?target:source);
+                    if((sphere.status==zima::assembly::MateStatus::Valid || cylinder.status==zima::assembly::MateStatus::Valid) &&
+                        plane.status==zima::assembly::MateStatus::Valid) {
+                        const auto& c=round.kind==zima::assembly::MateReferenceKind::SphereFace?sphere.center:cylinder.axis.point;
+                        const auto& p=plane.plane.point;const auto& n=plane.plane.normal;
+                        initial_flip=(c.x-p.x)*n.x+(c.y-p.y)*n.y+(c.z-p.z)*n.z<0;
+                    }
+                }
+            } else if (zima::assembly::is_axis_reference(kind)) {
                 const auto a=geometry.resolve_axis(source),b=geometry.resolve_axis(target);
                 if(a.status==zima::assembly::MateStatus::Valid && b.status==zima::assembly::MateStatus::Valid)
                     initial_flip=a.axis.direction.x*b.axis.direction.x+a.axis.direction.y*b.axis.direction.y+a.axis.direction.z*b.axis.direction.z<0;

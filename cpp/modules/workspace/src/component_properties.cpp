@@ -25,14 +25,17 @@ void validate_values(const ComponentEdit& edit,const ComponentProperties& value)
         if(i<edit.initial.references.size()&&row==edit.initial.references[i])continue;
         const bool angular=row.mate_type==assembly::MateKind::PlaneAngle;
         const bool planar=angular||row.mate_type==assembly::MateKind::PlaneCoincident;
-        if(!planar&&row.mate_type!=assembly::MateKind::AxisCoincident&&row.mate_type!=assembly::MateKind::PointCoincident)
+        const bool tangent=row.mate_type==assembly::MateKind::Tangent;
+        if(!planar&&!tangent&&row.mate_type!=assembly::MateKind::AxisCoincident&&row.mate_type!=assembly::MateKind::PointCoincident)
             throw Error("invalid_arguments","Unknown component mate type.");
         const double limit=angular?180:1e9;
         for(auto n:{std::optional<double>(row.offset),row.lower_limit,row.upper_limit})
             if(n&&(!std::isfinite(*n)||std::abs(*n)>limit))throw Error("invalid_arguments","Component mate value is outside the supported range.");
         if((row.lower_limit&&row.offset<*row.lower_limit)||(row.upper_limit&&row.offset>*row.upper_limit))
             throw Error("invalid_arguments","Aktuální hodnota musí ležet v zadaných mezích.");
-        if(!planar&&row.offset!=0)
+        if(tangent && (row.offset!=0 || row.lower_limit || row.upper_limit))
+            throw Error("invalid_arguments","Tangency requires a sphere or cylinder and a plane, zero offset and no limits.");
+        if(!planar&&!tangent&&row.offset!=0)
             throw Error("invalid_arguments","Axis and point coincidence require a zero distance.");
     }
 }
@@ -46,6 +49,12 @@ void validate_references(const assembly::AssemblyDocument& doc,const ComponentEd
         if(moving.empty()||moving.front()!=edit.occurrence_id||(!target.empty()&&target.front()==edit.occurrence_id))
             throw Error("invalid_reference","Place only the owning component against an independent target.");
         const auto valid=[&](const MateReference& ref){
+            if(row.mate_type==MateKind::Tangent) {
+                if(!round_plane_pair(row.component_reference.kind,row.target_reference.kind))return false;
+                return ref.kind==MateReferenceKind::SphereFace?doc.resolve_sphere(ref).status==MateStatus::Valid:
+                    ref.kind==MateReferenceKind::CylinderFace?doc.resolve_cylinder(ref).status==MateStatus::Valid:
+                    doc.resolve_plane(ref).status==MateStatus::Valid;
+            }
             if(row.mate_type==MateKind::PointCoincident)return is_point_reference(ref.kind)&&doc.resolve_point(ref).status==MateStatus::Valid;
             if(row.mate_type==MateKind::AxisCoincident)return is_axis_reference(ref.kind)&&doc.resolve_axis(ref).status==MateStatus::Valid;
             return ref.kind==MateReferenceKind::Face&&doc.resolve_plane(ref).status==MateStatus::Valid;

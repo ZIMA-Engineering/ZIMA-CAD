@@ -1,4 +1,7 @@
 {
+  "Tečná": "Tangente",
+  "Přepnout stranu tečného dotyku s rovinou": "Inverser le côté du contact tangent avec le plan",
+  "Tangency requires a sphere or cylinder and a plane, zero offset and no limits.": "La tangence exige une sphère ou un cylindre et un plan, un décalage nul et aucune limite.",
   "The source Sketch is unavailable.": "L’esquisse source n’est pas disponible.",
   "Osa ze skici": "Axe de l’esquisse",
   "Zrušit referenci a použít osu ze skici": "Effacer la référence et utiliser l’axe de l’esquisse",

@@ -41,7 +41,7 @@ template<bool Const,class Set,class References> void placement(std::vector<Field
         bool editable=true;
         if constexpr(requires{ref.supports_offset;})editable=ref.supports_offset;
         else editable=!ref.component_reference.owner_id.empty()&&!ref.target_reference.owner_id.empty()&&
-            ref.mate_type!=assembly::MateKind::AxisCoincident&&ref.mate_type!=assembly::MateKind::PointCoincident;
+            ref.mate_type!=assembly::MateKind::AxisCoincident&&ref.mate_type!=assembly::MateKind::PointCoincident&&ref.mate_type!=assembly::MateKind::Tangent;
         out.push_back({"placement:reference_offset:"+std::to_string(index++),{},nullptr,&ref.offset_locked,editable});
     }
 }

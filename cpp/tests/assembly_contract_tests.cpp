@@ -53,12 +53,15 @@ zima::assembly::AssemblyDocument::SourceResolver fixture_sources(const zima::ass
 #include "reference_instance_index_tests.inc"
 #include "assembly_mate_input_tests.inc"
 #include "assembly_native_read_tests.inc"
+#include "assembly_tangent_tests.inc"
 }
 
 #include "assembly_transform_contract.inc"
 #include "assembly_scene_validation_contract.inc"
 int main(int argc,char** argv) {
     try {
+        verify_assembly_tangent_mates();
+        if(argc==2 && std::string(argv[1])=="--tangent-only")return 0;
         if(argc==3&&std::string(argv[1])=="--reference-instance-profile")
             return profile_reference_instances(std::filesystem::u8path(argv[2]));
         verify_assembly_scene_validation();

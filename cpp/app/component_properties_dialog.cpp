@@ -37,12 +37,14 @@ const char* mate_type_label(zima::assembly::MateKind kind) {
     case zima::assembly::MateKind::AxisCoincident: return QT_TR_NOOP("Osa");
     case zima::assembly::MateKind::PointCoincident: return QT_TR_NOOP("Bod");
     case zima::assembly::MateKind::PlaneAngle: return QT_TR_NOOP("Úhel ploch");
+    case zima::assembly::MateKind::Tangent: return QT_TR_NOOP("Tečná");
     }
     return QT_TR_NOOP("Plocha");
 }
 
 bool mate_type_accepts(zima::assembly::MateKind type, zima::assembly::MateReferenceKind kind) {
     using namespace zima::assembly;
+    if(type==MateKind::Tangent)return is_round_surface_reference(kind) || kind==MateReferenceKind::Face;
     if (is_point_reference(kind)) return type == MateKind::PointCoincident;
     if (is_axis_reference(kind)) return type == MateKind::AxisCoincident;
     return type == MateKind::PlaneCoincident || type == MateKind::PlaneAngle;
@@ -50,8 +52,16 @@ bool mate_type_accepts(zima::assembly::MateKind type, zima::assembly::MateRefere
 
 void match_reference_type(zima::assembly::ComponentPlacementReference& row) {
     using namespace zima::assembly;
+    if(!row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty() &&
+        round_plane_pair(row.component_reference.kind,row.target_reference.kind)) {
+        if(row.mate_type!=MateKind::Tangent)row.flip=false;
+        row.mate_type=MateKind::Tangent;row.offset=0;row.offset_locked=true;
+        row.lower_limit.reset();row.upper_limit.reset();return;
+    }
     const auto& source = row.component_reference.owner_id.empty() ? row.target_reference : row.component_reference;
-    if (source.owner_id.empty() || mate_type_accepts(row.mate_type, source.kind)) return;
+    const bool complete=!row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty();
+    if (source.owner_id.empty() || (mate_type_accepts(row.mate_type, source.kind) &&
+        !(complete && row.mate_type==MateKind::Tangent))) return;
     row.mate_type = is_point_reference(source.kind) ? MateKind::PointCoincident :
         is_axis_reference(source.kind) ? MateKind::AxisCoincident : MateKind::PlaneCoincident;
     row.offset = 0; row.offset_locked=false; row.lower_limit.reset(); row.upper_limit.reset(); row.flip = false;
@@ -434,7 +444,7 @@ void ComponentPropertiesDialog::set_placement_reference(
     if (initial_flip && row.mate_type != zima::assembly::MateKind::PlaneAngle) row.flip = *initial_flip;
     const bool complete=!row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty();
     if(complete) {
-        if(row.mate_type==zima::assembly::MateKind::AxisCoincident || row.mate_type==zima::assembly::MateKind::PointCoincident) {
+        if(row.mate_type==zima::assembly::MateKind::AxisCoincident || row.mate_type==zima::assembly::MateKind::PointCoincident || row.mate_type==zima::assembly::MateKind::Tangent) {
             row.offset=0;row.offset_locked=true;capture_reference_value_[index]=false;
         } else if(capture_reference_value_[index] || row.offset_locked) {
             const auto measured=measure_reference_?measure_reference_(current_value(),row):std::nullopt;
@@ -644,10 +654,14 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         for (const auto kind : {zima::assembly::MateKind::PlaneCoincident,
                 zima::assembly::MateKind::AxisCoincident,
                 zima::assembly::MateKind::PointCoincident,
-                zima::assembly::MateKind::PlaneAngle}) {
+                zima::assembly::MateKind::PlaneAngle,
+                zima::assembly::MateKind::Tangent}) {
             const auto& reference = row.component_reference.owner_id.empty()
                 ? row.target_reference : row.component_reference;
-            if (reference.owner_id.empty() || mate_type_accepts(kind, reference.kind))
+            const bool pair_complete=!row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty();
+            const bool tangent_pair=pair_complete && zima::assembly::round_plane_pair(row.component_reference.kind,row.target_reference.kind);
+            if ((!pair_complete || tangent_pair==(kind==zima::assembly::MateKind::Tangent)) &&
+                (reference.owner_id.empty() || mate_type_accepts(kind, reference.kind)))
                 mate_type->addItem(tr(reference.kind==zima::assembly::MateReferenceKind::SphereFace && kind==zima::assembly::MateKind::PointCoincident ? "Koule" : mate_type_label(kind)), static_cast<int>(kind));
         }
         mate_type->setCurrentIndex(mate_type->findData(
@@ -667,6 +681,9 @@ void ComponentPropertiesDialog::refresh_placement_table() {
                     row.upper_limit.reset();
                 }
                 row.mate_type = next;
+                if(next==zima::assembly::MateKind::Tangent) {
+                    row.offset=0;row.offset_locked=true;row.lower_limit.reset();row.upper_limit.reset();
+                }
                 if (auto* field = offset_fields_[index]) {
                     const QSignalBlocker blocked(field);
                     const bool angular = mate_type_is_angular(next);
@@ -675,7 +692,7 @@ void ComponentPropertiesDialog::refresh_placement_table() {
                     static_cast<ui::UnitDoubleSpinBox*>(field)->set_quantity(angular?ui::InputQuantity::Angle:ui::InputQuantity::Length);
                     field->setValue(row.offset);
                 }
-                notify_preview();
+                refresh_placement_table();notify_preview();
             });
 
         const bool angular = mate_type_is_angular(row.mate_type);
@@ -687,10 +704,11 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         if(component_item->is_missing())inspected_reference_cells_.erase({index,true});
         if(target_item->is_missing())inspected_reference_cells_.erase({index,false});
         const bool complete=populated && !missing && !row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty();
-        const bool coincidence=row.mate_type==zima::assembly::MateKind::AxisCoincident || row.mate_type==zima::assembly::MateKind::PointCoincident;
+        const bool tangent=row.mate_type==zima::assembly::MateKind::Tangent;
+        const bool coincidence=row.mate_type==zima::assembly::MateKind::AxisCoincident || row.mate_type==zima::assembly::MateKind::PointCoincident || tangent;
         offset->setEnabled(!missing && (!complete || !coincidence));
         offset->setReadOnly(!complete);
-        zima::ui::bind_numeric_value_lock(offset,"placement:reference_offset:"+std::to_string(index),complete?row.offset_locked:capture_reference_value_[index],[this,index,complete](bool locked){if(complete)placement_references_[index].offset_locked=locked;else capture_reference_value_[index]=locked;notify_preview();},complete);
+        zima::ui::bind_numeric_value_lock(offset,"placement:reference_offset:"+std::to_string(index),complete?row.offset_locked:capture_reference_value_[index],[this,index,complete](bool locked){if(complete)placement_references_[index].offset_locked=locked;else capture_reference_value_[index]=locked;notify_preview();},complete&&!tangent);
         offset_fields_[index] = offset;
         placement_table_->setCellWidget(static_cast<int>(index), 4, offset);
         connect(offset, &QDoubleSpinBox::valueChanged, this,
@@ -712,7 +730,7 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         // coincident or angle -- all of them resolve a direction/normal);
         // PointCoincident carries the field but it is always a no-op there,
         // matching ConstructionReference::flip's semantics.
-        const bool flip_enabled = populated && row.component_reference.kind!=zima::assembly::MateReferenceKind::SphereFace && row.target_reference.kind!=zima::assembly::MateReferenceKind::SphereFace;
+        const bool flip_enabled = populated && (tangent || (row.component_reference.kind!=zima::assembly::MateReferenceKind::SphereFace && row.target_reference.kind!=zima::assembly::MateReferenceKind::SphereFace));
         auto* flip_button = zima::ui::build_reference_row_flip_button(
             flip_enabled, row.flip,
             [this, index](bool value) {
@@ -722,6 +740,7 @@ void ComponentPropertiesDialog::refresh_placement_table() {
                 }
             });
         flip_buttons_[index] = flip_button;
+        if(tangent)flip_button->setToolTip(tr("Přepnout stranu tečného dotyku s rovinou"));
         placement_table_->setCellWidget(static_cast<int>(index), 5,
             zima::ui::centered_cell_widget(flip_button));
 
@@ -734,7 +753,7 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         limit_button->setAutoRaise(true);
         limit_button->setProperty("limitsEnabled",
             row.lower_limit.has_value() || row.upper_limit.has_value());
-        limit_button->setEnabled(populated);
+        limit_button->setEnabled(populated&&!tangent);
         limit_buttons_[index] = limit_button;
         placement_table_->setCellWidget(static_cast<int>(index), 6,
             zima::ui::centered_cell_widget(limit_button));

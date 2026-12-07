@@ -22,6 +22,28 @@ und Platzierung.
    Bauteil bietet Modellierungswerkzeuge; eine Unterbaugruppe bietet ihre eigenen
    Baugruppenwerkzeuge. Kehren Sie mit **Zurück zur Baugruppe** zurück.
 
+## Kugel oder Zylinder an einer Ebene
+
+Wählen Sie eine Kugel- oder Zylinderfläche einer Komponente und eine ebene Fläche oder
+Bezugsebene der anderen. Die Zeile bietet automatisch **Tangential** an. Sowohl
+die gekrümmte Fläche als auch die Ebene kann zur beweglichen Komponente gehören. Wählen Sie
+mit dem Seitenschalter die Berührungsseite; die beiden Augensymbole prüfen die
+Referenzen unabhängig voneinander. Bestätigen Sie mit **OK**.
+
+Eine Kugel behält fünf Freiheitsgrade. Ein Zylinder behält vier: Seine Achse liegt
+parallel zur Ebene im Abstand seines Radius. Die Tangentialverknüpfung koppelt
+Drehung und Verschiebung nicht wie beim Rollen ohne Schlupf. Sie hat keinen Versatz
+und keine Grenzen. Der Kontakt bezieht sich auf die Trägerebene; die Begrenzung
+der getrimmten Fläche und Kollisionen mit anderer Geometrie werden nicht geprüft.
+
+![Zylinder tangential zu einer Ebene: vier verbleibende Freiheitsgrade.](../images/dialogs/de/tangent-cylinder.png)
+
+Zylinder tangential zu einer Ebene: vier verbleibende Freiheitsgrade.
+
+![Kugel tangential zu einer Ebene: fünf verbleibende Freiheitsgrade.](../images/dialogs/de/tangent-sphere.png)
+
+Kugel tangential zu einer Ebene: fünf verbleibende Freiheitsgrade.
+
 ## Was Sie prüfen sollten
 
 Nur die unmittelbar zugehörige Baugruppe positioniert eine Komponente.

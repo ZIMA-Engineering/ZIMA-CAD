@@ -1,4 +1,7 @@
 {
+  "Tečná": "Tangent",
+  "Přepnout stranu tečného dotyku s rovinou": "Switch the tangential contact side of the plane",
+  "Tangency requires a sphere or cylinder and a plane, zero offset and no limits.": "Tangency requires a sphere or cylinder and a plane, zero offset and no limits.",
   "The source Sketch is unavailable.": "The source Sketch is unavailable.",
   "Osa ze skici": "Sketch axis",
   "Zrušit referenci a použít osu ze skici": "Clear the reference and use the Sketch axis",

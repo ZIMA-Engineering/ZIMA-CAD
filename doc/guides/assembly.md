@@ -17,6 +17,28 @@ Each inserted occurrence has its own identity and placement.
 5. Use **Active** to edit a component's source. A Part exposes Modeling tools;
    a subassembly exposes its own Assembly tools. Use **Return to assembly** to return.
 
+## Sphere or cylinder against a plane
+
+Select a spherical or cylindrical face on one component and a planar face or datum plane on the
+other. The row offers **Tangent** automatically. Either the curved support or the plane
+may belong to the moving component. Use the side toggle to choose which side of
+the plane touches the curved support; the two eye controls inspect the references
+independently. Confirm with **OK**.
+
+A sphere retains five degrees of freedom. A cylinder retains four: its axis
+stays parallel to the plane at a distance equal to its radius. Tangency does not
+couple rotation to translation as rolling without slip would. It has no distance offset or
+limits. Contact is defined against the supporting plane; it does not check the
+trimmed face boundary or collisions with other geometry.
+
+![Cylinder tangent to a plane: four remaining degrees of freedom.](images/dialogs/en/tangent-cylinder.png)
+
+Cylinder tangent to a plane: four remaining degrees of freedom.
+
+![Sphere tangent to a plane: five remaining degrees of freedom.](images/dialogs/en/tangent-sphere.png)
+
+Sphere tangent to a plane: five remaining degrees of freedom.
+
 ## What to check
 
 Only the immediate owning Assembly positions a component. Activate a subassembly

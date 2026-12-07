@@ -1,4 +1,7 @@
 {
+  "Tečná": "Tečná",
+  "Přepnout stranu tečného dotyku s rovinou": "Přepnout stranu tečného dotyku s rovinou",
+  "Tangency requires a sphere or cylinder and a plane, zero offset and no limits.": "Tečná vazba vyžaduje kouli nebo válec a rovinu, nulové odsazení a žádné meze.",
   "The source Sketch is unavailable.": "Zdrojová skica není dostupná.",
   "Osa ze skici": "Osa ze skici",
   "Zrušit referenci a použít osu ze skici": "Zrušit referenci a použít osu ze skici",

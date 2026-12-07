@@ -410,6 +410,7 @@ const char* mate_kind_name(MateKind kind) {
     case MateKind::AxisCoincident: return "axis_coincident";
     case MateKind::PointCoincident: return "point_coincident";
     case MateKind::PlaneAngle: return "plane_angle";
+    case MateKind::Tangent: return "tangent";
     }
     throw std::invalid_argument("Unknown Assembly mate kind");
 }
@@ -419,6 +420,7 @@ MateKind mate_kind_from_name(const std::string& name) {
     if (name == "axis_coincident") return MateKind::AxisCoincident;
     if (name == "point_coincident") return MateKind::PointCoincident;
     if (name == "plane_angle") return MateKind::PlaneAngle;
+    if (name == "tangent") return MateKind::Tangent;
     throw std::runtime_error("Unknown Assembly mate kind");
 }
 
@@ -438,8 +440,16 @@ MateReference load_mate_reference(const nlohmann::json& value) {
         value.at("semantic_key").get<std::string>()};
 }
 
+void validate_tangent_reference(const ComponentPlacementReference& reference) {
+    if(reference.mate_type==MateKind::Tangent &&
+        (!round_plane_pair(reference.component_reference.kind,reference.target_reference.kind) ||
+         reference.offset!=0 || reference.lower_limit || reference.upper_limit))
+        throw std::runtime_error("Tangency requires a sphere or cylinder and a plane, zero offset and no limits.");
+}
+
 nlohmann::json serialize_placement_reference(
     const ComponentPlacementReference& reference) {
+    validate_tangent_reference(reference);
     nlohmann::json serialized{
         {"id", reference.id},
         {"mate_type", mate_kind_name(reference.mate_type)},
@@ -468,6 +478,7 @@ ComponentPlacementReference load_placement_reference(const nlohmann::json& value
     if (value.contains("upper_limit")) {
         reference.upper_limit = value.at("upper_limit").get<double>();
     }
+    validate_tangent_reference(reference);
     return reference;
 }
 
@@ -562,8 +573,10 @@ struct PlacementEquation {
     MateKind kind;
     Vec3 point, direction, target_point, target_direction, angle_axis;
     double value{};
+    bool moving_plane{};
+    bool cylinder_contact{};
 };
-struct PlacementSystem { std::vector<PlacementEquation> constraints; double scale{1.0}; };
+struct PlacementSystem { std::vector<PlacementEquation> constraints; double scale{1.0}; bool unresolved_contact{}; };
 Vec3 subtract(Vec3 a,Vec3 b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
 Vec3 add(Vec3 a,Vec3 b) { return {a.x+b.x,a.y+b.y,a.z+b.z}; }
 Vec3 scaled(Vec3 a,double s) { return {a.x*s,a.y*s,a.z*s}; }
@@ -709,6 +722,40 @@ AxisResolution resolve_axis_in_scene(
     return {MateStatus::Valid, {found->point, found->direction}};
 }
 
+CylinderResolution resolve_cylinder_in_scene(const MateReference& reference, const kernel::ViewerMesh& scene) {
+    if(reference.kind!=MateReferenceKind::CylinderFace)return {MateStatus::UnsupportedGeometry,{}};
+    const auto& faces=scene.original_references.triangle_references;
+    const auto found=std::ranges::find_if(faces,[&](const auto& face) {
+        return face.instance_path==reference.instance_path.encoded() &&
+            face.owner_id==reference.owner_id && face.semantic_key==reference.semantic_key;
+    });
+    if(found==faces.end())return {MateStatus::MissingReference,{}};
+    const auto surface=found->surface?found->surface:found->contour_surface;
+    if(!surface || surface->kind!=kernel::SurfaceGeometry::Kind::Cylinder ||
+        !std::isfinite(surface->radius) || surface->radius<=0 ||
+        !std::isfinite(surface->origin.x) || !std::isfinite(surface->origin.y) || !std::isfinite(surface->origin.z))
+        return {MateStatus::UnsupportedGeometry,{}};
+    const double magnitude=length(surface->axis);
+    if(!std::isfinite(magnitude)||magnitude<=1e-12)return {MateStatus::UnsupportedGeometry,{}};
+    return {MateStatus::Valid,{surface->origin,scaled(surface->axis,1/magnitude)},surface->radius};
+}
+
+SphereResolution resolve_sphere_in_scene(const MateReference& reference, const kernel::ViewerMesh& scene) {
+    if(reference.kind!=MateReferenceKind::SphereFace)return {MateStatus::UnsupportedGeometry,{}};
+    const auto& faces=scene.original_references.triangle_references;
+    const auto found=std::ranges::find_if(faces,[&](const auto& face) {
+        return face.instance_path==reference.instance_path.encoded() &&
+            face.owner_id==reference.owner_id && face.semantic_key==reference.semantic_key;
+    });
+    if(found==faces.end())return {MateStatus::MissingReference,{}};
+    const auto surface=found->surface?found->surface:found->contour_surface;
+    if(!surface || surface->kind!=kernel::SurfaceGeometry::Kind::Sphere ||
+        !std::isfinite(surface->radius) || surface->radius<=0 ||
+        !std::isfinite(surface->origin.x) || !std::isfinite(surface->origin.y) || !std::isfinite(surface->origin.z))
+        return {MateStatus::UnsupportedGeometry,{}};
+    return {MateStatus::Valid,surface->origin,surface->radius};
+}
+
 PointResolution resolve_point_in_scene(
     const MateReference& reference, const kernel::ViewerMesh& scene) {
     if (reference.kind == MateReferenceKind::SphereFace) {
@@ -759,6 +806,29 @@ PlacementSystem make_placement_system(const AssemblyDocument& document,const Par
             if(moving.status!=MateStatus::Valid || target.status!=MateStatus::Valid)continue;
             moving_point=moving.axis.point;moving_direction=moving.axis.direction;
             equation.target_point=target.axis.point;equation.target_direction=target.axis.direction;
+        } else if(row.mate_type==MateKind::Tangent) {
+            if(row.component_reference.owner_id.empty() || row.target_reference.owner_id.empty())continue;
+            validate_tangent_reference(row);
+            equation.moving_plane=row.component_reference.kind==MateReferenceKind::Face;
+            const auto& round=equation.moving_plane?row.target_reference:row.component_reference;
+            equation.cylinder_contact=round.kind==MateReferenceKind::CylinderFace;
+            Vec3 center{},axis{};double radius{};MateStatus status{};
+            if(equation.cylinder_contact) {
+                const auto cylinder=resolve_cylinder_in_scene(round,reference_scene);
+                center=cylinder.axis.point;axis=cylinder.axis.direction;radius=cylinder.radius;status=cylinder.status;
+            } else {
+                const auto sphere=resolve_sphere_in_scene(round,reference_scene);
+                center=sphere.center;radius=sphere.radius;status=sphere.status;
+            }
+            const auto plane=resolve_plane_in_scene(equation.moving_plane?row.component_reference:row.target_reference,reference_scene);
+            if(status!=MateStatus::Valid || plane.status!=MateStatus::Valid) {
+                system.unresolved_contact=true;continue;
+            }
+            equation.value=(row.flip?-1.:1.)*radius;
+            moving_point=equation.moving_plane?plane.plane.point:center;
+            equation.target_point=equation.moving_plane?center:plane.plane.point;
+            moving_direction=equation.moving_plane?plane.plane.normal:axis;
+            equation.target_direction=equation.moving_plane?axis:plane.plane.normal;
         } else {
             const auto moving=resolve_plane_in_scene(row.component_reference,reference_scene),target=resolve_plane_in_scene(row.target_reference,reference_scene);
             if(moving.status!=MateStatus::Valid || target.status!=MateStatus::Valid)continue;
@@ -772,7 +842,7 @@ PlacementSystem make_placement_system(const AssemblyDocument& document,const Par
             equation.angle_axis=angular_orientation_axis(document,&component,row,equation.target_direction,{&reference_scene.original_references});
             if(row.flip)equation.target_direction=scaled(equation.target_direction,-1);
             equation.value=row.offset*std::numbers::pi/180.0;
-        } else if(row.mate_type!=MateKind::PointCoincident) {
+        } else if(row.mate_type!=MateKind::PointCoincident && row.mate_type!=MateKind::Tangent) {
             // Flip is an absolute orientation choice, independent of the last
             // preview pose: off aligns directions, on makes them opposite.
             // Choosing the nearest branch here would make toggling back a no-op.
@@ -791,6 +861,10 @@ std::vector<double> placement_residuals(const PlacementSystem& system,const Plac
         const auto direction=multiply(pose.rotation,equation.direction);
         const auto delta=subtract(add(pose.position,multiply(pose.rotation,equation.point)),equation.target_point);
         if(equation.kind==MateKind::PointCoincident) vector(scaled(delta,1/system.scale));
+        else if(equation.kind==MateKind::Tangent) {
+            values.push_back(((equation.moving_plane?-dot(delta,direction):dot(delta,equation.target_direction))-equation.value)/system.scale);
+            if(equation.cylinder_contact)values.push_back(dot(direction,equation.target_direction));
+        }
         else if(equation.kind==MateKind::PlaneAngle) {
             if(std::abs(equation.value)<1e-10 || std::numbers::pi-std::abs(equation.value)<1e-10)
                 vector(subtract(direction,scaled(equation.target_direction,std::abs(equation.value)<1e-10?1.0:-1.0)));
@@ -855,7 +929,7 @@ Motion damped_step(const Jacobian& jacobian,const std::vector<double>& residual,
     Motion result{};for(int i=0;i<6;++i)result[i]=normal[i][6];return result;
 }
 ComponentPlacement solve_placement(const PlacementSystem& system,const PartOccurrence& component) {
-    if(system.constraints.empty())return component.placement;
+    if(system.constraints.empty() || system.unresolved_contact)return component.placement;
     auto pose=placement_pose(component.placement);
     const auto cost=[](const std::vector<double>& residual){double sum{};for(double x:residual)sum+=x*x;return sum;};
     bool changed=false;
@@ -1585,6 +1659,18 @@ PointResolution AssemblyDocument::resolve_point(
     if (!is_point_reference(reference.kind)) return {MateStatus::UnsupportedGeometry, {}};
     return resolve_point_in_scene(reference, placement_reference_scene(*this,
         {{MateKind::PointCoincident,reference,reference}}));
+}
+
+SphereResolution AssemblyDocument::resolve_sphere(const MateReference& reference) const {
+    if(reference.kind!=MateReferenceKind::SphereFace)return {MateStatus::UnsupportedGeometry,{}};
+    return resolve_sphere_in_scene(reference,placement_reference_scene(*this,
+        {{MateKind::PointCoincident,reference,reference}}));
+}
+
+CylinderResolution AssemblyDocument::resolve_cylinder(const MateReference& reference) const {
+    if(reference.kind!=MateReferenceKind::CylinderFace)return {MateStatus::UnsupportedGeometry,{}};
+    return resolve_cylinder_in_scene(reference,placement_reference_scene(*this,
+        {{MateKind::AxisCoincident,reference,reference}}));
 }
 
 

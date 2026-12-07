@@ -23,6 +23,21 @@ Each inserted occurrence has its own identity and placement.</p>
 <li>Use <strong>Active</strong> to edit a component's source. A Part exposes Modeling tools;
    a subassembly exposes its own Assembly tools. Use <strong>Return to assembly</strong> to return.</li>
 </ol>
+<h2 id="sphere-or-cylinder-against-a-plane">Sphere or cylinder against a plane</h2>
+<p>Select a spherical or cylindrical face on one component and a planar face or datum plane on the
+other. The row offers <strong>Tangent</strong> automatically. Either the curved support or the plane
+may belong to the moving component. Use the side toggle to choose which side of
+the plane touches the curved support; the two eye controls inspect the references
+independently. Confirm with <strong>OK</strong>.</p>
+<p>A sphere retains five degrees of freedom. A cylinder retains four: its axis
+stays parallel to the plane at a distance equal to its radius. Tangency does not
+couple rotation to translation as rolling without slip would. It has no distance offset or
+limits. Contact is defined against the supporting plane; it does not check the
+trimmed face boundary or collisions with other geometry.</p>
+<p><img alt="Cylinder tangent to a plane: four remaining degrees of freedom." src="../../images/dialogs/en/tangent-cylinder.png" /></p>
+<p>Cylinder tangent to a plane: four remaining degrees of freedom.</p>
+<p><img alt="Sphere tangent to a plane: five remaining degrees of freedom." src="../../images/dialogs/en/tangent-sphere.png" /></p>
+<p>Sphere tangent to a plane: five remaining degrees of freedom.</p>
 <h2 id="what-to-check">What to check</h2>
 <p>Only the immediate owning Assembly positions a component. Activate a subassembly
 before editing its internal placements. The top-level scene stays visible as

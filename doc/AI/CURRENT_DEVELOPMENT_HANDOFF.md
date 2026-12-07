@@ -4,7 +4,7 @@ Date: 2026-12-07
 
 ## Verified contour-H checkpoint (2026-12-07)
 
-The installed local checkpoint generalizes H-Curve/H-Sweep to one closed tangent
+The verified contour checkpoint generalizes H-Curve/H-Sweep to one closed tangent
 contour (ellipse, rounded rectangle and closed spline), keeps the redundant
 circle selector removed, and adds shared direction icons/text to Revolution
 and Revolved Sheet. Native storage is unchanged. See
@@ -27,18 +27,41 @@ linkage/slider display and authoring progression; gear coupling follows.
 The confirmed design and its persistence/ownership boundaries are in
 `doc/ASSEMBLY_MECHANISMS.md`.
 
-The user now explicitly requested an Assembly tangent mate, first sphere/plane,
-and authorized the relevant file changes. Trace and extend only that Assembly
-mate contract, preserve side choice and all unconstrained motion, and verify
-both source/target orders, source loss/repair, native persistence and GUI entry.
-No tangent-mate code has been added yet. The broader mechanism discussion is
-recorded: authored Sketch/spatial skeletons, a guided point on a connected cam
-curve as the first cam case, explicit preparation then fast incremental manual
-motion, a player using the same input, and released construction angles retained
-as initial pose plus limits. Use light-green helper geometry and purple controls.
-The spring-mesh compression/extension idea is explicitly a note only, not current
-implementation scope. Reuse existing exact Sketch/connected-route references;
-do not assume they support only straight segments.
+The user requested Assembly tangent mates for sphere/plane and cylinder/plane.
+Implementation now passes 144 native edited poses, source changes, four/five DOF,
+identity, persistence, conflicts and Undo/Redo, plus the command and translation
+suites. The four-case actual tangent GUI lifecycle, six localized/theme runs and
+both mm/in template New Document checks passed. The normal local launcher now
+uses the tangent checkpoint; its installed GUI repeated all four cases, and all
+224 DLLs matched. Verified EXE backups and hashes are in
+`build/verification/postrelease-tangent-native-delivery-20261207/receipt.json`.
+The launcher, user configuration, templates and private models were unchanged. See
+`doc/verification/20261207-assembly-sphere-plane-tangency.md` for current evidence.
+The ordinary sphere-centre and cylinder-coaxial GUI gates still pass.
+
+The broader mechanism discussion remains recorded: authored Sketch/spatial
+skeletons, a guided point on a connected cam curve as the first cam case, explicit
+preparation then incremental manual motion, a player using the same input, and
+released construction angles retained as initial pose plus limits. Use
+light-green helper geometry and purple controls. Reuse existing exact
+Sketch/connected-route references; they are not restricted to straight segments.
+
+The user approved preparation of Body-bound Part flexibility as future work,
+with exactly two initial types: axial H-spring display deformation and planar
+leaf bending. A Part-only Flexibility group below Renders lists definitions;
+the Assembly Mechanism consumes their controls. Target selected features within
+one Body; fixed and moving hooks remain rigid. Editable From/To limits and
+independent states of repeated occurrences are required. The user explicitly
+accepted axial wire flattening and a significantly simplified motion mesh for
+responsiveness. Preserve native construction geometry and measure real
+pointer-to-presented-frame cost. The concrete mapping and acceptance plan are
+in `doc/ASSEMBLY_MECHANISMS.md`.
+
+The user explicitly approved the corresponding `.prtz` definitions and `.asmz`
+mechanism-binding format changes, retaining extensions. Do not reask the same
+permission. Inventory/backups, factory/template updates and verified isolated
+conversion including Toyota remain mandatory before future persistence delivery.
+This preparation has not changed either native format or implemented flexibility.
 
 ## Previous verified development checkpoint (2026-12-07)
 

@@ -44,4 +44,26 @@ void sphere_face_placement_verify(const kernel::OcctKernel& kernel, fs::path dir
     require(changed.data.at("placement_references")[0].at("component").at("kind")=="sphere_face","Component command lost spherical source type");
     run(host,"undo");require(live.open_assembly(base.document_id)->session.document().components[1].placement_references.empty(),"Sphere mate Undo failed");run(host,"redo");
     auto restored=live.open_assembly(base.document_id)->session.document();verify_center(restored);
+    for(bool reverse:{false,true})for(bool flip:{false,true}) {
+        const auto plane_ref=[&](const auto& occurrence){return assembly::MateReference{assembly::MateReferenceKind::Face,
+            assembly::InstancePath{{occurrence.occurrence_id}},imported.document.document_id+":origin","origin:plane:xy"};};
+        const auto from=reverse?plane_ref(moving):ref(moving),to=reverse?ref(fixed):plane_ref(fixed);
+        const auto json=[](const auto& r){return Json{{"kind",r.kind==assembly::MateReferenceKind::SphereFace?"sphere_face":"face"},
+            {"instance_path",r.instance_path.encoded()},{"owner",r.owner_id},{"key",r.semantic_key}};};
+        const auto revision=live.open_assembly(base.document_id)->session.revision();
+        const auto result=run(host,"component.set",{{"instance_path",from.instance_path.encoded()},
+            {"placement_references",Json::array({{{"kind","tangent"},{"component",json(from)},{"target",json(to)},{"flip",flip}}})}});
+        require(result.data.at("placement_references")[0].at("kind")=="tangent","Component command misreports tangency");
+        const auto check_tangent=[&](const auto& doc) {
+            const auto s=doc.resolve_sphere(reverse?to:from);const auto p=doc.resolve_plane(reverse?from:to);
+            const auto& c=s.center;const auto& q=p.plane.point;const auto& n=p.plane.normal;
+            require(std::abs((c.x-q.x)*n.x+(c.y-q.y)*n.y+(c.z-q.z)*n.z-(flip?-s.radius:s.radius))<1e-7,"Command tangency lost equation/side");
+            require(doc.remaining_degrees_of_freedom(moving.occurrence_id)==5,"Command tangency has wrong freedom count");
+        };
+        check_tangent(live.open_assembly(base.document_id)->session.document());
+        run(host,"undo");require(live.open_assembly(base.document_id)->session.revision()==revision,"Tangent command Undo failed");
+        run(host,"redo");check_tangent(live.open_assembly(base.document_id)->session.document());
+        const auto file=directory/"sphere-plane-command.asmz";live.open_assembly(base.document_id)->session.document().save(file);
+        check_tangent(assembly::AssemblyDocument::load(file));
+    }
 }

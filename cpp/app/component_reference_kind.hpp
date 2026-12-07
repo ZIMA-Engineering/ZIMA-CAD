@@ -2,6 +2,7 @@
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/viewer/picking.hpp>
 #include <map>
+#include <set>
 #include <tuple>
 
 namespace zima::app {
@@ -10,9 +11,10 @@ namespace zima::app {
 class ComponentReferenceKindIndex {
     using Key=std::tuple<std::string,std::string,std::string>;
     std::map<Key,assembly::MateReferenceKind> faces_;
+    std::set<Key> planes_;
 public:
     void rebuild(const kernel::ViewerReferenceGeometry& source) {
-        faces_.clear();
+        faces_.clear();planes_.clear();
         const kernel::FaceReference* previous{};
         for(const auto& face:source.triangle_references) {
             const auto surface=face.surface?face.surface:face.contour_surface;
@@ -26,6 +28,8 @@ public:
                     :surface->kind==kernel::SurfaceGeometry::Kind::Sphere
                         ?assembly::MateReferenceKind::SphereFace:assembly::MateReferenceKind::Face);
             previous=&face;
+            if(surface->kind==kernel::SurfaceGeometry::Kind::Plane)
+                planes_.emplace(face.instance_path,face.owner_id,face.semantic_key);
         }
     }
     [[nodiscard]] assembly::MateReferenceKind kind(const viewer::ViewerCandidate& candidate) const {
@@ -35,6 +39,9 @@ public:
             if(const auto found=faces_.find({candidate.instance_path,candidate.owner_id,candidate.semantic_key});found!=faces_.end())
                 return found->second;
         return assembly::MateReferenceKind::Face;
+    }
+    [[nodiscard]] bool is_plane(const viewer::ViewerCandidate& candidate) const {
+        return planes_.contains({candidate.instance_path,candidate.owner_id,candidate.semantic_key});
     }
 };
 } // namespace zima::app

@@ -1,4 +1,7 @@
 {
+  "Tečná": "Tangential",
+  "Přepnout stranu tečného dotyku s rovinou": "Seite des tangentialen Kontakts mit der Ebene wechseln",
+  "Tangency requires a sphere or cylinder and a plane, zero offset and no limits.": "Tangentialität erfordert eine Kugel oder einen Zylinder und eine Ebene, einen Versatz von null und keine Grenzen.",
   "The source Sketch is unavailable.": "Die Quellskizze ist nicht verfügbar.",
   "Osa ze skici": "Skizzenachse",
   "Zrušit referenci a použít osu ze skici": "Referenz entfernen und Skizzenachse verwenden",

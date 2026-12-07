@@ -388,6 +388,7 @@ Q_NEVER_INLINE static int verify_sketch_roles(QApplication& application, Assembl
 
 #include "cylinder_mate_ui_verification.inc"
 #include "sphere_mate_ui_verification.inc"
+#include "tangent_mate_ui_verification.inc"
 #include "create_component_ui_verification.inc"
 #include "vector_profiles_ui_verification.inc"
 #include "sheet_calibration_ui_verification.inc"
@@ -810,6 +811,7 @@ int verify_command_console(QApplication& application,AssemblyWorkspaceWindow& wi
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SHEET_CALIBRATION_ONLY"))return verify_sheet_calibration_ui(application,window);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_VECTOR_PROFILES_ONLY"))return verify_vector_profiles_ui(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SPHERE_MATE_ONLY"))return verify_sphere_mate(application,window,directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_TANGENT_MATE_ONLY"))return verify_tangent_mate(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CREATE_COMPONENT_ONLY"))return verify_create_component(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CYLINDER_MATE_ONLY"))return verify_cylinder_mate(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FEATURE_AXIS_ENDS_ONLY"))return verify_feature_axis_ends(application,window,directory);
