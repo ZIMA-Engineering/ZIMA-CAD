@@ -10,6 +10,21 @@
 using namespace zima;
 namespace {
 void require(bool ok,const char* message) { if(!ok)throw std::runtime_error(message); }
+void verify_activation_profile_visibility() {
+    auto doc=document::PartDocument::create_default();
+    auto sketch=sketcher::Sketch::create_default();
+    auto owner=document::PartDocument::create_feature_container(sketch.id);
+    owner.feature.type=document::FeatureType::Modeling;
+    owner.feature.sides[0].operation=document::FeatureSideOperation::Extrusion;
+    sketch.owner_container_id=owner.id;doc.history={owner};doc.sketches={sketch};
+    require(!app::activation_has_idle_sketch(doc),"Material profile unnecessarily replaces the presented source");
+    doc.history.front().feature.type=document::FeatureType::Sketch;
+    require(app::activation_has_idle_sketch(doc),"Feature Sketch lost its active annotation initialization");
+    doc.history.front().feature_kind=document::FeatureKind::Sketch;
+    require(app::activation_has_idle_sketch(doc),"Native Sketch lost its active annotation initialization");
+    doc.history.front().suppressed=true;
+    require(!app::activation_has_idle_sketch(doc),"Suppressed Sketch incorrectly requires an annotation");
+}
 #include "assembly_descendant_annotation_tests.inc"
 #include "assembly_reference_publication_tests.inc"
 void verify_authored_annotation_frames() {
@@ -79,6 +94,7 @@ int main(int argc,char** argv) {
     QApplication application(argc,argv);
     try {
         verify_authored_annotation_frames();
+        verify_activation_profile_visibility();
         verify_descendant_annotations();
         verify_reference_publication_reuse();
         verify_retained_feature_sketch_material();

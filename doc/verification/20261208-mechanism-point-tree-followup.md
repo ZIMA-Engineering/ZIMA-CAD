@@ -37,3 +37,12 @@ missing bounds alone. User originals are read-only during this investigation.
 Additional performance work separates Tree expansion capture from retirement in
 the existing command profiler. No further speedup is claimed before measuring
 complete operations with equivalent output.
+
+Windows follow-up on commit `ea1aea6ce` passes the complete GP10 GUI contract
+in 51.712 seconds, including the new native Point Tree assertions and both
+wrist joints. Across the six orientation gestures, joint 5 moved by up to
+0.285379 radians and joint 6 by 0.408615 radians. Endpoint error remained below
+1.9e-12 model units in these gestures. Material calculation and base geometry
+upload counts stayed zero. This confirms the known six-axis fixture, not the
+user's unrecorded transient handle state. Results are in
+`build/verification/robot-native-point-followup-1208/`.

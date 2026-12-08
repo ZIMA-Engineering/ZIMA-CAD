@@ -35,7 +35,7 @@ void normalize_owned_profile_front_references(document::HistoryContainer&);
 // Refresh only successful original references; calculation errors retain their
 // last useful target geometry and the original identity needed for repair.
 bool refresh_profile_end_targets(document::PartDocument&,const std::vector<kernel::BodyResult>&);
-// Explicit Skeleton dependency. Selection only reads persisted viewer data;
+// Explicit read-only Part/Skeleton dependency. Selection only reads viewer data;
 // a non-null kernel captures the small native face during explicit calculation.
 [[nodiscard]] document::ExtrusionParameters::EndTarget prepare_skeleton_end_target(
     const Workspace&,const document::PartDocument&,const std::string& frame_owner,

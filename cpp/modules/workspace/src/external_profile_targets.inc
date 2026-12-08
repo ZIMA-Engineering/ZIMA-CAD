@@ -67,9 +67,12 @@ document::ExtrusionParameters::EndTarget prepare_skeleton_end_target(
     if(!binding.document_id.empty()&&binding.document_id!=source_address->source_document_id)
         throw ProfileOperationError("dependency_identity","The component source file belongs to a different document.");
     const auto file=live.occurrence_source_file(binding.context_assembly_id,source_path);
-    if(!file||!assembly::is_skeleton_file(*file)||source_address->source_document_id==part.document_id||
+    if(!file||(bounded_current_face&&!assembly::is_skeleton_file(*file))||
+        source_address->source_document_id==part.document_id||
         live.derived_source_path(binding.context_assembly_id,source_path)!=source_path)
-        throw ProfileOperationError("invalid_reference_source","External extrusion targets must belong to a Skeleton Part.");
+        throw ProfileOperationError("invalid_reference_source",bounded_current_face
+            ?"External extrusion targets must belong to a Skeleton Part."
+            :"External extrusion targets must belong to another Part.");
     binding.document_id=source_address->source_document_id;binding.source_file=*file;
     require_acyclic_document_dependency(live,part.document_id,binding.document_id,*file);
     const bool point=requested.kind==document::EndTargetKind::Point;

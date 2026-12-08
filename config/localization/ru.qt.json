@@ -3300,6 +3300,7 @@
   "Zobrazit nebo skrýt body os a konstrukčních čar": "Показать или скрыть точки осей и вспомогательных кривых",
   "Invalid compressed document data.": "Недопустимые сжатые данные документа.",
   "External extrusion targets must belong to a Skeleton Part.": "Внешние цели вытягивания должны принадлежать детали Skeleton.",
+  "External extrusion targets must belong to another Part.": "Внешние цели вытягивания должны принадлежать другой детали.",
   "Prázdná varianta": "Пустой вариант",
   "Zdroje": "Источники",
   "Ve View…": "В виде…",

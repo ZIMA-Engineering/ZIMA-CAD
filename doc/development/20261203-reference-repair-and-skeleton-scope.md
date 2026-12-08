@@ -28,6 +28,8 @@ Keep its authored references and local corrections. A missing geometric input
 does not authorize new valid material calculation; retain the unresolved pending
 definition under the established confirmation/repair contract.
 
+### Historical scope before the December 8 clarification
+
 The user then narrowed persistent external authoring dependencies of Parts to
 Skeleton sources, including feature limits such as Up To. References to the
 Part's own geometry remain available. Other Parts may provide temporary exact
@@ -36,6 +38,21 @@ helpers/dependencies while keeping the authored geometry at the evaluated local
 position. A non-Skeleton Up To target likewise represents a one-time evaluation,
 not an ongoing Part-to-Part or Assembly dependency. Skeleton references persist.
 Do not silently remove existing persisted dependencies from user documents.
+
+### Part placement and Up-to clarification, 2026-12-08
+
+The user now requires new feature placement supports to remain inside the
+exact active Part occurrence, for every placement row. This includes occluded
+faces of visible Bodies, and excludes placement supports in other Parts or
+Skeletons. Existing stored dependencies remain available for diagnosis and
+repair; do not silently delete or retarget them.
+
+The explicit Up-to extrusion limit may retain a read-only dependency on
+another ordinary Part or a Skeleton. It preserves exact source identity,
+rejects self-reference and dependency cycles, and observes current unsaved
+source data on explicit calculation. This supersedes the older Skeleton-only
+limit restriction above. It does not broaden other commands' external-source
+capabilities or change Assembly-owned reference authoring.
 
 ### Assembly-owned geometry clarification, 2026-12-04
 

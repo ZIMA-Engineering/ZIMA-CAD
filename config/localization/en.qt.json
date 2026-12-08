@@ -3300,6 +3300,7 @@
   "Zobrazit nebo skrýt body os a konstrukčních čar": "Show or hide points of axes and construction curves",
   "Invalid compressed document data.": "Invalid compressed document data.",
   "External extrusion targets must belong to a Skeleton Part.": "External extrusion targets must belong to a Skeleton Part.",
+  "External extrusion targets must belong to another Part.": "External extrusion targets must belong to another Part.",
   "Prázdná varianta": "Empty",
   "Zdroje": "Sources",
   "Ve View…": "In the View…",

@@ -212,11 +212,11 @@ void verify_point_targets(const fs::path& directory) {
 }
 void verify(const fs::path& directory) {
     kernel::OcctKernel kernel;unsigned cases=0;
-    for(double sign:{-1.,1.})for(int rotated:{0,1,2})for(double correction:{-2.,-0.,0.,2.})for(bool nested:{false,true}) {
+    for(bool skeleton_source:{false,true})for(double sign:{-1.,1.})for(int rotated:{0,1,2})for(double correction:{-2.,-0.,0.,2.})for(bool nested:{false,true}) {
         auto source=box(30,30,20,4),part=box(2,3,1,2);
         auto source_cache=workspace::calculate_part_with_resolved_references(kernel,source);
         auto part_cache=workspace::calculate_part_with_resolved_references(kernel,part);
-        const auto source_file=directory/("source-"+source.document_id+"_SKELETON.prtz"),part_file=directory/("part-"+part.document_id+".prtz");
+        const auto source_file=directory/("source-"+source.document_id+(skeleton_source?"_SKELETON.prtz":".prtz")),part_file=directory/("part-"+part.document_id+".prtz");
         source.save(source_file,source_cache);part.save(part_file,part_cache);
         const auto& geometry=source_cache.back().mesh.original_references;
         kernel::FaceReference cap;
@@ -295,10 +295,10 @@ void verify(const fs::path& directory) {
             "Regeneration ignored the unsaved current Skeleton geometry");
         require(live.open_part(source.document_id)->session.document().serialized()==immutable,"External target changed its read-only Skeleton");
         require(document::PartDocument::load(source_file).history.front().feature.sides[0].length==20,"Regeneration overwrote the source file");
-        // A native Part with a different role must not become an external limit.
+        // Another occurrence of the dependent Part cannot become its own source.
         auto other=requested;other.reference.instance_path=dependent_path.encoded();bool rejected=false;
         try{static_cast<void>(workspace::prepare_skeleton_end_target(live,part,id,other));}catch(const std::exception&){rejected=true;}
-        require(rejected,"An ordinary/self Part was accepted as a Skeleton limit");
+        require(rejected,"A dependent Part occurrence was accepted as its own external limit");
         if(cases==0) {
             auto closed_source=live;static_cast<void>(closed_source.remove(source.document_id));bool cycle=false;
             try{workspace::require_acyclic_document_dependency(closed_source,source.document_id,part.document_id,part_file);}

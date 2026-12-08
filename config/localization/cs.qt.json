@@ -3300,6 +3300,7 @@
   "Zobrazit nebo skrýt body os a konstrukčních čar": "Zobrazit nebo skrýt body os a konstrukčních čar",
   "Invalid compressed document data.": "Neplatná komprimovaná data dokumentu.",
   "External extrusion targets must belong to a Skeleton Part.": "Externí cíle tažení musí patřit dílu Skeleton.",
+  "External extrusion targets must belong to another Part.": "Externí cíle tažení musí patřit jinému dílu.",
   "Prázdná varianta": "Prázdná varianta",
   "Zdroje": "Zdroje",
   "Ve View…": "Ve View…",

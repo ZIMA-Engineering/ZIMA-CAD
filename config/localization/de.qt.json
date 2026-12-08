@@ -3300,6 +3300,7 @@
   "Zobrazit nebo skrýt body os a konstrukčních čar": "Punkte von Achsen und Konstruktionskurven ein- oder ausblenden",
   "Invalid compressed document data.": "Ungültige komprimierte Dokumentdaten.",
   "External extrusion targets must belong to a Skeleton Part.": "Externe Austragungsziele müssen zu einem Skeleton-Teil gehören.",
+  "External extrusion targets must belong to another Part.": "Externe Austragungsziele müssen zu einem anderen Teil gehören.",
   "Prázdná varianta": "Leer",
   "Zdroje": "Quellen",
   "Ve View…": "In der Ansicht…",

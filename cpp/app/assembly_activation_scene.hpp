@@ -3,6 +3,14 @@
 #include "assembly_descendant_annotations.hpp"
 
 namespace zima::app {
+inline bool activation_has_idle_sketch(const document::PartDocument& doc) {
+    return std::ranges::any_of(doc.sketches,[&](const auto& sketch) {
+        if(sketch.suppressed)return false;
+        const auto* owner=doc.find_container(sketch.owner_container_id);
+        return owner&&!owner->suppressed&&(owner->feature_kind==document::FeatureKind::Sketch||
+            (owner->feature_kind==document::FeatureKind::Feature&&owner->feature.shows_sketch()));
+    });
+}
 // Activation changes edit ownership, not the current material. Only reuse a
 // known ordinary root packet; previews and changed sources fail this stamp.
 inline std::function<bool()> retain_activation_material(workspace::Workspace& live,
@@ -42,7 +50,11 @@ inline bool activation_uses_published_material(const workspace::Workspace& live,
             const auto& bodies=document.body_history.bodies();
             return bodies.size()==1&&bodies.front().visible&&!bodies.front().suppressed&&
                 bodies.front().cursor==bodies.front().entries.size()&&
-                (!sketch_annotations?document.sketches.empty():
+                // Material-feature profiles are not idle Sketch annotations.
+                // Their mere ownership must not republish unchanged solids on
+                // activation; the retained generation/publication guard still
+                // validates the complete current source packet.
+                (!sketch_annotations?!activation_has_idle_sketch(document):
                     std::ranges::all_of(document.history,[](const auto& feature) {
                         return feature.feature_kind==document::FeatureKind::ImportedStep||part_sketch_annotation(feature);
                     }))&&document.constructions.empty();

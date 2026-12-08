@@ -12,12 +12,12 @@ static int verify_skeleton_limit_ui(QApplication& application,const std::filesys
             static_cast<void>(graph.create_body("Skeleton limit test"));graph.insert({document::PartHistoryKind::Feature,feature.id});
             part.set_body_history(graph);part.resolve_constructions();return part;
         };
-        for(bool point_target:{false,true}) {
+        for(bool skeleton_source:{false,true})for(bool point_target:{false,true}) {
         auto source=make_part(10,10,20),part=make_part(2,3,1),ordinary=make_part(3,3,25);
         const auto source_cache=workspace::calculate_part_with_resolved_references(kernel,source);
         const auto part_cache=workspace::calculate_part_with_resolved_references(kernel,part);
         const auto ordinary_cache=workspace::calculate_part_with_resolved_references(kernel,ordinary);
-        const auto source_file=directory/"gui-limit_SKELETON.prtz",part_file=directory/"gui-limit-part.prtz",ordinary_file=directory/"gui-limit-ordinary.prtz";
+        const auto source_file=directory/(skeleton_source?"gui-limit_SKELETON.prtz":"gui-limit-source.prtz"),part_file=directory/"gui-limit-part.prtz",ordinary_file=directory/"gui-limit-ordinary.prtz";
         source.save(source_file,source_cache);part.save(part_file,part_cache);ordinary.save(ordinary_file,ordinary_cache);
         kernel::FaceReference cap;const auto& geometry=source_cache.back().mesh.original_references;
         for(std::size_t index=0;index<geometry.triangle_references.size();++index) {
@@ -35,7 +35,8 @@ static int verify_skeleton_limit_ui(QApplication& application,const std::filesys
         auto fixed=assembly::AssemblyDocument::create_part_occurrence("Skeleton",source.document_id,source_file,source_cache.back());
         auto moving=assembly::AssemblyDocument::create_part_occurrence("Part",part.document_id,part_file,part_cache.back());
         auto other=assembly::AssemblyDocument::create_part_occurrence("Ordinary",ordinary.document_id,ordinary_file,ordinary_cache.back());other.placement.x=30;
-        owner.components={fixed,moving,other};const auto file=directory/"gui-skeleton-limit.asmz";owner.save(file);
+        auto repeated=assembly::AssemblyDocument::create_part_occurrence("Repeated dependent",part.document_id,part_file,part_cache.back());repeated.placement.x=-30;
+        owner.components={fixed,moving,other,repeated};const auto file=directory/"gui-skeleton-limit.asmz";owner.save(file);
         app::AssemblyWorkspaceWindow window(QString::fromStdWString(directory.wstring()));window.setAttribute(Qt::WA_DontShowOnScreen);window.resize(1400,1000);window.show();flush();
         check(window.open_document_path(QString::fromStdWString(file.wstring())),"GUI limit Assembly cannot open");flush();
         const auto run=[&](const char* command,commands::Json args=commands::Json::object()) {
@@ -89,8 +90,8 @@ static int verify_skeleton_limit_ui(QApplication& application,const std::filesys
                 const auto candidates=view->selection_candidates_at(QPointF(x,y));
                 const auto match=std::ranges::find_if(candidates,[&](const auto& c){return c.kind==(point_target?viewer::CandidateKind::Vertex:viewer::CandidateKind::Face)&&
                     c.instance_path==source_path&&c.owner_id==cap.owner_id&&c.semantic_key==cap.semantic_key;});
-                check(std::ranges::none_of(candidates,[&](const auto& c){return c.instance_path==assembly::InstancePath{}.child(other.occurrence_id).encoded();}),
-                    "An ordinary foreign Part is offered as an external limit");
+                check(std::ranges::none_of(candidates,[&](const auto& c){return c.instance_path==assembly::InstancePath{}.child(repeated.occurrence_id).encoded();}),
+                    "Another occurrence of the dependent Part is offered as its own external limit");
                 if(match!=candidates.end()){pixel=QPointF(x,y);offered=*match;}
             }
             check(pixel.has_value(),"The real View does not offer the Skeleton face as a limit");
@@ -129,7 +130,7 @@ static int verify_skeleton_limit_ui(QApplication& application,const std::filesys
         check(std::abs(result.back().volume-528)<1e-6,"CLI external limit correction did not use the same native source");
         check(document::PartDocument::load(source_file).serialized()==source.serialized(),"GUI/CLI limit changed the read-only Skeleton file");
         }
-        std::cout<<"Skeleton limit GUI/CLI: exact face and Body vertex hover/cycling/LMB, point/face exclusion, foreign Part filtering, read-only draft, Cancel/OK, exact volume, correction, Undo/Redo and native persistence passed\n";
+        std::cout<<"Part/Skeleton limit GUI/CLI: exact face and Body vertex hover/cycling/LMB, point/face exclusion, repeated dependent filtering, read-only draft, Cancel/OK, exact volume, correction, Undo/Redo and native persistence passed\n";
         return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

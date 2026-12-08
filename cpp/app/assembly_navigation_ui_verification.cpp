@@ -9,6 +9,7 @@
 #include "assembly_scene_reference.hpp"
 #include "component_properties_dialog.hpp"
 #include "mechanism_motion_controller.hpp"
+#include "tree_reference_state.hpp"
 #include "boundary_surface_dialog.hpp"
 #include "surface_intersection_dialog.hpp"
 #include "surface_sewing_dialog.hpp"
@@ -936,6 +937,7 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                     }
                     QThreadPool::globalInstance()->waitForDone();
                     const auto activation_calculations=kernel::body_calculation_count.load();
+                    const auto activation_publication=view->base_mesh_revision();
                     QElapsedTimer activation_timer;activation_timer.start();
                     if(context=="standalone")check(window.open_component_source(path.encoded()),"Cannot open standalone command fixture");
                     else {
@@ -947,6 +949,23 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                     std::cout<<"Command context activation ready ms="<<activation_timer.nsecsElapsed()/1e6
                         <<" path="<<path.encoded()<<" body_calculations="
                         <<kernel::body_calculation_count.load()-activation_calculations<<std::endl;
+                    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ACTIVATION_NO_REBUILD"))
+                        check(view->base_mesh_revision()==activation_publication&&
+                            kernel::body_calculation_count.load()==activation_calculations,
+                            "Activation rebuilt unchanged material instead of retaining the presented source");
+                    const auto valid_feature=qEnvironmentVariable("ZIMA_VERIFY_EXPECT_VALID_FEATURE");
+                    if(!valid_feature.isEmpty()) {
+                        QTreeWidgetItem* found{};
+                        for(QTreeWidgetItemIterator it(window.tree_);*it&&!found;++it)
+                            if((*it)->data(0,Qt::UserRole).toString()==valid_feature&&
+                                    (*it)->data(0,Qt::UserRole+1).toString().toStdString()==path.encoded()&&
+                                    (*it)->data(0,Qt::UserRole+3)=="part-container")found=*it;
+                        check(found,"Expected native feature is absent from the active occurrence Tree");
+                        check(!found->data(0,missing_reference_role).toBool()&&
+                            found->data(0,reference_issue_role).toString().isEmpty(),
+                            "Expected valid feature still has a Tree reference/calculation error");
+                        std::cout<<"Saved feature Tree valid: "<<valid_feature.toStdString()<<std::endl;
+                    }
                 }
                 if(mechanical_support||surface_support) {
                     check((mechanical_support&&command_group=="mechanical")||(surface_support&&command_group=="surface"),
