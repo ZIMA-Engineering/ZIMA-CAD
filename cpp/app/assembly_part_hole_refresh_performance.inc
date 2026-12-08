@@ -68,6 +68,20 @@ template<class RenderFrame> void verify_assembly_part_hole_refresh(QApplication&
     for(const auto& face:view.mesh().triangle_references)if(face.owner_id==hole)changed_paths.insert(face.instance_path.get());
     check(changed_paths==expected_paths,"Assembly did not display the Hole in every exact source occurrence");
     check(kernel::body_calculation_count.load()==calculations,"Assembly tab recalculated material after the Part Hole");
+    const auto save_copy=qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_SAVE_AFTER_HOLE");
+    const auto save=[&](const char* label) {
+        const auto directory=QFileInfo(save_copy).canonicalFilePath();
+        check(!directory.isEmpty()&&QDir::fromNativeSeparators(directory).contains("/build/verification/",Qt::CaseInsensitive),
+            "Save measurement requires a private verification directory");
+        for(const auto& row:run("documents"))if(row.at("needs_save").template get<bool>())
+            check(QFileInfo(QString::fromStdString(row.at("path").template get<std::string>())).canonicalPath()==directory,
+                "Save measurement would write outside the private fixture");
+        QThreadPool::globalInstance()->waitForDone();timer.restart();
+        run("save");flush();QThreadPool::globalInstance()->waitForDone();flush();render_frame();
+        std::cout<<"Assembly "<<label<<" ready ms="<<timer.nsecsElapsed()/1e6<<std::endl;
+        check(kernel::body_calculation_count.load()==calculations,"Saving the Assembly regenerated material");
+    };
+    if(!save_copy.isEmpty()){save("changed-source save");save("unchanged save");}
     check(window.open_component_source(path),"Cannot return to the changed source Part");flush();
     run("undo");flush();timer.restart();
     for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==top){tabs->setCurrentIndex(i);break;}
@@ -76,5 +90,6 @@ template<class RenderFrame> void verify_assembly_part_hole_refresh(QApplication&
     check(view.mesh().vertices==before_vertices&&view.mesh().triangles==before_triangles,
         "Part Hole Undo did not restore the Assembly geometry exactly");
     check(kernel::body_calculation_count.load()==calculations,"Part Hole Undo or Assembly return recalculated material");
+    if(!save_copy.isEmpty())save("restored-source save");
     std::cout<<"Unsaved Part Hole and Undo reflected in nested Assembly without regeneration passed\n";
 }

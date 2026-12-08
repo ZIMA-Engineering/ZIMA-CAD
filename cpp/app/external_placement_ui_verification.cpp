@@ -125,10 +125,16 @@ int verify_external_placement_ui(QApplication& application,const std::filesystem
             const auto calculations=kernel::body_calculation_count.load();const auto before=run("documents");
             auto* pending=create();
             view->set_selection_filter(viewer::SelectionFilter::Points);view->fit_all();flush();
-            const auto source_pixel=view->project_motion_control_point({70,20,10});
-            check(source_pixel.has_value(),"Cannot project visible foreign source point");
             const auto wanted=[&](const auto& c){return c.instance_path==source_path.encoded()&&
                 c.owner_id==anchor.container_origin.id&&c.semantic_key=="point";};
+            // Locate a raw source marker for the fixture, then restore the real
+            // command filter separately for every tested entry field.
+            view->set_candidate_filter({});
+            std::optional<QPointF> source_pixel;
+            for(int y=8;y<view->height()-8&&!source_pixel;y+=4)
+                for(int x=8;x<view->width()-8&&!source_pixel;x+=4)
+                    if(std::ranges::any_of(view->selection_candidates_at(QPointF(x,y)),wanted))source_pixel=QPointF(x,y);
+            check(source_pixel.has_value(),"Cannot locate visible foreign source point");
             viewer::ViewerCandidate foreign;foreign.kind=viewer::CandidateKind::Vertex;
             foreign.geometry=viewer::CandidateGeometry::OriginalReference;
             foreign.owner_id=anchor.container_origin.id;foreign.semantic_key="point";foreign.instance_path=source_path.encoded();
