@@ -327,17 +327,44 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
         create->trigger();flush();check(editor()&&editor()->mech_gear_panel(),"Gear creation dialog missing");
         std::cerr<<"Gear GUI: first dialog\n";
         check(editor()->windowType()==Qt::SubWindow,"Gear properties are not an internal window");
+        const auto numeric_key=[&](QDoubleSpinBox* field,int key) {
+            for(auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
+                QKeyEvent event(type,key,Qt::NoModifier);QApplication::sendEvent(field,&event);flush();
+            }
+        };
         for(const auto& [key,step]:std::vector<std::pair<const char*,double>>{
                 {"gear_module",.1},{"gear_shift",.05},{"gear_pressure_angle",1},{"gear_helix_angle",1},
                 {"side0_length",1},{"side1_length",1},{"gear_cutter_depth",.05},
                 {"gear_cutter_radius",.05},{"gear_tip_shortening",.05},{"gear_thickness_reduction",.01}}){
             auto* field=editor()->findChild<QDoubleSpinBox*>(key);check(field,"Gear numeric field missing");
+            const auto original=field->value();
+            // Ordinary unit increments refine below one, including gear angles
+            // and widths. Verify reversibility above that boundary separately.
+            if(step==1)field->setValue(2);
             const auto before=field->value();
-            QKeyEvent up(QEvent::KeyPress,Qt::Key_Up,Qt::NoModifier);QApplication::sendEvent(field,&up);flush();
+            numeric_key(field,Qt::Key_Up);
             check(std::abs(field->value()-before-step)<1e-10,"Gear numeric increment has the wrong magnitude");
-            QKeyEvent down(QEvent::KeyPress,Qt::Key_Down,Qt::NoModifier);QApplication::sendEvent(field,&down);flush();
+            numeric_key(field,Qt::Key_Down);
             check(std::abs(field->value()-before)<1e-10,"Gear numeric decrement did not restore its value");
+            if(step==1) {
+                if(field->minimum()<=0) {
+                    field->setValue(0);numeric_key(field,Qt::Key_Up);
+                    check(std::abs(field->value()-1)<1e-10,"Gear numeric step did not leave zero at one");
+                }
+                field->setValue(1);
+                numeric_key(field,Qt::Key_Down);
+                check(std::abs(field->value()-.9)<1e-10,"Gear numeric step did not refine below one");
+                numeric_key(field,Qt::Key_Down);
+                check(std::abs(field->value()-.8)<1e-10,"Gear repeated decimal decrement is wrong");
+                numeric_key(field,Qt::Key_Up);
+                check(std::abs(field->value()-.9)<1e-10,"Gear decimal increment is wrong");
+            }
+            field->setValue(original);flush();
+            const auto values=document::gear_parameter_values(editor()->pending_value());
+            const auto stored=std::ranges::find(values,std::string(key),&document::GearParameterValue::key);
+            check(stored!=values.end()&&stored->value==original,"Gear draft did not retain the restored exact value");
         }
+        check(state()==baseline&&kernel::body_calculation_count.load()==calls,"Gear numeric draft calculated or committed material");
         auto* fine=editor()->findChild<QDoubleSpinBox*>("gear_shift");
         fine->findChild<QLineEdit*>()->setText(fine->locale().toString(.123456,'f',6));
         QKeyEvent tab(QEvent::KeyPress,Qt::Key_Tab,Qt::NoModifier);QApplication::sendEvent(fine,&tab);fine->interpretText();flush();
