@@ -1188,10 +1188,9 @@ void AssemblyWorkspaceWindow::apply_extrusion_target_selection_contract() {
                 if constexpr(requires{node.nested_snapshot;}) {if(node.suppressed)continue;}
                 else {if(node.manually_suppressed||node.dependency_suppressed)continue;}
                 const auto path=parent.child(node.occurrence_id);
-                const bool derived=[&] {
-                    if constexpr(requires{node.derived_copy;})return node.derived_copy.has_value();
-                    else return !node.derived_source_id.empty();
-                }();
+                bool derived{};
+                if constexpr(requires{node.nested_snapshot;})derived=node.derived_copy.has_value();
+                else derived=!node.derived_source_id.empty();
                 if(node.source_kind==assembly::ComponentSourceKind::Part&&!derived&&
                         node.source_document_id!=workspace_.active_document_id())
                     skeleton_paths.insert(path.encoded());
