@@ -580,7 +580,11 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                 std::size_t compared_edges{};
                 for(const auto& edge:expected_mesh.edges)if(edge.reference.owner_id==pending.id&&
                         edge.reference.semantic_key.starts_with("segment:")) {
-                    const auto& context=view.transient_context_mesh();
+                    // Standalone Part creation publishes its private profile
+                    // in the base input; retained Assembly creation uses the
+                    // transient context. Compare the same native wire in its
+                    // owning presentation layer in each case.
+                    const auto& context=standalone?view.mesh():view.transient_context_mesh();
                     const auto shown=std::ranges::find_if(context.edges,[&](const auto& candidate) {
                         return candidate.reference==edge.reference;
                     });
@@ -601,6 +605,11 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
             const auto material_faces=view.mesh().triangle_references;
             measure("commit-referenced-sketch",[&]{dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();},
                 feature_sketch_entry&&(standalone||active_context=="part"));
+            if(dialog_guard&&dialog_guard->isVisible()) {
+                std::cerr<<"Referenced Sketch confirmation enabled="<<dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled()<<std::endl;
+                for(auto* label:dialog->findChildren<QLabel*>())if(label->isVisible()&&!label->text().isEmpty())
+                    std::cerr<<"Confirmation label: "<<label->text().left(220).toStdString()<<std::endl;
+            }
             check(!dialog_guard||!dialog_guard->isVisible(),"Referenced Sketch OK did not close Properties");
             const auto query=[&] {
                 return window.execute_console_command(QString::fromStdString(commands::Json{

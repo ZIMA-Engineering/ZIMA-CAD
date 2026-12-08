@@ -941,6 +941,7 @@ private:
     bool placement_reference_drag_angular_{};
     bool placement_reference_drag_free_rotation_{};
     double placement_reference_drag_last_angle_{};
+    double placement_reference_drag_preview_scale_{1.};
     bool placement_reference_drag_changed_{};
     // The exact selected occurrence's origin handle projects camera-plane
     // motion into mate-free translations. Properties owns OK/Cancel; direct

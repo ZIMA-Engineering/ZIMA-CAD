@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QAction>
 #include <QDialogButtonBox>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QKeyEvent>
 #include <QMenu>
@@ -125,6 +126,68 @@ int verify_external_placement_ui(QApplication& application,const std::filesystem
             pending->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
             check(run("documents")==before,"External placement Cancel changed the documents");
             check(kernel::body_calculation_count.load()==calculations,"External reference entry or Cancel evaluated history");
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_EXTERNAL_PROFILE_RETURN_ONLY")) {
+                auto* extrusion=window.findChild<QAction*>("extrusionAction");
+                check(extrusion&&extrusion->isEnabled(),"Active Part Extrusion unavailable");
+                extrusion->trigger();flush();pending=dialog();check(pending,"Extrusion Properties missing");
+                pick(false);const auto chosen=pending->pending_value();
+                check(chosen.placement.references.size()==1&&chosen.placement.references.front().external_source,
+                    "Extrusion did not retain the picked external identity");
+                const auto chosen_binding=chosen.placement.references.front();
+                check(chosen_binding.owner_id==anchor.container_origin.id&&
+                    chosen_binding.semantic_key=="point"&&
+                    chosen_binding.external_source->source_instance_path==source_path.encoded(),
+                    "Extrusion stored a different reference from the actual confirmed candidate");
+                for(int trial=0;trial<3;++trial) {
+                    auto* open=pending->findChild<QPushButton*>("primitiveOwnSketchButton");check(open&&open->isEnabled(),"Owned Sketch unavailable");
+                    open->click();flush();check(window.active_sketch_for_test(),"Sketch entry failed");
+                    if(!trial) {
+                        auto* circle=window.findChild<QAction*>("sketchCircleAction");check(circle&&circle->isEnabled(),"Circle tool unavailable");circle->trigger();flush();
+                        click(view,QPointF(view->rect().center())+QPointF(30,20));
+                        click(view,QPointF(view->rect().center())+QPointF(70,20));
+                        check(!window.active_sketch_for_test()->circles.empty(),"Circle was not authored");
+                    }
+                    auto* finish=window.findChild<QAction*>(trial==2?"cancelSketchAction":"finishSketchAction");
+                    check(finish&&finish->isEnabled(),"Sketch return unavailable");
+                    QElapsedTimer returning;returning.start();finish->trigger();flush();view->grabFramebuffer();
+                    std::cout<<"Active Part in Assembly Sketch return nested="<<nested<<" trial="<<trial<<" ms="<<returning.nsecsElapsed()/1e6<<std::endl;
+                    pending=dialog();check(pending&&!window.active_sketch_for_test(),"Sketch did not return to Extrusion");
+                    const auto returned=pending->pending_value();
+                    check(returned.placement.references==chosen.placement.references,
+                        "Sketch round trip changed the saved reference identity or side");
+                    check(std::hypot(returned.placement.x-chosen.placement.x,returned.placement.y-chosen.placement.y,
+                        returned.placement.z-chosen.placement.z)<1e-8,"Sketch round trip moved its last valid frame");
+                    check(pending->buttons()->button(QDialogButtonBox::Ok)->isEnabled(),
+                        "Sketch return lost the geometry of the unchanged persisted reference");
+                    check(kernel::body_calculation_count.load()==calculations,"Sketch return calculated material geometry");
+                    check(run("documents")==before,"Sketch return changed the source document");
+                }
+                const auto completed=pending->pending_value();
+                pending->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                check(!dialog(),"Referenced profile OK failed");run("save");
+                auto saved=document::PartDocument::load(dependent_file);
+                check(saved.find_container(completed.id)&&saved.find_container(completed.id)->placement.references==chosen.placement.references,
+                    "Profile save/reopen changed the confirmed reference identity");
+                const auto committed_calculations=kernel::body_calculation_count.load();
+                run("undo");run("save");
+                check(!document::PartDocument::load(dependent_file).find_container(completed.id),"Referenced profile did not Undo");
+                run("redo");run("save");saved=document::PartDocument::load(dependent_file);
+                check(saved.find_container(completed.id)&&saved.find_container(completed.id)->placement.references==chosen.placement.references,
+                    "Profile Redo changed its exact binding");
+                auto* tree=window.findChild<QTreeWidget*>("documentTree");QTreeWidgetItem* item{};
+                for(QTreeWidgetItemIterator it(tree);*it;++it)
+                    if((*it)->data(0,Qt::UserRole).toString().toStdString()==completed.id&&
+                        (*it)->data(0,Qt::UserRole+3)=="part-container"&&
+                        (*it)->data(0,Qt::UserRole+1).toString().toStdString()==dependent_path.encoded())item=*it;
+                check(item,"Committed profile is absent from Tree");window.show_tree_item_properties(item);flush();pending=dialog();
+                check(pending,"Reopened profile Properties missing");
+                check(pending->pending_value().placement.references==chosen.placement.references,"Reopened profile changed its reference identity");
+                check(pending->buttons()->button(QDialogButtonBox::Ok)->isEnabled(),"Reopened profile lost its exact source geometry");
+                pending->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+                check(kernel::body_calculation_count.load()==committed_calculations,"Profile reopen/Cancel or Undo/Redo calculated material");
+                check(read_bytes(source_file)==original_source,"Profile workflow modified the external source");
+                continue;
+            }
             pending=create();pick();value=pending->pending_value();position(value.placement);const auto feature=value.id;
             check(kernel::body_calculation_count.load()==calculations,"Repeated external reference entry evaluated history");
             pending->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!dialog(),"External Point OK did not close");

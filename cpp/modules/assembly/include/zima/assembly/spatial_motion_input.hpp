@@ -7,6 +7,7 @@ public:
     SpatialMotionInput(const AssemblySession&,PreparedSpatialMotion&,kernel::RigidTransform display_parent={});
     [[nodiscard]] bool select_joint(std::size_t);
     [[nodiscard]] std::optional<MotionInputHandle> handle(double radius) const;
+    [[nodiscard]] std::optional<MotionInputHandle> handle(std::size_t joint,double radius) const;
     [[nodiscard]] bool begin(kernel::Vec3,kernel::Vec3,double radius,double radial_tolerance);
     [[nodiscard]] bool begin_center(kernel::Vec3 ray_origin,kernel::Vec3 ray_direction);
     [[nodiscard]] bool begin_point(std::size_t body,kernel::Vec3 local);

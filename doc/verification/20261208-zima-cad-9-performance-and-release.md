@@ -316,10 +316,8 @@ Source whitespace checks pass. The only native-file whitespace diagnostics are
 preserved CRLF lines in the byte-preserved Ventilation Window factory asset;
 its verified bytes are intentionally retained.
 
-Complete the candidate comparison and remaining affected GUI contracts; retain
-only demonstrated improvements. Review the robot source condition and promote
-its verified wrist definition without overwriting newer user edits. Review localization, factory assets and
-start templates. Build the package from committed source, then verify native
+The measured comparison, affected GUI contracts and verified private robot
+promotion are complete. Build the package from committed source, then verify native
 dependency closure, archive integrity, extracted-runtime smoke and the recorded
 compatibility baseline. Native Linux execution remains a separate verification
 gap until it is actually run.
@@ -365,3 +363,231 @@ SHA-256; only the separately staged factory CAM-path update is exported.
 `20261209-v9-native-baseline.json` records the exact 1,705 tracked native factory
 assets, including drawings, and their format versions. It becomes a published
 compatibility baseline only when the corresponding package is published.
+
+## Release documentation and subsequent scope
+
+The user accepted the robot for this first release and subsequently requested
+purple circular joint controls in this package, including two perpendicular
+controls for spherical joints. The user also reports that ordinary Assemblies already respond well;
+future performance investigations should target large scenes and transitions
+into editing while retaining ordinary Assemblies as regression controls. Reduce
+the actual dependency scope of recomputation and reuse valid shared geometry;
+do not reduce exact authored geometry or reference accuracy.
+
+Package preflight found a stale public-site manifest. Regeneration exposed two
+missing mechanism command captures and an incomplete localized reset procedure.
+The affected guides now describe the current Evaluate constraints action,
+inferred joint persistence, transient dragging and endpoint orientation controls.
+Authentic enabled controls are captured from fresh workspaces in all five
+languages while running the six-axis robot GUI contract. The first package
+attempt was deliberately interrupted before acceptance; it is not a passed
+release gate. Repackaging must use the corrected committed source.
+
+Additional space was reclaimed from reproducible development objects, test
+executables, static libraries and linker maps, including the previously archived
+map copies. Source, application executables and verification records remain.
+The immutable Windows/source extraction of release 2026120701 was retired after
+all 27,457 removed files matched its retained signed ZIP (3,537,159,722 logical
+bytes). Its root configuration and user data remain. The retained ZIP SHA-256 is
+`8a2d09ae783e3123231c969b3f2741e8ced9582b66a1c2b2979daafb435d9e26`.
+The deletion inventory is `retired-release-extraction-0701-1208.json`.
+
+## Occluded reference selection and Sketch return
+
+Reference entry must include occluded faces of displayed Bodies, including the
+active Part behind passive Assembly context. Tree-hidden Bodies remain excluded.
+The display-triangle query previously stopped at the first opaque surface before
+the command could apply its ownership filter or cycle candidates. Full reference
+cycles now traverse the displayed depth candidates; nearest-face hover retains
+its early exit, falling back when the nearest face is not eligible. No original
+surface packet is promoted into a hit when its Body is hidden.
+
+Native verification covers 512 stacked faces, depth order, exact owner/key/path,
+transparent geometry and hidden Bodies retaining original reference packets.
+The Qt mouse matrix covers 64 stacked faces, orthographic/perspective projection,
+four display modes, face/all filters, first-hover validation count, right-click
+cycling, left-click confirmation, active-occurrence filtering and local Part
+identities. Both native and GUI checks pass (`hidden-face-native-1208.log` and
+`hidden-face-view-1208/results.json`).
+
+An independent GUI regression reproduced the reported reference failure: an
+active Part's private Extrusion kept its exact external binding across an owned
+Sketch return, but recreated Properties omitted that binding's geometry from
+its input packet. The command now restores the owned exact external packet in
+the dependent Body frame through the existing reference-entry helper. Shared
+placement equations and native file schemas are unchanged. Repeated Finish and
+Cancel checks pass in immediate and repeated nested occurrences with transformed
+Part and Body frames. The subsequent complete lifecycle gate also passes native
+persistence, Undo/Redo and reopening the exact feature's Properties; see the
+late-December-8 verification below.
+
+The private Extrusion/Revolution return path also avoids initializing the same
+retained Assembly input twice. Properties owns the required Tree, selection and
+preview initialization; rollback editors and invalidated source inputs retain
+the full refresh path. On the 1.67-million-triangle Assembly 44 fixture, three
+completed Finish gestures changed from median 718.025 ms to 461.394 ms, and three
+Cancel gestures from 713.222 ms to 478.885 ms. Each returned with one source
+refresh instead of two, zero material calculations, zero base publications and
+zero material GPU uploads. These are command timings on already loaded native
+data, not STEP import timings or a promise for every Assembly. Logs:
+`sketch-return-44-baseline-serial-1208` and `sketch-return-44-after-serial-1208`.
+The final branch-local build repeats the three-gesture matrix successfully
+(`sketch-return-44-branch-local-1208`, 115.266 s including load/setup): median
+Finish is 477.172 ms and Cancel 468.228 ms, with the same operation counts and
+exact material/document checks. The lookup change targets tab appearance work;
+this repetition confirms the earlier Sketch-return gain rather than claiming
+an additional improvement for that already-retained path.
+
+## Further large-assembly direction
+
+PTC documents automatic representations that retrieve the minimum data needed
+for display, then fetch additional data for the requested operation. It also
+supports opening selected Assembly subsets. This supports investigating explicit
+dependency scope and demand-driven exact geometry, rather than shortening stable
+identities or weakening geometry. These are future architecture directions, not
+features claimed by this package. Sources: [automatic representations](https://support.ptc.com/help/creo/creo_pma/r13/usascii/assembly/asm/using_automatic_representations.html)
+and [customized Assembly retrieval](https://support.ptc.com/help/creo/creo_pma/r2027/usascii/assembly/asm/About_selective_assembly_retrieval.html).
+
+Two older local signed ZIP copies (2026120101 and 2026120401) were removed after
+their full SHA-256 values matched GitHub's published release asset digests.
+Published assets remain intact. The local 2026120701 signed archive was subsequently
+removed after its full SHA-256 also matched GitHub's published asset digest
+(`published-0701-duplicate-removed-1208.json`). Its validation/signature records remain.
+The local removal record is `published-duplicate-archives-removed-1208.json`.
+
+
+## Object-local lookup and STEP identity review (late December 8)
+
+The user's requested direction is to update the changed Part's source geometry
+and references, then display that result in its occurrences. The existing
+`commit_profile` calculates the owning Part through
+`calculate_part_with_resolved_references`; it does not regenerate every Assembly
+component. The subsequent window refresh still traverses source sharing and
+prepares presentation, selection and the Tree. Rebuilding presentation must not
+be confused with recalculating other Parts through OCCT. A fully object-local
+scene replacement after changed material OK is not claimed by this change.
+
+The measured Assembly 44 tab baseline retained its prepared scene and reference
+packet (zero GPU mesh uploads and zero reference builds), but source surface
+styles alone took 373.144 ms within a 754.389 ms complete return. Inspection
+identified `Workspace::derived_source_path` constructing a full recursive
+`occurrence_snapshot()` for every individual path query, including every
+appearance lookup. The fix reads the root component and only the requested
+nested snapshot branch. It preserves derived-source chaining, Pattern virtual
+child removal, cycle/missing-source rejection and exact occurrence identities.
+No cache lifetime or geometry tolerance is changed. Serial end-to-end measurements
+on the same Assembly 44 fixture passed: two returns improved from 754.389 and
+700.418 ms to 331.672 and 349.735 ms; closing the source tab and returning improved
+from 782.770 to 380.967 ms. Appearance preparation was 15.731--28.015 ms on those
+returns. Both builds retained the prepared scene: one restored base publication,
+zero material GPU uploads, zero adjacency builds and one source refresh per
+return. The candidate completed the full test in 97.161 s including initial
+loading. These measurements concern tab navigation, not a fresh STEP import.
+Evidence: `assembly44-tabs-measured-before-1208` and
+`assembly44-tabs-branch-local-1208`.
+
+Eight native suites passed after this change: appearance commands, derived-copy
+contracts, Sketcher contracts, context-reference geometry/transactions/refresh,
+owned-reference refresh and reference-geometry transforms. Evidence:
+`build/verification/branch-local-native-results-1208.json`. The actual external
+profile GUI also passed immediate and nested repeated Sketch returns, private
+Cancel, committed reference identity, native persistence, Undo/Redo and reopening
+Properties (`external-profile-return-persistence4-1208`). The earlier persistence
+fixture selected a child Origin row instead of the feature; its Tree selection
+now checks both row kind and exact occurrence path.
+
+STEP Assembly import already keys Part and subassembly definitions by the
+referred STEP definition label, calculates each unique Part once, and shares
+`BodySnapshot` data between repeated occurrences. Occurrence identity and
+placement remain distinct. The `step_model_contract_tests` fixture explicitly
+covers five leaves backed by two Part definitions and a 1001-instance product
+backed by one definition. These are existing contracts, not a new import-format
+change. A read-only audit of the saved ZE0124 fixture found 549 Part files with
+549 different document names and no name assigned to multiple source IDs
+(`step-import-source-name-audit-1208.json`). The original STEP is currently absent
+at the supplied path, so this audit does not claim a fresh import of that file.
+
+Localization review: these lookup and lifecycle fixes add no user-visible text.
+The complete native properties/UI/translation contract suite passed on a private
+Windows desktop (`release-ui-localization-1208`, 40.795 s). The mechanism guide
+changes remain available in all five supported languages.
+
+## Circular manipulation controls: final Windows GUI matrix
+
+`rotation-rings-final-1208` passes in 28.775 s. The ordinary Assembly control
+retains its purple 140-pixel ring both before and during dragging. Existing angle
+editing, signed strokes, zero and one-/two-sided limits, both reference-plane
+sides, private Properties drafts, OK/Cancel/Escape, followers, Undo/Redo and native
+reopen pass. Partial placement checks cover zero through three plane constraints
+and repeated signed mouse drags with independent plane equations.
+
+The mechanism matrix uses real GUI definition/evaluation, then mouse gestures
+for a revolute ring and both perpendicular spherical rings, in both directions.
+It checks actual rotation, fixed joint centers, perpendicularity after movement,
+exact Escape restoration, unchanged native documents and zero material
+calculations/GPU mesh uploads. An initially failing test had left the camera in
+its old orientation after a zero-duration animation. The fixture now sets a
+settled quaternion and independently checks the ray/plane normal before dragging;
+no kinematics or geometric tolerance was relaxed to make the check pass.
+
+`robot-rings-final-1208` passes in 49.638 s: six-axis GP10 endpoint position and
+six successive orientation gestures, independent axis equations, fixed endpoint,
+Escape, native Point creation/edit/Cancel, Tree context deletion with Undo/Redo,
+save/reopen and restored control. No material recalculation or buffer replacement
+occurs. Median event/readback time was 33.7872 ms, maximum 60.4733 ms for this fixture.
+
+These are finite Windows regression matrices. They do not establish exhaustive
+coverage of every Sketch constraint combination or every possible mechanism.
+The changed Sketch lifecycle does not alter dimension or solver equations;
+the native Sketcher contract suite and the specific mouse/reference round trips
+are the evidence for that boundary. Native Linux runtime verification remains
+outstanding; the implementation is shared C++ and the dependency pins are unchanged.
+
+## Reference-only confirmation with retained imported-source errors
+
+The actual Assembly reference-Sketch GUI check exposed a second confirmation
+failure: the default material target list propagated an unrelated imported STEP
+diagnostic before the reference-only branch could run. The material-source check
+now runs at the material-cut boundary. Exact support resolution and validation
+are unchanged, and an existing material cut still rejects invalid target material.
+
+The native Assembly-profile regression covers Point, Axis, Plane and Sketch with
+a retained source diagnostic, independent full-source resolution, unchanged
+source data, native persistence and Undo/Redo. It also checks that a material cut
+rejects the same diagnostic before OCCT. The Assembly-profile and modeling-
+confirmation suites pass (`reference-diagnostic-profile-tests-1208.log` and
+`reference-diagnostic-confirmation-tests-1208.log`). Actual face-entry, owned
+Sketch return and confirmation pass in the Assembly root (16.459 s), active Part
+(16.105 s) and standalone Part (17.571 s). The standalone fixture now inspects
+the actual base preview layer rather than an Assembly-only transient layer.
+Evidence: `face-sketch-root-final2-1208`, `face-sketch-final-part-1208` and
+`face-sketch-standalone-final2-1208`. These test durations include setup.
+This fix changes neither the shared placement solver nor the native format,
+and introduces no user-visible strings.
+
+## Shared source data across document tabs
+
+The source audit confirms that open documents are authoritative and path lookup
+reuses an already open document. Native hydration transfers prepared source
+packets into the workspace cache. Repeated occurrences share immutable
+`BodySnapshot` data; positions and occurrence identities remain distinct.
+`part_snapshot` reuses its packet until the source data generation changes.
+
+The freshly built Workspace and BodySnapshot contract suites pass
+(`shared-tab-workspace-contract-1208.log`, `shared-tab-body-snapshot-1208.log`).
+They cover repeated nested source sharing, unsaved open-source edits, close and
+reopen, source replacement, unchanged refresh reuse and concurrent snapshot
+readers. This verifies existing sharing contracts, not a new storage format.
+Complete flattened viewer scenes still retain separate presentation data. A
+claim that every geometry representation is stored exactly once would therefore
+be incorrect; wider source-plus-transform presentation sharing remains future
+work requiring operation and reference-equivalence measurements.
+
+## Verification limitation
+
+The broad legacy startup verification route still faults in its component-
+reference fixture, reproduced with the unchanged baseline executable as well.
+It is not counted as passed. The targeted interaction matrices above are
+separate from that route; release acceptance additionally requires the supported
+candidate and signed-package smoke gates. No failing assertion was removed or
+weakened to obtain the reported results.

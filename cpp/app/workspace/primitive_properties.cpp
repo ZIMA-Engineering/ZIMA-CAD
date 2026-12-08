@@ -5,6 +5,7 @@
 #include <zima/document/placement_reference_geometry.hpp>
 #include <QScopedValueRollback>
 #include "../assembly_scene_reference.hpp"
+#include "../external_placement_entry.hpp"
 #include "../construction_constraint_inputs.hpp"
 #include <zima/assembly/scene_reference_geometry.hpp>
 #include <zima/workspace/imported_feature_operations.hpp>
@@ -1488,6 +1489,12 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             const auto body_id = body ? body->scope.id : document.body_history.active_body_id();
             if (!body_id.empty()) reference_geometry = document.construction_reference_geometry_for(
                 body_id, std::move(reference_geometry));
+            // Returning from an owned Sketch recreates Properties. Its pending
+            // external bindings still own their exact source packets, which
+            // are absent from this Part's calculated geometry. Restore those
+            // inputs in the same Body frame used during reference entry.
+            append_placement_entry_geometry(reference_geometry,
+                initial.placement.references, &document, body_id);
         } else if(*reused_point_input) {
             reference_geometry=std::move((*reused_point_input)->references);
             profile_phase("Assembly retained Point references");

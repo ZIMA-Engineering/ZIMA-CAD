@@ -57,6 +57,10 @@ void pointer_input() {
     const auto cross=[](kernel::Vec3 a,kernel::Vec3 b){return kernel::Vec3{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};};
     for(std::size_t joint=0;joint<3;++joint)for(int repeat=0;repeat<6;++repeat) {
         check(input.select_joint(joint),"Spatial joint could not be selected");const auto h=*input.handle(15);const auto before=motion.poses();
+        for(std::size_t other=0;other<3;++other)
+            check(input.handle(other,15).has_value(),"Read-only joint ring geometry missing");
+        check(!input.handle(3,15)&&input.handle(15)->position==h.position&&motion.poses()==before,
+            "Drawing other joint rings changed the active input or pose");
         auto camera=h.angular?h.normal:cross(h.direction,std::abs(h.direction.z)<.9?kernel::Vec3{0,0,1}:kernel::Vec3{0,1,0});
         camera=scale(camera,1/std::hypot(camera.x,camera.y,camera.z));const auto ray=scale(camera,-1);
         check(input.begin(add(h.position,scale(camera,100)),ray,15,1e-8),"Spatial gesture failed to begin");

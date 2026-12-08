@@ -107,6 +107,9 @@ enum class SelectionFilter { All, Faces, Points, Axes, Planes, Curves, Origins }
 struct ReferencePickQuery {
     bool faces{true}, edges{true}, points{true}, axes{true};
     bool material_edges{true}, occlude{true};
+    // Include rear faces of displayed bodies in the reference cycle. Hidden
+    // bodies are absent from the display packet; original skins are not hits.
+    bool occluded_faces{};
     std::optional<kernel::Vec3> perspective_eye;
     // Renderer alpha: 0 is invisible, (0,1) transmits, 1 occludes.
     std::function<double(std::size_t)> surface_alpha;

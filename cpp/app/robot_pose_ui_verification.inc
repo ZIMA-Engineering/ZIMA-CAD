@@ -29,7 +29,7 @@ prepare->trigger();flush();auto* controller=MechanismMotionController::find(&win
 if(controller&&!controller->active())std::cerr<<"Pose preparation: "<<controller->status().toStdString()<<std::endl;
 check(controller&&controller->active()&&controller->derived_joints().size()==6,"Real robot did not prepare six axes");
 check(controller->grips().size()==7&&controller->grips().back().attached,"Final tool grip missing");
-check(view->motion_node_positions().size()==10,"Three end orientation handles missing");
+check(view->motion_node_positions().size()==16&&controller->joint_controls().size()==6,"Robot endpoint or joint rotation handles missing");
 const auto native=session.document().serialized();const auto revision=session.revision();
 prepare->trigger();flush();controller=MechanismMotionController::find(&window);
 check(session.revision()==revision&&session.document().serialized()==native,"Unchanged evaluation changed persistent state");

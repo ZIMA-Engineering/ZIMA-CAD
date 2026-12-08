@@ -1,6 +1,8 @@
 #include "../tests/gui_profile_fixture.hpp"
 #include "assembly_workspace_window.hpp"
 #include "component_properties_dialog.hpp"
+#include "mechanism_motion_controller.hpp"
+#include "mechanism_definition_dialog.hpp"
 #include <zima/viewer/mesh_view.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/ui/reference_cell.hpp>
@@ -12,6 +14,8 @@
 #include <QPushButton>
 #include <QTreeWidgetItemIterator>
 #include <QTableWidget>
+#include <QComboBox>
+#include <QQuaternion>
 #include <cmath>
 #include <iostream>
 
@@ -102,6 +106,18 @@ int verify_rotation_handle_ui(QApplication& application, AssemblyWorkspaceWindow
         const auto drag=[&](double degrees,bool cancel,std::initializer_list<double> intermediates={}) {
             show();const auto c=candidate();const auto d=view->mesh().dimensions[c.geometry_index];
             const auto tip=view->dimension_handle_position(c,0);check(tip.has_value(),"Grip missing");
+            const auto purple_ring=[&] {
+                const auto image=view->grabFramebuffer();const auto center=project(d.witness_first);
+                const double factor=double(image.width())/view->width();int pixels{};
+                for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x) {
+                    const double radius=std::hypot(x/factor-center.x(),y/factor-center.y());
+                    if(radius<137||radius>143)continue;
+                    const auto color=image.pixelColor(x,y);
+                    if(color.red()>140&&color.blue()>170&&color.green()<130)++pixels;
+                }
+                check(pixels>80,"Rotation circle must remain purple before and during dragging");
+            };
+            purple_ring();
             // ray_at passes through the float camera matrix; allow a fraction
             // of a screen pixel when independently reconstructing projection.
             check(std::abs(QLineF(project(d.witness_first),*tip).length()-140.)<.1,"Rotation arm did not retain its requested double length");
@@ -117,6 +133,7 @@ int verify_rotation_handle_ui(QApplication& application, AssemblyWorkspaceWindow
             mouse(QEvent::MouseMove,*tip+QPointF(3,3),Qt::NoButton,Qt::LeftButton);
             for(double angle:intermediates)mouse(QEvent::MouseMove,point_at(angle),Qt::NoButton,Qt::LeftButton);
             mouse(QEvent::MouseMove,at,Qt::NoButton,Qt::LeftButton);
+            purple_ring();
             if(cancel){QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(view,&escape);flush();}
             mouse(QEvent::MouseButtonRelease,at,Qt::LeftButton,Qt::NoButton);
         };
@@ -389,6 +406,86 @@ int verify_rotation_handle_ui(QApplication& application, AssemblyWorkspaceWindow
         }
         check(kernel::body_calculation_count.load()==body_calls,"Partial placement drag calculated material geometry");
         std::cout<<"Partial placement: zero/one/two/three planes, active reference entry, repeated signed mouse drags, exact planes, private draft, Cancel/OK, Undo/Redo and reopen passed\n";
+        // The same native placements also exercise the new mechanism rings.
+        // No motors or alternate pose model are introduced by these controls.
+        for(bool spherical:{false,true}) {
+            auto* assembly_mode=window.findChild<QAction*>("applicationModeAction1");
+            check(assembly_mode,"Assembly mode unavailable");assembly_mode->trigger();flush();
+            run("new",{{"type","assembly"},{"name",stem+(spherical?"-ball":"-hinge")}});
+            const std::string ground=run("component.insert",{{"source",part.document_id}}).at("occurrence");
+            const std::string child=run("component.insert",{{"source",part.document_id}}).at("occurrence");
+            run("component.set",{{"instance_path",path(ground)},{"grounded",true}});
+            auto mates=commands::Json::array();
+            if(spherical)mates.push_back({{"kind","point_coincident"},{"component",ref(child,"origin:point")},{"target",ref(ground,"origin:point")}});
+            else {
+                mates.push_back({{"kind","axis_coincident"},{"component",ref(child,"origin:axis:z")},{"target",ref(ground,"origin:axis:z")},{"offset",0}});
+                mates.push_back({{"kind","plane_coincident"},{"component",ref(child,"origin:plane:xy")},{"target",ref(ground,"origin:plane:xy")},{"offset",8}});
+            }
+            run("component.set",{{"instance_path",path(child)},{"grounded",false},{"placement_references",mates}});
+            run("regenerate");
+            auto* mode=window.findChild<QAction*>("applicationModeAction10");check(mode,"Mechanisms mode missing");mode->trigger();flush();
+            auto* define=window.findChild<QAction*>("defineMechanismAction");
+            check(define&&define->isEnabled(),"Mechanism definition unavailable");define->trigger();flush();
+            MechanismDefinitionDialog* definition=nullptr;
+            for(auto* candidate:window.findChildren<QDialog*>())
+                if(auto* d=dynamic_cast<MechanismDefinitionDialog*>(candidate);d&&d->isVisible())definition=d;
+            check(definition,"Mechanism definition did not open");
+            definition->pending.kinematics=assembly::MechanismKinematics::Spatial;
+            definition->pending.components={{ground,true,false},{child,false,false}};
+            definition->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            auto* prepare=window.findChild<QAction*>("prepareMechanismAction");check(prepare&&prepare->isEnabled(),"Mechanism evaluation unavailable");prepare->trigger();flush();
+            auto* controller=MechanismMotionController::find(&window);
+            check(controller&&controller->active()&&controller->joint_controls().size()==(spherical?2u:1u),"Incorrect mechanism ring count");
+            const auto unchanged=run("documents");const auto calls=kernel::body_calculation_count.load();
+            view->grabFramebuffer();const auto uploads=view->property("gpuMeshUploadCount").toULongLong();
+            const auto dot=[](kernel::Vec3 a,kernel::Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;};
+            for(std::size_t axis=0;axis<controller->joint_controls().size();++axis)for(double angle:{.18,-.21}) {
+                controller->reset();flush();const auto handle=*controller->joint_handle(axis);
+                if(spherical)check(std::abs(dot(controller->joint_handle(0)->normal,controller->joint_handle(1)->normal))<1e-10,
+                    "Spherical rings are not perpendicular");
+                // Establish a settled camera independently of animation timing.
+                const auto orientation=QQuaternion::rotationTo(
+                    QVector3D(handle.normal.x,handle.normal.y,handle.normal.z),QVector3D(0,0,1));
+                auto camera=view->camera_state();camera[0]=orientation.scalar();camera[1]=orientation.x();
+                camera[2]=orientation.y();camera[3]=orientation.z();view->set_camera_state(camera);
+                std::vector<kernel::Vec3> bounds;for(const auto& edge:view->transient_edges())for(auto p:edge.points)bounds.push_back(p);
+                for(std::size_t ring=0;ring<controller->joint_controls().size();++ring) {
+                    const auto h=*controller->joint_handle(ring);
+                    const kernel::Vec3 u{h.position.x-h.center.x,h.position.y-h.center.y,h.position.z-h.center.z};
+                    const kernel::Vec3 v{h.normal.y*u.z-h.normal.z*u.y,h.normal.z*u.x-h.normal.x*u.z,h.normal.x*u.y-h.normal.y*u.x};
+                    for(auto axis:{u,v})for(double sign:{-1.,1.})bounds.push_back({h.center.x+sign*axis.x,h.center.y+sign*axis.y,h.center.z+sign*axis.z});
+                }
+                view->fit_points(bounds);flush();
+                const auto nodes=view->motion_node_positions();const auto index=controller->grips().size()+axis;
+                check(nodes.size()==controller->grips().size()+controller->joint_controls().size()&&nodes[0]&&nodes[index],"Joint ring endpoint is outside View");
+                const auto frame=*controller->grip_frame(0);const auto center=*nodes[0],start=*nodes[index],radial=start-center;
+                check(std::hypot(frame.translation.x-handle.center.x,frame.translation.y-handle.center.y,frame.translation.z-handle.center.z)<1e-10,
+                    "Fixture grip is not the native joint center");
+                check(view->rect().adjusted(10,10,-10,-10).contains(start.toPoint()),"Joint ring endpoint is clipped");
+                check(QLineF(center,start).length()>20,"Joint ring is too small to manipulate");
+                const auto ray=view->ray_at(start);
+                check(ray&&std::abs(dot(ray->second,handle.normal))>.999,"Joint ring camera is not normal to its plane");
+                mouse(QEvent::MouseButtonPress,start,Qt::LeftButton,Qt::LeftButton);QPointF target;
+                for(int step=1;step<=20;++step) {
+                    const double a=angle*step/20;target=center+QPointF(radial.x()*std::cos(a)-radial.y()*std::sin(a),radial.x()*std::sin(a)+radial.y()*std::cos(a));
+                    mouse(QEvent::MouseMove,target,Qt::NoButton,Qt::LeftButton);
+                }
+                const auto moved=*controller->grip_frame(0);
+                std::cout<<"Joint ring spherical="<<spherical<<" axis="<<axis<<" angle="<<angle
+                    <<" center_error="<<std::hypot(moved.translation.x-frame.translation.x,moved.translation.y-frame.translation.y,moved.translation.z-frame.translation.z)
+                    <<" rotated="<<(moved.rotation!=frame.rotation)<<" status="<<controller->status().toStdString()<<std::endl;
+                check(std::hypot(moved.translation.x-frame.translation.x,moved.translation.y-frame.translation.y,moved.translation.z-frame.translation.z)<1e-7&&
+                    moved.rotation!=frame.rotation,"Joint ring did not rotate around its fixed center");
+                if(spherical)check(std::abs(dot(controller->joint_handle(0)->normal,controller->joint_handle(1)->normal))<1e-9,
+                    "Spherical rings lost orthogonality during motion");
+                QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(view,&escape);flush();
+                check(controller->grip_frame(0)->rotation==frame.rotation,"Joint ring Escape did not restore exact orientation");
+                mouse(QEvent::MouseButtonRelease,target,Qt::LeftButton,Qt::NoButton);
+            }
+            check(run("documents")==unchanged&&kernel::body_calculation_count.load()==calls&&view->property("gpuMeshUploadCount").toULongLong()==uploads,
+                "Joint ring motion changed document history or recalculated/reuploaded geometry");
+        }
+        std::cout<<"Mechanism rings: revolute and two perpendicular spherical controls, signed repeated mouse gestures, fixed centers, exact Escape, no motors/calculation/material uploads passed\n";
         return 0;
     }catch(const std::exception& error){std::cerr<<"Rotation arm GUI: "<<error.what()<<'\n';window.grab().save(QString::fromStdString((directory/"rotation-handle-failure.png").string()));return 1;}
 }

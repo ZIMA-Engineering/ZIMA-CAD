@@ -30,6 +30,18 @@ static void verify_visible_reference_picking() {
     for(const auto& hit:first)require(std::ranges::find(ordinary,hit)!=ordinary.end(),"Visible pick changed exact reference identity");
     ReferencePickQuery faces=visible;faces.edges=faces.points=faces.axes=false;
     visited=0;require(pick(&faces).size()==1&&visited<32,"Faces filter visited unrelated primitive families");
+    auto depth_cycle=faces;depth_cycle.occluded_faces=true;
+    const auto covered=pick(&depth_cycle);
+    require(covered.size()==512,"Reference cycle lost covered faces of displayed bodies");
+    for(std::size_t i=0;i<covered.size();++i)
+        require(covered[i].instance_path=="assembly/repeat-"+std::to_string(i)&&
+            covered[i].owner_id=="part"&&covered[i].semantic_key=="face"&&
+            covered[i].geometry==CandidateGeometry::Display,
+            "Depth cycle changed the selected face or occurrence identity");
+    depth_cycle.surface_alpha=[](std::size_t triangle){return triangle<2?0.:1.;};
+    const auto invisible=pick(&depth_cycle);
+    require(invisible.size()==511&&invisible.front()==covered[1],
+        "Invisible foreground remained in the depth cycle");
     ReferencePickQuery wire;wire.faces=false;wire.occlude=false;
     require(pick(&wire).size()==1024,"Wire entry must offer curves/points without invisible face interiors");
     ReferencePickQuery shaded=visible;shaded.material_edges=false;
@@ -50,6 +62,14 @@ static void verify_visible_reference_picking() {
     auto offers=filter_candidates(ordered_viewer_candidates(uncovered,mesh,{0,0,10},{0,0,-1},.05,
         true,false,false,&uncovered_index,&index,{},nullptr,nullptr,&faces),{CandidateKind::Face});
     require(offers.size()==1&&offers.front().instance_path=="assembly/repeat-1","Hiding the front Part did not reveal the next support");
+    depth_cycle.surface_alpha={};
+    const auto displayed_only=filter_candidates(ordered_viewer_candidates(uncovered,mesh,{0,0,10},{0,0,-1},.05,
+        true,false,false,&uncovered_index,&index,{},nullptr,nullptr,&depth_cycle),{CandidateKind::Face});
+    require(displayed_only.size()==511&&displayed_only.front().instance_path==covered[1].instance_path&&
+        displayed_only.front().owner_id==covered[1].owner_id&&displayed_only.front().semantic_key==covered[1].semantic_key&&
+        displayed_only.front().distance==covered[1].distance&&
+        std::ranges::none_of(displayed_only,[](const auto& hit){return hit.instance_path=="assembly/repeat-0";}),
+        "Hidden Body returned through its retained original reference geometry");
     offers=filter_candidates(ordered_viewer_candidates(uncovered,mesh,{0,0,10},{0,0,-1},.05,
         true,false,false,&uncovered_index,&index,{},nullptr,nullptr,&visible),kinds);
     require(std::ranges::all_of(offers,[](const auto& c){return c.instance_path=="assembly/repeat-1";}),

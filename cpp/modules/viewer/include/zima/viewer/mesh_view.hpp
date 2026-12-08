@@ -75,7 +75,7 @@ struct SymbolHandles {
 };
 // Transient mechanism controls. Helpers are presentation strokes, never native
 // reference geometry. The command owns exact anchors and the input lifecycle.
-struct MotionGrip {kernel::Vec3 point;bool diamond{};std::string label;};
+struct MotionGrip {kernel::Vec3 point;bool diamond{};std::string label;bool purple{};};
 struct MotionControl {
     kernel::Vec3 grip;
     std::vector<std::pair<kernel::Vec3,kernel::Vec3>> guides;
@@ -85,6 +85,7 @@ struct MotionControl {
     bool show_lever{true};
     std::vector<MotionGrip> nodes;
     std::vector<std::pair<kernel::Vec3,kernel::Vec3>> orientation_guides;
+    std::vector<std::pair<kernel::Vec3,kernel::Vec3>> joint_guides;
 };
 // Command-owned screen icons follow an exact scene anchor, while their size
 // and orientation remain in logical display pixels. They are not geometry.

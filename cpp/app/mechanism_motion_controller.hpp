@@ -27,6 +27,13 @@ public:
     struct Grip {std::string id,name;std::size_t body{};kernel::Vec3 local;bool attached{};kernel::Matrix3 rotation{1,0,0,0,1,0,0,0,1};};
     [[nodiscard]] const auto& grips() const {return grips_;}
     [[nodiscard]] std::optional<kernel::RigidTransform> grip_frame(std::size_t index) const;
+    struct JointControl {
+        std::size_t joint{},body{};
+        std::optional<std::size_t> frame_axis;
+        kernel::RigidTransform local;
+    };
+    [[nodiscard]] const auto& joint_controls() const {return joint_controls_;}
+    [[nodiscard]] std::optional<assembly::MotionInputHandle> joint_handle(std::size_t index) const;
     [[nodiscard]] assembly::PlanarMechanismDefinition evaluated_definition() const {return spatial_->derived_definition();}
     [[nodiscard]] const std::vector<assembly::DerivedMotionJoint>& derived_joints() const {
         static const std::vector<assembly::DerivedMotionJoint> empty;return spatial_?spatial_->derived_joints():empty;
@@ -70,6 +77,7 @@ private:
     bool inspection_published_{};
     bool show_lever_{};
     std::vector<Grip> grips_;
+    std::vector<JointControl> joint_controls_;
     std::optional<std::size_t> selected_grip_;
     QString status_;
     double radius_{1};

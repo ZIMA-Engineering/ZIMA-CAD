@@ -22,7 +22,7 @@ auto* controller=MechanismMotionController::find(&window);
 if(controller&&!controller->active())std::cerr<<"Automatic preparation: "<<controller->status().toStdString()<<std::endl;
 check(controller&&controller->active()&&controller->derived_joints().size()==4,"Automatic GP10 did not infer four joints");
 check(controller->grips().size()==5&&controller->grips().back().attached,"Native attached Point did not become a diamond grip");
-check(!view->motion_control_handle_position()&&view->motion_node_positions().size()==8,"Default motion must show five grips and three orientation handles without a scalar lever");
+check(!view->motion_control_handle_position()&&view->motion_node_positions().size()==12&&controller->joint_controls().size()==4,"Default motion must show five grips, three orientation handles and four joint handles");
 std::cout<<"Automatic GUI preparation incl. native definition commit/readback ms="<<preparation.nsecsElapsed()/1e6<<std::endl;
 const auto native=session.document().serialized();const auto revision=session.revision();
 prepare->trigger();flush();controller=MechanismMotionController::find(&window);

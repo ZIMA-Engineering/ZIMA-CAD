@@ -1521,10 +1521,6 @@ void calculate_resolved_assembly_cuts(
         refresh_standalone_before(order_index(cut.definition.id));
         if (cut.definition.suppressed) continue;
         try {
-        for(const auto& target_id:cut.target_occurrence_ids)
-            if(const auto* target=document.find_occurrence(target_id);target&&!target->suppressed&&
-                    !target->calculated_source.get().calculation_errors.empty())
-                throw std::runtime_error(target->calculated_source.get().calculation_errors.begin()->second);
         for(auto& sketch:document.sketches)if(sketch.owner_container_id==cut.definition.id&&
             std::ranges::any_of(sketch.external_references,[](const auto& reference){return reference.body_edge;})) {
             const auto body=assembly_sketch_body_reference_geometry(document,sketch);
@@ -1605,6 +1601,13 @@ void calculate_resolved_assembly_cuts(
             continue;
         }
         if(cut.target_occurrence_ids.empty())continue;
+        // Reference-only features above consume their exact supports, not the
+        // material of the legacy/default target list. Existing component errors
+        // must still prevent a material cut from consuming that invalid input.
+        for(const auto& target_id:cut.target_occurrence_ids)
+            if(const auto* target=document.find_occurrence(target_id);target&&!target->suppressed&&
+                    !target->calculated_source.get().calculation_errors.empty())
+                throw std::runtime_error(target->calculated_source.get().calculation_errors.begin()->second);
         auto cutter_operations = cutter_document.kernel_operations(true);
         if (cutter_operations.size() != 1) {
             throw std::runtime_error(

@@ -64,6 +64,19 @@ DimensionPresentation dimension_presentation(const kernel::ViewerDimension &d, P
         const double size = std::hypot(radial.x(), radial.y());
         if (!std::isfinite(size) || size < 1e-6) return out;
         const auto tip = w1 + radial * (140.0 / size);
+        // A presentation-only circle identifies the rotation plane. Keep the
+        // established endpoint and hit/drag contract at its 140 px radius.
+        const auto axis=kernel::dimension_unit(d.plane_normal);
+        const auto u=kernel::dimension_sub(d.line_second,d.witness_first);
+        const kernel::Vec3 v{axis.y*u.z-axis.z*u.y,axis.z*u.x-axis.x*u.z,axis.x*u.y-axis.y*u.x};
+        QPolygonF ring;
+        for(int i=0;i<=64;++i) {
+            const double angle=2*std::acos(-1.)*i/64.;
+            const auto p=kernel::dimension_add(d.witness_first,kernel::dimension_add(
+                kernel::dimension_scale(u,std::cos(angle)),kernel::dimension_scale(v,std::sin(angle))));
+            ring<<w1+(project(p)-w1)*(140.0/size);
+        }
+        out.curves.push_back(std::move(ring));
         out.curves.push_back({w1, tip});
         out.handles = {tip, tip, tip};
         out.text_baseline = tip + QPointF(10, -10);

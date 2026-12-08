@@ -2705,6 +2705,7 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
                 matches_selection_filter(ViewerCandidate{kind},impl_->selection_filter);
         };
         query.faces=impl_->display_mode!=DisplayMode::Wire&&offered(CandidateKind::Face);
+        query.occluded_faces=true;
         query.edges=offered(CandidateKind::Edge)||offered(CandidateKind::Plane)||offered(CandidateKind::Axis)||
             offered(CandidateKind::SketchSegment)||offered(CandidateKind::SketchCurve)||offered(CandidateKind::SketchExternalReference);
         query.points=offered(CandidateKind::Vertex)||offered(CandidateKind::SketchPoint)||
@@ -2728,24 +2729,29 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
             };
         }
     }
-    if(first_only&&reference_query&&reference_query->faces&&impl_->visible_reference_faces_first&&
-            impl_->selection_filter==SelectionFilter::All&&impl_->candidate_priority&&
+    const bool reference_faces_only=reference_query&&reference_query->faces&&!reference_query->edges&&
+        !reference_query->points&&!reference_query->axes;
+    if(first_only&&reference_query&&reference_query->faces&&
+            (reference_faces_only||(impl_->visible_reference_faces_first&&
+                impl_->selection_filter==SelectionFilter::All&&impl_->candidate_priority))&&
             impl_->active_sketch_owner_id.empty()&&!impl_->component_origin_handle&&
             std::ranges::find(impl_->allowed_kinds,CandidateKind::TemplateRegion)==impl_->allowed_kinds.end()) {
-        // Placement explicitly ranks visible material faces first. Do not
-        // construct edge/point alternatives until RMB requests them, or until
-        // no displayed face passes the command's exact support validation.
+        // The nearest eligible face is the prefix of the complete depth cycle.
+        // Keep hover inexpensive; RMB requests rear faces as well. If the
+        // foreground is ineligible, fall through to the complete displayed
+        // geometry so a covered active Body is still selectable.
         auto face_query=*reference_query;
+        face_query.occluded_faces=false;
         face_query.edges=face_query.points=face_query.axes=false;
         auto faces=ordered_viewer_candidates(impl_->mesh,impl_->persisted_reference_mesh,
             ray_origin,ray_direction,world_tolerance,impl_->offer_result_faces,false,false,
             &*impl_->display_picking_index,nullptr,{},nullptr,nullptr,&face_query);
-        std::stable_sort(faces.begin(),faces.end(),[&](const auto& a,const auto& b) {
+        if(impl_->candidate_priority)std::stable_sort(faces.begin(),faces.end(),[&](const auto& a,const auto& b) {
             return impl_->candidate_priority(a)<impl_->candidate_priority(b);
         });
         for(const auto& face:faces) {
             if(face.kind!=CandidateKind::Face||face.geometry!=CandidateGeometry::Display||
-                    impl_->candidate_priority(face)>=0)continue;
+                    (!reference_faces_only&&impl_->candidate_priority(face)>=0))continue;
             if(!impl_->origin_visible({face.owner_id,face.semantic_key,face.instance_path})||
                     (impl_->candidate_filter&&!impl_->candidate_filter(face)))continue;
             if(complete)*complete=false;

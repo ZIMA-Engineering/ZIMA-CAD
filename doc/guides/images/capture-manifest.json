@@ -9579,15 +9579,6 @@
       "enabled": true
     },
     {
-      "path": "commands/cs/manualMechanismAction.png",
-      "language": "cs",
-      "kind": "native command",
-      "sha256": "1a865b2fd35235aeb6140e53b4091f62eddabd9def2a19f49780795f6a0c7203",
-      "action": "manualMechanismAction",
-      "text": "Ruční ovládání mechanismu",
-      "enabled": true
-    },
-    {
       "path": "dialogs/cs/mechanism-definition.png",
       "language": "cs",
       "kind": "native dialog",
@@ -9605,15 +9596,6 @@
       "sha256": "3715929c522f4745d2705b325b5a04b6f669e445f4c12929f232e9158d9efc9e",
       "action": "defineMechanismAction",
       "text": "Define planar mechanism",
-      "enabled": true
-    },
-    {
-      "path": "commands/en/manualMechanismAction.png",
-      "language": "en",
-      "kind": "native command",
-      "sha256": "031306a014f2905160168c22bc1083694f14ad3d412957b7fe35bd61d7410922",
-      "action": "manualMechanismAction",
-      "text": "Manual mechanism control",
       "enabled": true
     },
     {
@@ -9637,15 +9619,6 @@
       "enabled": true
     },
     {
-      "path": "commands/de/manualMechanismAction.png",
-      "language": "de",
-      "kind": "native command",
-      "sha256": "b22e1976d7929075ae9acd00cbc9abac5379c5da1c338b075f38354c8842adcf",
-      "action": "manualMechanismAction",
-      "text": "Manuelle Mechanismussteuerung",
-      "enabled": true
-    },
-    {
       "path": "dialogs/de/mechanism-definition.png",
       "language": "de",
       "kind": "native dialog",
@@ -9663,15 +9636,6 @@
       "sha256": "232374c0f493ab19f493eb1971e5b853f5c51efcc8c26d164a109b603d8ff6d4",
       "action": "defineMechanismAction",
       "text": "Définir un mécanisme plan",
-      "enabled": true
-    },
-    {
-      "path": "commands/fr/manualMechanismAction.png",
-      "language": "fr",
-      "kind": "native command",
-      "sha256": "162aff15371a0be0a085c91494ba4d6e3e0dde2c8bcc9e0fa8bf4d1f3a1d5b2e",
-      "action": "manualMechanismAction",
-      "text": "Commande manuelle du mécanisme",
       "enabled": true
     },
     {
@@ -9695,15 +9659,6 @@
       "enabled": true
     },
     {
-      "path": "commands/ru/manualMechanismAction.png",
-      "language": "ru",
-      "kind": "native command",
-      "sha256": "14528bd6f15b1369bfc9b1c549f74ac8b55e8e8cc1a89b28ce2bc27e12838624",
-      "action": "manualMechanismAction",
-      "text": "Ручное управление механизмом",
-      "enabled": true
-    },
-    {
       "path": "dialogs/ru/mechanism-definition.png",
       "language": "ru",
       "kind": "native dialog",
@@ -9713,6 +9668,96 @@
         "width": 1400,
         "height": 950
       }
+    },
+    {
+      "path": "commands/cs/prepareMechanismAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "c7e1e21d11a8ffb19423b276f6173cc0259023b2ce2d306bbcaa5bd4f1d60c3b",
+      "action": "prepareMechanismAction",
+      "text": "Vyhodnotit vazby",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/resetMechanismAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "1c701a239b83825f2349ebdc77f1dd1b86f0b15d7cb0a546a2f4be0c4b73147e",
+      "action": "resetMechanismAction",
+      "text": "Konstrukční poloha",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/prepareMechanismAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "a58d4280b3ff39cc658d4d645bc79afa6d9b697145ac79c8af0aab3319d4457d",
+      "action": "prepareMechanismAction",
+      "text": "Evaluate constraints",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/resetMechanismAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "5e37a75e6df30b1b9d0ffa739687fb325c511d07baa9a4677949618c07a57e4b",
+      "action": "resetMechanismAction",
+      "text": "Construction position",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/prepareMechanismAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "f94857ed8ba1fc4ebcc54cafe7fc4978b31e205a044e4cf534e768ae1abaad3b",
+      "action": "prepareMechanismAction",
+      "text": "Bindungen auswerten",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/resetMechanismAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "800a846080f9ff1d02916c12b36bf14f10f98fccea37acf6d1b3c8384c367735",
+      "action": "resetMechanismAction",
+      "text": "Konstruktionsstellung",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/prepareMechanismAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "5d1dc46939e226a9a2e0aa0cbd8972ae011a11e5f608d21dc5ceb8b6fc77f407",
+      "action": "prepareMechanismAction",
+      "text": "Évaluer les liaisons",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/resetMechanismAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "a604a4d8ca85673ec08559d887e0aa052e7c738a20e153df5816994f7f0f1ee9",
+      "action": "resetMechanismAction",
+      "text": "Position de construction",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/prepareMechanismAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "5499d28485f8a1dfc67553fb05037443007fd634f0d08e46037d175a52a04388",
+      "action": "prepareMechanismAction",
+      "text": "Рассчитать связи",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/resetMechanismAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "ca202e3b0a7a263c3c9ca71ca55d585dc8a9b08f679f6a5bc2e1525dffc4f826",
+      "action": "resetMechanismAction",
+      "text": "Конструктивное положение",
+      "enabled": true
     }
   ]
 }

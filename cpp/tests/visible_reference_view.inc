@@ -25,15 +25,19 @@ static void verify_visible_reference_view() {
             view.set_display_mode(mode);
             int validations=0;view.set_candidate_filter([&](const auto&){++validations;return true;});
             const auto hits=view.selection_candidates_at(pixel);
-            check(hits.size()==1&&hits.front().instance_path=="assembly/part-0","View reference picker offered a covered face");
+            check(hits.size()==64&&hits.front().instance_path=="assembly/part-0"&&
+                hits.back().instance_path=="assembly/part-63","View reference cycle lost covered displayed faces");
             validations=0;send(QEvent::MouseMove,Qt::NoButton,Qt::NoButton);
             check(validations==1&&view.hovered_candidate()==std::optional{hits.front()},"Hover performed hidden reference validation");
             send(QEvent::MouseButtonPress,Qt::RightButton,Qt::RightButton);
             send(QEvent::MouseButtonRelease,Qt::RightButton,Qt::NoButton);
-            check(view.hovered_candidate()==std::optional{hits.front()},"RMB exposed a covered placement reference");
+            check(view.hovered_candidate()==std::optional{hits[1]},"RMB did not reach a covered placement reference");
             send(QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);
             send(QEvent::MouseButtonRelease,Qt::LeftButton,Qt::NoButton);
-            check(view.confirmed_candidate()==std::optional{hits.front()},"LMB changed the hovered reference");
+            check(view.confirmed_candidate()==std::optional{hits[1]},"LMB changed the covered hovered reference");
+            view.set_candidate_filter([](const auto& candidate){return candidate.instance_path=="assembly/part-31";});
+            send(QEvent::MouseMove,Qt::NoButton,Qt::NoButton);
+            check(view.hovered_candidate()==std::optional{hits[31]},"Foreground context blocked the active occurrence's face");
             view.set_candidate_filter([](const auto&){return false;});
             check(view.selection_candidates_at(pixel).empty(),"Ineligible foreground made the assembly transparent");
         }
@@ -53,20 +57,21 @@ static void verify_visible_reference_view() {
             return candidate.kind==CandidateKind::Face?-1:0;
         });
         const auto all=view.selection_candidates_at(pixel);
-        check(all.size()==2&&all.front().kind==CandidateKind::Face,"Visible face priority changed the full reference cycle");
+        check(all.size()==65&&all.front().kind==CandidateKind::Face&&all[63].kind==CandidateKind::Face&&
+            all.back().kind==CandidateKind::Edge,"Reference cycle lost rear faces or its visible edge");
         nonface_priorities=0;
         send(QEvent::MouseMove,Qt::NoButton,Qt::NoButton);
         check(view.hovered_candidate()==std::optional{all.front()}&&nonface_priorities==0,
             "First placement hover constructed unused edge alternatives");
         send(QEvent::MouseButtonPress,Qt::RightButton,Qt::RightButton);
         send(QEvent::MouseButtonRelease,Qt::RightButton,Qt::NoButton);
-        check(view.hovered_candidate()==std::optional{all[1]},"Deferred RMB cycle lost the visible edge");
+        check(view.hovered_candidate()==std::optional{all[1]},"Deferred RMB cycle lost the rear face");
         send(QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);
         send(QEvent::MouseButtonRelease,Qt::LeftButton,Qt::NoButton);
-        check(view.confirmed_candidate()==std::optional{all[1]},"Confirmation replaced a deferred edge with the face");
+        check(view.confirmed_candidate()==std::optional{all[1]},"Confirmation replaced the covered face");
         view.set_candidate_filter([](const auto& candidate){return candidate.kind!=CandidateKind::Face;});
         send(QEvent::MouseMove,Qt::NoButton,Qt::NoButton);
-        check(view.hovered_candidate()==std::optional{all[1]},"Rejected face suppressed its visible edge alternative");
+        check(view.hovered_candidate()==std::optional{all.back()},"Rejected faces suppressed the visible edge alternative");
         view.set_candidate_filter({});
         // Closing/changing a command resets its visibility policy. Ordinary
         // whole-component selection must still reach rear components.
@@ -80,7 +85,23 @@ static void verify_visible_reference_view() {
     scene.triangle_references.erase(scene.triangle_references.begin(),scene.triangle_references.begin()+2);
     scene.edges.erase(scene.edges.begin());view.set_mesh(scene,false);
     const auto revealed=view.selection_candidates_at(pixel);
-    check(revealed.size()==1&&revealed.front().instance_path=="assembly/part-1","Scene replacement retained stale foreground visibility");
+    check(revealed.size()==63&&revealed.front().instance_path=="assembly/part-1","Scene replacement retained stale foreground visibility");
+    // Part bodies use an empty occurrence path. Their authored owners remain
+    // distinct, and retained source skins must not reintroduce a hidden Body.
+    auto part_scene=scene;
+    for(std::size_t i=0;i<part_scene.triangle_references.size();++i) {
+        auto& ref=part_scene.triangle_references[i];ref.owner_id="body-"+std::to_string(i/2+1);ref.instance_path.clear();
+    }
+    part_scene.original_references.vertices=part_scene.vertices;
+    part_scene.original_references.triangles=part_scene.triangles;
+    part_scene.original_references.triangle_references=part_scene.triangle_references;
+    part_scene.triangles.erase(part_scene.triangles.begin()+12,part_scene.triangles.begin()+18);
+    part_scene.triangle_references.erase(part_scene.triangle_references.begin()+4,part_scene.triangle_references.begin()+6);
+    view.set_mesh(part_scene,false);
+    const auto part_hits=view.selection_candidates_at(pixel);
+    check(part_hits.size()==62&&part_hits[1].owner_id=="body-2"&&
+        std::ranges::none_of(part_hits,[](const auto& hit){return hit.owner_id=="body-3";}),
+        "Part reference cycle lost covered bodies or exposed the hidden Body");
     // Distinct coincident occurrences stay available through the normal RMB
     // cycle. Confirmation stores the offered occurrence, not an arbitrary
     // shared-source face. Hiding either one reveals the other immediately.

@@ -1000,7 +1000,20 @@ void AssemblyWorkspaceWindow::finish_active_sketch() {
     selected_sketch_point_id_.clear();
     viewer_->clear_selection();
     preserve_view_on_refresh_ = true;
-    refresh_scene({},true,std::move(retain_input));
+    // A private material-profile draft returns straight to Properties, which
+    // initializes the Tree, selection and preview from this same retained
+    // input. Do not initialize that identical Assembly context twice. Existing
+    // history/rollback editors and invalidated inputs keep their normal path.
+    const auto* returning_part=workspace_.open_part(workspace_.active_document_id());
+    const bool parent_publishes_input=retain_input && retain_input() && returning_part &&
+        !workspace_.active_occurrence_path().empty() && pending_profile_feature_ &&
+        property_owned_sketch_draft_ && !return_container_id.empty() &&
+        !returning_part->session.document().find_container(return_container_id) &&
+        (return_feature_kind==document::FeatureKind::Extrusion ||
+            return_feature_kind==document::FeatureKind::Revolution) &&
+        visible_local_origin_ids_.empty() && viewer_->mesh().dimensions.empty() &&
+        !part_rollback_ && !construction_parameter_preview_;
+    if(!parent_publishes_input)refresh_scene({},true,std::move(retain_input));
     state_->setText(tr("Skica dokončena. Návrat do vlastností kontejneru."));
     if (return_feature_kind && !return_container_id.empty()) {
         QTimer::singleShot(0, this,

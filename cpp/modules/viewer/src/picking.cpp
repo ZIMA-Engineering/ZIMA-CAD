@@ -102,7 +102,7 @@ std::vector<PickCandidate> visible_surface_candidates(const kernel::ViewerMesh& 
         if(alpha<=0)return;
         const auto hit=triangle_hit(mesh,triangle,origin,direction);
         if(!hit||*hit>limit)return;
-        if(alpha>=1.&&*hit<nearest) {
+        if(!query.occluded_faces&&alpha>=1.&&*hit<nearest) {
             nearest=*hit;limit=nearest+depth_tolerance(nearest);
         }
         result.push_back({triangle,*hit,

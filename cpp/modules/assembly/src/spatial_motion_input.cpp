@@ -18,8 +18,12 @@ bool SpatialMotionInput::select_joint(std::size_t index) {
     joint_=index;return true;
 }
 std::optional<MotionInputHandle> SpatialMotionInput::handle(double radius) const {
+    return handle(joint_,radius);
+}
+std::optional<MotionInputHandle> SpatialMotionInput::handle(std::size_t index,double radius) const {
     if(!motion_->source_current(*session_)||!std::isfinite(radius)||radius<=0)return {};
-    const auto& d=motion_->definition();const auto& j=d.joints[joint_];const auto& poses=motion_->body_poses();
+    const auto& d=motion_->definition();if(index>=d.joints.size()||d.joints[index].fixed)return {};
+    const auto& j=d.joints[index];const auto& poses=motion_->body_poses();
     MotionInputHandle h;h.angular=j.kind==mechanisms::JointKind::Revolute;
     h.center=parent_.point(poses[j.parent].point(j.point));h.normal=parent_.direction(poses[j.parent].direction(j.direction));
     if(h.angular) {
@@ -29,7 +33,7 @@ std::optional<MotionInputHandle> SpatialMotionInput::handle(double radius) const
         h.direction=parent_.direction(poses[j.child].direction(d.bodies[j.child].construction.inverse_direction(radial)));
         h.position=add(h.center,scale(h.direction,radius));
     }else {
-        h.direction=h.normal;h.position=add(h.center,scale(h.direction,motion_->coordinate(joint_)-j.construction_coordinate));
+        h.direction=h.normal;h.position=add(h.center,scale(h.direction,motion_->coordinate(index)-j.construction_coordinate));
     }
     return h;
 }

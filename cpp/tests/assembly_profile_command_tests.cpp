@@ -39,6 +39,47 @@ void verify_datum_with_complete_sources(const assembly::AssemblyDocument& source
     }
 }
 void reference_only_calculation_boundary(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    // An existing source diagnostic is not an input-material failure for a datum.
+    // Seed a diagnostic on unchanged cached material, as accepted STEP imports
+    // do, and keep the ordinary target list to cover GUI-created definitions.
+    for(const auto type:{document::FeatureType::Point,document::FeatureType::Axis,
+            document::FeatureType::Plane,document::FeatureType::Sketch}) {
+        Fixture f(kernel,directory,"datum-source-diagnostic-"+std::to_string(static_cast<int>(type)));
+        auto* source=f.live.open_part(f.source);
+        auto calculated=source->session.calculated_boundaries();
+        const std::string warning="Retained source diagnostic";
+        calculated.back().calculation_errors[f.box]=warning;
+        source->session.commit(source->session.document(),calculated);
+        const auto source_before=source->session.document().serialized();
+        auto sketch=sketcher::Sketch::create_default();sketch.plane_auto=false;
+        if(type==document::FeatureType::Sketch)static_cast<void>(sketch.add_rectangle(-2,-3,4,5));
+        auto feature=document::PartDocument::create_feature_container(sketch.id);
+        feature.feature.type=type;feature.combine_mode=document::CombineMode::Subtract;
+        feature.placement.references={{ {},f.owner+":origin","origin:plane:xy",3,true,"front",true }};
+        const auto calls=kernel::body_calculation_count.load();
+        workspace::commit_assembly_profile(f.live,kernel,f.owner,feature,{f.first},workspace::ProfileEditMode::Create,sketch);
+        const auto accepted=f.doc().serialized();
+        require(f.doc().find_cut(feature.id)->definition.placement.reference_valid&&
+            kernel::body_calculation_count.load()==calls,"Source diagnostic blocked a datum or calculated material");
+        verify_datum_with_complete_sources(f.doc(),feature.id);
+        require(f.doc().find_occurrence(f.first)->calculated_source.get().calculation_errors.at(f.box)==warning&&
+            source->session.document().serialized()==source_before,"Datum changed its source diagnostic or definition");
+        const auto file=directory/("datum-diagnostic-"+std::to_string(static_cast<int>(type))+".asmz");
+        f.doc().save(file);const auto reopened=assembly::AssemblyDocument::load(file);
+        require(reopened.find_cut(feature.id)->definition==f.doc().find_cut(feature.id)->definition,
+            "Datum with source diagnostic changed on native reopen");
+        require(f.state().session.undo()&&!f.doc().find_cut(feature.id)&&f.state().session.redo()&&
+            f.doc().serialized()==accepted,"Datum with source diagnostic lost Undo/Redo");
+        if(type==document::FeatureType::Sketch) {
+            auto cut=f.doc();auto& definition=cut.find_cut(feature.id)->definition;
+            definition.feature.type=document::FeatureType::Modeling;
+            definition.feature.sides[0].operation=document::FeatureSideOperation::Extrusion;
+            bool rejected=false;try{workspace::calculate_resolved_assembly_cuts(kernel,cut,false,&f.live);}
+            catch(const std::exception& e){rejected=std::string(e.what())==warning;}
+            require(rejected&&kernel::body_calculation_count.load()==calls,
+                "A material cut consumed a source carrying a calculation error");
+        }
+    }
     for(const bool closed:{false,true})for(const auto type:{document::FeatureType::Point,
             document::FeatureType::Axis,document::FeatureType::Plane,document::FeatureType::Sketch}) {
         const auto name="datum-calculation-"+std::to_string(closed)+"-"+std::to_string(static_cast<int>(type));

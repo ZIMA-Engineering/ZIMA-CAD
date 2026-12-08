@@ -3233,69 +3233,74 @@
     ],
     "locales": {
       "cs": {
-        "title": "Připravit pohyb",
-        "intro": "Připraví uložený rovinný mechanismus a dovolí jej ovládat fialovým bodem ve View.",
-        "prerequisites": "Aktivujte vlastnící sestavu a aplikaci Mechanismy. Součásti musí mít dostupnou vypočtenou geometrii.",
+        "intro": "Vyhodnotí vazby vybraného mechanismu a připraví jeho úchopy pro ruční změnu polohy.",
+        "prerequisites": "Aktivujte vlastnící sestavu a aplikaci Mechanismy. Součásti musí mít dostupnou vypočtenou geometrii a definované vazby.",
         "steps": [
-          "Ve stromu vyberte mechanismus. V pravém panelu přímo pod Výběrem stiskněte Připravit pohyb. Pokud je mechanismus jediný, výběr ve stromu není nutný.",
-          "V režimu Výběr táhněte fialovým bodem přímo ve View. Výběr vazby pod mechanismem ve stromu zvýrazní její značku. Dvojklik otevře její vlastnosti.",
-          "Konstrukční poloha obnoví výchozí polohu. Escape během tažení vrátí začátek tohoto tahu. Přepnutí z aplikace Mechanismy ukončí dočasný pohyb.",
-          "Po změně zdroje nebo zobrazení spusťte přípravu znovu. Samotná aktivace mechanismu pohyb nepřipravuje."
+          "Vyberte mechanismus ve stromu a stiskněte Vyhodnotit vazby. U jediného mechanismu není výběr nutný.",
+          "V režimu Výběr táhněte úchopem ve View. Připojeným manipulačním bodem měníte polohu konce robota; úchopy X, Y a Z měníte jeho orientaci.",
+          "Fialový bod na konci páky otáčí kloubem v zobrazené kružnici. Kulový kloub má dvě kolmé kružnice se dvěma body pro natočení.",
+          "Konstrukční poloha obnoví výchozí polohu. Escape během tažení vrátí začátek tohoto tahu.",
+          "Po změně zdroje nebo zobrazení vyhodnoťte vazby znovu. Přepnutí z aplikace Mechanismy ukončí dočasný pohyb."
         ],
-        "result": "Pohyb mění pouze dočasné polohy, nikoli geometrii dílů, sestavové umístění nebo historii.",
-        "note": "Ovládaný kloub nyní potřebuje jednu pevnou oporu. Pohyb je rovinný a nepředstavuje dynamickou simulaci ani automatický přehrávač. Po změně zdroje nebo zobrazení spusťte přípravu znovu. Samotná aktivace mechanismu pohyb nepřipravuje."
+        "result": "Vyhodnocení může uložit odvozené klouby mechanismu. Následné tažení mění pouze dočasné polohy, nikoli geometrii dílů, sestavové umístění nebo historii.",
+        "note": "Dosažitelný pohyb určuje řetězec kloubů a jejich meze. Jde o kinematické ovládání bez motoru, nikoli o dynamickou simulaci.",
+        "title": "Vyhodnotit vazby"
       },
       "en": {
-        "title": "Prepare motion",
-        "intro": "Prepares a stored planar mechanism and exposes its purple control in View.",
-        "prerequisites": "Activate the owning Assembly and the Mechanisms application. Components need available calculated geometry.",
+        "intro": "Evaluates the selected mechanism’s constraints and prepares its handles for manual pose changes.",
+        "prerequisites": "Activate the owning Assembly and the Mechanisms application. Components need available calculated geometry and defined constraints.",
         "steps": [
-          "Select a mechanism in the Tree. Press Prepare motion directly below Selection in the right command panel. Tree selection is optional when only one mechanism exists.",
-          "In Selection mode, drag the purple control directly in View. Selecting a joint below the mechanism in the Tree highlights its symbol. Double-click opens its properties.",
-          "Construction position restores the initial pose. Escape during a drag restores that gesture’s start. Leaving the Mechanisms application ends transient motion.",
-          "Prepare again after a source or View change. Activating a mechanism alone does not prepare motion."
+          "Select the mechanism in the Tree and press Evaluate constraints. Selection is optional when only one mechanism exists.",
+          "In Selection mode, drag a handle in View. An attached manipulation point changes the robot endpoint position; the X, Y and Z handles change its orientation.",
+          "Drag the purple point at the lever endpoint to rotate a joint in its displayed circle. A spherical joint has two perpendicular circles with two points for orientation.",
+          "Construction position restores the initial pose. Escape during a drag restores that gesture’s start.",
+          "Evaluate constraints again after a source or View change. Leaving the Mechanisms application ends transient motion."
         ],
-        "result": "Movement changes transient poses only, leaving Part geometry, Assembly placement and history unchanged.",
-        "note": "The driven joint currently needs one fixed support. Motion is planar; this is not dynamics or an automatic player. Prepare again after a source or View change. Activating a mechanism alone does not prepare motion."
+        "result": "Evaluation may store inferred mechanism joints. Subsequent dragging changes transient poses only, leaving Part geometry, Assembly placement and history unchanged.",
+        "note": "The joint chain and its limits determine reachable motion. This is kinematic control without a motor, not a dynamic simulation.",
+        "title": "Evaluate constraints"
       },
       "de": {
-        "title": "Bewegung vorbereiten",
-        "intro": "Bereitet einen gespeicherten ebenen Mechanismus vor und zeigt seinen violetten Griff in der Ansicht.",
-        "prerequisites": "Aktivieren Sie die besitzende Baugruppe und die Anwendung Mechanismen. Berechnete Komponentengeometrie muss verfügbar sein.",
+        "intro": "Wertet die Bindungen des gewählten Mechanismus aus und bereitet seine Griffe für manuelle Lageänderungen vor.",
+        "prerequisites": "Aktivieren Sie die besitzende Baugruppe und die Anwendung Mechanismen. Berechnete Komponentengeometrie und definierte Bindungen müssen verfügbar sein.",
         "steps": [
-          "Wählen Sie einen Mechanismus im Baum. Klicken Sie im rechten Befehlsbereich direkt unter Auswahl auf Bewegung vorbereiten. Bei nur einem Mechanismus ist die Baumauswahl optional.",
-          "Ziehen Sie im Auswahlmodus den violetten Griff direkt in der Ansicht. Die Auswahl eines Gelenks unter dem Mechanismus im Baum hebt dessen Symbol hervor. Ein Doppelklick öffnet seine Eigenschaften.",
-          "Konstruktionsposition stellt die Ausgangslage wieder her. Escape während des Ziehens stellt den Gestenbeginn wieder her. Beim Verlassen der Anwendung Mechanismen endet die vorübergehende Bewegung.",
-          "Bereiten Sie die Bewegung nach einer Änderung der Quelle oder Ansicht erneut vor. Die Aktivierung allein bereitet keine Bewegung vor."
+          "Wählen Sie den Mechanismus im Baum und klicken Sie auf Bindungen auswerten. Bei nur einem Mechanismus ist die Auswahl optional.",
+          "Ziehen Sie im Auswahlmodus einen Griff in der Ansicht. Ein angebundener Manipulationspunkt ändert die Position des Roboterendes; die Griffe X, Y und Z ändern seine Orientierung.",
+          "Ziehen Sie den violetten Punkt am Hebelende, um das Gelenk in seinem angezeigten Kreis zu drehen. Ein Kugelgelenk besitzt zwei senkrechte Kreise mit zwei Punkten für die Orientierung.",
+          "Konstruktionsstellung stellt die Ausgangslage wieder her. Escape während des Ziehens stellt den Gestenbeginn wieder her.",
+          "Werten Sie die Bindungen nach einer Änderung der Quelle oder Ansicht erneut aus. Beim Verlassen der Anwendung Mechanismen endet die vorübergehende Bewegung."
         ],
-        "result": "Nur vorübergehende Lagen ändern sich. Teilgeometrie, Baugruppenplatzierung und Verlauf bleiben unverändert.",
-        "note": "Das angetriebene Gelenk benötigt derzeit eine feste Referenz. Die Bewegung ist eben, ohne Dynamik oder automatische Wiedergabe. Bereiten Sie die Bewegung nach einer Änderung der Quelle oder Ansicht erneut vor. Die Aktivierung allein bereitet keine Bewegung vor."
+        "result": "Die Auswertung kann abgeleitete Gelenke des Mechanismus speichern. Anschließendes Ziehen ändert nur vorübergehende Lagen; Teilgeometrie, Baugruppenplatzierung und Verlauf bleiben unverändert.",
+        "note": "Gelenkkette und Grenzen bestimmen die erreichbare Bewegung. Dies ist eine kinematische Steuerung ohne Motor, keine dynamische Simulation.",
+        "title": "Bindungen auswerten"
       },
       "fr": {
-        "title": "Préparer le mouvement",
-        "intro": "Prépare un mécanisme plan enregistré et affiche sa poignée violette dans la vue.",
-        "prerequisites": "Activez l’assemblage propriétaire et l’application Mécanismes. La géométrie calculée des composants doit être disponible.",
+        "intro": "Évalue les liaisons du mécanisme sélectionné et prépare ses poignées pour modifier manuellement sa pose.",
+        "prerequisites": "Activez l’assemblage propriétaire et l’application Mécanismes. Les composants doivent disposer d’une géométrie calculée et de liaisons définies.",
         "steps": [
-          "Sélectionnez un mécanisme dans l’arbre. Cliquez sur Préparer le mouvement, directement sous Sélection dans le panneau droit. La sélection dans l’arbre est facultative s’il n’existe qu’un mécanisme.",
-          "En mode Sélection, faites glisser la poignée violette directement dans la vue. Sélectionner une liaison sous le mécanisme dans l’arbre met son symbole en évidence. Un double-clic ouvre ses propriétés.",
-          "Position de construction restaure la position initiale. Échap pendant le glissement rétablit le début du geste. Quitter l’application Mécanismes termine le mouvement temporaire.",
-          "Préparez à nouveau après une modification de la source ou de la vue. La seule activation ne prépare pas le mouvement."
+          "Sélectionnez le mécanisme dans l’arbre et cliquez sur Évaluer les liaisons. La sélection est facultative s’il n’existe qu’un mécanisme.",
+          "En mode Sélection, faites glisser une poignée dans la vue. Un point de manipulation attaché modifie la position de l’extrémité du robot ; les poignées X, Y et Z modifient son orientation.",
+          "Faites glisser le point violet au bout du levier pour faire tourner une articulation dans son cercle affiché. Une rotule possède deux cercles perpendiculaires avec deux points pour son orientation.",
+          "Position de construction restaure la pose initiale. Échap pendant le glissement rétablit le début du geste.",
+          "Évaluez à nouveau les liaisons après une modification de la source ou de la vue. Quitter l’application Mécanismes termine le mouvement temporaire."
         ],
-        "result": "Seules les poses temporaires changent ; la géométrie des pièces, le placement de l’assemblage et l’historique sont conservés.",
-        "note": "La liaison motrice nécessite actuellement un appui fixe. Le mouvement est plan, sans simulation dynamique ni lecteur automatique. Préparez à nouveau après une modification de la source ou de la vue. La seule activation ne prépare pas le mouvement."
+        "result": "L’évaluation peut enregistrer les articulations déduites du mécanisme. Le glissement suivant ne change que les poses temporaires ; la géométrie des pièces, le placement de l’assemblage et l’historique sont conservés.",
+        "note": "La chaîne articulée et ses limites déterminent les mouvements accessibles. Il s’agit d’une commande cinématique sans moteur, pas d’une simulation dynamique.",
+        "title": "Évaluer les liaisons"
       },
       "ru": {
-        "title": "Подготовить движение",
-        "intro": "Подготавливает сохранённый плоский механизм и показывает фиолетовый управляющий маркер в виде.",
-        "prerequisites": "Активируйте сборку-владельца и приложение «Механизмы». Компоненты должны иметь доступную рассчитанную геометрию.",
+        "intro": "Рассчитывает связи выбранного механизма и подготавливает маркеры для ручного изменения положения.",
+        "prerequisites": "Активируйте сборку-владельца и приложение «Механизмы». Компоненты должны иметь доступную рассчитанную геометрию и заданные связи.",
         "steps": [
-          "Выберите механизм в дереве. В правой панели нажмите «Подготовить движение» непосредственно под командой выбора. Если механизм только один, выбирать его в дереве необязательно.",
-          "В режиме выбора перетаскивайте фиолетовый маркер прямо в виде. Выбор связи под механизмом в дереве выделяет её обозначение. Двойной щелчок открывает её свойства.",
-          "«Конструктивное положение» восстанавливает исходное положение. Escape при перетаскивании возвращает начало жеста. Выход из приложения «Механизмы» завершает временное движение.",
-          "После изменения источника или вида подготовьте движение снова. Сама активация механизма не выполняет подготовку."
+          "Выберите механизм в дереве и нажмите «Рассчитать связи». Если механизм только один, выбор необязателен.",
+          "В режиме выбора перетащите маркер в виде. Привязанная точка управления изменяет положение конца робота; маркеры X, Y и Z изменяют его ориентацию.",
+          "Перетащите фиолетовую точку на конце рычага, чтобы повернуть шарнир в показанной окружности. Сферический шарнир имеет две перпендикулярные окружности с двумя точками для изменения ориентации.",
+          "«Конструктивное положение» восстанавливает исходное положение. Escape при перетаскивании возвращает начало жеста.",
+          "После изменения источника или вида рассчитайте связи снова. Выход из приложения «Механизмы» завершает временное движение."
         ],
-        "result": "Меняются только временные положения. Геометрия деталей, размещение сборки и история сохраняются.",
-        "note": "Ведущему шарниру пока нужна одна неподвижная опора. Движение плоское, без динамического расчёта или автоматического проигрывания. После изменения источника или вида подготовьте движение снова. Сама активация механизма не выполняет подготовку."
+        "result": "Расчёт может сохранить определённые по связям шарниры механизма. Последующее перетаскивание меняет только временные положения, сохраняя геометрию деталей, размещение сборки и историю.",
+        "note": "Цепь шарниров и их пределы определяют доступное движение. Это кинематическое управление без двигателя, а не динамическое моделирование.",
+        "title": "Рассчитать связи"
       }
     }
   },
@@ -3312,7 +3317,9 @@
         "intro": "Vrátí připravený mechanismus přesně do jeho konstrukční polohy.",
         "prerequisites": "Aktivujte vlastnící sestavu a aplikaci Mechanismy. Součásti musí mít dostupnou vypočtenou geometrii.",
         "steps": [
-          "Po přípravě a pohybu stiskněte Konstrukční poloha v pravém panelu."
+          "Vyberte mechanismus ve stromu a stiskněte Vyhodnotit vazby. U jediného mechanismu není výběr nutný.",
+          "Tažením za ovládací bod změňte polohu mechanismu.",
+          "V pravém panelu stiskněte Konstrukční poloha."
         ],
         "result": "Ovládací bod zůstává připravený pro další tažení. Definice a historie sestavy se nemění.",
         "note": "Po změně zdroje nebo zobrazení spusťte přípravu znovu. Samotná aktivace mechanismu pohyb nepřipravuje."
@@ -3322,7 +3329,9 @@
         "intro": "Returns the prepared mechanism exactly to its construction position.",
         "prerequisites": "Activate the owning Assembly and the Mechanisms application. Components need available calculated geometry.",
         "steps": [
-          "After preparing and moving the mechanism, press Construction position in the right command panel."
+          "Select the mechanism in the Tree and press Evaluate constraints. Selection is optional when only one mechanism exists.",
+          "Drag its control to change the mechanism pose.",
+          "Press Construction position in the right command panel."
         ],
         "result": "The control remains ready for another drag. Assembly definitions and history do not change.",
         "note": "Prepare again after a source or View change. Activating a mechanism alone does not prepare motion."
@@ -3332,7 +3341,9 @@
         "intro": "Setzt den vorbereiteten Mechanismus exakt auf seine Konstruktionsposition zurück.",
         "prerequisites": "Aktivieren Sie die besitzende Baugruppe und die Anwendung Mechanismen. Berechnete Komponentengeometrie muss verfügbar sein.",
         "steps": [
-          "Klicken Sie nach dem Vorbereiten und Bewegen im rechten Befehlsbereich auf Konstruktionsposition."
+          "Wählen Sie den Mechanismus im Baum und klicken Sie auf Bindungen auswerten. Bei nur einem Mechanismus ist die Auswahl optional.",
+          "Ziehen Sie den Steuerpunkt, um die Lage des Mechanismus zu ändern.",
+          "Klicken Sie im rechten Befehlsbereich auf Konstruktionsstellung."
         ],
         "result": "Der Griff bleibt für weiteres Ziehen bereit. Baugruppendefinitionen und Verlauf bleiben unverändert.",
         "note": "Bereiten Sie die Bewegung nach einer Änderung der Quelle oder Ansicht erneut vor. Die Aktivierung allein bereitet keine Bewegung vor."
@@ -3342,7 +3353,9 @@
         "intro": "Ramène exactement le mécanisme préparé à sa position de construction.",
         "prerequisites": "Activez l’assemblage propriétaire et l’application Mécanismes. La géométrie calculée des composants doit être disponible.",
         "steps": [
-          "Après avoir préparé et déplacé le mécanisme, cliquez sur Position de construction dans le panneau droit."
+          "Sélectionnez le mécanisme dans l’arbre et cliquez sur Évaluer les liaisons. La sélection est facultative s’il n’existe qu’un mécanisme.",
+          "Faites glisser son point de commande pour modifier la position du mécanisme.",
+          "Cliquez sur Position de construction dans le panneau droit."
         ],
         "result": "La poignée reste prête pour un nouveau glissement. Les définitions et l’historique de l’assemblage restent inchangés.",
         "note": "Préparez à nouveau après une modification de la source ou de la vue. La seule activation ne prépare pas le mouvement."
@@ -3352,7 +3365,9 @@
         "intro": "Возвращает подготовленный механизм точно в конструктивное положение.",
         "prerequisites": "Активируйте сборку-владельца и приложение «Механизмы». Компоненты должны иметь доступную рассчитанную геометрию.",
         "steps": [
-          "После подготовки и перемещения механизма нажмите «Конструктивное положение» в правой панели."
+          "Выберите механизм в дереве и нажмите «Рассчитать связи». Если механизм только один, выбор необязателен.",
+          "Перетащите управляющий маркер, чтобы изменить положение механизма.",
+          "В правой панели нажмите «Конструктивное положение»."
         ],
         "result": "Маркер остаётся готовым к дальнейшему перетаскиванию. Определения и история сборки не изменяются.",
         "note": "После изменения источника или вида подготовьте движение снова. Сама активация механизма не выполняет подготовку."

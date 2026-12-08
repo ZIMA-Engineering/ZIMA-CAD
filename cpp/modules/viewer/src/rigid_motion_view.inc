@@ -169,8 +169,13 @@ void MeshView::paint_motion_control(QPainter& painter) const {
             const auto first=project_motion_control_point(a),second=project_motion_control_point(b);
             if(first&&second)painter.drawLine(*first,*second);
         }
+        painter.setPen(QPen(QColor("#D05CFF"),1.5));
+        for(const auto& [a,b]:control->joint_guides) {
+            const auto first=project_motion_control_point(a),second=project_motion_control_point(b);
+            if(first&&second)painter.drawLine(*first,*second);
+        }
         for(const auto& node:control->nodes)if(const auto point=project_motion_control_point(node.point)) {
-            if(!node.diamond)draw_circular_marker(painter,*point,QColor("#00D1FF"),6.0);
+            if(!node.diamond)draw_circular_marker(painter,*point,QColor(node.purple?"#D05CFF":"#00D1FF"),6.0);
             else {
                 painter.setPen(QPen(QColor("#164B59"),1.5));painter.setBrush(QColor("#00D1FF"));
                 painter.drawPolygon(QPolygonF{*point+QPointF(0,-8),*point+QPointF(8,0),*point+QPointF(0,8),*point+QPointF(-8,0)});

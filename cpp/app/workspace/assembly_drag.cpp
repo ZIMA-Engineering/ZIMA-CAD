@@ -58,7 +58,7 @@ bool AssemblyWorkspaceWindow::update_component_motion_preview(const assembly::As
         }
         viewer_->set_motion_control_callbacks([this]()->std::optional<viewer::MotionControl> {
             if(!component_motion_base_)return {};
-            viewer::MotionControl control;control.grip=component_motion_grip_;control.guides=component_motion_guides_;return control;
+            viewer::MotionControl control;control.grip=component_motion_grip_;control.guides=component_motion_guides_;control.purple_guides=true;return control;
         },{},{},{});
     }
     std::vector<kernel::RigidTransform> poses;poses.reserve(component_motion_ids_.size());

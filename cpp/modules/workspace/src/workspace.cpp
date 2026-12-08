@@ -885,24 +885,41 @@ std::optional<std::filesystem::path> Workspace::occurrence_source_file(
 zima::assembly::InstancePath Workspace::derived_source_path(
     const std::string& top_id,const zima::assembly::InstancePath& path) const {
     const auto* top=open_assembly(top_id);if(!top)return path;
-    const auto snapshot=top->session.document().occurrence_snapshot();
-    const auto* siblings=&snapshot;auto result=path;
+    // Read just the requested branch. Materializing occurrence_snapshot() here
+    // copied every nested sibling for every appearance/reference lookup.
+    // The root component already owns the same derived source and child data.
+    const std::vector<assembly::OccurrenceSnapshot>* siblings=nullptr;
+    auto result=path;
     for(std::size_t position=0;position<result.occurrence_ids.size();++position) {
         auto& id=result.occurrence_ids[position];
         std::unordered_set<std::string> visited;
-        const zima::assembly::OccurrenceSnapshot* selected{};
+        const std::vector<assembly::OccurrenceSnapshot>* children=nullptr;
         for(;;) {
             if(!visited.insert(id).second)throw std::invalid_argument("Cyclic derived occurrence");
-            const auto found=std::find_if(siblings->begin(),siblings->end(),[&](const auto& c){return c.occurrence_id==id;});
-            if(found==siblings->end())throw std::invalid_argument("Derived occurrence source is missing");
-            selected=&*found;
-            if(selected->derived_source_id.empty())break;
-            id=selected->derived_source_id;
-            if(selected->pattern_group&&position+1<result.occurrence_ids.size()&&
-                std::ranges::any_of(selected->children,[&](const auto& c){return c.occurrence_id==result.occurrence_ids[position+1];}))
+            std::string source_id;
+            bool pattern_group=false;
+            if(position==0) {
+                const auto* component=top->session.document().find_occurrence(id);
+                if(!component)throw std::invalid_argument("Derived occurrence source is missing");
+                children=&component->nested_snapshot;
+                if(component->derived_copy) {
+                    source_id=document::primary_derived_copy_source(*component->derived_copy);
+                    pattern_group=component->derived_copy->pattern.has_value();
+                }
+            } else {
+                const auto found=std::find_if(siblings->begin(),siblings->end(),[&](const auto& c){return c.occurrence_id==id;});
+                if(found==siblings->end())throw std::invalid_argument("Derived occurrence source is missing");
+                children=&found->children;
+                source_id=found->derived_source_id;
+                pattern_group=found->pattern_group;
+            }
+            if(source_id.empty())break;
+            id=std::move(source_id);
+            if(pattern_group&&position+1<result.occurrence_ids.size()&&
+                std::ranges::any_of(*children,[&](const auto& c){return c.occurrence_id==result.occurrence_ids[position+1];}))
                 result.occurrence_ids.erase(result.occurrence_ids.begin()+static_cast<std::ptrdiff_t>(position+1));
         }
-        siblings=&selected->children;
+        siblings=children;
     }
     return result;
 }

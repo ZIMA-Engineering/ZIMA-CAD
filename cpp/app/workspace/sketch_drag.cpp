@@ -483,6 +483,7 @@ bool AssemblyWorkspaceWindow::begin_placement_reference_drag(
     placement_reference_drag_axis_point_ = reference_point;
     placement_reference_drag_axis_direction_ = reference_direction;
     placement_reference_drag_free_rotation_=free_rotation;
+    placement_reference_drag_preview_scale_=1.;
     placement_reference_drag_angular_ =
         row.mate_type == zima::assembly::MateKind::PlaneAngle || free_rotation;
     if(placement_reference_drag_angular_) {
@@ -498,6 +499,20 @@ bool AssemblyWorkspaceWindow::begin_placement_reference_drag(
             auto origin = shown->witness_first;
             auto end = shown->line_first;
             auto normal = shown->plane_normal;
+            // The idle arm has a screen-sized endpoint. Retain its world
+            // radius for the transient circle without changing the native
+            // zero-angle ray or the placement/drag equations below.
+            if(shown->rotation_handle)if(const auto tip=viewer_->dimension_handle_position(candidate,0))
+                if(const auto ray=viewer_->ray_at(*tip)) {
+                    const auto dot=[](kernel::Vec3 a,kernel::Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;};
+                    const kernel::Vec3 delta{origin.x-ray->first.x,origin.y-ray->first.y,origin.z-ray->first.z};
+                    const double denominator=dot(ray->second,normal),length=std::hypot(end.x-origin.x,end.y-origin.y,end.z-origin.z);
+                    if(std::abs(denominator)>1e-12&&length>1e-12) {
+                        const double t=dot(delta,normal)/denominator;
+                        placement_reference_drag_preview_scale_=std::hypot(ray->first.x+t*ray->second.x-origin.x,
+                            ray->first.y+t*ray->second.y-origin.y,ray->first.z+t*ray->second.z-origin.z)/length;
+                    }
+                }
             if (!candidate.instance_path.empty()) {
                 const auto prefix = assembly::InstancePath::decode(candidate.instance_path);
                 const auto top = workspace_.displayed_document_id();
@@ -578,7 +593,9 @@ void AssemblyWorkspaceWindow::update_placement_reference_drag(
     std::vector<std::pair<kernel::Vec3,kernel::Vec3>> guides;
     if(placement_reference_drag_angular_) {
         const auto axis=placement_reference_drag_plane_normal_;
-        const auto ray=placement_reference_drag_axis_direction_;
+        const auto source_ray=placement_reference_drag_axis_direction_;
+        const kernel::Vec3 ray{source_ray.x*placement_reference_drag_preview_scale_,
+            source_ray.y*placement_reference_drag_preview_scale_,source_ray.z*placement_reference_drag_preview_scale_};
         const double length=std::hypot(axis.x,axis.y,axis.z);
         if(length>1e-12) {
             const kernel::Vec3 normal{axis.x/length,axis.y/length,axis.z/length};
@@ -588,6 +605,12 @@ void AssemblyWorkspaceWindow::update_placement_reference_drag(
             grip={grip.x+ray.x*std::cos(angle)+side.x*std::sin(angle),
                 grip.y+ray.y*std::cos(angle)+side.y*std::sin(angle),
                 grip.z+ray.z*std::cos(angle)+side.z*std::sin(angle)};
+            const auto point=[&](int i) {
+                const double a=2*std::acos(-1.)*i/64.;const auto center=placement_reference_drag_axis_point_;
+                return kernel::Vec3{center.x+ray.x*std::cos(a)+side.x*std::sin(a),
+                    center.y+ray.y*std::cos(a)+side.y*std::sin(a),center.z+ray.z*std::cos(a)+side.z*std::sin(a)};
+            };
+            for(int i=0;i<64;++i)guides.emplace_back(point(i),point(i+1));
         }
         guides.emplace_back(placement_reference_drag_axis_point_,grip);
     }else {

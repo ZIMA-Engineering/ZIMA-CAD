@@ -69,7 +69,7 @@ void MechanismMotionController::retire() {
     if(view_&&inspection_published_&&std::ranges::any_of(view_->transient_edges(),[&](const auto& edge){return edge.reference.owner_id==mechanism_id_;}))
         view_->set_transient_edges({});
     inspection_published_=false;
-    grips_.clear();selected_grip_.reset();show_lever_=false;
+    grips_.clear();joint_controls_.clear();selected_grip_.reset();show_lever_=false;
     if(view_&&has_motion()) {
         // Stop callbacks before destroying their controller; cancellation may
         // publish its exact checkpoint while the native source still exists.
@@ -374,7 +374,7 @@ void MechanismMotionController::install_controls() {
         if(!current())return {};
         const auto h=handle();if(!h)return {};
         viewer::MotionControl control;control.grip=h->position;
-        control.azure_grips=true;
+        control.azure_grips=true;control.purple_guides=true;
         control.show_lever=!spatial_||show_lever_;
         if(spatial_)for(const auto& grip:grips_)control.nodes.push_back({parent_.point(spatial_->body_poses()[grip.body].point(grip.local)),grip.attached});
         if(spatial_&&selected_grip_&&*selected_grip_<grips_.size()) {
@@ -398,6 +398,16 @@ void MechanismMotionController::install_controls() {
                 control.guides.push_back({point(i),point(i+1)});
             }
         }else control.guides.push_back({add(h->position,scale(h->direction,-radius_)),add(h->position,scale(h->direction,radius_))});
+        // Joint controls are lightweight overlays using prepared exact frames.
+        // Keep Point and endpoint-orientation indices stable before these nodes.
+        for(std::size_t index=0;index<joint_controls_.size();++index)if(const auto joint=joint_handle(index)) {
+            const auto u=scale(joint->direction,radius_*.55),v=cross(joint->normal,u);
+            const auto at=[&](int n){const double a=2*std::numbers::pi*n/64;
+                return add(joint->center,add(scale(u,std::cos(a)),scale(v,std::sin(a))));};
+            for(int n=0;n<64;++n)control.joint_guides.push_back({at(n),at(n+1)});
+            control.joint_guides.push_back({joint->center,joint->position});
+            control.nodes.push_back({joint->position,false,{},true});
+        }
         return control;
     },[this](auto o,auto d){
         const bool started=current()&&begin_input(o,d);
@@ -423,9 +433,16 @@ void MechanismMotionController::install_controls() {
         if(!current()||!spatial_input_)return false;
         show_lever_=false;
         if(index>=grips_.size()) {
-            if(!selected_grip_||index>=grips_.size()+3)return false;
-            const auto& grip=grips_[*selected_grip_];const auto axis=index-grips_.size();
-            return spatial_input_->begin_frame_rotation(grip.body,{grip.rotation,grip.local},axis,o,d,radius_*(.75+.15*axis));
+            const auto orientation_count=selected_grip_?3u:0u;
+            if(index<grips_.size()+orientation_count) {
+                const auto& grip=grips_[*selected_grip_];const auto axis=index-grips_.size();
+                return spatial_input_->begin_frame_rotation(grip.body,{grip.rotation,grip.local},axis,o,d,radius_*(.75+.15*axis));
+            }
+            const auto joint_index=index-grips_.size()-orientation_count;
+            if(joint_index>=joint_controls_.size())return false;
+            const auto& control=joint_controls_[joint_index];
+            if(control.frame_axis)return spatial_input_->begin_frame_rotation(control.body,control.local,*control.frame_axis,o,d,radius_*.55);
+            return spatial_input_->select_joint(control.joint)&&spatial_input_->begin(o,d,radius_*.55,radius_*1e-6);
         }
         const auto& grip=grips_[index];selected_grip_=grip.attached?std::optional{index}:std::nullopt;
         return spatial_input_->begin_point(grip.body,grip.local);
@@ -436,12 +453,32 @@ std::optional<kernel::RigidTransform> MechanismMotionController::grip_frame(std:
     const auto& grip=grips_[index];
     return parent_*spatial_->body_poses()[grip.body]*kernel::RigidTransform{grip.rotation,grip.local};
 }
+std::optional<assembly::MotionInputHandle> MechanismMotionController::joint_handle(std::size_t index) const {
+    if(!current()||!spatial_input_||index>=joint_controls_.size())return {};
+    const auto& control=joint_controls_[index];
+    if(!control.frame_axis)return spatial_input_->handle(control.joint,radius_*.55);
+    const auto frame=parent_*spatial_->body_poses()[control.body]*control.local;
+    const std::array<Vec3,3> axes{{{1,0,0},{0,1,0},{0,0,1}}};
+    assembly::MotionInputHandle h;h.angular=true;h.center=frame.translation;
+    h.normal=frame.direction(axes[*control.frame_axis]);h.direction=frame.direction(axes[(*control.frame_axis+1)%3]);
+    h.position=add(h.center,scale(h.direction,radius_*.55));return h;
+}
 void MechanismMotionController::prepare_grips() {
     const auto& d=spatial_->definition();const auto& derived=spatial_->derived_joints();
     for(std::size_t index=0;index<d.joints.size();++index) {
         const auto& j=d.joints[index];if(j.fixed)continue;
         if(!derived.empty()&&std::ranges::none_of(derived,[&](const auto& group){return group.control_joint==index;}))continue;
         grips_.push_back({j.id,{},j.child,d.bodies[j.child].construction.inverse().point(d.bodies[j.parent].construction.point(j.point)),false});
+        const auto group=std::ranges::find(derived,index,&assembly::DerivedMotionJoint::control_joint);
+        if(group!=derived.end()&&group->kind==assembly::DerivedJointKind::Spherical) {
+            const auto& first=d.joints[group->coordinates.front()];
+            const kernel::RigidTransform anchor{d.bodies[first.parent].construction.rotation,
+                d.bodies[first.parent].construction.point(first.point)};
+            const auto local=d.bodies[j.child].construction.inverse()*anchor;
+            // Two body-fixed perpendicular rings control tilt without reducing
+            // the native spherical joint's three rotational degrees of freedom.
+            for(std::size_t axis=0;axis<2;++axis)joint_controls_.push_back({index,j.child,axis,local});
+        }else if(j.kind==mechanisms::JointKind::Revolute)joint_controls_.push_back({index,j.child,{},{}});
     }
     // Ordinary native Points attached to one moving occurrence are direct
     // manipulation grips. Their existing reference/placement persistence owns
