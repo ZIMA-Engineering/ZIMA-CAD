@@ -5,6 +5,15 @@ const auto point_id=session.document().constructions.front().id;
 const auto point_before=session.document().constructions.front();
 const auto initial_document=session.document().serialized();const auto initial_revision=session.revision();
 const auto calculations=kernel::body_calculation_count.load();
+const auto check_point_tree=[&]{
+    int rows=0;
+    for(QTreeWidgetItemIterator it(window.tree_);*it;++it)
+        if((*it)->data(0,Qt::UserRole+3)=="assembly-construction"&&(*it)->data(0,Qt::UserRole).toString().toStdString()==point_id) {
+            ++rows;check((*it)->parent()&&(*it)->parent()->data(0,Qt::UserRole+3)=="mechanism-definition","Point is outside its mechanism");
+        }
+    check(rows==1,"Point must have one Tree row, without a duplicate Assembly alias");
+};
+check_point_tree(); // Loaded document, before any motion preparation.
 const auto out=qEnvironmentVariable("ZIMA_VERIFY_AUTOMATIC_OUTPUT");check(!out.isEmpty(),"Pose verification output missing");QDir().mkpath(out+"/rotation-frames");
 window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
 const auto preview_planes=[&]{return std::ranges::count_if(view->transient_context_mesh().edges,[](const auto& edge){return edge.reference.semantic_key.starts_with("origin:plane:");});};
@@ -45,6 +54,7 @@ const auto distance=[](kernel::Vec3 a,kernel::Vec3 b){return std::hypot(a.x-b.x,
 const auto dot=[](kernel::Vec3 a,kernel::Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;};
 const std::array<kernel::Vec3,3> axes{{{1,0,0},{0,1,0},{0,0,1}}};
 std::vector<double> timings;
+std::vector<double> maximum_joint_changes(joints.size());
 const auto position_start=*view->motion_node_positions()[6];const auto position_target=position_start+QPointF(12,-8);
 mouse(QEvent::MouseButtonPress,position_start,Qt::LeftButton,Qt::LeftButton);
 for(int step=1;step<=20;++step)mouse(QEvent::MouseMove,position_start+(position_target-position_start)*(step/20.),Qt::NoButton,Qt::LeftButton);
@@ -86,7 +96,11 @@ for(std::size_t axis=0;axis<3;++axis)for(int repeat=0;repeat<2;++repeat) {
     // verify the signed rotation, rather than assuming screen and world angles.
     check(std::abs(ray_angle)>1e-3,"Rotation gesture has no angular span");
     check(distance(actual.direction(axes[axis]),normal)<1e-8&&std::abs(measured-ray_angle)<1e-8,"Orientation drag missed exact target frame");
-    int moved=0;for(std::size_t i=0;i<joints.size();++i)if(std::abs(*controller->joint_coordinate(joints[i].id)-before[i])>1e-7)++moved;
+    int moved=0;for(std::size_t i=0;i<joints.size();++i) {
+        const auto change=std::abs(*controller->joint_coordinate(joints[i].id)-before[i]);
+        maximum_joint_changes[i]=std::max(maximum_joint_changes[i],change);
+        if(change>1e-7)++moved;
+    }
     check(moved>0,"Orientation gesture moved no joint");
     if(repeat==0) {
         escape();const auto restored=*controller->grip_frame(6);
@@ -94,12 +108,17 @@ for(std::size_t axis=0;axis<3;++axis)for(int repeat=0;repeat<2;++repeat) {
     }
     mouse(QEvent::MouseButtonRelease,target,Qt::LeftButton,Qt::NoButton);
 }
+for(std::size_t i=4;i<6;++i) {
+    std::cout<<"Wrist joint "<<i+1<<" maximum orientation change_rad="<<maximum_joint_changes[i]<<std::endl;
+    check(maximum_joint_changes[i]>1e-7,"Endpoint orientation never moved a wrist joint");
+}
 check(view->property("gpuMeshUploadCount").toULongLong()==uploads&&view->mesh().vertices.data()==vertices,"Orientation rebuilt material buffers");
 check(session.document().serialized()==native&&session.revision()==revision&&kernel::body_calculation_count.load()==calculations,"Motion modified native source or calculated material");
 view->set_view_direction({1,-2,1},0,false,0);fit();
 check(window.grab().save(out+"/robot-six-axis.png"),"Robot capture failed");
 QTreeWidgetItem* point_row=nullptr;
-for(QTreeWidgetItemIterator it(window.tree_);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="mechanism-grip"&&(*it)->data(0,Qt::UserRole).toString().toStdString()==point_id){point_row=*it;break;}
+check_point_tree();
+for(QTreeWidgetItemIterator it(window.tree_);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="assembly-construction"&&(*it)->data(0,Qt::UserRole).toString().toStdString()==point_id){point_row=*it;break;}
 check(point_row,"Point Tree alias missing");for(auto* parent=point_row->parent();parent;parent=parent->parent())parent->setExpanded(true);
 window.tree_->scrollToItem(point_row);flush();bool invoked=false;
 QTimer::singleShot(0,&window,[&]{
@@ -114,6 +133,7 @@ check(invoked&&!session.document().find_construction(point_id),"Tree context Del
 check(session.document().mechanisms==assembly::AssemblyDocument::from_serialized(native).mechanisms,"Deleting grip changed joint definitions");
 window.findChild<QAction*>("undoAction")->trigger();flush();
 check(session.document().find_construction(point_id)&&*session.document().find_construction(point_id)==point_before,"Point deletion Undo lost native definition");
+check_point_tree();
 window.findChild<QAction*>("redoAction")->trigger();flush();check(!session.document().find_construction(point_id),"Point deletion Redo failed");
 window.findChild<QAction*>("undoAction")->trigger();flush();check(session.document().find_construction(point_id),"Final Point restoration failed");
 prepare=window.findChild<QAction*>("prepareMechanismAction");prepare->trigger();flush();controller=MechanismMotionController::find(&window);

@@ -29,7 +29,10 @@ void AssemblyWorkspaceWindow::refresh_mechanism_motion_tree() {
     for(QTreeWidgetItemIterator it(tree_);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="mechanism-definition"&&
         (*it)->data(0,Qt::UserRole).toString().toStdString()==motion->mechanism_id()){parent=*it;break;}
     if(!parent)return;
-    for(int i=parent->childCount()-1;i>=0;--i)if(parent->child(i)->data(0,Qt::UserRole+3)!="mechanism-anchor")delete parent->takeChild(i);
+    for(int i=parent->childCount()-1;i>=0;--i) {
+        const auto role=parent->child(i)->data(0,Qt::UserRole+3);
+        if(role!="mechanism-anchor"&&role!="assembly-construction")delete parent->takeChild(i);
+    }
     const auto add=[&](const std::string& id,const QString& name,const char* icon,const char* role){
         auto* item=new QTreeWidgetItem(parent,{name});item->setData(0,Qt::UserRole,QString::fromStdString(id));
         for(int key:{Qt::UserRole+1,Qt::UserRole+2})item->setData(0,key,parent->data(0,key));
@@ -45,7 +48,25 @@ void AssemblyWorkspaceWindow::refresh_mechanism_motion_tree() {
         add(joint.id,label+QStringLiteral(" — ")+QString::fromStdString(part?part->name:joint.occurrence_id),
             joint.kind==K::Spherical?"mechanism-spherical":joint.kind==K::Revolute?"rotation-clockwise":joint.kind==K::Fixed?"assembly":"axis","mechanism-joint");
     }
-    for(const auto& grip:motion->grips())if(grip.attached)add(grip.id,QString::fromStdString(grip.name),"point","mechanism-grip");
+    // Evaluation may discover additional members without rebuilding the scene.
+    // Move their existing native Point rows, retaining reference children and
+    // ordinary selection/inspection behavior. Shared members can expose the
+    // same Point in more than one mechanism, never duplicate its native data.
+    for(const auto& grip:motion->grips())if(grip.attached) {
+        QTreeWidgetItem* point=nullptr;
+        for(QTreeWidgetItemIterator it(tree_);*it;++it)
+            if((*it)->data(0,Qt::UserRole+3)=="assembly-construction"&&
+               (*it)->data(0,Qt::UserRole).toString().toStdString()==grip.id&&
+               (*it)->data(0,Qt::UserRole+1)==parent->data(0,Qt::UserRole+1)) {
+                point=*it;if(point->parent()==parent)break;
+            }
+        if(!point||point->parent()==parent)continue;
+        if(point->parent()->data(0,Qt::UserRole+3)=="mechanism-definition")point=point->clone();
+        else point->parent()->takeChild(point->parent()->indexOfChild(point));
+        point->setData(0,Qt::UserRole+2,parent->data(0,Qt::UserRole+2));
+        point->setData(0,Qt::UserRole+4,QString::fromStdString(motion->mechanism_id()));
+        parent->addChild(point);
+    }
     parent->setExpanded(true);
 }
 std::string AssemblyWorkspaceWindow::selected_mechanism_id() const {

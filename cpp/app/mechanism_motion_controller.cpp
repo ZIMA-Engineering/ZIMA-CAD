@@ -1,4 +1,5 @@
 #include "mechanism_motion_controller.hpp"
+#include "mechanism_point_attachment.hpp"
 #include "mechanism_flexibility_scene.hpp"
 #include "resource_icon.hpp"
 #include <zima/workspace/mechanism_part_sources.hpp>
@@ -485,17 +486,11 @@ void MechanismMotionController::prepare_grips() {
     // identity, repair and Undo; the mechanism stores no second point model.
     for(const auto& point:session_->document().constructions) {
         if(point.kind!=document::ConstructionKind::Point||point.suppressed||!point.reference_valid||point.references.empty())continue;
-        std::optional<std::size_t> body;bool valid=true;
-        for(const auto& ref:point.references) {
-            const auto path=assembly::InstancePath::decode(ref.instance_path);
-            if(path.occurrence_ids.empty()){valid=false;break;}
-            const auto found=std::ranges::find(d.bodies,path.occurrence_ids.front(),&mechanisms::TransmissionBody::id);
-            if(found==d.bodies.end()){valid=false;break;}
-            const auto index=std::size_t(found-d.bodies.begin());if(body&&*body!=index){valid=false;break;}body=index;
-        }
-        if(valid&&body&&!d.bodies[*body].grounded) {
-            const auto local=d.bodies[*body].construction.inverse()*kernel::RigidTransform{kernel::inertia_frame(point.rotation),point.origin};
-            grips_.push_back({point.id,point.name,*body,local.translation,true,local.rotation});selected_grip_=grips_.size()-1;
+        const auto occurrence=mechanism_point_occurrence(point);if(!occurrence)continue;
+        const auto body=std::ranges::find(d.bodies,*occurrence,&mechanisms::TransmissionBody::id);
+        if(body!=d.bodies.end()&&!body->grounded) {
+            const auto local=body->construction.inverse()*kernel::RigidTransform{kernel::inertia_frame(point.rotation),point.origin};
+            grips_.push_back({point.id,point.name,std::size_t(body-d.bodies.begin()),local.translation,true,local.rotation});selected_grip_=grips_.size()-1;
         }
     }
 }

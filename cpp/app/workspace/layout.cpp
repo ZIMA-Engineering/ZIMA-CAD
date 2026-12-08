@@ -2810,7 +2810,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                 }
             }
             if(measurement_context_menu(item,position)||section_context_menu(item,position))return;
-            if(item&&item->data(0,Qt::UserRole+3)=="mechanism-grip") {
+            if(item&&item->data(0,Qt::UserRole+3)=="assembly-construction"&&item->parent()&&
+               item->parent()->data(0,Qt::UserRole+3)=="mechanism-definition") {
                 if(properties_dialog_||!active_sketch_id_.empty()||
                     item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
                     item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;

@@ -16,6 +16,12 @@ const auto point_id=dialog->construction_id();
 auto* buttons=dialog->findChild<QDialogButtonBox*>();check(buttons&&buttons->button(QDialogButtonBox::Ok),"Native Point OK missing");
 buttons->button(QDialogButtonBox::Ok)->click();flush();
 check(!window.properties_dialog_&&session.document().find_construction(point_id),"Native attached Point did not commit");
+int point_rows=0;
+for(QTreeWidgetItemIterator it(window.tree_);*it;++it)
+    if((*it)->data(0,Qt::UserRole+3)=="assembly-construction"&&(*it)->data(0,Qt::UserRole).toString().toStdString()==point_id) {
+        ++point_rows;check((*it)->parent()&&(*it)->parent()->data(0,Qt::UserRole+3)=="mechanism-definition","New Point was not immediately placed under the mechanism");
+    }
+check(point_rows==1,"New Point has missing or duplicated Tree rows");
 auto* prepare=window.findChild<QAction*>("prepareMechanismAction");check(prepare&&prepare->isEnabled(),"Evaluate constraints unavailable");
 QElapsedTimer preparation;preparation.start();prepare->trigger();flush();view->grabFramebuffer();
 auto* controller=MechanismMotionController::find(&window);

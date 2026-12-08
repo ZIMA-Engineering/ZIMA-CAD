@@ -1,4 +1,5 @@
 #include "../fem_condition_labels.hpp"
+#include "../mechanism_point_attachment.hpp"
 #include "../boundary_surface_dialog.hpp"
 #include "../surface_sewing_dialog.hpp"
 #include "../surface_thicken_dialog.hpp"
@@ -1150,6 +1151,30 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
             }
         }
     }
+    // Grips are native Points, presented beneath every mechanism using their
+    // moving member. This does not prepare motion or create a second Point.
+    if(const auto* owner=workspace_.open_assembly(assembly_document_id);
+       owner&&assembly_document_id==workspace_.active_document_id()) {
+        std::optional<AssemblyTreeReferenceIndex> references;
+        for(int i=0;i<mechanisms->childCount();++i) {
+            auto* row=mechanisms->child(i);
+            const auto id=row->data(0,Qt::UserRole).toString().toStdString();
+            const auto definition=std::ranges::find(owner->session.document().mechanisms,id,&assembly::PlanarMechanismDefinition::id);
+            if(definition==owner->session.document().mechanisms.end())continue;
+            for(const auto& point:owner->session.document().constructions)if(mechanism_contains_point(*definition,point)) {
+                if(!references)references.emplace(owner->session.document());
+                auto* item=new QTreeWidgetItem(row,{QString::fromStdString(point.name)});
+                item->setData(0,Qt::UserRole,QString::fromStdString(point.id));
+                for(int role:{Qt::UserRole+1,Qt::UserRole+2})item->setData(0,role,row->data(0,role));
+                item->setData(0,Qt::UserRole+3,"assembly-construction");
+                item->setData(0,Qt::UserRole+4,QString::fromStdString(id));
+                item->setIcon(0,resource_icon("point"));
+                add_construction_tree_children(item,point,parent_path);
+                tree_reference_state_.apply(item,assembly_document_id,point.id,construction_reference_issue(point,*references));
+                if(point.suppressed)item->setForeground(0,QBrush(QColor(125,125,125)));
+            }
+        }
+    }
     parent=group("assembly-model-group",tr("Sestava"),"assembly");
     parent->setExpanded(true);
     return parent;
@@ -1227,6 +1252,8 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
             }
         }
         for (const auto& object : assembly->session.document().constructions) {
+            if(std::ranges::any_of(assembly->session.document().mechanisms,
+                [&](const auto& mechanism){return mechanism_contains_point(mechanism,object);}))continue;
             auto* item = new QTreeWidgetItem(
                 parent, {QString::fromStdString(object.name)});
             item->setData(0, Qt::UserRole, QString::fromStdString(object.id));

@@ -514,6 +514,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         QString::fromStdString(workspace_.active_document_id()),QString::fromStdString(workspace_.active_occurrence_path())};
     const bool context_changed=tree_context!=tree_->property("renderedModelContext").toStringList();
     auto expansion=rebuild_tree&&!context_changed?capture_tree_expansion(tree_):TreeExpansionState{};
+    phase("Tree expansion capture");
     const auto restore_expansion=qScopeGuard([this,rebuild_tree,context_changed,expansion=std::move(expansion)]{
         if(!rebuild_tree)return;
         restore_tree_expansion(tree_,expansion);
