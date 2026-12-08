@@ -29,7 +29,7 @@ void verify_assembly_native_reads(zima::kernel::OcctKernel& kernel) {
     const auto boundaries=kernel.evaluate_history(part.kernel_operations());
     const auto geometry=document::component_source(part,boundaries);
     std::vector<assembly::PartOccurrence> parts;
-    for(int i=0;i<8;++i) {
+    for(int i=0;i<12;++i) {
         part.document_id="native-reader-source-"+std::to_string(i);
         const auto file=directory/(std::to_string(i)+".prtz");
         part.save(file,boundaries);
@@ -42,7 +42,7 @@ void verify_assembly_native_reads(zima::kernel::OcctKernel& kernel) {
     const auto nested_path=directory/"nested.asmz";nested.save(nested_path);
     root.components={parts[0],parts[1],parts[2],parts[3],
         AssemblyDocument::create_assembly_occurrence("Nested",nested.document_id,nested_path,nested),
-        parts[4],parts[5],parts[6],parts[7]};
+        parts[4],parts[5],parts[6],parts[7],parts[8],parts[9],parts[10],parts[11]};
     auto repeated=parts[0];repeated.occurrence_id="repeated-native-source";
     root.components.push_back(repeated);
     auto missing=parts[1];missing.occurrence_id="missing-native-source";
@@ -73,7 +73,7 @@ void verify_assembly_native_reads(zima::kernel::OcctKernel& kernel) {
         });
         require(loaded.components[2].source_name=="Current unsaved Part"&&
                 loaded.components.back().source_missing,"Native hydration lost live authority or missing source state");
-        require(loaded.components.front().calculated_source.shares_with(loaded.components[9].calculated_source),
+        require(loaded.components.front().calculated_source.shares_with(loaded.components[loaded.components.size()-2].calculated_source),
             "Native hydration duplicated repeated Part geometry");
         require(capture.unchanged(),"Native hydration modified source files");
         if(!serial) {

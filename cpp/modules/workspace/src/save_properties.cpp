@@ -90,7 +90,8 @@ bool refresh_save_properties(assembly::AssemblyDocument& doc,const Workspace& co
                     body.physical_properties_current=true;
                     component.calculated_source=std::move(body);changed=true;
                 }
-            } else if(!component.calculated_source.scene_independent_data().physical_properties_current) {
+            } else if(!component.calculated_source.scene_independent_data().physical_properties_current&&
+                    !component.calculated_source.scene_independent_data().invalid_imported_geometry) {
                 const auto* identity=&component.calculated_source.get();
                 if(const auto found=analyzed.find(identity);found!=analyzed.end())component.calculated_source=found->second.second;
                 else {
@@ -131,7 +132,7 @@ bool refresh_save_properties(assembly::AssemblyDocument& doc,const Workspace& co
 
 namespace {
 bool pending(const document::PartDocument& doc,const std::vector<kernel::BodyResult>& cache) {
-    if(!cache.empty()&&!cache.back().physical_properties_current)return true;
+    if(!cache.empty()&&!cache.back().physical_properties_current&&!cache.back().invalid_imported_geometry)return true;
     if(physical_relation_parameters_pending(doc,document::physical_values(doc,cache)))return true;
     for(const auto& [row,packet]:doc.family.evaluated) {
         std::vector<kernel::BodyResult> boundaries;
@@ -145,7 +146,8 @@ bool pending(const assembly::AssemblyDocument& doc,const Workspace& context,cons
     // operator-> would materialize every deferred nested display packet here.
     for(const auto& component:doc.components)
         if(!component.source_missing&&!assembly::is_skeleton(component)&&
-                !component.calculated_source.scene_independent_data().physical_properties_current)return true;
+                !component.calculated_source.scene_independent_data().physical_properties_current&&
+                !component.calculated_source.scene_independent_data().invalid_imported_geometry)return true;
     if(physical_relation_parameters_pending(doc,assembly::physical_values(doc)))return true;
     for(const auto& [row,packet]:doc.family.evaluated) {
         auto member=assembly::AssemblyDocument::from_serialized(*packet);

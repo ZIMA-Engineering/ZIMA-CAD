@@ -487,6 +487,9 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     source_file->setEnabled(!occurrence->derived_copy && address->owner_assembly_document_id==workspace_.active_document_id());
     auto* select_parent = menu.addAction(resource_icon("select-parent"),tr("Vybrat rodiče"));
     select_parent->setObjectName("selectParentOccurrenceAction");
+    auto* select_partners=active_application_==ApplicationMode::Mechanisms&&address->owner_assembly_document_id==workspace_.active_document_id()
+        ?menu.addAction(resource_icon("assembly"),tr("Select partners")):nullptr;
+    if(select_partners){select_partners->setObjectName("selectMechanismPartnersAction");select_partners->setEnabled(!selected_mechanism_id().empty());}
     auto* create_body=is_active_occurrence && !source_is_assembly && !properties_dialog_
         ? menu.addAction(resource_icon("result-body"),tr("Vytvořit těleso")) : nullptr;
     auto* properties = menu.addAction(resource_icon("properties"),tr("Vlastnosti"));
@@ -532,6 +535,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         select_parent_occurrence();
         return;
     }
+    if(select_partners&&selected==select_partners) {select_occurrence(instance_path);inspect_mechanism_selection(instance_path,true);return;}
     if (selected == activate_or_deactivate) {
         if (is_active_occurrence) {
             deactivate_active_occurrence_for_test();
@@ -556,10 +560,24 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         QMessageBox::Yes) return;
     if (selected == remove) {
         try {
-            zima::workspace::remove_component(workspace_,kernel_,address->owner_assembly_document_id,address->occurrence_id);
+            ui::OperationActivity::Scope activity(operation_activity_,tr("Odstranit komponentu"),nullptr,
+                ui::OperationActivity::Presentation::Immediate);
+            const auto owner=address->owner_assembly_document_id,occurrence=address->occurrence_id;
+            const auto* before=workspace_.open_assembly(owner);
+            if(!before)return;
+            const auto identity=before->runtime_identity;
+            const auto generation=before->session.data_generation();
+            auto next=run_background_task([sources=workspace_,owner,occurrence]() {
+                kernel::OcctKernel kernel;
+                return workspace::prepare_component_removal(sources,kernel,owner,occurrence);
+            },viewer_);
+            auto* current=workspace_.open_assembly(owner);
+            if(!current||current->runtime_identity!=identity||current->session.data_generation()!=generation)
+                throw std::runtime_error("The Assembly changed while removing a component. Repeat the operation.");
+            current->session.commit(std::move(next));
+            refresh_tabs();
+            refresh_scene();
         }catch(const std::exception& error){QMessageBox::warning(this,tr("Komponentu nelze odstranit"),tr(error.what()));return;}
-        refresh_tabs();
-        refresh_scene();
         return;
     }
     try {

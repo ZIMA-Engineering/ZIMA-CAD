@@ -304,6 +304,18 @@ void AssemblyWorkspaceWindow::update_section_ui(){
         render_group->setIcon(0,resource_icon("render"));
         root->insertChild(root->indexOfChild(group)+1,render_group);
         render_group->setExpanded(true); // Ordinary Tree expansion restoration owns later refreshes.
+        auto* flexibility=new QTreeWidgetItem(QStringList{tr("Flexibility")});
+        flexibility->setData(0,Qt::UserRole+3,"part-flexibility-group");flexibility->setData(0,Qt::UserRole+2,QString::fromStdString(id));
+        flexibility->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);flexibility->setIcon(0,resource_tree_icon("mech"));
+        root->insertChild(root->indexOfChild(render_group)+1,flexibility);flexibility->setExpanded(true);
+        for(const auto& definition:part->session.document().flexibility) {
+            auto* row=new QTreeWidgetItem(flexibility,{QString::fromStdString(definition.name)});
+            row->setData(0,Qt::UserRole,QString::fromStdString(definition.id));row->setData(0,Qt::UserRole+2,QString::fromStdString(id));
+            row->setData(0,Qt::UserRole+3,"part-flexibility-definition");row->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);row->setIcon(0,resource_tree_icon("mech"));
+            if(const auto error=part->session.document().reference_errors.find(definition.id);error!=part->session.document().reference_errors.end()) {
+                row->setForeground(0,QColor(Qt::red));row->setToolTip(0,tr(error->second.c_str()));
+            }
+        }
         std::vector<QTreeWidgetItem*> renders;
         for(int i=0;i<root->childCount();++i) {
             auto* item=root->child(i);

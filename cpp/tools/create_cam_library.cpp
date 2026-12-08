@@ -113,7 +113,7 @@ void templates(const fs::path& root,const fs::path& output) {
     }
 }
 void tool(const fs::path& output,workspace::NativeTemplateSettings settings) {
-    Author a(output);const auto path=output/"lib/CAM/Tools/Milling/End_mill_10.toolz";
+    Author a(output);const auto path=output/"lib/05-CAM/Tools/Milling/End_mill_10.toolz";
     const auto id=a.create(path,settings);const auto cutting=a.doc().user_parameters.at("cam_cutting_body"),shank=a.doc().user_parameters.at("cam_shank_body");
     auto relations=a.doc().relations+"\n"+a.cylinder("Cutting envelope",10,22,-22);
     run(a.host,"body.activate",{{"body",shank}});relations+=a.cylinder("Shank",10,50,0);
@@ -143,7 +143,7 @@ void tool(const fs::path& output,workspace::NativeTemplateSettings settings) {
     std::cout<<"Tool: native creation, Relations, repeated edits, unchanged parameters, Family and save/reopen passed\n";
 }
 void vise(const fs::path& output,workspace::NativeTemplateSettings settings) {
-    Author a(output);const auto path=output/"lib/CAM/Fixtures/Vises/Parallel_jaws.prtz";
+    Author a(output);const auto path=output/"lib/05-CAM/Fixtures/Vises/Parallel_jaws.prtz";
     const auto id=a.create(path,settings);std::string fixed,moving,relation;
     for(bool move:{false,true}) {
         const auto sketch=run(a.host,"sketch.create",{{"name",move?"Moving jaw contact":"Fixed jaw contact"},{"plane","XZ"}}).at("sketch").get<std::string>();
@@ -173,7 +173,7 @@ void vise(const fs::path& output,workspace::NativeTemplateSettings settings) {
     std::cout<<"Vise: two native Sketches, fixed Y=0, moving Y=opening, upper Z=0, repeated edits and reopen passed\n";
 }
 void machine(const fs::path& output,workspace::NativeTemplateSettings settings) {
-    Author a(output);const auto path=output/"lib/CAM/Machines/Milling/Three_axis_mill.prtz";
+    Author a(output);const auto path=output/"lib/05-CAM/Machines/Milling/Three_axis_mill.prtz";
     a.create(path,settings);
     a.labeled("cam_machine_axes","3",{"pocet os","Axis count","Anzahl Achsen","Nombre d’axes","Число осей"});
     a.labeled("cam_maximum_spindle_rpm","12000",{"maximalni otacky [1/min]","Maximum spindle speed [1/min]","Maximale Drehzahl [1/min]","Vitesse maximale de broche [1/min]","Максимальная частота вращения [1/мин]"});
@@ -193,8 +193,8 @@ int main(int argc,char** argv) {
         require(argc==3,"Usage: zima_create_cam_library repository-root output-config-directory (new files only)");
         const auto root=fs::absolute(argv[1]),output=fs::absolute(argv[2]);
         for(const auto* path:{"templates/START_TOOL_mm.toolz","templates/START_TOOL_in.toolz",
-                "lib/CAM/Tools/Milling/End_mill_10.toolz","lib/CAM/Fixtures/Vises/Parallel_jaws.prtz",
-                "lib/CAM/Machines/Milling/Three_axis_mill.prtz"})
+                "lib/05-CAM/Tools/Milling/End_mill_10.toolz","lib/05-CAM/Fixtures/Vises/Parallel_jaws.prtz",
+                "lib/05-CAM/Machines/Milling/Three_axis_mill.prtz"})
             require(!fs::exists(output/path),"Refusing to overwrite existing library asset: "+(output/path).string());
         templates(root,output);workspace::NativeTemplateSettings settings{output/"templates","START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Body"};
         // Ordinary Part creation reads the committed template, tool creation the

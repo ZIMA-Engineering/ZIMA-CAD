@@ -808,6 +808,7 @@ std::string encode_history_fingerprint(
                 byte(primitive.thin);
                 u64(std::bit_cast<std::uint64_t>(primitive.thin_first));u64(std::bit_cast<std::uint64_t>(primitive.thin_second));
             } else if constexpr (std::is_same_v<Request, StepRequest>) {
+                byte(primitive.allow_invalid_geometry);
                 u64(primitive.source_path.size());
                 for (const unsigned char value : primitive.source_path) byte(value);
                 u64(primitive.component_path.size());

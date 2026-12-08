@@ -51,6 +51,160 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
         check(direct&&direct->isVisible()&&!direct->isChecked(),"Direct insertion is not visible/default off for Assembly");
         return options;
     };
+    if(const auto supplied=qEnvironmentVariable("ZIMA_VERIFY_INVALID_STEP_SOURCE");!supplied.isEmpty()) {
+        input=std::filesystem::path(supplied.toStdU16String());
+        check(std::filesystem::is_regular_file(input),"Invalid STEP fixture is missing");
+        const auto expected=qEnvironmentVariableIntValue("ZIMA_VERIFY_INVALID_STEP_PART_COUNT");
+        check(expected>1,"Specify the fixture's total Part count, including one invalid Part");
+        const auto original_settings=ApplicationSettings::load(QDir::currentPath());
+        const auto restore=qScopeGuard([&]{apply_application_translations(application,original_settings);});
+        for(const auto* language:{"cs","en","de","fr","ru"}) {
+            QTemporaryDir temporary;
+            QSettings config(temporary.filePath("config.ini"),QSettings::IniFormat);
+            config.setValue("Application/Language",language);
+            config.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));config.sync();
+            const auto settings=ApplicationSettings::load(temporary.path());
+            apply_application_translations(application,settings);
+            auto* options=new ImportOptionsDialog(QString::fromStdU16String(input.u16string()),.1,&window,true);
+            options->show();flush();
+            auto* invalid=options->findChild<QCheckBox*>("importAllowInvalidStepGeometry");
+            check(invalid&&invalid->isVisible()&&!invalid->isChecked()&&!options->allow_invalid_step_geometry(),
+                "Invalid STEP option must be visible and default off");
+            check(!invalid->text().isEmpty()&&invalid->text()==settings.qt_translations.value("Allow invalid STEP geometry")&&
+                !invalid->toolTip().isEmpty()&&invalid->toolTip()==settings.qt_translations.value(
+                    "Import readable shapes even when geometry validation fails. Invalid parts remain marked; physical properties are unavailable and some faces may not be displayed."),
+                "Invalid STEP option or explanation is not localized");
+            invalid->click();check(options->allow_invalid_step_geometry(),"Invalid STEP checkbox did not change its option");
+            check(options->grab().save(QString::fromStdWString((directory/(std::string("invalid-step-options-")+language+".png")).wstring())),
+                "Cannot capture invalid STEP option");
+            options->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+        }
+        apply_application_translations(application,original_settings);
+        const auto reuse=qEnvironmentVariable("ZIMA_VERIFY_INVALID_STEP_REOPEN");
+        for(bool allow:{false,true}) {
+            if(!reuse.isEmpty()&&!allow)continue;
+            const auto name=stem+(allow?"-invalid-allowed":"-invalid-rejected");
+            const auto assembly_file=reuse.isEmpty()?directory/(name+".asmz"):std::filesystem::path(reuse.toStdU16String());
+            if(reuse.isEmpty()) {
+            run(QString::fromStdString("new assembly "+name));flush();
+            auto* options=open_options();
+            auto* invalid=options->findChild<QCheckBox*>("importAllowInvalidStepGeometry");
+            check(invalid&&!invalid->isChecked(),"Real import did not default invalid geometry off");
+            invalid->click();options->buttons()->button(QDialogButtonBox::Cancel)->click();flush();chooser.stop();
+            check(command("component.list").at("total")==0,"Cancel imported invalid STEP geometry");
+            options=open_options();invalid=options->findChild<QCheckBox*>("importAllowInvalidStepGeometry");
+            check(invalid&&!invalid->isChecked(),"Cancelled invalid option leaked to the next import");
+            options->findChild<QCheckBox*>("importDirectComponents")->click();
+            if(allow)invalid->click();
+            options->buttons()->button(QDialogButtonBox::Ok)->click();flush();chooser.stop();
+            const auto rows=command("component.list").at("items");
+            check(rows.size()==static_cast<std::size_t>(expected-(allow?0:1)),"GUI invalid STEP option lost or admitted a Part");
+            check(allow?error.isEmpty():!error.isEmpty(),"Skipped invalid STEP warning does not follow the import policy");
+            check(!view->mesh().triangles.empty(),"STEP import did not display readable geometry");
+            command("undo");check(command("component.list").at("total")==0,"Invalid STEP import was not one Undo step");
+            command("redo");check(command("component.list").at("items")==rows,"Invalid STEP Redo changed occurrence data");
+            command("save");command("close");flush();
+            }
+            check(window.open_document_path(QString::fromStdU16String(assembly_file.u16string())),"Invalid STEP Assembly did not reopen");flush();
+            const auto reopened=assembly::AssemblyDocument::load(assembly_file);
+            const auto snapshots=reopened.occurrence_snapshot();
+            std::size_t invalid_count{};
+            std::filesystem::path invalid_part_file;std::string invalid_owner,invalid_path,diagnostic;
+            for(const auto& occurrence:reopened.components) {
+                auto source_file=occurrence.source_path;
+                if(source_file.is_relative())source_file=assembly_file.parent_path()/source_file;
+                std::vector<kernel::BodyResult> boundaries;
+                const auto source_document=document::PartDocument::load(source_file,&boundaries);
+                check(!boundaries.empty(),"Reopened imported Part lost its calculated boundary");
+                const auto& result=boundaries.back();
+                check(result.invalid_imported_geometry==occurrence.calculated_source.get().invalid_imported_geometry,
+                    "Assembly source lost the Part's invalid geometry flag");
+                const auto snapshot=std::ranges::find(snapshots,occurrence.occurrence_id,&assembly::OccurrenceSnapshot::occurrence_id);
+                check(snapshot!=snapshots.end()&&snapshot->invalid_imported_geometry==result.invalid_imported_geometry,
+                    "Assembly hierarchy lost the source validity diagnostic");
+                if(!result.invalid_imported_geometry)continue;
+                ++invalid_count;invalid_part_file=source_file;
+                invalid_path=assembly::InstancePath{}.child(occurrence.occurrence_id).encoded();
+                check(!result.physical_properties_current&&!result.mesh.triangles.empty()&&!result.calculation_errors.empty(),
+                    "Native reopen lost invalid STEP diagnostics, display geometry or unavailable physical state");
+                invalid_owner=result.calculation_errors.begin()->first;diagnostic=result.calculation_errors.begin()->second;
+                const auto* imported=source_document.find_container(invalid_owner);
+                check(imported&&imported->imported_step.allow_invalid_geometry,"Native Part lost explicit invalid import permission");
+                auto properties=result;bool rejected=false;
+                try {engine.ensure_body_properties(properties);} catch(const std::invalid_argument& failure) {
+                    rejected=std::string_view(failure.what())=="Physical properties are unavailable for invalid imported geometry.";
+                }
+                check(rejected&&!properties.physical_properties_current,"Invalid STEP physical analysis was accepted");
+                workspace::Workspace trial;trial.add_part(source_document,boundaries,source_file);trial.activate(source_document.document_id);
+                const auto before=trial.open_part(source_document.document_id)->session.document().serialized();
+                const auto revision=trial.open_part(source_document.document_id)->session.revision();
+                auto draft=source_document;auto added=test::rectangular_feature(draft,{2,3,4});
+                const auto sketch=draft.sketches.back();
+                for(const auto mode:{document::CombineMode::Add,document::CombineMode::Subtract}) {
+                    added.combine_mode=mode;rejected=false;
+                    // The Properties session owns first-failure privacy.
+                    // Bare native commands can retain unresolved definitions.
+                    workspace::ModelingConfirmation confirmation;
+                    workspace::ModelingConfirmationAttempt attempt(confirmation,trial,source_document.document_id);
+                    std::string rejection;
+                    try {workspace::commit_profile(trial,engine,source_document.document_id,added,
+                        workspace::ProfileEditMode::Create,sketch,workspace::ProfileFailurePolicy::KeepDefinition);}
+                    catch(const std::exception& failure) {rejection=failure.what();rejected=rejection=="Modeling requires valid imported geometry.";}
+                    if(!rejected)throw std::runtime_error("Invalid STEP material rejection mode="+
+                        std::to_string(static_cast<int>(mode))+" actual="+rejection);
+                    check(rejected&&attempt.failed()&&!confirmation.failure().empty()&&
+                        trial.open_part(source_document.document_id)->session.revision()==revision&&
+                        trial.open_part(source_document.document_id)->session.document().serialized()==before,
+                        "Material operation on invalid STEP was accepted or changed native history");
+                }
+            }
+            check(invalid_count==(allow?1u:0u),"Reopen did not preserve the invalid Part count");
+            std::cout<<"Invalid STEP GUI allow="<<allow<<(reuse.isEmpty()?": Cancel/OK/Undo/Redo, ":": reused native fixture, ")
+                <<"reopened validity, diagnostics and material rejection passed"<<std::endl;
+            if(allow) {
+                auto* tree=window.findChild<QTreeWidget*>("documentTree");check(tree,"Imported Assembly Tree missing");
+                QTreeWidgetItem* occurrence_row{};
+                for(QTreeWidgetItemIterator it(tree);*it;++it)
+                    if((*it)->data(0,Qt::UserRole+3)=="part-occurrence"&&(*it)->data(0,Qt::UserRole+1).toString().toStdString()==invalid_path)occurrence_row=*it;
+                check(occurrence_row&&occurrence_row->toolTip(0).contains(QObject::tr(diagnostic.c_str())),
+                    "Reopened invalid STEP occurrence has no visible Assembly diagnostic");
+                check(window.open_document_path(QString::fromStdU16String(invalid_part_file.u16string())),"Invalid STEP source Part did not open");flush();
+                QTreeWidgetItem* feature_row{};
+                for(QTreeWidgetItemIterator it(tree);*it;++it)
+                    if((*it)->data(0,Qt::UserRole+3)=="part-container"&&(*it)->data(0,Qt::UserRole).toString().toStdString()==invalid_owner)feature_row=*it;
+                check(feature_row&&feature_row->toolTip(0)==QObject::tr(diagnostic.c_str()),"Invalid STEP source feature is not marked after reopening");
+                command("close");flush();
+                for(const auto* language:{"cs","en","de","fr","ru"}) {
+                    QTemporaryDir temporary;
+                    QSettings config(temporary.filePath("config.ini"),QSettings::IniFormat);
+                    config.setValue("Application/Language",language);
+                    config.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));config.sync();
+                    const auto settings=ApplicationSettings::load(temporary.path());
+                    apply_application_translations(application,settings);
+                    AssemblyWorkspaceWindow localized_window(QString::fromStdWString(directory.wstring()),temporary.path());
+                    localized_window.showMaximized();
+                    check(localized_window.open_document_path(QString::fromStdU16String(assembly_file.u16string())),
+                        "Localized invalid Assembly cannot reopen");flush();
+                    auto* localized_tree=localized_window.findChild<QTreeWidget*>("documentTree");
+                    check(localized_tree,"Localized invalid Assembly Tree missing");
+                    QTreeWidgetItem* localized_row{};
+                    for(QTreeWidgetItemIterator it(localized_tree);*it;++it)
+                        if((*it)->data(0,Qt::UserRole+3)=="part-occurrence"&&
+                            (*it)->data(0,Qt::UserRole+1).toString().toStdString()==invalid_path)localized_row=*it;
+                    check(localized_row&&localized_row->text(0).endsWith(settings.qt_translations.value(" [invalid geometry]"))&&
+                        localized_row->toolTip(0).contains(settings.qt_translations.value(QString::fromStdString(diagnostic))),
+                        "Invalid Assembly diagnostic is not localized");
+                    localized_tree->expandAll();flush();
+                    check(localized_tree->grab().save(QString::fromStdWString((directory/(std::string("invalid-step-tree-")+language+".png")).wstring())),
+                        "Cannot capture invalid Assembly Tree");
+                    check(localized_window.execute_console_command("close").ok,"Localized invalid Assembly did not close cleanly");flush();
+                }
+                apply_application_translations(application,original_settings);
+            }
+            command("close");flush();
+        }
+        return 0;
+    }
     for(bool use_iges:{false,true}) {
         input=use_iges?iges:step;
         std::optional<kernel::ViewerMesh> wrapped;

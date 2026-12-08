@@ -1,4 +1,5 @@
 #include <zima/assembly/planar_motion.hpp>
+#include <zima/assembly/mechanism_readiness.hpp>
 #include <zima/kernel/inertia.hpp>
 #include <cmath>
 #include <map>
@@ -33,9 +34,18 @@ PreparedPlanarMotion::PreparedPlanarMotion(const AssemblySession& session,const 
     const auto found=std::ranges::find(document.mechanisms,id,&PlanarMechanismDefinition::id);
     if(found==document.mechanisms.end())fail(MotionPreparationIssue::MissingDefinition,id);
     try {document.validate_mechanisms();}catch(const std::exception&){fail(MotionPreparationIssue::InvalidDefinition,id);}
-    const auto& authored=*found;origin_=authored.origin;x_axis_=authored.x_axis;y_axis_=authored.y_axis;normal_=cross(x_axis_,y_axis_);
+    const auto& authored=*found;
+    if(authored.kinematics!=MechanismKinematics::Planar||!mechanism_has_motion_inputs(authored))fail(MotionPreparationIssue::InvalidDefinition,id);
+    // Hidden material remains an exact authored support. Only the private
+    // resolver carrier exposes it; ordinary display and suppression stay intact.
+    std::optional<AssemblyDocument> hidden_reference_source;
+    if(std::ranges::any_of(document.components,[](const auto& c){return !c.visible;})) {
+        hidden_reference_source=document;for(auto& c:hidden_reference_source->components)c.visible=true;
+    }
+    const auto& geometry=hidden_reference_source?*hidden_reference_source:document;
+    origin_=authored.origin;x_axis_=authored.x_axis;y_axis_=authored.y_axis;normal_=cross(x_axis_,y_axis_);
     if(authored.plane_reference) {
-        const auto plane=document.resolve_plane(*authored.plane_reference);
+        const auto plane=geometry.resolve_plane(*authored.plane_reference);
         if(plane.status!=MateStatus::Valid)fail(MotionPreparationIssue::MissingReference,authored.plane_reference->owner_id);
         // A changed plane must be repaired in the definition. Its last-valid
         // stored frame is not authority to move against a different support.
@@ -89,10 +99,10 @@ PreparedPlanarMotion::PreparedPlanarMotion(const AssemblySession& session,const 
         if(const auto prior=std::ranges::find(cache,r,&Support::reference);prior!=cache.end())return *prior;
         Support out{r};
         if(is_axis_reference(r.kind)) {
-            const auto axis=document.resolve_axis(r);if(axis.status!=MateStatus::Valid)fail(MotionPreparationIssue::MissingReference,r.owner_id);
+            const auto axis=geometry.resolve_axis(r);if(axis.status!=MateStatus::Valid)fail(MotionPreparationIssue::MissingReference,r.owner_id);
             out.point=axis.axis.point;out.direction=unit(axis.axis.direction,r.owner_id);
         }else if(is_point_reference(r.kind)) {
-            const auto point=document.resolve_point(r);if(point.status!=MateStatus::Valid)fail(MotionPreparationIssue::MissingReference,r.owner_id);
+            const auto point=geometry.resolve_point(r);if(point.status!=MateStatus::Valid)fail(MotionPreparationIssue::MissingReference,r.owner_id);
             out.point=point.point;
         }else fail(MotionPreparationIssue::UnsupportedReference,r.owner_id);
         if(!finite(out.point))fail(MotionPreparationIssue::UnsupportedReference,r.owner_id);
@@ -157,7 +167,7 @@ PreparedPlanarMotion::PreparedPlanarMotion(const AssemblySession& session,const 
             if(released.contains({member.occurrence_id,row.id})||consumed.contains({member.occurrence_id,row.id}))continue;
             if(row.mate_type!=MateKind::PlaneCoincident||row.lower_limit||row.upper_limit)
                 fail(MotionPreparationIssue::UnreleasedConstraint,row.id);
-            const auto a=document.resolve_plane(row.component_reference),b=document.resolve_plane(row.target_reference);
+            const auto a=geometry.resolve_plane(row.component_reference),b=geometry.resolve_plane(row.target_reference);
             if(a.status!=MateStatus::Valid||b.status!=MateStatus::Valid)fail(MotionPreparationIssue::MissingReference,row.id);
             const auto target=scale(unit(b.plane.normal,row.id),row.flip?-1.:1.);
             if(!parallel(target,normal_)||norm(sub(unit(a.plane.normal,row.id),target))>angle_tolerance||
@@ -172,7 +182,15 @@ PreparedPlanarMotion::PreparedPlanarMotion(const AssemblySession& session,const 
             if(member!=members.end()&&!definition.bodies[member->second].grounded)
                 fail(MotionPreparationIssue::UnreleasedConstraint,row.id);
         }
-    definition.driven_joint=joint_indices.at(authored.driven_joint_id);
+    // The planar solver needs one input coordinate, but manual manipulation
+    // does not require an authored motor. Prefer a joint with a fixed support
+    // so the existing camera-ray control has an invariant interaction plane.
+    if(authored.driven_joint_id.empty()) {
+        const auto initial=std::ranges::find_if(definition.joints,[&](const auto& joint){
+            return definition.bodies[joint.first.body].grounded||definition.bodies[joint.second.body].grounded;
+        });
+        definition.driven_joint=initial==definition.joints.end()?0:std::size_t(initial-definition.joints.begin());
+    }else definition.driven_joint=joint_indices.at(authored.driven_joint_id);
     for(const auto& branch:authored.branches) {
         std::array<mechanisms::BodyPoint,3> points;
         for(std::size_t i=0;i<3;++i) {

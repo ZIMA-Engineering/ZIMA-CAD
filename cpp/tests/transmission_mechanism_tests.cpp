@@ -81,6 +81,10 @@ void limits_and_failures() {
         auto d=screw(hand,1,1,true);d.driven_joint=linear_drive?1:0;
         d.joints[0].lower=.43-10*pi;d.joints[0].upper=.43+10*pi;
         d.joints[1].lower=7;d.joints[1].upper=27;TransmissionMechanism m(d);
+        near(*m.limits(0).lower,.43-8*pi,1e-12,"Linear stop was not mapped to the rotary input");
+        near(*m.limits(0).upper,.43+8*pi,1e-12,"Linear upper stop was not mapped to the rotary input");
+        near(*m.limits(1).lower,7,1e-12,"Coupled linear lower stop changed");
+        near(*m.limits(1).upper,27,1e-12,"Coupled linear upper stop changed");
         for(double turns:{-4.,4.,0.,1.,-1.}) {
             const double angle=.43+2*pi*turns,z=17+hand*2.5*turns;
             require(m.move_to(linear_drive?z:angle).valid(),"Admissible stop boundary rejected");
@@ -155,6 +159,15 @@ void gear_train_and_carrier() {
             }
         }
     }
+    auto bounded=d;bounded.joints[2].lower=.7;
+    for(std::size_t selected:{0u,1u,2u}) {
+        TransmissionMechanism m(bounded);const auto& bound=m.limits(selected);
+        if(selected==2)require(bound.lower&&!bound.upper,"Negative ratio changed one-sided stop direction");
+        else require(!bound.lower&&bound.upper,"Inverse ratio lost one-sided stop");
+        const double stop=selected==2?*bound.lower:*bound.upper;
+        require(m.move_joint(selected,stop).valid(),"Mapped one-sided stop rejected");
+        near(m.coordinate(2),.7,1e-10,"Ratio group did not reach original authored stop");
+    }
     // Input order is not topology order; all semantic indexes move with the rows.
     std::swap(d.joints[0],d.joints[2]);for(auto& c:d.couplings){if(c.first!=1)c.first=2-c.first;if(c.second!=1)c.second=2-c.second;}
     d.driven_joint=2;TransmissionMechanism reordered(d);require(reordered.move_to(1.2).valid(),"Reordered support graph failed");
@@ -171,5 +184,72 @@ void performance() {
     require(allocated==0,"Motion allocated during repeated input");std::sort(times.begin(),times.end());
     std::cout<<"Screw core only: "<<n<<" moves, allocations="<<allocated<<", p50="<<times[n/2]<<" us, p95="<<times[n*95/100]<<" us; excludes CAD preparation and GUI\n";
 }
+
+void articulated_chain() {
+    std::size_t actions=0;
+    for(bool tilted:{false,true})for(double axis_sign:{-1.,1.}) {
+        const auto f=frame(tilted);TransmissionDefinition d;d.independent_inputs=true;
+        d.bodies={{"base",f,true},{"column",f*translation({10,0,0}),false},
+            {"upper-arm",f*translation({10,30,0}),false},{"forearm",f*translation({10,30,40}),false},
+            {"fixed-tool",f*translation({15,35,45}),false},{"piston",f*translation({10,30,50}),false},
+            {"housing",f*translation({100,120,0}),true}};
+        d.joints={{"base-axis",JointKind::Revolute,0,1,{5,0,0},{0,0,axis_sign},.3},
+            {"shoulder",JointKind::Revolute,1,2,{0,25,0},{0,axis_sign,0},-.4,-1.,1.},
+            {"elbow",JointKind::Revolute,2,3,{0,0,35},{axis_sign,0,0},.7,-2.,2.},
+            {"rigid-tool",JointKind::Revolute,3,4,{},{0,0,1},0,{},{},true},
+            {"stroke",JointKind::Prismatic,3,5,{0,0,10},{0,0,axis_sign},7,2.,14.}};
+        TransmissionMechanism m(d);
+        const auto turn_y=[](Vec3 p,Vec3 pivot,double a){p=sub(p,pivot);return add(pivot,{std::cos(a)*p.x+std::sin(a)*p.z,p.y,-std::sin(a)*p.x+std::cos(a)*p.z});};
+        const auto turn_x=[](Vec3 p,Vec3 pivot,double a){p=sub(p,pivot);return add(pivot,{p.x,std::cos(a)*p.y-std::sin(a)*p.z,std::sin(a)*p.y+std::cos(a)*p.z});};
+        const auto verify=[&] {
+            require(m.poses()[0]==d.bodies[0].construction&&m.poses()[6]==d.bodies[6].construction,"Articulated chain moved a grounded body");
+            for(std::size_t body=1;body<6;++body)for(Vec3 local:{Vec3{},Vec3{1,2,3},Vec3{-8,6,11}}) {
+                auto p=f.inverse().point(d.bodies[body].construction.point(local));
+                if(body==5)p.z+=axis_sign*(m.coordinate(4)-7);
+                if(body>=3)p=turn_x(p,{10,30,35},axis_sign*(m.coordinate(2)-.7));
+                if(body>=2)p=turn_y(p,{10,25,0},axis_sign*(m.coordinate(1)+.4));
+                p=turn_z(p,{5,0,0},axis_sign*(m.coordinate(0)-.3));
+                near(m.poses()[body].point(local),f.point(p),1e-8,"Independent articulated marker equation failed");
+            }
+            const auto attached=m.poses()[3].inverse()*m.poses()[4];
+            const auto nominal=d.bodies[3].construction.inverse()*d.bodies[4].construction;
+            near(attached.translation,nominal.translation,1e-9,"Rigidly attached tool separated");
+            for(std::size_t i=0;i<9;++i)near(attached.rotation[i],nominal.rotation[i],1e-11,"Rigidly attached tool rotated");
+        };
+        for(int step=0;step<80;++step)for(std::size_t joint:{0u,1u,2u,4u}) {
+            const std::array<double,5> before{m.coordinate(0),m.coordinate(1),m.coordinate(2),m.coordinate(3),m.coordinate(4)};
+            const auto value=joint==0?.3+7*std::sin(step*.13):joint==1?std::sin(step*.11):joint==2?1.8*std::cos(step*.09):8+6*std::sin(step*.07);
+            const auto allocated=allocations.load();const auto result=m.move_joint(joint,value);
+            require(allocations.load()==allocated,"Articulated joint input allocated");
+            require(result.valid(),"Independent articulated joint rejected");
+            for(std::size_t other=0;other<5;++other)if(other!=joint)require(m.coordinate(other)==before[other],"Independent input moved another joint coordinate");
+            verify();++actions;
+        }
+        const auto saved=m.capture_pose();const auto before=m.poses();
+        require(m.move_joint(3,.1).status==MotionStatus::InvalidInput,"Fixed attachment exposed a coordinate");
+        require(m.move_joint(1,1.01).status==MotionStatus::LimitReached,"Independent angle exceeded its bound");
+        require(m.move_joint(4,1.99).status==MotionStatus::LimitReached,"Independent slide exceeded its bound");
+        require(m.move_joint(50,0).status==MotionStatus::InvalidInput&&m.poses()==before,"Rejected independent input changed the pose");
+        require(m.move_joint(0,.3).valid(),"Returning one joint to construction failed");verify();
+        require(m.restore_pose(saved)&&m.poses()==before,"Articulated checkpoint was not exact");
+        auto reused=m.capture_pose();const auto allocated=allocations.load();
+        require(m.capture_pose(reused)&&allocations.load()==allocated,"Reusable pose checkpoint allocated");
+        auto moved=std::move(reused);
+        require(!m.capture_pose(reused)&&!m.restore_pose(reused)&&m.poses()==before,"Moved-from checkpoint changed or corrupted a mechanism");
+        require(m.restore_pose(moved),"Moved checkpoint lost its owner");
+        m.reset();for(std::size_t i=0;i<d.bodies.size();++i)require(m.poses()[i]==d.bodies[i].construction,"Articulated reset drifted");
+        // A ratio group has one input, while another bearing remains independently
+        // controllable. Driving either side preserves the construction phase.
+        d.couplings={{"shoulder-elbow",TransmissionCouplingKind::RotationRatio,1,2,-2.}};
+        TransmissionMechanism coupled(d);
+        require(coupled.move_joint(2,1.3).valid(),"Independent ratio group rejected");
+        near(coupled.coordinate(1),-.7,1e-12,"Independent ratio group lost its phase");
+        const auto shoulder=coupled.coordinate(1),elbow=coupled.coordinate(2);
+        require(coupled.move_to(2).valid()&&coupled.coordinate(1)==shoulder&&coupled.coordinate(2)==elbow,"Independent base changed coupled joint coordinates");
+        const auto good=coupled.poses();require(coupled.move_joint(2,2.1).status==MotionStatus::LimitReached&&coupled.poses()==good,"Coupled independent limit was not atomic");
+        d.driven_joint=3;throws([&]{TransmissionMechanism bad(d);},"Fixed attachment accepted as driver");
+    }
+    std::cout<<"Articulated chain: "<<actions<<" independent signed/frame actions, exact markers, fixed tool, stroke, ratio groups, limits and reset passed\n";
 }
-int main(){try{screw_matrix();limits_and_failures();gear_train_and_carrier();performance();std::cout<<"Transmission contracts passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+}
+int main(){try{screw_matrix();limits_and_failures();gear_train_and_carrier();articulated_chain();performance();std::cout<<"Transmission contracts passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

@@ -48,9 +48,11 @@ void decimal_steps(QApplication& app) {
     for(int precision:{0,1,2,3,6,9,12}) {
         field.setDecimals(precision);const double quantum=std::pow(10.,-precision);
         const auto precise=[&](double expected){check(std::abs(field.value()-expected)<quantum*1e-8,"Decimal step lost the display quantum");};
-        field.setValue(0);field.stepUp();precise(quantum);
-        field.stepDown();precise(0);field.stepDown();precise(-quantum);
+        field.setValue(0);field.stepUp();precise(1.);
+        field.stepDown();precise(precision?0.9:0.);
+        field.setValue(quantum);field.stepDown();precise(0);field.stepDown();precise(-quantum);
         field.stepUp();precise(0);
+        field.stepUp();precise(1.);
     }
     field.setDecimals(6);
     for(double sign:{-1.,1.}) {
@@ -63,6 +65,9 @@ void decimal_steps(QApplication& app) {
     }
     field.setRange(.0035,.95);field.setValue(.01);field.stepBy(-50);near(field.value(),.0035);
     field.stepUp();near(field.value(),.0045);field.stepBy(100);near(field.value(),.95);
+    field.setRange(-1e6,1e6);
+    field.setValue(0);field.stepBy(3);near(field.value(),3.);
+    field.setRange(0,.35);field.setValue(0);field.stepUp();near(field.value(),.35);
     field.setRange(-1e6,1e6);
     for(double step:{.001,.01,.05,.1,2.,5.}) {
         field.setSingleStep(step);field.setValue(.125);field.stepDown();near(field.value(),.125-step);

@@ -424,6 +424,9 @@ struct MeshView::Impl {
         std::vector<kernel::RigidTransform> poses;
         std::vector<std::size_t> triangles;
         std::vector<kernel::ModelEnvelope> source_bounds;
+        // In combined motion, bounds of material outside the deforming region
+        // remain reusable. The region may span several distinct occurrences.
+        std::vector<kernel::ModelEnvelope> stationary_source_bounds;
         kernel::ModelEnvelope bounds;
         QOpenGLBuffer triangle_slots{QOpenGLBuffer::VertexBuffer},line_slots{QOpenGLBuffer::VertexBuffer};
         std::unique_ptr<QOpenGLTexture> texture;
@@ -441,6 +444,15 @@ struct MeshView::Impl {
         }
     };
     std::unique_ptr<RigidMotion> rigid_motion;
+    struct Deformation {
+        MeshView::DeformationRange range;
+        kernel::ViewerMesh nominal;
+        kernel::ModelEnvelope stationary_bounds;
+        std::vector<std::pair<std::size_t,std::size_t>> lines,smooth;
+        std::vector<std::size_t> blocks;
+        bool resume_selection{};
+    };
+    std::unique_ptr<Deformation> deformation;
     std::size_t rigid_translation_sequence{};
     // A rigid translation can restore its exact initial coordinates from the
     // prepared point records. This token owns no second mesh or GL allocation.
@@ -536,6 +548,7 @@ struct MeshView::Impl {
     bool cursor_orbit_enabled{};
     std::optional<QVector3D> middle_orbit_pivot;
     std::vector<zima::kernel::ViewerEdge> transient_edges;
+    std::vector<TransientScreenIcon> transient_screen_icons;
     zima::kernel::ViewerMesh transient_context_mesh;
     zima::kernel::ViewerMesh document_origin_context;
     zima::kernel::ViewerMesh read_only_profile_context;
@@ -624,7 +637,7 @@ struct MeshView::Impl {
         const auto triangle_style = [&](std::size_t triangle) {
             auto style=surface_style;
             if(triangle>=mesh.triangle_references.size())return style;
-            const auto& r=mesh.triangle_references[triangle];
+            const auto& r=std::as_const(mesh.triangle_references)[triangle];
             if(const auto it=instance_styles.find(r.instance_path);it!=instance_styles.end())style=it->second;
             const auto prefix=r.instance_path+"\x1f";
             if(const auto* inherited=kernel::copied_face_style(r.owner_id,r.semantic_key,
@@ -642,7 +655,7 @@ struct MeshView::Impl {
         for (std::size_t triangle = 0; triangle < triangle_count; ++triangle) {
             const auto style = triangle_style(triangle);
             const bool thread = triangle < mesh.triangle_references.size() &&
-                mesh.triangle_references[triangle].semantic_key.starts_with("thread:surface:");
+                std::as_const(mesh.triangle_references)[triangle].semantic_key.starts_with("thread:surface:");
             if (!surface_batches.empty() && surface_batches.back().style == style &&
                 surface_batches.back().technological_thread == thread) {
                 ++surface_batches.back().count;
@@ -706,10 +719,12 @@ struct MeshView::Impl {
     bool placement_origin_dragging{};
     QPointF placement_origin_press;
     std::function<std::optional<MotionControl>()> motion_control;
+    std::function<bool(kernel::Vec3,kernel::Vec3)> motion_center_begin;
+    std::function<bool(std::size_t,kernel::Vec3,kernel::Vec3)> motion_node_begin;
     std::function<bool(kernel::Vec3,kernel::Vec3)> motion_control_begin;
     OriginRayCallback motion_control_move;
     std::function<void(bool)> motion_control_finish;
-    bool motion_control_dragging{};
+    bool motion_control_dragging{},motion_control_moved{};
     QPointF motion_control_press;
     std::function<std::optional<SymbolHandles>()> symbol_handles;
     std::function<void(const std::string&,int,kernel::Vec3,double)> symbol_handle_move;
@@ -1004,7 +1019,7 @@ struct MeshView::Impl {
     // its real points. Its original reference packet still defines ownership.
     if(!tail)for(const auto& axis:mesh.original_references.axes)if(!axis.reference.semantic_key.starts_with("origin:"))marker_parent(axis.reference,ReferenceVisibility::Axes);
     for(const auto& edge:std::span(mesh.edges).subspan(tail?(*tail)[0]:0))if(edge.reference.semantic_key=="plane")marker_parent(edge.reference,ReferenceVisibility::Planes);
-    if(!tail)for(const auto& face:mesh.original_references.triangle_references)if(face.semantic_key=="plane")marker_parent(face,ReferenceVisibility::Planes);
+    if(!tail)for(const auto& face:std::as_const(mesh.original_references.triangle_references))if(face.semantic_key=="plane")marker_parent(face,ReferenceVisibility::Planes);
     }
 
     void rebuild_sketch_interaction_mesh() {
@@ -1222,7 +1237,7 @@ struct MeshView::Impl {
             (scene_annotation_layer?scene_annotation_layer->references.prefix[5]:command_references?command_references->prefix[5]:mesh.original_references.axes.size()));
         phase("owner maps and markers");
         reference_has_local_display_faces = std::any_of(
-            mesh.triangle_references.begin(), mesh.triangle_references.end(),
+            mesh.triangle_references.cbegin(), mesh.triangle_references.cend(),
             [](const auto& reference) {
                 return reference.valid() && reference.instance_path.empty();
             });
@@ -1270,7 +1285,7 @@ struct MeshView::Impl {
         // overlays; rebuild their pick triangles from the exact scaled border
         // which paintGL displays, so hover and click cannot be spatially offset.
         const auto include_triangle=[&](std::size_t triangle) {
-            const auto& reference=mesh.original_references.triangle_references[triangle];
+            const auto& reference=std::as_const(mesh.original_references.triangle_references)[triangle];
             return !(reference_has_local_display_faces && reference.instance_path.empty() && !offer_original_containers && !offer_original_faces) &&
                 !reference.semantic_key.starts_with("origin:plane:") &&
                 reference.semantic_key!="plane" && reference.semantic_key!="plane:end" &&
@@ -1291,7 +1306,7 @@ struct MeshView::Impl {
              triangle < source_face_count;
              ++triangle) {
             const auto& reference =
-                mesh.original_references.triangle_references[triangle];
+                std::as_const(mesh.original_references.triangle_references)[triangle];
             if (!include_triangle(triangle)) continue;
             const auto base = static_cast<std::uint32_t>(target.vertices.size());
             for (std::size_t corner = 0; corner < 3; ++corner) {
@@ -1481,6 +1496,7 @@ struct MeshView::Impl {
 };
 
 #include "rigid_motion_view.inc"
+#include "deformation_view.inc"
 
 MeshView::MeshView(QWidget* parent)
     : QOpenGLWidget(parent), impl_(std::make_unique<Impl>()) {
@@ -1528,8 +1544,15 @@ void MeshView::update_annotation_presentation() const {
 }
 
 bool MeshView::retain_scene_on_replacement(const std::string& key) {
+    if(impl_->deformation)return false; // A transient flexible packet is not a document cache.
+    // Assembly mate dimensions are immutable members of the scene packet,
+    // including source_dimensions. They travel with the retained scene and
+    // must not prevent ordinary component-movement Undo from reusing it.
+    const bool movable_dimensions=std::ranges::any_of(impl_->mesh.dimensions,[](const auto& dimension) {
+        return !dimension.reference.semantic_key.starts_with("placement-reference:");
+    });
     if(key.empty()||impl_->gpu_dirty||!impl_->active_sketch_owner_id.empty()||
-            !impl_->mesh.dimensions.empty()||!impl_->mesh.images.empty()||
+            movable_dimensions||!impl_->mesh.images.empty()||
             !impl_->scalar_values.empty()||!impl_->result_displacements.empty())return false;
     pending_scene_=std::make_unique<Impl>();
     pending_scene_->show_surfaces=impl_->show_surfaces;
@@ -1592,6 +1615,7 @@ bool MeshView::has_retained_scene(const std::string& key) const {
 }
 
 bool MeshView::restore_retained_scene(const std::string& key, const std::string& retain_replaced_key) {
+    const bool deformed=deformation_active();end_deformation();
     end_rigid_motion();
     if(!has_retained_scene(key)||
             impl_->show_surfaces!=retained_scene_->show_surfaces||
@@ -1603,9 +1627,12 @@ bool MeshView::restore_retained_scene(const std::string& key, const std::string&
         impl_->face_styles==retained_scene_->face_styles;
     // Keep at most one displaced packet. A borrowed upload cannot back two
     // retained scenes, and active Sketch/results packets use their own lifecycle.
-    const bool keep_replaced=!retain_replaced_key.empty()&&!retained_upload_borrowed_&&
+    const bool movable_dimensions=std::ranges::any_of(impl_->mesh.dimensions,[](const auto& dimension) {
+        return !dimension.reference.semantic_key.starts_with("placement-reference:");
+    });
+    const bool keep_replaced=!deformed&&!retain_replaced_key.empty()&&!retained_upload_borrowed_&&
         !impl_->gpu_dirty&&impl_->active_sketch_owner_id.empty()&&
-        impl_->mesh.dimensions.empty()&&impl_->mesh.images.empty()&&
+        !movable_dimensions&&impl_->mesh.images.empty()&&
         impl_->scalar_values.empty()&&impl_->result_displacements.empty();
     const bool translated=retained_scene_->retained_translation_serial!=0;
     if(translated&&(!same_styles||!isValid()||retained_upload_borrowed_||impl_->gpu_dirty||
@@ -1670,6 +1697,11 @@ void MeshView::discard_retained_scene(const std::string& key) {
 void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view) {
     set_motion_control_callbacks({},{},{},{});
     end_rigid_motion();
+    // The replacement owns fresh coordinates and indices; no outgoing upload.
+    if(impl_->deformation) {
+        const bool resume=impl_->deformation->resume_selection;impl_->deformation.reset();
+        if(resume)set_selection_suspended(false);
+    }
     impl_->rigid_translation_preview.reset();
     impl_->clear_command_references();
     const bool parked=!pending_scene_key_.empty()&&pending_scene_revision_==impl_->base_mesh_revision;
@@ -1909,6 +1941,7 @@ void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view) {
 // triangle BVHs and GPU buffers remain owned by their original publication.
 bool MeshView::set_editing_sketch_mesh(const std::string& owner,kernel::ViewerMesh mesh,
         const std::string& instance_path,std::vector<std::string> context_owners) {
+    if(impl_->deformation)return false;
     end_rigid_motion();
     impl_->rigid_translation_preview.reset();
     if(std::ranges::any_of(context_owners,[&](const auto& value){return value.empty()||value==owner;}))return false;
@@ -1938,7 +1971,7 @@ bool MeshView::set_editing_sketch_mesh(const std::string& owner,kernel::ViewerMe
         if(std::ranges::any_of(impl_->mesh.edges,owned) || std::ranges::any_of(impl_->mesh.points,owned) ||
                 std::ranges::any_of(impl_->mesh.axes,owned) || std::ranges::any_of(impl_->mesh.dimensions,owned) ||
                 std::ranges::any_of(impl_->mesh.constraint_markers,owned) || std::ranges::any_of(impl_->mesh.images,owned)||
-                (!context_owners.empty()&&std::ranges::any_of(impl_->mesh.triangle_references,context)))return false;
+                (!context_owners.empty()&&std::ranges::any_of(std::as_const(impl_->mesh.triangle_references),context)))return false;
         auto presentation=std::apply([](const auto&... values){return std::tuple{values...};},impl_->presentation_fields());
         impl_->editing_sketch_layer=Impl::EditingSketchLayer{owner,instance_path,
             {impl_->mesh.edges.size(),impl_->mesh.points.size(),impl_->mesh.axes.size(),
@@ -2035,6 +2068,7 @@ void MeshView::clear_editing_sketch_mesh() {
 }
 
 bool MeshView::set_scene_annotation_mesh(kernel::ViewerMesh mesh) {
+    if(impl_->deformation)return false;
     end_rigid_motion();
     impl_->rigid_translation_preview.reset();
     const bool profile=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
@@ -2188,20 +2222,32 @@ std::optional<QPointF> MeshView::placement_origin_handle_position() const {
 void MeshView::finish_motion_control(bool cancel) {
     if(!impl_->motion_control_dragging)return;
     impl_->motion_control_dragging=false;
+    impl_->motion_control_moved=false;
     const auto finish=impl_->motion_control_finish;
     if(finish)finish(cancel);
     update();
 }
 void MeshView::set_motion_control_callbacks(std::function<std::optional<MotionControl>()> provider,
-    std::function<bool(kernel::Vec3,kernel::Vec3)> begin,OriginRayCallback move,std::function<void(bool)> finish) {
+    std::function<bool(kernel::Vec3,kernel::Vec3)> begin,OriginRayCallback move,std::function<void(bool)> finish,
+    std::function<bool(kernel::Vec3,kernel::Vec3)> center_begin,
+    std::function<bool(std::size_t,kernel::Vec3,kernel::Vec3)> node_begin) {
     finish_motion_control(true);
     impl_->motion_control=std::move(provider);impl_->motion_control_begin=std::move(begin);
+    impl_->motion_center_begin=std::move(center_begin);
+    impl_->motion_node_begin=std::move(node_begin);
     impl_->motion_control_move=std::move(move);impl_->motion_control_finish=std::move(finish);update();
 }
-std::optional<QPointF> MeshView::motion_control_handle_position() const {
+std::optional<QPointF> MeshView::motion_control_handle_position(bool center) const {
     if(!impl_->motion_control||width()<=0||height()<=0)return {};
     const auto control=impl_->motion_control();if(!control)return {};
-    return project_motion_control_point(control->grip);
+    if(!control->show_lever)return {};
+    if(center&&!control->center_grip)return {};
+    return project_motion_control_point(center?*control->center_grip:control->grip);
+}
+std::vector<std::optional<QPointF>> MeshView::motion_node_positions() const {
+    std::vector<std::optional<QPointF>> result;
+    if(impl_->motion_control)if(const auto control=impl_->motion_control())for(const auto& node:control->nodes)result.push_back(project_motion_control_point(node.point));
+    return result;
 }
 std::optional<QPointF> MeshView::project_motion_control_point(kernel::Vec3 p) const {
     auto clip=impl_->projection(width(),height())*impl_->view()*QVector4D(p.x,p.y,p.z,1);
@@ -2610,7 +2656,7 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
             name,impl_->visible_reference_selection,first_only,count,ms);
     };
     if(complete)*complete=true;
-    if(impl_->rigid_motion)return {};
+    if(impl_->rigid_motion||impl_->deformation)return {};
     // Explicit probing owns the displayed result geometry. Outside probing,
     // stationary load/restraint annotations retain their ordinary selection.
     if(!impl_->result_displacements.empty()&&impl_->result_probe)return {};
@@ -2869,14 +2915,14 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
         }
         QTransform text_transform;text_transform.translate(layout.text_baseline.x(),layout.text_baseline.y());text_transform.rotate(layout.text_angle);
         auto text_bounds=text_transform.mapRect(dimension_text_box(font(),text,0,kernel::dimension_is_basic(dimension)));
-        if (text_bounds.contains(position)) direct_dimension_text_hits.insert(index);
+        if (!dimension.rotation_handle && text_bounds.contains(position)) direct_dimension_text_hits.insert(index);
         text_bounds.adjust(-hit_radius,-hit_radius,hit_radius,hit_radius);
         // A dimension is an editable annotation, not selectable model
         // geometry. Offer it only over its visible text; witness/leader/arc
         // strokes remain available to the geometry underneath and therefore
         // cannot steal hover from edges, faces or reference planes.
         const bool hit = dimension.rotation_handle
-            ? QLineF(position, layout.handles[0]).length() <= hit_radius || text_bounds.contains(position)
+            ? QLineF(position, layout.handles[0]).length() <= hit_radius
             : text_bounds.contains(position);
         if (!hit) continue;
         std::erase_if(candidates, [index](const auto& candidate) {
@@ -3837,6 +3883,21 @@ const std::vector<zima::kernel::ViewerEdge>& MeshView::transient_edges() const {
     return impl_->transient_edges;
 }
 
+void MeshView::set_transient_screen_icons(std::vector<TransientScreenIcon> icons) {
+    impl_->transient_screen_icons=std::move(icons);update();
+}
+const std::vector<TransientScreenIcon>& MeshView::transient_screen_icons() const {
+    return impl_->transient_screen_icons;
+}
+void MeshView::paint_transient_screen_icons(QPainter& painter) const {
+    for(const auto& item:impl_->transient_screen_icons) {
+        const auto center=project_motion_control_point(item.anchor);
+        if(!center||item.icon.isNull()||item.size.isEmpty())continue;
+        const QRect rect(center->toPoint()-QPoint(item.size.width()/2,item.size.height()/2),item.size);
+        item.icon.paint(&painter,rect,Qt::AlignCenter,QIcon::Normal,QIcon::Off);
+    }
+}
+
 void MeshView::set_transient_context_mesh(zima::kernel::ViewerMesh mesh) {
     impl_->clear_command_references();
     // Dimensions have their own editable transient channel. Keeping them out
@@ -3879,6 +3940,7 @@ void MeshView::set_transient_context_mesh(zima::kernel::ViewerMesh mesh) {
 }
 
 bool MeshView::set_command_reference_mesh(kernel::ViewerMesh mesh,const std::string& path) {
+    if(deformation_active())return false;
     end_rigid_motion();
     impl_->rigid_translation_preview.reset();
     impl_->clear_command_references();
@@ -5388,7 +5450,7 @@ void MeshView::upload_mesh() {
         std::string_view run_owner,run_semantic;
         bool have_run=false;
         for(std::size_t triangle=0;triangle<std::min(triangle_count,impl_->mesh.triangle_references.size());++triangle) {
-            const auto& ref=impl_->mesh.triangle_references[triangle];
+            const auto& ref=std::as_const(impl_->mesh.triangle_references)[triangle];
             const std::string_view owner=ref.valid()?std::string_view(ref.owner_id):std::string_view{};
             if(!have_run||run_owner!=owner||run_semantic!=ref.semantic_key) {
                 face_runs.emplace_back(1,std::string(owner)+"|"+ref.semantic_key);
@@ -5502,7 +5564,7 @@ void MeshView::upload_mesh() {
                 const auto second=triangle_points(source->second_triangle);
                 impl_->silhouette_candidates.push_back({first[source->first_side],first[(source->first_side+1)%3],
                     triangle_normal(first),triangle_normal(second),
-                    impl_->mesh.triangle_references[source->first_triangle].valid(),source->first_triangle});
+                    std::as_const(impl_->mesh.triangle_references)[source->first_triangle].valid(),source->first_triangle});
             }
         };
         if(reuse_connectivity) {
@@ -5536,8 +5598,8 @@ void MeshView::upload_mesh() {
         if(prefix&&qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
             "Viewer adjacency prefix reused triangles=%zu rebuilt=%zu\n",first_triangle,triangle_count-first_triangle);
         const auto eligible_count=faceted_only?std::count_if(
-            impl_->mesh.triangle_references.begin()+std::min(first_triangle,impl_->mesh.triangle_references.size()),
-            impl_->mesh.triangle_references.begin()+std::min(triangle_count,impl_->mesh.triangle_references.size()),
+            impl_->mesh.triangle_references.cbegin()+std::min(first_triangle,impl_->mesh.triangle_references.size()),
+            impl_->mesh.triangle_references.cbegin()+std::min(triangle_count,impl_->mesh.triangle_references.size()),
             [](const auto& reference){return !reference.valid();}):triangle_count-first_triangle;
         shared.reserve(eligible_count);
         std::string_view previous_owner,previous_semantic;
@@ -5545,7 +5607,7 @@ void MeshView::upload_mesh() {
         bool have_previous_face=false;
         for (std::size_t triangle = first_triangle; triangle < triangle_count; ++triangle) {
             if (triangle >= impl_->mesh.triangle_references.size()) continue;
-            const auto& face_reference = impl_->mesh.triangle_references[triangle];
+            const auto& face_reference = std::as_const(impl_->mesh.triangle_references)[triangle];
             if(faceted_only&&face_reference.valid())continue;
             const std::array<std::uint32_t, 3> indices{
                 impl_->mesh.triangles[triangle * 3],
@@ -5781,6 +5843,7 @@ void MeshView::paintGL() {
             const auto corners=(impl_->object_bounds.contains(key)&&impl_->object_bounds.at(key).valid?impl_->object_bounds.at(key):impl_->dimension_bounds).corners();
             for(unsigned i=0;i<8;++i)for(unsigned bit:{1U,2U,4U})if(!(i&bit))painter.drawLine(project(corners[i]),project(corners[i|bit]));
         }
+        paint_transient_screen_icons(painter);
         paint_normal_text(painter,impl_->mesh.edges,impl_->presentation_text_edges,impl_->transient_edges,project,impl_->show_sketches,impl_->show_symbols);
         for(const auto* images:{&impl_->mesh.images,&impl_->transient_context_mesh.images})
         for(const auto& image:*images) {
@@ -6177,7 +6240,7 @@ if (impl_->show_origins) {
             ? nullptr : &found->second;
     };
     const auto ordinary_preview_candidate=[&]()->std::optional<ViewerCandidate> {
-        if(impl_->geometry_editing_presentation||impl_->rigid_motion)return {};
+        if(impl_->geometry_editing_presentation||impl_->rigid_motion||impl_->deformation)return {};
         auto candidate=impl_->confirmed_candidate;
         if((!candidate||candidate->kind==CandidateKind::Dimension)&&impl_->inspected_container)
             candidate=impl_->inspected_container;
@@ -6189,7 +6252,7 @@ if (impl_->show_origins) {
             impl_->has_authored_container_wire(*candidate))return candidate;
         return {};
     }();
-    const bool authored_preview=!impl_->geometry_editing_presentation&&!impl_->rigid_motion&&
+    const bool authored_preview=!impl_->geometry_editing_presentation&&!impl_->rigid_motion&&!impl_->deformation&&
         (ordinary_preview_candidate||impl_->inspected_container||!impl_->container_inspection_wire.empty());
     std::vector<kernel::ViewerEdge> ordinary_preview_wire;
     std::set<std::string> ordinary_sketch_point_owners;
@@ -6213,7 +6276,7 @@ if (impl_->show_origins) {
             !impl_->feature_selected_edge_indices.empty()||!impl_->feature_hover_edge_indices.empty();
     };
     const auto line_candidate=[&] {
-        if(impl_->rigid_motion)return std::optional<ViewerCandidate>{};
+        if(impl_->rigid_motion||impl_->deformation)return std::optional<ViewerCandidate>{};
         auto candidate=impl_->confirmed_candidate;
         if((!candidate||candidate->kind==CandidateKind::Dimension)&&impl_->inspected_container)
             candidate=impl_->inspected_container;
@@ -6713,7 +6776,7 @@ if (impl_->show_origins) {
             if(silhouette_hover_key)for(std::size_t i=0;i<impl_->silhouette_source_triangles.size();++i) {
                 const auto triangle=impl_->silhouette_source_triangles[i];
                 if(triangle>=impl_->mesh.triangle_references.size())continue;
-                const auto& face=impl_->mesh.triangle_references[triangle];
+                const auto& face=std::as_const(impl_->mesh.triangle_references)[triangle];
                 if(face.instance_path!=silhouette_hover_key->instance_path||visible_face_owner(face)!=silhouette_hover_key->owner_id)continue;
                 auto& ranges=impl_->silhouette_highlight_ranges;const auto first=static_cast<GLint>(i*2);
                 if(!ranges.empty()&&ranges.back().first+ranges.back().second==first)ranges.back().second+=2;
@@ -6863,7 +6926,7 @@ if (impl_->show_origins) {
     paint_phase("main GL scene");
     impl_->vertex_array.release();
 
-    if(impl_->rigid_motion) {
+    if(impl_->rigid_motion||impl_->deformation) {
         // Manual operation exposes its prepared controls. Ordinary construction
         // annotations and reference entry resume together on leaving this mode.
         QOpenGLPaintDevice device(QSize(framebuffer_width,framebuffer_height));device.setDevicePixelRatio(pixel_ratio);
@@ -6936,7 +6999,7 @@ if (impl_->show_origins) {
         impl_->command_snap_points_visible || overlay_edges_visible || axes_visible || points_visible || planes_visible ||
         sketch_geometry_visible || curve3d_geometry_visible ||
         dimensions_visible ||
-        !impl_->transient_edges.empty() || !impl_->transient_points.empty() || !impl_->transient_model_points.empty() ||
+        !impl_->transient_edges.empty() || !impl_->transient_screen_icons.empty() || !impl_->transient_points.empty() || !impl_->transient_model_points.empty() ||
         !impl_->transient_labels.empty() ||
         !impl_->read_only_profile_context.edges.empty() || !impl_->read_only_profile_context.points.empty() ||
         !impl_->interactive_labels.empty() ||
@@ -6970,6 +7033,7 @@ if (impl_->show_origins) {
             const auto corners=(impl_->object_bounds.contains(key)&&impl_->object_bounds.at(key).valid?impl_->object_bounds.at(key):impl_->dimension_bounds).corners();
             for(unsigned i=0;i<8;++i)for(unsigned bit:{1U,2U,4U})if(!(i&bit))painter.drawLine(project(corners[i]),project(corners[i|bit]));
         }
+        paint_transient_screen_icons(painter);
         paint_normal_text(painter,impl_->mesh.edges,impl_->presentation_text_edges,impl_->transient_edges,project,impl_->show_sketches,impl_->show_symbols);
         for(const auto* images:{&impl_->mesh.images,&impl_->transient_context_mesh.images})
         for(const auto& image:*images) {
@@ -7870,7 +7934,6 @@ if (impl_->show_origins) {
                     painter.setPen(QPen(purple, 2.0));
                     for (const auto& curve : layout.curves) painter.drawPolyline(curve);
                     draw_circular_marker(painter, layout.handles[0], purple, 6.0);
-                    dimension_texts.push_back({text,layout.text_baseline,0,painter.font(),purple});
                     painter.setBrush(Qt::NoBrush);
                     continue;
                 }
@@ -8806,11 +8869,19 @@ MeshView::ray_at(const QPointF& position) const {
 
 void MeshView::mousePressEvent(QMouseEvent* event) {
     if(event->button()!=Qt::LeftButton)finish_motion_control(true);
-    if(event->button()==Qt::LeftButton)if(const auto point=motion_control_handle_position();
-        point&&QLineF(*point,event->position()).length()<=9.*devicePixelRatioF()) {
+    if(event->button()==Qt::LeftButton&&impl_->motion_node_begin) {
+        const auto nodes=motion_node_positions();std::size_t closest=nodes.size();double distance=9.;
+        for(std::size_t i=0;i<nodes.size();++i)if(nodes[i])if(const double length=QLineF(*nodes[i],event->position()).length();length<distance){closest=i;distance=length;}
+        if(closest<nodes.size())if(const auto ray=ray_at(event->position());ray&&impl_->motion_node_begin(closest,ray->first,ray->second)) {
+            impl_->motion_control_dragging=true;impl_->motion_control_moved=false;impl_->motion_control_press=event->position();event->accept();update();return;
+        }
+    }
+    if(event->button()==Qt::LeftButton)for(bool center:{true,false})if(const auto point=motion_control_handle_position(center);
+        point&&QLineF(*point,event->position()).length()<=9.) {
         const auto ray=ray_at(event->position());
-        if(ray&&impl_->motion_control_begin&&impl_->motion_control_begin(ray->first,ray->second)) {
-            impl_->motion_control_dragging=true;impl_->motion_control_press=event->position();
+        const auto& begin=center?impl_->motion_center_begin:impl_->motion_control_begin;
+        if(ray&&begin&&begin(ray->first,ray->second)) {
+            impl_->motion_control_dragging=true;impl_->motion_control_moved=false;impl_->motion_control_press=event->position();
             event->accept();update();return;
         }
     }
@@ -9240,6 +9311,9 @@ void MeshView::mousePressEvent(QMouseEvent* event) {
 }
 
 void MeshView::mouseDoubleClickEvent(QMouseEvent* event) {
+    if(event->button()==Qt::LeftButton)for(const auto& point:motion_node_positions())if(point&&QLineF(*point,event->position()).length()<=9.) {
+        finish_motion_control(true);event->accept();return;
+    }
     if(event->button()==Qt::LeftButton)if(const auto point=motion_control_handle_position();
         point&&QLineF(*point,event->position()).length()<=9.*devicePixelRatioF()) {
         finish_motion_control(true);event->accept();return;
@@ -9289,8 +9363,12 @@ void MeshView::mouseMoveEvent(QMouseEvent* event) {
     if(impl_->motion_control_dragging&&!(event->buttons()&Qt::LeftButton))finish_motion_control(true);
     if(impl_->motion_control_dragging&&(event->buttons()&Qt::LeftButton)) {
         if((event->position()-impl_->motion_control_press).manhattanLength()>=QApplication::startDragDistance())
+            impl_->motion_control_moved=true;
+        // The threshold starts a gesture; returning to its press point must
+        // still update a running translation or a complete angular turn.
+        if(impl_->motion_control_moved)
             if(const auto ray=ray_at(event->position());ray&&impl_->motion_control_move)
-                impl_->motion_control_move(ray->first,ray->second);
+                {const auto move=impl_->motion_control_move;move(ray->first,ray->second);}
         event->accept();update();return;
     }
     if(impl_->placement_origin_dragging&&(event->buttons()&Qt::LeftButton)) {

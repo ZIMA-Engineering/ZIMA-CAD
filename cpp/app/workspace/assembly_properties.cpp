@@ -7,6 +7,7 @@
 #include <zima/document/part_document.hpp>
 #include "../file_dialog.hpp"
 #include "../assembly_scene_reference.hpp"
+#include "../component_translation_control.hpp"
 
 #include <QTreeWidgetItemIterator>
 #include <array>
@@ -279,7 +280,7 @@ void AssemblyWorkspaceWindow::show_component_properties(
     });
     dialog->set_reference_request_callback(
         [this](std::size_t index, bool component_side) {
-            start_component_placement_reference_selection(index, component_side);
+            start_component_placement_reference_selection(index, component_side, true);
         });
     const auto reference_scene_prefix =
         zima::assembly::InstancePath::decode(instance_path)
@@ -344,13 +345,14 @@ void AssemblyWorkspaceWindow::show_component_properties(
     refresh_scene({},true,retain_initial_scene);
     const auto dimensions_in_overlay=std::make_shared<bool>(false);
     const auto displayed_preview=std::make_shared<assembly::AssemblyDocument>(assembly->session.document());
+    auto placement_context=std::make_shared<assembly::ComponentPlacementContext>(assembly->session.document());
     const auto preview_publication=std::make_shared<std::size_t>(viewer_->base_mesh_revision());
     dialog->set_preview_callback(
         [this, dialog, reference_scene_prefix, instance_path, retain_initial_scene, dimensions_in_overlay,
-         displayed_preview,preview_publication,source_identity=assembly->runtime_identity,
+         displayed_preview,preview_publication,placement_context=std::move(placement_context),source_identity=assembly->runtime_identity,
          source_generation=assembly->session.data_generation(),
          assembly_id = address->owner_assembly_document_id,
-         occurrence_id = address->occurrence_id](const auto& preview) {
+         occurrence_id = address->occurrence_id](const auto& preview) mutable {
             const auto* assembly = workspace_.open_assembly(assembly_id);
             if (assembly == nullptr) return;
             auto next = assembly->session.document();
@@ -379,12 +381,20 @@ void AssemblyWorkspaceWindow::show_component_properties(
                 previous->calculated_source.shares_with(preview.calculated_source);
             *found = preview;
             try {
-                next.calculate_placement_references();
+                // Properties owns one private component draft. Its followers
+                // retain construction frames until OK validates the full graph.
+                if(!placement_context->matches(next))
+                    placement_context=std::make_shared<assembly::ComponentPlacementContext>(next);
+                placement_context->solve(next,occurrence_id,false);
                 const auto* solved = next.find_occurrence(occurrence_id);
                 const auto state = next.component_constraint_state(occurrence_id);
                 dialog->set_solved_placement(solved->placement, state);
+                viewer_->set_component_origin_handle(component_translation_control(*solved,state,&next)
+                    ?std::optional{viewer::EdgeKey{solved->source_document_id+":origin","origin:point",instance_path}}:std::nullopt);
                 auto dimensions = component_placement_dimensions(
                     *solved, state, instance_path);
+                if(component_drag_document_&&update_component_motion_preview(next,
+                        {solved->placement.x,solved->placement.y,solved->placement.z}))return;
                 // Reuse the same verified rigid presentation as purple-point
                 // dragging after each solved translation. The native solver
                 // above still owns the frame; no constraint is approximated.
@@ -501,6 +511,7 @@ void AssemblyWorkspaceWindow::show_component_properties(
             return retain_initial_scene && retain_initial_scene();
         });
     });
+    bind_local_origin_selection(dialog);
     dialog->show();
     if (start_reference_entry)
         start_component_placement_reference_selection(0, true, true);

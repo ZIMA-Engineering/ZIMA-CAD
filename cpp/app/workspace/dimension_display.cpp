@@ -66,9 +66,12 @@ void AssemblyWorkspaceWindow::update_assembly_dimension_visibility() {
     if(!viewer_)return;
     const auto wanted=properties_dialog_&&!properties_dialog_instance_path_.empty()?properties_dialog_instance_path_:assembly_dimension_path_;
     const auto owner=workspace_.active_document_id();
-    viewer_->set_dimension_visibility_filter([wanted,owner](const auto& dimension){
-        const auto& key=dimension.reference.semantic_key;
-        if(!key.starts_with("placement-reference:"))return true;
+    const auto component=component_placement_dialog_?component_placement_occurrence_id_:std::string{};
+    viewer_->set_dimension_visibility_filter([wanted,owner,component](const auto& dimension){
+        const auto key=dimension.rotation_handle&&dimension.reference.semantic_key.ends_with(":handle")
+            ?dimension.reference.semantic_key.substr(0,dimension.reference.semantic_key.size()-7):dimension.reference.semantic_key;
+        if(!key.starts_with("placement-reference:"))return component.empty()||
+            (key.starts_with("parameter:placement:")&&dimension.reference.owner_id==component&&dimension.reference.instance_path==wanted);
         if(wanted.empty()||dimension.reference.owner_id!=owner)return false;
         const auto end=key.rfind(':');if(end<=20)return false;
         auto path=dimension.reference.instance_path.empty()?zima::assembly::InstancePath{}:zima::assembly::InstancePath::decode(dimension.reference.instance_path);

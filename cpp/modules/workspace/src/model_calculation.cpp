@@ -1,4 +1,5 @@
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/workspace/flexibility_operations.hpp>
 #include <zima/document/linked_sketch_visit.hpp>
 #include <zima/workspace/external_placement_references.hpp>
 #include <zima/workspace/linked_sketch_profiles.hpp>
@@ -897,9 +898,15 @@ static PlacementHistoryReferenceViews placement_history_reference_views(
             if(!output_failed&&
                !resolved_boundary.history_reference_coverage.contains({
                     reference.owner_id,reference.semantic_key,
-                    reference.instance_path}))
+                    reference.instance_path})) {
+                if(std::getenv("ZIMA_CPP_TRACE_HISTORY_REFERENCES"))
+                    std::fprintf(stderr,"Missing history coverage: consumer=%s boundary=%s owner=%s key=%s path=%s covered=%zu\n",
+                        consumer.c_str(),demand.output_owner.c_str(),reference.owner_id.c_str(),
+                        reference.semantic_key.c_str(),reference.instance_path.c_str(),
+                        resolved_boundary.history_reference_coverage.size());
                 throw std::runtime_error(
                     "Exact history reference boundary was not calculated");
+            }
         document::HistoryReferenceView view;
         view.unchanged_placement_input=unchanged_placement_input&&!output_failed;
         for(const auto& reference:requested)
@@ -1731,6 +1738,7 @@ PartRegenerationResult regenerate_part(Workspace& workspace,
         refresh_context_sketch_intersections(workspace,kernel,next) |
         prune_missing_drill_point_references(next, calculated);
     if (references_changed) calculated = calculate_part_with_resolved_references(kernel, next, &calculated, relation_policy);
+    refresh_flexibility_definitions(next,calculated);
     // A dimension relation can change geometry. Analyze the accepted result
     // before publishing output-only relation parameters so their values match
     // this regeneration rather than its input cache.
@@ -1746,7 +1754,7 @@ PartRegenerationResult regenerate_part(Workspace& workspace,
         next.user_parameter_values!=previous.user_parameter_values || next.user_parameter_order!=previous.user_parameter_order ||
         zima::document::serialize_sections(next.sections)!=zima::document::serialize_sections(previous.sections) || next.history != previous.history ||
         next.reference_errors != previous.reference_errors || next.removed_reference_states!=previous.removed_reference_states ||
-        next.constructions != previous.constructions ||
+        next.constructions != previous.constructions || next.flexibility != previous.flexibility ||
         next.body_history.bodies() != previous.body_history.bodies() ||
         // Numeric equality can hide a changed rigid Euler zero sign. Publish
         // the exact document used by this calculation when its persisted input
@@ -2104,6 +2112,7 @@ bool complete_part_physical_analysis(const kernel::OcctKernel& kernel,
     std::map<std::string,kernel::BodyResult> analysis;
     std::vector<kernel::BodyPropertyAnalysis> completed_analysis;
     const auto request=[&](const kernel::BodyResult& source) {
+        if(source.invalid_imported_geometry)return;
         if(source.physical_properties_current)return;
         if(source.source_fingerprint.empty())
             throw std::runtime_error("Deferred physical analysis has no source fingerprint");
@@ -2226,7 +2235,10 @@ static void regenerate_assembly_impl(Workspace& workspace, const kernel::OcctKer
                 if (references_changed) {
                     calculated = calculate_part_with_resolved_references(kernel, next, &calculated, policy);
                 }
+                refresh_flexibility_definitions(next,calculated);
                 if (references_changed ||
+                    next.flexibility != part->session.document().flexibility ||
+                    next.reference_errors != part->session.document().reference_errors ||
                     (has_external_placement&&next.body_history.bodies()!=previous_bodies) ||
                     next.constructions != previous_constructions) {
                     part->session.commit(std::move(next), std::move(calculated));

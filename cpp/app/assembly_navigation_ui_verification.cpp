@@ -8,6 +8,7 @@
 #include "assembly_curve_reference.hpp"
 #include "assembly_scene_reference.hpp"
 #include "component_properties_dialog.hpp"
+#include "mechanism_motion_controller.hpp"
 #include "boundary_surface_dialog.hpp"
 #include "surface_intersection_dialog.hpp"
 #include "surface_sewing_dialog.hpp"
@@ -15,9 +16,12 @@
 #include "surface_thicken_dialog.hpp"
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/workspace/component_operations.hpp>
 #include <zima/workspace/part_transactions.hpp>
 #include <zima/document/general_surface.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/ui/operation_activity.hpp>
+#include <zima/assembly/component_placement_context.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <zima/document/placement_reference_geometry.hpp>
 #include <zima/viewer/mesh_view.hpp>
@@ -70,6 +74,8 @@
 
 namespace zima::app {
 namespace {
+#include "component_removal_ui_verification.inc"
+#include "robot_joint_ui_verification.inc"
 #include "assembly_existing_properties_ui_verification.inc"
 #include "standalone_part_properties_performance.inc"
 #include "assembly_ordinary_selection_performance.inc"
@@ -227,6 +233,20 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
         QElapsedTimer timer;timer.start();
         check(window.open_document_path(qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE")),"Cannot open Assembly navigation fixture");
         flush();
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_REMOVAL_ONLY")) {
+            modal_errors.stop();return verify_component_removal_ui(application,window,*view,window.workspace_);
+        }
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ROBOT_JOINTS_ONLY"))
+            return verify_robot_joints_ui(application,window,*view,window.workspace_);
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ROBOT_POSE_ONLY")) {
+#include "robot_pose_ui_verification.inc"
+        }
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_AUTOMATIC_MECHANISM_ONLY")) {
+#include "automatic_mechanism_ui_verification.inc"
+        }
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ROBOT_MECHANISM_ONLY")) {
+#include "robot_mechanism_ui_verification.inc"
+        }
         if(requested_viewport.isValid()&&!requested_viewport.isEmpty())
             check(view->size()==requested_viewport,"Opening the Assembly changed the requested navigation viewport");
         NavigationPaintCounter paint_counter;view->installEventFilter(&paint_counter);
@@ -269,6 +289,10 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             <<" vertices="<<mesh.vertices.size()<<" triangles="<<mesh.triangles.size()/3
             <<" display_edges="<<mesh.edges.size()<<" reference_edges="<<mesh.original_references.edges.size()
             <<" points="<<mesh.points.size()<<" axes="<<mesh.axes.size()<<std::endl;
+        std::cout<<"Assembly reference storage display_indexed="<<mesh.triangle_references.indexed()
+            <<" display_records="<<mesh.triangle_references.record_count()
+            <<" original_indexed="<<mesh.original_references.triangle_references.indexed()
+            <<" original_records="<<mesh.original_references.triangle_references.record_count()<<std::endl;
         check(!mesh.triangles.empty(),"Assembly fixture has no displayed geometry");
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_PICKING"))return qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_PICKING_SWEEP")
             ?verify_assembly_picking_sweep(*view):verify_assembly_picking_performance(*view);

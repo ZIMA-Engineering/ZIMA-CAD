@@ -7,6 +7,7 @@
 #include "sketch_inference_policy.hpp"
 
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/assembly/component_placement_context.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/sketcher/sketch_trim.hpp>
 #include <zima/viewer/picking.hpp>
@@ -63,6 +64,7 @@ namespace zima::command_host { class Host; struct Change; }
 namespace zima::browser { class Runtime; class Tab; }
 
 namespace zima::app {
+class MechanismMotionController;
 class SketchConfirmationControls;
 namespace controller {class InputService;struct Target;}
 
@@ -90,6 +92,7 @@ class AssemblyWorkspaceWindow final : public QMainWindow {
     friend int verify_fem_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_render_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_assembly_modes_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
+    friend int verify_flexibility_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_assembly_navigation_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
 public:
     explicit AssemblyWorkspaceWindow(
@@ -102,6 +105,7 @@ public:
     void offer_system_setup();
     [[nodiscard]] controller::InputService* controller_input_for_test()const{return controller_input_;}
     void show_tree_item_properties(QTreeWidgetItem* item);
+    void refresh_mechanism_motion_tree();
     void show_reference_repair(bool report_empty = true);
     void export_sheet_dxf();
     void show_sheet_from_body(const std::string& container_id={});
@@ -714,6 +718,9 @@ private:
     PlacementReferenceDialog* local_origin_selection_dialog_{};
     std::optional<std::size_t> suspended_construction_reference_index_;
     bool suspended_construction_reference_auto_advance_{};
+    std::optional<std::size_t> suspended_component_reference_index_;
+    bool suspended_component_reference_side_{true};
+    bool suspended_component_reference_auto_advance_{};
     std::string active_sketch_id_;
     // Identifies a newly created first Sketch before that command-owned draft
     // enters the document vector. The first persisted ordinary Part Sketch is
@@ -932,12 +939,22 @@ private:
     zima::kernel::Vec3 placement_reference_drag_axis_direction_;
     zima::kernel::Vec3 placement_reference_drag_plane_normal_;
     bool placement_reference_drag_angular_{};
+    bool placement_reference_drag_free_rotation_{};
+    double placement_reference_drag_last_angle_{};
     bool placement_reference_drag_changed_{};
     // The exact selected occurrence's origin handle projects camera-plane
     // motion into mate-free translations. Properties owns OK/Cancel; direct
     // dragging commits one undoable placement on release.
     std::optional<zima::assembly::AssemblyDocument> component_drag_document_;
     std::optional<zima::assembly::AssemblyDocument> component_drag_preview_;
+    // Transient GPU presentation while a component/angle grip owns the mouse.
+    // The ordinary native scene and reference picker return on release/Cancel.
+    std::optional<zima::assembly::AssemblyDocument> component_motion_base_;
+    std::shared_ptr<zima::assembly::ComponentPlacementContext> component_motion_context_;
+    std::vector<std::string> component_motion_ids_;
+    std::size_t component_motion_publication_{};
+    zima::kernel::Vec3 component_motion_grip_;
+    std::vector<std::pair<zima::kernel::Vec3,zima::kernel::Vec3>> component_motion_guides_;
     std::size_t component_drag_preview_publication_{};
     // One previously presented scene, owned by MeshView's existing bounded
     // retention slot. Only the exact direct-drag transaction may reuse it.
@@ -999,6 +1016,8 @@ private:
     void update_assembly_group_states();
     void update_document_area_visibility();
     void regenerate_active_document();
+    void show_flexibility_properties(const std::string& id = {});
+    void show_flexibility_preview(const std::string& id);
     [[nodiscard]] const zima::sketcher::Sketch* active_sketch() const;
     [[nodiscard]] std::string sketch_reference_draft_body_id() const;
     [[nodiscard]] const zima::document::BodyHistory* sketch_body(
@@ -1109,7 +1128,7 @@ private:
     void show_about();
     void import_file();
     void import_sketch_dxf_block();
-    void import_selected_file(const QString& path, std::optional<double> mesh_deflection = {}, bool insert_components_directly = false);
+    void import_selected_file(const QString& path, std::optional<double> mesh_deflection = {}, bool insert_components_directly = false, bool allow_invalid_step_geometry = false);
     void export_file();
     void export_selected_model_file(const QString& path, bool include_skeletons);
     void show_primitive_properties(
@@ -1441,6 +1460,10 @@ private:
         const zima::kernel::Vec3& ray_direction);
     void end_placement_reference_drag();
     void set_selected_component_origin(const std::string& instance_path);
+    std::string selected_mechanism_id() const;
+    MechanismMotionController* mechanism_controller(const std::string& id);
+    [[nodiscard]] QString mechanism_reference_hover_label(const viewer::ViewerCandidate&) const;
+    void inspect_mechanism_selection(const std::string& instance_path = {}, bool partners = false);
     [[nodiscard]] bool begin_component_drag(
         const zima::viewer::ViewerCandidate& candidate,
         const zima::kernel::Vec3& ray_origin,
@@ -1449,6 +1472,11 @@ private:
         const zima::kernel::Vec3& ray_origin,
         const zima::kernel::Vec3& ray_direction);
     void end_component_drag();
+    void prepare_component_motion_preview(const zima::assembly::AssemblyDocument&);
+    bool update_component_motion_preview(const zima::assembly::AssemblyDocument&,
+        zima::kernel::Vec3 grip,
+        std::vector<std::pair<zima::kernel::Vec3,zima::kernel::Vec3>> guides = {});
+    bool end_component_motion_preview();
     void discard_component_drag_history_scene();
     [[nodiscard]] bool component_drag_history_scene_matches(bool redo) const;
     [[nodiscard]] std::function<bool()> restore_component_drag_history_scene(bool redo);

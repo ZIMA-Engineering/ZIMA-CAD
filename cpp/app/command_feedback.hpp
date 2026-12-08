@@ -60,6 +60,10 @@ public:
         enabled_ = enabled;
         place();
     }
+    void set_context_visible(bool visible) {
+        context_visible_ = visible;
+        place();
+    }
     void set_right_clearance(int width) {
         if (right_clearance_ == width) return;
         right_clearance_ = width; place();
@@ -113,7 +117,7 @@ private:
         const int text_height = static_cast<int>(std::ceil(document_.size().height()));
         setGeometry(12, 12, std::min(620, available),
             header ? text_height : std::min(view_->height() - 24, text_height));
-        setVisible((enabled_ || required_) && !message_.isEmpty());
+        setVisible(context_visible_ && (enabled_ || required_) && !message_.isEmpty());
         raise();
         if (notice_) {
             notice_->setVisible(!notice_->text().isEmpty());
@@ -128,6 +132,7 @@ private:
     QTextDocument document_;
     QString message_;
     bool enabled_{true};
+    bool context_visible_{true};
     bool required_{};
     int right_clearance_{};
 };

@@ -1,8 +1,81 @@
 #include "workspace_internal.hpp"
 
+#include "../component_translation_control.hpp"
+
 namespace zima::app {
 using namespace workspace_detail;
 
+void AssemblyWorkspaceWindow::prepare_component_motion_preview(const assembly::AssemblyDocument& document) {
+    end_component_motion_preview();
+    component_motion_context_=std::make_shared<assembly::ComponentPlacementContext>(document);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DISABLE_COMPONENT_MOTION")||
+            document.document_id!=workspace_.displayed_document_id()||
+            document.document_id!=workspace_.active_document_id()||
+            !workspace_.active_occurrence_path().empty()||!active_sketch_id_.empty()||
+            viewer_->rigid_motion_active())return;
+    component_motion_base_=document;
+    component_motion_publication_=viewer_->base_mesh_revision();
+}
+
+bool AssemblyWorkspaceWindow::update_component_motion_preview(const assembly::AssemblyDocument& document,
+        kernel::Vec3 grip,std::vector<std::pair<kernel::Vec3,kernel::Vec3>> guides) {
+    if(!component_motion_base_)return false;
+    const auto& base=*component_motion_base_;
+    if(base.document_id!=workspace_.active_document_id()||base.document_id!=workspace_.displayed_document_id()||
+            viewer_->base_mesh_revision()!=component_motion_publication_||
+            base.components.size()!=document.components.size()) {
+        end_component_motion_preview();return false;
+    }
+    const auto pose=[](const assembly::ComponentPlacement& p) {
+        return kernel::RigidTransform{kernel::inertia_frame({p.rotation_x,p.rotation_y,p.rotation_z}),{p.x,p.y,p.z}};
+    };
+    // Only solved occurrence frames may change. Geometry/source/visibility
+    // changes must return to the ordinary publication and exact reference path.
+    for(std::size_t i=0;i<base.components.size();++i) {
+        const auto& a=base.components[i];const auto& b=document.components[i];
+        if(a.occurrence_id!=b.occurrence_id||a.source_document_id!=b.source_document_id||
+                a.visible!=b.visible||a.suppressed!=b.suppressed||
+                !a.calculated_source.shares_with(b.calculated_source)) {
+            end_component_motion_preview();return false;
+        }
+    }
+    if(component_motion_ids_.empty()) {
+        const auto suppressed=base.effectively_suppressed_occurrences();
+        std::vector<std::string> paths;
+        for(const auto& item:base.components) {
+            if(!item.visible||suppressed.contains(item.occurrence_id))continue;
+            const auto path=assembly::InstancePath{}.child(item.occurrence_id).encoded();
+            const bool shown=std::ranges::any_of(viewer_->mesh().triangle_references,[&](const auto& face) {
+                return std::string_view(face.instance_path.get()).starts_with(path);
+            })||std::ranges::any_of(viewer_->mesh().edges,[&](const auto& edge) {
+                return std::string_view(edge.reference.instance_path.get()).starts_with(path);
+            });
+            if(!shown)continue;
+            paths.push_back(path);component_motion_ids_.push_back(item.occurrence_id);
+        }
+        if(paths.empty()||!viewer_->begin_rigid_motion(std::move(paths))) {
+            component_motion_ids_.clear();component_motion_base_.reset();return false;
+        }
+        viewer_->set_motion_control_callbacks([this]()->std::optional<viewer::MotionControl> {
+            if(!component_motion_base_)return {};
+            viewer::MotionControl control;control.grip=component_motion_grip_;control.guides=component_motion_guides_;return control;
+        },{},{},{});
+    }
+    std::vector<kernel::RigidTransform> poses;poses.reserve(component_motion_ids_.size());
+    for(const auto& id:component_motion_ids_)
+        poses.push_back(pose(document.find_occurrence(id)->placement)*pose(base.find_occurrence(id)->placement).inverse());
+    component_motion_grip_=grip;component_motion_guides_=std::move(guides);
+    if(viewer_->set_rigid_motion_poses(poses))return true;
+    end_component_motion_preview();return false;
+}
+
+bool AssemblyWorkspaceWindow::end_component_motion_preview() {
+    const bool active=!component_motion_ids_.empty();
+    if(active)viewer_->end_rigid_motion();
+    component_motion_base_.reset();component_motion_ids_.clear();component_motion_guides_.clear();
+    component_motion_context_.reset();
+    return active;
+}
 
 void AssemblyWorkspaceWindow::set_selected_component_origin(const std::string& instance_path) {
     if (component_placement_dialog_) return;
@@ -17,6 +90,7 @@ void AssemblyWorkspaceWindow::set_selected_component_origin(const std::string& i
         const auto* owner=workspace_.open_assembly(address->owner_assembly_document_id);
         const auto* occurrence=owner?owner->session.document().find_occurrence(address->occurrence_id):nullptr;
         if (!occurrence || occurrence->derived_copy || occurrence->source_kind==zima::assembly::ComponentSourceKind::Pattern) return;
+        if(!component_translation_control(*occurrence,owner->session.document().component_constraint_state(occurrence->occurrence_id)))return;
         selected_component_origin_path_=instance_path;
         viewer_->set_component_origin_handle(zima::viewer::EdgeKey{occurrence->source_document_id+":origin","origin:point",instance_path});
     } catch (const std::exception&) { return; }
@@ -45,10 +119,10 @@ bool AssemblyWorkspaceWindow::begin_component_drag(
     auto* occurrence = baseline.find_occurrence(pending.occurrence_id);
     if (!occurrence) return false;
     *occurrence = pending;
-    try { baseline.calculate_placement_references(); }
+    try { assembly::ComponentPlacementContext(baseline).solve(baseline,pending.occurrence_id,false); }
     catch (const std::exception&) { return false; }
     const auto freedom = baseline.component_constraint_state(pending.occurrence_id);
-    if (!freedom.coordinate_free[0] && !freedom.coordinate_free[1] && !freedom.coordinate_free[2]) return false;
+    if (!component_translation_control(*occurrence,freedom,component_placement_dialog_ ? &baseline : nullptr)) return false;
     auto ray_origin = scene_origin, ray_direction = scene_direction;
     const auto prefix = zima::assembly::InstancePath::decode(path)
         .parent().value_or(zima::assembly::InstancePath{});
@@ -60,6 +134,7 @@ bool AssemblyWorkspaceWindow::begin_component_drag(
     if (ray_length <= 1e-12) return false;
     component_drag_start_local_origin_ = {occurrence->placement.x,occurrence->placement.y,occurrence->placement.z};
     component_drag_document_ = std::move(baseline);
+    prepare_component_motion_preview(*component_drag_document_);
     component_drag_preview_.reset();
     component_drag_preview_publication_=viewer_->base_mesh_revision();
     component_drag_document_id_=address->owner_assembly_document_id;
@@ -87,8 +162,8 @@ bool AssemblyWorkspaceWindow::begin_component_drag(
         if(viewer_->retain_scene_on_replacement(saved.before_key))component_drag_history_scene_=std::move(saved);
     }
     state_->setText(component_placement_dialog_
-        ? tr("Tažením přesouváte díl podle volných směrů; polohu potvrdí OK.")
-        : tr("Tažením přesouváte díl podle volných směrů; uvolnění myši uloží přesun, Escape jej zruší."));
+        ? tr("Drag within the constraints and limits; OK confirms the position.")
+        : tr("Drag within the constraints and limits; release saves the move, Escape cancels it."));
     return true;
 }
 
@@ -116,14 +191,32 @@ void AssemblyWorkspaceWindow::update_component_drag(
     const auto allowed = component_drag_document_->component_drag_translation(component_drag_occurrence_id_,delta);
     auto placement = component_drag_document_->find_occurrence(component_drag_occurrence_id_)->placement;
     placement.x += allowed.x; placement.y += allowed.y; placement.z += allowed.z;
-    if (component_placement_dialog_) {
-        component_placement_dialog_->set_pending_placement(placement);
-    } else {
-        auto preview=*component_drag_document_;
-        preview.find_occurrence(component_drag_occurrence_id_)->placement=placement;
-        try {
-            preview.calculate_placement_references();
+    auto preview=*component_drag_document_;
+    auto* moved=preview.find_occurrence(component_drag_occurrence_id_);moved->placement=placement;
+    try {
+        // The same origin grip edits only explicitly bounded, unlocked driving
+        // distances. Project the requested displacement onto each exact target
+        // normal; the ordinary solver retains the remaining constraints/locks.
+        for(auto& row:moved->placement_references)if(bounded_translation_row(row)) {
+            const auto target=component_drag_document_->resolve_plane(row.target_reference);
+            if(target.status!=assembly::MateStatus::Valid)return;
+            const auto n=target.plane.normal;const double length=std::hypot(n.x,n.y,n.z);
+            if(length<=1e-12)return;
+            row.offset+=(delta.x*n.x+delta.y*n.y+delta.z*n.z)/length;
+            if(row.lower_limit)row.offset=std::max(row.offset,*row.lower_limit);
+            if(row.upper_limit)row.offset=std::min(row.offset,*row.upper_limit);
+        }
+        if(component_placement_dialog_) {
+            component_placement_dialog_->set_pending_motion(*moved);
+        }else {
+            if(component_motion_context_&&component_motion_context_->matches(preview))
+                component_motion_context_->solve(preview,component_drag_occurrence_id_,false);
+            else assembly::ComponentPlacementContext(preview).solve(preview,component_drag_occurrence_id_,false);
             bool translated=false;
+            const auto& solved=preview.find_occurrence(component_drag_occurrence_id_)->placement;
+            if(update_component_motion_preview(preview,{solved.x,solved.y,solved.z})) {
+                component_drag_preview_=std::move(preview);return;
+            }
             const auto& previous_document=component_drag_preview_?*component_drag_preview_:*component_drag_document_;
             if(prefix.occurrence_ids.empty()&&component_drag_history_scene_&&
                     component_drag_preview_publication_==viewer_->base_mesh_revision()&&
@@ -159,23 +252,29 @@ void AssemblyWorkspaceWindow::update_component_drag(
                 workspace_.build_scene_with_assembly_override(workspace_.displayed_document_id(),prefix,preview),false);
             component_drag_preview_publication_=viewer_->base_mesh_revision();
             component_drag_preview_=std::move(preview);
-        } catch (const std::exception&) { return; }
-    }
+        }
+    } catch (const std::exception&) { return; }
 }
 
 void AssemblyWorkspaceWindow::end_component_drag() {
     // An open dialog owns OK/Cancel. Without a dialog, release is one undoable
     // placement transaction; intermediate pointer samples never enter history.
     const auto path=component_drag_instance_path_;
+    const auto context=component_motion_context_;
+    const bool motion_preview=end_component_motion_preview();
     bool committed=false;
     std::function<bool()> retain_preview;
     if (!component_placement_dialog_ && component_drag_preview_ && component_drag_document_) {
-        const auto& start=component_drag_document_->find_occurrence(component_drag_occurrence_id_)->placement;
-        const auto& finish=component_drag_preview_->find_occurrence(component_drag_occurrence_id_)->placement;
-        if (start!=finish) {
+        const auto& start=*component_drag_document_->find_occurrence(component_drag_occurrence_id_);
+        const auto& finish=*component_drag_preview_->find_occurrence(component_drag_occurrence_id_);
+        if (start.placement!=finish.placement||start.placement_references!=finish.placement_references) {
             if (auto* assembly=workspace_.open_assembly(component_drag_document_id_)) {
+                try {
+                if(context&&!context->matches(assembly->session.document()))throw std::runtime_error("The document changed while component properties were open.");
+                const auto affected=context?context->solve(*component_drag_preview_,component_drag_occurrence_id_):
+                    assembly::ComponentPlacementContext(*component_drag_preview_).solve(*component_drag_preview_,component_drag_occurrence_id_);
                 const auto previous_generation=assembly->session.data_generation();
-                const bool complete_root_preview=component_drag_history_scene_&&
+                const bool complete_root_preview=affected==1&&!motion_preview&&component_drag_history_scene_&&
                     component_drag_history_scene_->runtime_identity==assembly->runtime_identity&&
                     component_drag_history_scene_->generation==previous_generation&&
                     component_drag_preview_->sketches.empty()&&visible_local_origin_ids_.empty()&&
@@ -207,6 +306,7 @@ void AssemblyWorkspaceWindow::end_component_drag() {
                             appearance_preview_paths_->generation==previous_generation)
                         appearance_preview_paths_->generation=generation;
                 }
+                }catch(const std::exception& error){state_->setText(tr(error.what()));}
             }
         }
     }
@@ -225,7 +325,14 @@ void AssemblyWorkspaceWindow::end_component_drag() {
                 saved.publication=viewer_->base_mesh_revision();saved.ready=true;saved.at_after=true;
             } else discard_component_drag_history_scene();
         }
-    } else discard_component_drag_history_scene();
+    } else {
+        discard_component_drag_history_scene();
+        if(component_placement_dialog_) {
+            component_motion_context_=context;
+            component_placement_dialog_->set_pending_placement(component_placement_dialog_->pending_value().placement);
+            component_motion_context_.reset();
+        }else if(motion_preview)refresh_scene();
+    }
 }
 
 void AssemblyWorkspaceWindow::discard_component_drag_history_scene() {

@@ -44,6 +44,15 @@ public:
     using FemValidation = std::function<void(document::FemCondition&)>;
     void validate(document::FemCondition&, const std::string& body_id,
         const FemValidation&);
+    // Definition-only preparation. Returns the acknowledged error on retry;
+    // callers retain the real last-valid frame and commit ordinary metadata.
+    [[nodiscard]] std::string validate_flexibility(document::BodyFlexibilityDefinition&,
+        const std::function<void(document::BodyFlexibilityDefinition&)>&);
+    // Placement failures retain the authored rows and the last committed frame.
+    // Structural ownership/cycle validation must run before this boundary.
+    void validate_component_placement(assembly::AssemblyDocument&,
+        const std::string& occurrence_id,
+        const std::function<void(assembly::AssemblyDocument&)>&);
 private:
     ModelingConfirmation& confirmation_;
     const Workspace& workspace_;

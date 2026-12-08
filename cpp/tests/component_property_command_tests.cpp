@@ -5,6 +5,10 @@
 #include <zima/workspace/component_properties.hpp>
 #include <zima/workspace/component_visibility.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/document/component_source.hpp>
+#include <zima/assembly/component_placement_context.hpp>
+#include <zima/workspace/modeling_confirmation.hpp>
+#include <chrono>
 #include <iostream>
 #include <algorithm>
 #include <array>
@@ -14,8 +18,105 @@ namespace {
 void require(bool value,const char* text){if(!value)throw std::runtime_error(text);}
 void near(double actual,double expected){if(std::abs(actual-expected)>1e-6)throw std::runtime_error("Expected "+std::to_string(expected)+", got "+std::to_string(actual));}
 commands::Result run(command_host::Host& host,const char* name,Json args=Json::object()) {
-    auto result=host.execute({{"command",name},{"arguments",std::move(args)}});
-    if(!result.ok)throw std::runtime_error(std::string(name)+": "+result.code+": "+result.message);return result;
+    auto result=host.execute({{"command",name},{"arguments",args}});
+    if(!result.ok)throw std::runtime_error(std::string(name)+" "+args.dump()+": "+result.code+": "+result.message);return result;
+}
+void verify_authored_plane_chain(const fs::path& dir) {
+    auto part=document::PartDocument::create_default();
+    auto sketch=sketcher::Sketch::create_default();
+    auto plane=document::PartDocument::create_feature_container(sketch.id);
+    plane.feature.type=document::FeatureType::Plane;plane.feature.profile_plane_offset=7;
+    plane.placement.x=11;plane.placement.y=-3;plane.placement.z=2;
+    sketch.owner_container_id=plane.id;sketch.plane_auto=false;
+    part.history.push_back(plane);part.sketches.push_back(sketch);
+    part.insert_history_entry(document::PartHistoryKind::Feature,plane.id);part.resolve_constructions();
+    kernel::OcctKernel plane_kernel;
+    const auto calculated=plane_kernel.evaluate_history(part.kernel_operations());
+    const auto source=dir/"authored-plane.prtz";part.save(source,calculated);
+    const auto packet=document::component_source(part,calculated);
+    auto group=assembly::AssemblyDocument::create_default();
+    constexpr std::size_t count=64;
+    std::vector<std::string> ids;
+    for(std::size_t i=0;i<count;++i) {
+        auto component=assembly::AssemblyDocument::create_part_occurrence("Plane",part.document_id,source,packet);
+        ids.push_back(component.occurrence_id);component.placement.z=-static_cast<double>(i);
+        group.components.push_back(std::move(component));
+    }
+    const auto reference=[&](std::size_t index) {
+        return assembly::MateReference{assembly::MateReferenceKind::Face,assembly::InstancePath{{ids[index]}},plane.id,"plane"};
+    };
+    for(std::size_t i=0;i+1<count;++i) {
+        assembly::ComponentPlacementReference row;row.component_reference=reference(i);
+        row.target_reference=reference(i+1);row.offset=2;group.components[i].placement_references={row};
+    }
+    group.components.back().grounded=true;group.components.back().placement.z=10;
+    const auto verify=[&](const assembly::AssemblyDocument& doc,double base) {
+        for(std::size_t i=0;i<count;++i) {
+            const auto* component=doc.find_occurrence(ids[i]);
+            require(component&&component->placement_valid,"Authored Plane chain became unresolved");
+            near(component->placement.z,base+2.*(count-1-i));
+            const auto resolved=doc.resolve_plane(reference(i));
+            require(resolved.status==assembly::MateStatus::Valid,"Authored Plane lost exact support");
+        }
+    };
+    const auto calls=kernel::body_calculation_count.load();
+    const auto start=std::chrono::steady_clock::now();group.calculate_placement_references();verify(group,10);
+    std::cout<<"64 authored Plane followers: "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<" ms\n";
+    std::reverse(group.components.begin(),group.components.end());
+    group.find_occurrence(ids.back())->placement.z=27;group.calculate_placement_references();verify(group,27);
+    const auto file=dir/"authored-plane-chain.asmz";group.save(file);
+    auto reopened=assembly::AssemblyDocument::load(file);reopened.calculate_placement_references();verify(reopened,27);
+    const auto saved=reopened;
+    {
+        assembly::ComponentPlacementContext context(reopened);
+        auto preview=reopened;preview.find_occurrence(ids[32])->placement_references[0].offset=5;
+        require(context.matches(preview)&&context.solve(preview,ids[32],false)==1,"Drag preview visited unrelated components");
+        for(std::size_t i=0;i<count;++i)if(i!=32)
+            require(preview.find_occurrence(ids[i])->placement==saved.find_occurrence(ids[i])->placement,"Drag preview moved a follower");
+        auto full=preview;full.calculate_placement_references();
+        require(context.solve(preview,ids[32])==33,"Release did not visit exactly the affected dependency branch");
+        for(const auto& item:preview.components)require(item.placement==full.find_occurrence(item.occurrence_id)->placement,
+            "Dependency-context solve differs from complete calculation");
+        auto stale=preview;stale.find_occurrence(ids[32])->placement_references[0].target_reference.semantic_key="changed";
+        require(!context.matches(stale),"Changed reference did not invalidate the dependency context");
+        stale=preview;stale.components[0].calculated_source=kernel::BodyResult(stale.components[0].calculated_source.get());
+        require(!context.matches(stale),"Changed source packet did not invalidate the dependency context");
+    }
+    reopened.find_occurrence(ids[count-2])->placement_references[0].target_reference.semantic_key="missing-plane";
+    reopened.find_occurrence(ids.back())->placement.z=50;reopened.calculate_placement_references();
+    for(std::size_t i=0;i+1<count;++i) {
+        require(!reopened.find_occurrence(ids[i])->placement_valid,"Missing Plane did not invalidate its followers");
+        require(reopened.find_occurrence(ids[i])->placement==saved.find_occurrence(ids[i])->placement,
+            "Missing Plane moved a dependent component away from its last valid frame");
+    }
+    reopened.save(file);reopened=assembly::AssemblyDocument::load(file);
+    require(!reopened.find_occurrence(ids.front())->placement_valid,"Unresolved placement did not persist");
+    reopened.find_occurrence(ids[count-2])->placement_references[0].target_reference.semantic_key="plane";
+    reopened.calculate_placement_references();verify(reopened,50);
+    require(kernel::body_calculation_count.load()==calls,"Authored Plane placement regenerated material geometry");
+    workspace::Workspace live;live.add_part(part,calculated,source);live.add_assembly(saved);live.activate(saved.document_id);
+    auto* state=live.open_assembly(saved.document_id);
+    const auto edit=workspace::prepare_component_edit(live,saved.document_id,ids.front());
+    auto value=edit.initial;value.references[0].target_reference.semantic_key="missing-plane";
+    workspace::ModelingConfirmation confirmation;const auto revision=state->session.revision();
+    const auto submit=[&](bool failure) {
+        workspace::ModelingConfirmationAttempt attempt(confirmation,live,saved.document_id);bool rejected{};
+        try{static_cast<void>(workspace::commit_component_properties(live,edit,value));}catch(const std::exception&){rejected=true;}
+        require(rejected==failure&&attempt.failed()==failure,"Placement first/second OK contract failed");
+    };
+    submit(true);require(state->session.revision()==revision,"First failed placement OK changed history");
+    value.references[0].offset=3;submit(true); // A changed draft must require a new acknowledgement.
+    confirmation.clear();submit(true); // Cancel discards the acknowledgement.
+    submit(false);require(state->session.revision()==revision+1,"Second placement OK did not create exactly one Undo step");
+    require(!state->session.document().find_occurrence(ids.front())->placement_valid&&
+        state->session.document().find_occurrence(ids.front())->placement==saved.find_occurrence(ids.front())->placement,
+        "Acknowledged placement did not retain the last valid frame");
+    require(state->session.undo()&&state->session.document().find_occurrence(ids.front())->placement_valid,"Unresolved placement Undo failed");
+    require(state->session.redo()&&!state->session.document().find_occurrence(ids.front())->placement_valid,"Unresolved placement Redo failed");
+    const auto repair=workspace::prepare_component_edit(live,saved.document_id,ids.front());
+    auto repaired=repair.initial;repaired.references[0].target_reference.semantic_key="plane";
+    require(workspace::commit_component_properties(live,repair,repaired)&&state->session.document().find_occurrence(ids.front())->placement_valid,
+        "Replacing the missing Plane did not repair the placement");
 }
 void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     workspace::Workspace live;bool editing=false;command_host::Options options;
@@ -160,7 +261,11 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     rejected({{"instance_path",path(mirror)},{"placement",{{"x_mm",5}}}},"read_only_copy");
     // Suppression is independent of relation evaluation until Regenerate.
     run(host,"document.relations.set",{{"relations","capacity = 1 / (6000 - round(model.volume))\n"}});
+    const auto before_suppression=workspace::component_properties(current(second));
     set(second,{{"suppressed",true}});
+    require(current(second).placement==before_suppression.placement&&
+        current(second).placement_references==before_suppression.references&&current(second).placement_valid,
+        "Suppression changed the authored placement or its validity");
     require(!host.execute({{"command","regenerate"}}).ok,"Invalid deferred relation was accepted");
     run(host,"undo");
     run(host,"document.relations.set",{{"relations",""}});
@@ -236,6 +341,6 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
 }
 }
 int main(){try{const auto parent=fs::canonical(fs::temp_directory_path());const auto dir=parent/("zima-component-properties-"+document::PartDocument::create_default().document_id);
-    require(fs::create_directory(dir),"Cannot create test directory");kernel::OcctKernel kernel;verify(kernel,dir);require(dir.parent_path()==parent,"Unsafe cleanup");fs::remove_all(dir);
+    require(fs::create_directory(dir),"Cannot create test directory");kernel::OcctKernel kernel;verify_authored_plane_chain(dir);verify(kernel,dir);require(dir.parent_path()==parent,"Unsafe cleanup");fs::remove_all(dir);
     std::cout<<"Component properties: original references, geometry, freedoms, locks, modes, native files, atomic failures and Undo passed\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

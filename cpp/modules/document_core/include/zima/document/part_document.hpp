@@ -12,6 +12,7 @@
 #include <zima/symbols/placement.hpp>
 #include <zima/document/measurement_record.hpp>
 #include <zima/document/body_properties.hpp>
+#include <zima/document/flexibility_definition.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <zima/kernel/appearance.hpp>
 #include <zima/document/section.hpp>
@@ -478,10 +479,12 @@ struct ImportedStepParameters {
     std::shared_ptr<const std::string> frozen_brep;
     zima::kernel::ImmutableVector<zima::kernel::StepRequest::TopologyIdentity> topology;
     std::optional<double> mesh_deflection; // Import-local display mesh choice.
+    bool allow_invalid_geometry{};
     bool operator==(const ImportedStepParameters& other) const {
         if (source_path != other.source_path ||
             component_path != other.component_path ||
-            topology != other.topology || mesh_deflection != other.mesh_deflection) return false;
+            topology != other.topology || mesh_deflection != other.mesh_deflection ||
+            allow_invalid_geometry != other.allow_invalid_geometry) return false;
         if (frozen_brep == other.frozen_brep) return true;
         return frozen_brep && other.frozen_brep &&
             *frozen_brep == *other.frozen_brep;
@@ -1109,6 +1112,7 @@ public:
     std::vector<zima::kernel::SavedMeasurement> measurements;
     std::vector<zima::symbols::Placement> symbol_annotations;
     std::vector<BodyProperties> body_properties;
+    std::vector<BodyFlexibilityDefinition> flexibility;
     std::vector<zima::kernel::DimensionLayoutEntry> dimension_layouts;
     // Display colour of the calculated body.  It is presentation metadata;
     // changing it never invalidates or recalculates OCCT geometry.

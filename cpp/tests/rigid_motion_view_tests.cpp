@@ -1,6 +1,7 @@
 #include "planar_motion_fixture.hpp"
 #include <zima/viewer/mesh_view.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/kernel/transition_edge_display.hpp>
 #include <QApplication>
 #include <QTemporaryDir>
 #include <QSurfaceFormat>
@@ -17,6 +18,8 @@ namespace {
 kernel::ViewerMesh material(kernel::ViewerMesh mesh) {
     mesh.points.clear();mesh.axes.clear();mesh.dimensions.clear();mesh.constraint_markers.clear();mesh.original_references={};
     std::erase_if(mesh.edges,[](const auto& e){return e.overlay||e.reference.semantic_key.starts_with("origin:");});
+    for(auto& edge:mesh.edges)if(kernel::opposite_feature_side_faces(edge))edge.parameter_seam=false;
+    std::erase_if(mesh.edges,[](const auto& e){return e.parameter_seam||kernel::smooth_transition_junction(e);});
     return mesh;
 }
 void equivalent(const QImage& a,const QImage& b) {
@@ -156,9 +159,13 @@ void curved(QApplication& app,const std::filesystem::path& directory) {
     std::cout<<count<<" curved production frames: nested/repeated/passive sources, smooth silhouettes, texture, decal and clipping passed\n";
 }
 }
+namespace {
+#include "combined_motion_view_tests.inc"
+}
 int main(int argc,char** argv){try{
     QSurfaceFormat format;format.setVersion(3,3);format.setProfile(QSurfaceFormat::CoreProfile);format.setDepthBufferSize(24);QSurfaceFormat::setDefaultFormat(format);
     QApplication app(argc,argv);QTemporaryDir root;check(root.isValid(),"Missing fixture directory");
+    combined_motion(app);if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMBINED_MOTION_ONLY"))return 0;
     for(int branch:{-1,1}) {
         const auto dir=std::filesystem::path(root.path().toStdString())/std::to_string(branch);std::filesystem::create_directories(dir);
         const auto f=fixture(dir,1,branch,branch<0,false);for(bool perspective:{false,true})verify(app,f,perspective);

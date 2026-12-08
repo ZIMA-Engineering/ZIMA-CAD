@@ -5,9 +5,11 @@
 #include <zima/document/sheet_transition.hpp>
 #include <zima/workspace/solid_state_operations.hpp>
 #include <zima/workspace/operation_input.hpp>
+#include <zima/workspace/mechanism_part_sources.hpp>
 #include "../command_button_paint.hpp"
 #include "../documentation.hpp"
-#include "../manual_mechanism_dialog.hpp"
+#include "../mechanism_motion_controller.hpp"
+#include "../flexibility_motion_controller.hpp"
 #include "../mechanism_definition_dialog.hpp"
 #include "../component_reference_kind.hpp"
 #include <QScopeGuard>
@@ -20,6 +22,7 @@ namespace {
 
 } // namespace
 
+#include "../mechanism_inspection.inc"
 
 void AssemblyWorkspaceWindow::update_document_area_visibility() {
     refresh_named_view_choices();
@@ -36,6 +39,7 @@ void AssemblyWorkspaceWindow::update_document_area_visibility() {
     if(file_manager_stack_)file_manager_stack_->setVisible(files);
     if (document_splitter_ != nullptr) document_splitter_->setVisible(has_document);
     if (command_guidance_) {
+        command_guidance_->set_context_visible(!files);
         QWidget* feedback_view = web ? static_cast<QWidget*>(browser_stack_)
             : files ? static_cast<QWidget*>(file_manager_stack_)
             : preview ? static_cast<QWidget*>(preview_stack_)
@@ -182,11 +186,14 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
         update_application_actions();
         return;
     }
+    if(active_application_==ApplicationMode::Mechanisms&&mode!=ApplicationMode::Mechanisms&&viewer_)
+        viewer_->set_feature_selected_edges({});
     active_application_ = mode;
     document_application_modes_[workspace_.active_document_id()]=mode;
     application_actions_[index]->setChecked(true);
     rebuild_application_toolbar();
     update_assembly_group_states();
+    inspect_mechanism_selection();
     // Ordinary priorities read the active workspace. Retire an unconfirmed
     // hover/cycling list while preserving an existing View/Tree selection.
     if(viewer_&&!viewer_->confirmed_candidate())viewer_->set_candidate_filter(viewer_->candidate_filter(),
@@ -229,6 +236,8 @@ void AssemblyWorkspaceWindow::update_assembly_group_states() {
 }
 
 void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
+    if(auto* motion=FlexibilityMotionController::find(this);motion&&!motion->current())delete motion;
+    if(auto* motion=MechanismMotionController::find(this);motion&&!motion->current())delete motion;
     const auto* confirmation_part = workspace_.open_part(workspace_.active_document_id());
     if (sketch_confirmation_) sketch_confirmation_->set_editing(
         !active_sketch_id_.empty() && !active_browser_ && !active_file_manager_ &&
@@ -402,6 +411,19 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         }
     };
     if (workspace_.size() == 0) return;
+    if(auto* motion=FlexibilityMotionController::find(this);motion&&motion->active()) {
+        auto* reset=findChild<QAction*>("resetFlexibilityAction");
+        if(!reset) {
+            reset=new QAction(resource_icon("undo"),tr("Construction position"),this);reset->setObjectName("resetFlexibilityAction");
+            connect(reset,&QAction::triggered,this,[this]{if(auto* motion=FlexibilityMotionController::find(this))motion->reset();});
+        }
+        auto* finish=findChild<QAction*>("finishFlexibilityAction");
+        if(!finish) {
+            finish=new QAction(resource_icon("cancel"),tr("End preview"),this);finish->setObjectName("finishFlexibilityAction");
+            connect(finish,&QAction::triggered,this,[this]{delete FlexibilityMotionController::find(this);update_application_actions();rebuild_application_toolbar();});
+        }
+        reset->setText(tr("Construction position"));finish->setText(tr("End preview"));add_command(reset,false);add_command(finish,false);return;
+    }
     if((active_fem_body()||active_render_body()||active_cam_body())&&active_sketch_id_.empty()) {
         // CAD actions may have shortcuts even when absent from the toolbar.
         // The analysis source is passive; its owner remains the material Body.
@@ -827,46 +849,56 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     }
     if (active_application_ == ApplicationMode::Mechanisms) {
         add_command(selection_action_);
-#include "../mechanism_definition_command.inc"
-        auto* manual=findChild<QAction*>("manualMechanismAction");
-        if(!manual) {
-            manual=new QAction(resource_icon("mech"),tr("Manual mechanism control"),this);
-            manual->setObjectName("manualMechanismAction");
-            connect(manual,&QAction::triggered,this,[this]{
-                if(properties_dialog_||!active_sketch_id_.empty())return;
-                const auto id=workspace_.active_document_id(),top=workspace_.displayed_document_id();
-                const auto* owner=workspace_.open_assembly(id);const auto* displayed=workspace_.open_assembly(top);
-                if(!owner||!displayed)return;
-                const auto path=workspace_.active_occurrence_path();
-                const auto prefix=zima::assembly::InstancePath::decode(path);
-                zima::kernel::RigidTransform parent;
-                if(!path.empty()) {
-                    const auto x=workspace_.occurrence_direction_to_scene(top,prefix,{1,0,0});
-                    const auto y=workspace_.occurrence_direction_to_scene(top,prefix,{0,1,0});
-                    const auto z=workspace_.occurrence_direction_to_scene(top,prefix,{0,0,1});
-                    parent={{x.x,y.x,z.x,x.y,y.y,z.y,x.z,y.z,z.z},workspace_.occurrence_point_to_scene(top,prefix,{})};
+        auto* prepare=findChild<QAction*>("prepareMechanismAction");
+        if(!prepare) {
+            prepare=new QAction(resource_icon("regenerate"),tr("Evaluate constraints"),this);
+            prepare->setObjectName("prepareMechanismAction");
+            connect(prepare,&QAction::triggered,this,[this]{
+                if(properties_dialog_||!active_sketch_id_.empty()||active_application_!=ApplicationMode::Mechanisms)return;
+                auto* action=findChild<QAction*>("prepareMechanismAction");
+                const auto explicit_id=action->data().toString().toStdString();action->setData({});
+                const auto mechanism=explicit_id.empty()?selected_mechanism_id():explicit_id;
+                auto* motion=mechanism_controller(mechanism);
+                if(!motion) {
+                    const auto* owner=workspace_.open_assembly(workspace_.active_document_id());
+                    const auto text=!owner||owner->session.document().mechanisms.empty()?tr("No mechanism is defined in this Assembly."):tr("Select a mechanism in the Tree, then evaluate constraints.");
+                    state_->setText(text);command_guidance_->set_message(text,false);return;
                 }
-                const auto identity=owner->runtime_identity,display_identity=displayed->runtime_identity;
-                const auto display_generation=displayed->session.data_generation();
-                auto* dialog=new ManualMechanismDialog(this,viewer_,owner->session,prefix,parent,
-                    [this,id,top,path,identity,display_identity,display_generation]{
-                        const auto* current=workspace_.open_assembly(id);const auto* shown=workspace_.open_assembly(top);
-                        return current&&shown&&current->runtime_identity==identity&&shown->runtime_identity==display_identity&&
-                            (path.empty()||shown->session.data_generation()==display_generation)&&workspace_.active_document_id()==id&&
-                            workspace_.displayed_document_id()==top&&workspace_.active_occurrence_path()==path;
-                    });
-                properties_dialog_=dialog;tree_->setProperty("commandSelectionActive",true);viewer_->clear_selection();
-                connect(dialog,&QDialog::finished,this,[this,dialog]{
-                    if(properties_dialog_==dialog)properties_dialog_=nullptr;
-                    tree_->setProperty("commandSelectionActive",false);
-                    update_application_actions();rebuild_application_toolbar();
-                });
-                connect(dialog,&QObject::destroyed,this,[this,dialog]{if(properties_dialog_==dialog)properties_dialog_=nullptr;});
-                update_application_actions();rebuild_application_toolbar();dialog->show();dialog->raise();
+                {QSignalBlocker block(selection_action_);selection_action_->setChecked(true);}
+                viewer_->clear_selection();motion->set_part_sources(workspace_);motion->prepare();
+                if(motion->active()&&!motion->derived_joints().empty())if(auto* owner=workspace_.open_assembly(workspace_.active_document_id())) {
+                    auto next=owner->session.document();auto found=std::ranges::find(next.mechanisms,mechanism,&assembly::PlanarMechanismDefinition::id);
+                    const auto evaluated=motion->evaluated_definition();
+                    if(found!=next.mechanisms.end()&&*found!=evaluated) {
+                        *found=evaluated;delete motion;owner->session.commit(std::move(next));refresh_tabs();
+                        motion=mechanism_controller(mechanism);if(motion){motion->set_part_sources(workspace_);motion->prepare();}
+                    }
+                }
+                refresh_mechanism_motion_tree();
             });
         }
-        manual->setEnabled(!properties_dialog_&&active_sketch_id_.empty()&&workspace_.open_assembly(workspace_.active_document_id()));
-        add_command(manual);
+        const auto* owner=workspace_.open_assembly(workspace_.active_document_id());
+        prepare->setText(tr("Evaluate constraints"));
+        prepare->setEnabled(!properties_dialog_&&active_sketch_id_.empty()&&owner&&!owner->session.document().mechanisms.empty());
+        add_command(prepare);
+        auto* grip=findChild<QAction*>("createManipulationPointAction");
+        if(!grip) {
+            grip=new QAction(resource_icon("point"),tr("Manipulation point"),this);grip->setObjectName("createManipulationPointAction");
+            connect(grip,&QAction::triggered,this,[this]{
+                if(auto* motion=MechanismMotionController::find(this))motion->retire();
+                show_construction_properties(document::ConstructionKind::Point);
+            });
+        }
+        grip->setText(tr("Manipulation point"));grip->setToolTip(tr("Create a Point attached to one arm, then evaluate constraints to use it as a drag handle."));
+        grip->setEnabled(!properties_dialog_&&owner);add_command(grip);
+        auto* reset=findChild<QAction*>("resetMechanismAction");
+        if(!reset) {
+            reset=new QAction(resource_icon("undo"),tr("Construction position"),this);reset->setObjectName("resetMechanismAction");
+            connect(reset,&QAction::triggered,this,[this]{if(auto* motion=MechanismMotionController::find(this))motion->reset();});
+        }
+        reset->setText(tr("Construction position"));const auto* motion=MechanismMotionController::find(this);
+        reset->setEnabled(motion&&motion->active());add_command(reset);
+#include "../mechanism_definition_command.inc"
         return;
     }
     if (active_application_ == ApplicationMode::Assembly) {

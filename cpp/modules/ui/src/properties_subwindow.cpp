@@ -43,7 +43,7 @@ int numeric_decimal_places(const QWidget* owner, int fallback) {
 }
 
 QPushButton* create_origin_selection_button(QWidget* parent) {
-    auto* button = new QPushButton(QObject::tr("POČÁTEK"), parent);
+    auto* button = new QPushButton(QObject::tr("Počátek"), parent);
     button->setObjectName("containerOriginSelectionButton");
     button->setCheckable(true);
     button->setAutoDefault(false);

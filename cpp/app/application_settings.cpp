@@ -74,9 +74,9 @@ const QMap<QString, QString> path_defaults{
     {QStringLiteral("Forms"), QStringLiteral("lib/01-SHEETMETAL/01-FORM")},
     {QStringLiteral("Localization"), QStringLiteral("localization")},
     {QStringLiteral("WorkingDirectory"), QStringLiteral("../Projects")},
-    {QStringLiteral("CamMachines"), QStringLiteral("lib/CAM/Machines")},
-    {QStringLiteral("CamTools"), QStringLiteral("lib/CAM/Tools")},
-    {QStringLiteral("CamFixtures"), QStringLiteral("lib/CAM/Fixtures")},
+    {QStringLiteral("CamMachines"), QStringLiteral("lib/05-CAM/Machines")},
+    {QStringLiteral("CamTools"), QStringLiteral("lib/05-CAM/Tools")},
+    {QStringLiteral("CamFixtures"), QStringLiteral("lib/05-CAM/Fixtures")},
     {QStringLiteral("DirectoryPrototypes"),QStringLiteral("file-manager/directory-prototypes")},
     {QStringLiteral("MetadataPrototypes"),QStringLiteral("file-manager/metadata-prototypes")}};
 

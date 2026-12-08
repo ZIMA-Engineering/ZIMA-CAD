@@ -10,6 +10,7 @@
 #include <zima/document/bend.hpp>
 #include <zima/kernel/mirror_geometry.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/assembly/planar_motion.hpp>
 #include <cstdlib>
 #include <zima/workspace/bend_operations.hpp>
 #include <zima/workspace/history_operations.hpp>
@@ -26,6 +27,94 @@ using namespace zima;
 namespace fs=std::filesystem;
 namespace {
 void require(bool condition,const char* text){if(!condition)throw std::runtime_error(text);}
+void mechanism_family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    auto part=document::PartDocument::create_default();
+    part.history={test::rectangular_feature(part,{10,4,2})};
+    auto calculated=kernel.evaluate_history(part.kernel_operations());
+    const auto part_file=directory/"mechanism-member.prtz";part.save(part_file,calculated);
+    auto base=assembly::AssemblyDocument::create_default();base.name="Mechanism family";
+    for(const auto* name:{"Base","Arm"})base.components.push_back(assembly::AssemblyDocument::create_part_occurrence(
+        name,part.document_id,part_file,calculated.back()));
+    const auto fixed=base.components[0].occurrence_id,moving=base.components[1].occurrence_id;
+    const auto definition=[&](const std::string& owner,const char* name) {
+        assembly::PlanarMechanismDefinition m;m.name=name;
+        m.plane_reference=assembly::MateReference{assembly::MateReferenceKind::Face,{},owner+":origin","origin:plane:xy"};
+        m.components={{fixed,true,false},{moving,false,false}};
+        assembly::MechanismJoint j;j.name="Pivot";
+        j.references=assembly::MechanismReferencePair{
+            {assembly::MateReferenceKind::Point,assembly::InstancePath{}.child(fixed),part.document_id+":origin","origin:point"},
+            {assembly::MateReferenceKind::Point,assembly::InstancePath{}.child(moving),part.document_id+":origin","origin:point"}};
+        m.joints={j};m.driven_joint_id=j.id;return m;
+    };
+    base.mechanisms={definition(base.document_id,"Generic pivot")};base.synchronize_history();
+    const auto flexible_definition=[&](assembly::PlanarMechanismDefinition m) {
+        m.id=kernel::make_stable_id();m.name+=" flexible input";m.kinematics=assembly::MechanismKinematics::Spatial;m.plane_reference.reset();
+        for(auto* r:{&m.joints[0].references->first,&m.joints[0].references->second}) {
+            r->kind=assembly::MateReferenceKind::Axis;r->semantic_key="origin:axis:z";
+        }
+        // An unavailable Part input is retained for repair independently in
+        // each variant; resolving real geometry is covered by the native
+        // flexible-motion matrix, not fabricated by this ownership fixture.
+        m.flexibility.push_back({moving,"unavailable-definition","retained-input",m.joints[0].id,-2});return m;
+    };
+    base.mechanisms.push_back(flexible_definition(base.mechanisms.front()));
+    const auto generic=base.document_id;const auto file=directory/"mechanism-family.asmz";
+    workspace::Workspace live;live.add_assembly(base,file);
+    document::FamilyTable table;table.columns={"Arm"};table.bindings["Arm"]={"component",moving,{}};
+    table.instances={{"Complete",{{"Arm","yes"}}},{"Alternate",{{"Arm","yes"}}}};
+    static_cast<void>(workspace::set_family_table(live,generic,table));
+    const auto first=workspace::open_family_instance(live,kernel,generic,"Complete");
+    const auto second=workspace::open_family_instance(live,kernel,generic,"Alternate");
+    require(live.open_assembly(first)->session.document().mechanisms.empty()&&
+        live.open_assembly(second)->session.document().mechanisms.empty(),"New Family variants inherited the generic mechanism");
+    auto draft=live.open_assembly(first)->session.document();draft.mechanisms={definition(first,"First pivot")};
+    draft.mechanisms.push_back(flexible_definition(draft.mechanisms.front()));const auto first_definitions=draft.mechanisms;
+    const auto first_mechanism=draft.mechanisms.front();live.open_assembly(first)->session.commit(draft);
+    draft=live.open_assembly(second)->session.document();draft.mechanisms={definition(second,"Second pivot")};
+    draft.mechanisms.push_back(flexible_definition(draft.mechanisms.front()));draft.mechanisms.back().flexibility[0].ratio=3;
+    const auto second_definitions=draft.mechanisms;
+    const auto second_mechanism=draft.mechanisms.front();live.open_assembly(second)->session.commit(draft);
+    const auto isolated=[&] {
+        require(live.open_assembly(generic)->session.document().mechanisms==base.mechanisms&&
+            live.open_assembly(first)->session.document().mechanisms==first_definitions&&
+            live.open_assembly(second)->session.document().mechanisms==second_definitions,
+            "Family mechanism edits escaped their owning variant");
+    };isolated();
+    assembly::PreparedPlanarMotion motion(live.open_assembly(first)->session,first_mechanism.id);
+    require(motion.move_to(live.open_assembly(first)->session,.25).valid(),"Family motion could not move its present arm");
+    const auto construction=live.open_assembly(first)->session.document().find_occurrence(moving)->placement;
+    auto rows=workspace::family_table(live,generic);rows.instances[0].values["Arm"]="no";
+    static_cast<void>(workspace::set_family_table(live,generic,rows));isolated();
+    require(!motion.source_current(live.open_assembly(first)->session),"Suppression retained a prepared Family motion");
+    bool missing=false;
+    try {assembly::PreparedPlanarMotion unavailable(live.open_assembly(first)->session,first_mechanism.id);}
+    catch(const assembly::MotionPreparationError& e){missing=e.issue==assembly::MotionPreparationIssue::MissingComponent&&e.identity==moving;}
+    require(missing&&live.open_assembly(first)->session.document().find_occurrence(moving)->placement==construction,
+        "Missing Family member moved or rebound a mechanism link");
+    require(workspace::step_document_history(live,first,workspace::HistoryDirection::Undo),"Family suppression Undo failed");
+    isolated();assembly::PreparedPlanarMotion restored(live.open_assembly(first)->session,first_mechanism.id);
+    require(restored.move_to(live.open_assembly(first)->session,-.2).valid(),"Family Undo did not restore motion availability");
+    require(workspace::step_document_history(live,first,workspace::HistoryDirection::Redo),"Family suppression Redo failed");isolated();
+    // Closed siblings must retain their private mechanism when shared geometry
+    // or another member is edited. Its packet remains in the single native file.
+    require(live.remove(second),"Cannot close Family sibling fixture");
+    draft=live.open_assembly(first)->session.document();draft.components[0].name="Shared base rename";
+    live.open_assembly(first)->session.commit(draft);
+    require(workspace::open_family_instance(live,kernel,generic,"Alternate")==second,"Family row identity changed");isolated();
+    const auto saved=workspace::prepare_document_save(live,first,file).write();
+    require(workspace::complete_document_save(live,saved),"Family mechanism save failed");
+    const auto reopened=workspace::read_family_assembly(nullptr,file,first);
+    const auto sibling=workspace::read_family_assembly(nullptr,file,second);
+    require(reopened.mechanisms==first_definitions&&sibling.mechanisms==second_definitions&&
+        reopened.find_occurrence(moving)->suppressed&&reopened.find_occurrence(moving)->placement==construction&&
+        assembly::AssemblyDocument::load(file).mechanisms==base.mechanisms,
+        "Native Family reopen lost mechanism ownership or unavailable-link state");
+    rows=workspace::family_table(live,generic);rows.instances[0].values["Arm"]="yes";
+    static_cast<void>(workspace::set_family_table(live,generic,rows));isolated();
+    assembly::PreparedPlanarMotion repaired(live.open_assembly(first)->session,first_mechanism.id);
+    require(repaired.move_to(live.open_assembly(first)->session,.3).valid(),"Returning the Family member did not repair motion");
+    std::cout<<"Family mechanisms: isolated generic/member definitions, closed sibling, suppression/invalidation, last frame, Undo/Redo, native reopen and restoration passed\n";
+}
 double volume(const kernel::OcctKernel& engine,const workspace::Workspace& live,const std::string& id){return test::measured_volume(engine,live.open_part(id)->session.calculated_boundaries().back());}
 void mirror_family_test(const kernel::OcctKernel& engine,const fs::path& directory) {
     auto base=document::PartDocument::create_default();
@@ -788,4 +877,4 @@ void family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     auto opened=host.execute({{"command","document.family.open"},{"arguments",{{"document",id},{"instance","Long"}}}});if(!opened.ok)throw std::runtime_error(opened.code+": "+opened.message);require(opened.data.at("document")==variant,"CLI did not open the same family instance");
 }
 }
-int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);mirror_family_test(kernel,dir);if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")){fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);bend_state_test(kernel,dir);unbend_family_draft_test(kernel,dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";}require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);mirror_family_test(kernel,dir);if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")){mechanism_family_test(kernel,dir);fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);bend_state_test(kernel,dir);unbend_family_draft_test(kernel,dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";}require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

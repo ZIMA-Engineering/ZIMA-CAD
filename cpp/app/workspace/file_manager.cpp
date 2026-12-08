@@ -68,6 +68,21 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
     file_manager_tabs_[id]=page;file_manager_stack_->addWidget(page);active_file_manager_=page;
     page->preview_file_requested=[this](const QString& path){open_model_preview(path);};
     page->open_file_requested=[this](const QString& path){static_cast<void>(open_document_path(path));};
+    page->native_file_rename_requested=[this,id](const QString& path){
+        if(!native_file_operation_ready()||
+            !file_manager_can_write(application_settings_,QString::fromStdString(document::path_to_utf8(working_directory_)),QFileInfo(path).absolutePath()))return;
+        auto document_id=workspace_.document_id_for_path(native_path(path));
+        if(!document_id){
+            if(!open_document_path(path))return;
+            document_id=workspace_.document_id_for_path(native_path(path));
+        }
+        if(!document_id)return;
+        for(int index=0;index<tabs_->count();++index)if(tabs_->tabData(index)==id){tabs_->setCurrentIndex(index);break;}
+        rename_document_file(*document_id);
+        if(rename_document_dialog_)connect(rename_document_dialog_,&QObject::destroyed,this,[this]{
+            for(const auto& [key,manager]:file_manager_tabs_)manager->refresh_contents();
+        });
+    };
     page->new_tab_requested=[this](const QString& path){open_file_manager(path);};
     page->component_menu_requested=[this](QMenu* menu,const QString& file) {
         if(properties_dialog_||!active_sketch_id_.empty())return;

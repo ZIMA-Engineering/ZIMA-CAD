@@ -142,6 +142,8 @@ public:
     // Family variants and changed/missing files use the ordinary read path.
     [[nodiscard]] const document::PartDocument* cached_part_source_document(
         const std::filesystem::path&, const std::string& document_id) const;
+    [[nodiscard]] const document::DocumentSession* cached_part_source_session(
+        const std::filesystem::path&, const std::string& document_id) const;
     [[nodiscard]] const assembly::AssemblyDocument* cached_assembly_source_document(
         const std::filesystem::path&, const std::string& document_id) const;
     void add_assembly(

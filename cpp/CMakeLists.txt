@@ -334,6 +334,8 @@ add_library(zima_document_core
     modules/document_core/src/section.cpp
     modules/document_core/src/measurement_record.cpp
     modules/document_core/src/body_properties.cpp
+    modules/document_core/src/flexibility_definition.cpp
+    modules/document_core/src/body_flexibility.cpp
     modules/document_core/src/relations.cpp
     modules/document_core/src/relation_program.cpp
     modules/document_core/src/named_views.cpp
@@ -356,7 +358,7 @@ set_property(SOURCE modules/document_core/src/part_document.cpp APPEND PROPERTY
 target_include_directories(zima_document_core PUBLIC
     modules/document_core/include)
 target_link_libraries(zima_document_core
-    PUBLIC zima_kernel_api zima_sketcher zima_transition_core zima_cam nlohmann_json::nlohmann_json
+    PUBLIC zima_kernel_api zima_sketcher zima_transition_core zima_cam zima_mechanisms nlohmann_json::nlohmann_json
     PRIVATE OpenSSL::Crypto ZLIB::ZLIB zstd::libzstd zima_simdjson)
 
 add_library(zima_cam modules/cam/src/program.cpp modules/cam/src/facing.cpp modules/cam/src/profile_milling.cpp modules/cam/src/serialization.cpp)
@@ -372,7 +374,8 @@ target_include_directories(zima_render PUBLIC modules/render/include)
 target_link_libraries(zima_render PUBLIC zima_document_core zima_kernel_api PRIVATE Threads::Threads)
 
 add_library(zima_mechanisms modules/mechanisms/src/planar_mechanism.cpp
-    modules/mechanisms/src/transmission_mechanism.cpp)
+    modules/mechanisms/src/transmission_mechanism.cpp
+    modules/mechanisms/src/flexibility.cpp)
 target_include_directories(zima_mechanisms PUBLIC modules/mechanisms/include)
 target_link_libraries(zima_mechanisms PUBLIC zima_kernel_api)
 
@@ -387,7 +390,8 @@ target_link_libraries(zima_assembly
     PUBLIC zima_kernel_api zima_document_core
     PRIVATE nlohmann_json::nlohmann_json)
 
-add_library(zima_assembly_mechanisms modules/assembly/src/planar_motion.cpp)
+add_library(zima_assembly_mechanisms modules/assembly/src/planar_motion.cpp
+    modules/assembly/src/spatial_motion.cpp)
 target_link_libraries(zima_assembly_mechanisms PUBLIC zima_assembly zima_mechanisms)
 
 add_library(zima_drawing modules/drawing/src/file_relocation.cpp modules/drawing/src/drawing_document.cpp modules/drawing/src/model_annotations.cpp
@@ -469,6 +473,8 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/part_references.cpp
     modules/workspace/src/model_calculation.cpp
     modules/workspace/src/modeling_confirmation.cpp
+    modules/workspace/src/flexibility_operations.cpp
+    modules/workspace/src/mechanism_part_sources.cpp
     modules/workspace/src/placement_edit.cpp
     modules/workspace/src/external_placement_references.cpp
     modules/workspace/src/placement_reference_removal.cpp
@@ -651,7 +657,8 @@ target_link_libraries(zima_viewer PUBLIC zima_kernel_api zima_measurement zima_d
     Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets Qt6::Svg)
 
 add_library(zima_assembly_motion_view modules/assembly/src/planar_motion_scene.cpp
-    modules/assembly/src/planar_motion_input.cpp)
+    modules/assembly/src/planar_motion_input.cpp modules/assembly/src/spatial_motion_input.cpp
+    modules/assembly/src/flexibility_motion_input.cpp)
 target_link_libraries(zima_assembly_motion_view PUBLIC zima_assembly_mechanisms zima_viewer)
 
 add_library(zima_drawing_render modules/drawing_render/src/template_image_import.cpp modules/drawing_render/src/sheet_renderer.cpp modules/drawing_render/src/pdf_export.cpp modules/drawing_render/src/dxf_export.cpp modules/drawing_render/src/image_export.cpp)
@@ -696,6 +703,8 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_work_examples_file_manager_ui COMMAND zima_file_manager_ui_tests --work-examples)
     set_tests_properties(zima_work_examples_file_manager_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu --no-sandbox" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 90)
     add_test(NAME zima_file_manager_controls_ui COMMAND zima_file_manager_ui_tests --file-controls)
+    add_test(NAME zima_file_manager_metadata_protection_ui COMMAND zima_file_manager_ui_tests --metadata-protection)
+    set_tests_properties(zima_file_manager_metadata_protection_ui PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 120)
     set_tests_properties(zima_file_manager_controls_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu --no-sandbox" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 60)
     add_test(NAME zima_file_manager_background_operations_ui COMMAND zima_file_manager_ui_tests --file-operations)
     set_tests_properties(zima_file_manager_background_operations_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu --no-sandbox" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 180)
@@ -782,8 +791,12 @@ add_executable(zima-cad-cpp
     app/mech_groove_ui_verification.cpp
     app/mech_gear_ui_verification.cpp
     app/assembly_modes_ui_verification.cpp
-    app/manual_mechanism_dialog.cpp
+    app/mechanism_motion_controller.cpp
     app/mechanism_definition_dialog.cpp
+    app/flexibility_definition_dialog.cpp
+    app/flexibility_definition_command.cpp
+    app/flexibility_motion_controller.cpp
+    app/flexibility_ui_verification.cpp
     app/assembly_navigation_ui_verification.cpp
     app/pattern_exclusion_ui_verification.cpp
     app/planar_pattern_ui_verification.cpp
@@ -1043,6 +1056,11 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_instance_startup_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90)
+    add_test(NAME zima_cpp_remember_working_directory
+        COMMAND zima_cpp_instance_startup_contract_tests $<TARGET_FILE:zima-cad-cpp> --remember-working-directory)
+    set_tests_properties(zima_cpp_remember_working_directory PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180)
     add_executable(zima_cpp_import_model_contract_tests tests/import_model_contract_tests.cpp)
     target_link_libraries(zima_cpp_import_model_contract_tests PRIVATE zima_interchange zima_workspace TKDEIGES TKPrim Qt6::Core)
     target_compile_definitions(zima_cpp_import_model_contract_tests PRIVATE ZIMA_IMPORT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/import")
@@ -1073,8 +1091,9 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_cpp_cam_program_tests PRIVATE zima_cam)
     add_test(NAME zima_cpp_cam_program_tests COMMAND zima_cpp_cam_program_tests)
     add_executable(zima_cpp_cam_machine_dialog_tests tests/cam_machine_dialog_tests.cpp app/application_settings.cpp)
-    add_executable(zima_cpp_cam_editors_tests tests/cam_editors_tests.cpp)
-    target_link_libraries(zima_cpp_cam_editors_tests PRIVATE zima_ui zima_cam zima_document_core Qt6::Widgets)
+    add_executable(zima_cpp_cam_editors_tests tests/cam_editors_tests.cpp
+        app/resource_icon.cpp app/zima_resources.qrc)
+    target_link_libraries(zima_cpp_cam_editors_tests PRIVATE zima_ui zima_cam zima_document_core Qt6::Widgets Qt6::Svg)
     target_compile_options(zima_cpp_cam_editors_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     add_test(NAME zima_cpp_cam_editors_tests COMMAND zima_cpp_cam_editors_tests)
     set_tests_properties(zima_cpp_cam_editors_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 RUN_SERIAL TRUE)
@@ -1632,11 +1651,30 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_cpp_transmission_mechanism_tests PRIVATE zima_mechanisms)
     add_test(NAME zima_cpp_transmission_mechanism_tests COMMAND zima_cpp_transmission_mechanism_tests)
 
+    add_executable(zima_cpp_flexibility_tests tests/flexibility_tests.cpp)
+    target_link_libraries(zima_cpp_flexibility_tests PRIVATE zima_mechanisms)
+    add_test(NAME zima_cpp_flexibility_tests COMMAND zima_cpp_flexibility_tests)
+
+    add_executable(zima_cpp_flexibility_definition_tests tests/flexibility_definition_tests.cpp)
+    target_link_libraries(zima_cpp_flexibility_definition_tests PRIVATE zima_document_core)
+    add_test(NAME zima_cpp_flexibility_definition_tests COMMAND zima_cpp_flexibility_definition_tests)
+
+    add_executable(zima_cpp_body_flexibility_tests tests/body_flexibility_tests.cpp)
+    target_link_libraries(zima_cpp_body_flexibility_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
+    add_test(NAME zima_cpp_body_flexibility_tests COMMAND zima_cpp_body_flexibility_tests)
+
+    add_executable(zima_cpp_flexibility_command_tests tests/flexibility_command_tests.cpp)
+    target_link_libraries(zima_cpp_flexibility_command_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_flexibility_command_tests COMMAND zima_cpp_flexibility_command_tests)
+
     add_executable(zima_cpp_planar_mechanism_native_tests tests/planar_mechanism_native_tests.cpp)
     target_link_libraries(zima_cpp_planar_mechanism_native_tests PRIVATE zima_mechanisms zima_assembly zima_kernel_occt Qt6::Core)
     add_test(NAME zima_cpp_planar_mechanism_native_tests COMMAND zima_cpp_planar_mechanism_native_tests)
 
     add_executable(zima_cpp_planar_motion_tests tests/planar_motion_tests.cpp)
+    add_executable(zima_cpp_spatial_motion_tests tests/spatial_motion_tests.cpp)
+    target_link_libraries(zima_cpp_spatial_motion_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
+    add_test(NAME zima_cpp_spatial_motion_tests COMMAND zima_cpp_spatial_motion_tests)
     target_link_libraries(zima_cpp_planar_motion_tests PRIVATE zima_assembly_motion_view zima_kernel_occt Qt6::Core)
     add_test(NAME zima_cpp_planar_motion_tests COMMAND zima_cpp_planar_motion_tests)
 
@@ -1668,6 +1706,10 @@ if(ZIMA_BUILD_TESTS)
 
     add_executable(zima_convert_assembly_53 tools/convert_assembly_53.cpp)
     target_link_libraries(zima_convert_assembly_53 PRIVATE zima_assembly)
+    add_executable(zima_convert_assembly_54 EXCLUDE_FROM_ALL tools/convert_assembly_54.cpp)
+    target_link_libraries(zima_convert_assembly_54 PRIVATE zima_assembly)
+    add_executable(zima_convert_part_58 EXCLUDE_FROM_ALL tools/convert_part_58.cpp)
+    target_link_libraries(zima_convert_part_58 PRIVATE zima_document_core zima_kernel_occt)
 
     add_executable(zima_cpp_assembly_contract_tests tests/assembly_contract_tests.cpp)
     target_link_libraries(zima_cpp_assembly_contract_tests PRIVATE
@@ -2137,7 +2179,7 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_refresh_start_templates PRIVATE zima_workspace zima_kernel_occt TKBool TKTopAlgo)
     target_link_libraries(zima_cpp_body_scale_tests PRIVATE zima_workspace)
     add_test(NAME zima_cpp_body_scale_tests COMMAND zima_cpp_body_scale_tests)
-    target_link_libraries(zima_cpp_family_table_tests PRIVATE zima_command_host)
+    target_link_libraries(zima_cpp_family_table_tests PRIVATE zima_command_host zima_assembly_mechanisms)
     add_test(NAME zima_cpp_family_table_tests COMMAND zima_cpp_family_table_tests)
     set_tests_properties(zima_cpp_family_table_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_executable(zima_cpp_exact_unit_conversion_tests tests/exact_unit_conversion_tests.cpp)
@@ -3559,6 +3601,9 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_sheet_form_geometry_tests tests/sheet_form_geometry_tests.cpp)
     add_executable(zima_cpp_sheet_form_command_tests tests/sheet_form_command_tests.cpp)
     target_link_libraries(zima_cpp_sheet_form_command_tests PRIVATE zima_command_host)
+    # The combined fixture retains ~291 KiB before entering nested document
+    # commands. Match the application's stack reserve for those shared paths.
+    target_link_options(zima_cpp_sheet_form_command_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
     add_test(NAME zima_cpp_sheet_form_command_tests COMMAND zima_cpp_sheet_form_command_tests)
     set_tests_properties(zima_cpp_sheet_form_command_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     target_link_libraries(zima_cpp_sheet_form_geometry_tests PRIVATE zima_workspace TKOffset TKTopAlgo)

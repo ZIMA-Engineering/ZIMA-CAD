@@ -227,7 +227,10 @@ ContainerPlacementSection::ContainerPlacementSection(
         input->setRange(angular ? -360'000.0 : -1'000'000.0,
                         angular ? 360'000.0 : 1'000'000.0);
         input->set_display_decimals(decimal_places_);
-        input->setSingleStep(angular ? 5.0 : 1.0);
+        // Placement uses the same canonical mm/degree steps as Assembly,
+        // including signed steps through zero and alternative display units.
+        input->setProperty("zimaFixedNumericStep", true);
+        input->setSingleStep(1.0 / input->native_per_unit());
         if(angular&&document_unit(parent_widget_,"Angle","deg")=="deg")input->setSuffix(tr(" deg"));
         input->setObjectName(object_name);
         if (notify_on_change) {
@@ -1275,6 +1278,10 @@ void ContainerPlacementSection::refresh_reference_table() {
         offset->setRange(station_mode == zima::document::PlacementStationMode::None ? -1'000'000'000.0 : 0.,
             fraction ? 1. : 1'000'000'000.0);
         offset->set_display_decimals(decimal_places_);
+        if (!fraction) {
+            offset->setProperty("zimaFixedNumericStep", true);
+            offset->setSingleStep(1.0 / offset->native_per_unit());
+        }
         // Keep the offset column no wider than one value at the configured
         // display precision. QDoubleSpinBox::sizeHint() otherwise uses
         // the full ±1e9 range and needlessly steals most of the useful text

@@ -499,14 +499,20 @@ anchored. The shared properties-window implementation owns this layout policy.
   editable Body/component context is active, and confirmed its normal commands
   are enabled. Do not rely only on direct `create_default()` or load/save tests.
 
-- Backward compatibility with legacy Part and Assembly files is not required.
-  This includes old `.prt`, `.prtz`, `.asm`, and `.asmz` documents.
-- Do not add migration branches, legacy topology fallbacks, compatibility
-  adapters, or duplicate old/new execution paths for those formats.
-- Prefer the simplest, fastest, and most reliable current data model even when
-  that intentionally makes legacy documents unsupported.
-- When redesigning topology or serialization, remove obsolete compatibility
-  code instead of preserving it behind conditionals.
+- Starting with the ZIMA-CAD 9 release, newer versions must open native Part,
+  Assembly and Drawing files produced by version 9 and later, retaining authored
+  definitions, reference identities, selected sides and model meaning. Preserve
+  the published release's format fixtures and verification evidence as the
+  compatibility baseline. This user requirement was requested on 2026-12-08.
+- Future persisted changes require explicit format versions and verified
+  read-time conversion when needed. Test files from the version 9 baseline and
+  subsequent published formats, including dependencies, save/reopen and Undo/Redo.
+  Do not remove a reader or conversion required by this compatibility promise.
+  Internal memory/performance changes should preserve the native format whenever
+  possible. Older releases are not assumed able to read future new features.
+- Compatibility with pre-version-9 legacy `.prt`, `.prtz`, `.asm`, `.asmz`
+  and `.drwz` files remains outside this promise. Do not introduce unrequested
+  migration or geometry fallback paths for those earlier formats.
 
 ## Windows runtime and release packaging
 
@@ -519,7 +525,8 @@ anchored. The shared properties-window implementation owns this layout policy.
 - Use the changed native implementation to calculate, save and reopen the assets.
   Verify their authored history, role Bodies, reference/side identities and
   applicable insertion and dependent operations. Do not merely replace a format
-  version field or add legacy compatibility paths.
+  version field. Any conversion for the version 9 compatibility baseline must
+  satisfy the format-version and verification requirements above.
 - Commit the updated factory assets with the format change and verify that the
   release contains those exact committed files and can load/use them with its
   packaged native runtime. An affected stale or unverified factory asset blocks

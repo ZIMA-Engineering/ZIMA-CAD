@@ -76,6 +76,8 @@ struct OccurrenceSnapshot {
     bool pattern_group{};
     bool source_missing{}; // Runtime availability; not part of persisted hierarchy.
     std::string source_name; // Runtime native model/variant display name.
+    bool placement_valid{true};
+    bool invalid_imported_geometry{}; // Runtime source diagnostic; never serialized in the hierarchy.
     bool operator==(const OccurrenceSnapshot&) const = default;
 };
 
@@ -144,7 +146,9 @@ struct PlacementReferenceBinding {
     bool operator==(const PlacementReferenceBinding&) const = default;
 };
 
-enum class MechanismJointKind { Revolute, Prismatic };
+enum class MechanismJointKind { Revolute, Prismatic, Fixed, Spherical, Cylindrical };
+enum class MechanismKinematics { Planar, Spatial };
+enum class MechanismCouplingKind { RotationRatio, Screw };
 struct MechanismReferencePair {
     MateReference first;
     MateReference second;
@@ -160,13 +164,33 @@ struct MechanismJoint {
     std::optional<MechanismReferencePair> references;
     std::optional<double> lower; // radians or mm, according to joint kind
     std::optional<double> upper;
+    // Explicit adoption of the construction coordinate, phase, direction and
+    // limits. Its equality is replaced only inside this mechanism's motion.
+    std::optional<PlacementReferenceBinding> coordinate_reference;
     bool operator==(const MechanismJoint&) const = default;
+};
+struct MechanismCoupling {
+    std::string id{zima::kernel::make_stable_id()};
+    MechanismCouplingKind kind{MechanismCouplingKind::RotationRatio};
+    std::string first_joint,second_joint;
+    double value{1}; // signed ratio, or positive screw lead in mm/revolution
+    int handedness{1};
+    bool operator==(const MechanismCoupling&) const = default;
 };
 struct MechanismComponent {
     std::string occurrence_id; // immediate member of this owning Assembly
     bool grounded{};
     bool release_grounding{}; // explicit release of construction grounding
     bool operator==(const MechanismComponent&) const = default;
+};
+
+// A Part owns its deformation and native input identity. Only this mechanism
+// owns the coordinate association; repeated occurrences remain independent.
+struct MechanismFlexibilityBinding {
+    std::string occurrence_id,definition_id,input_id,joint_id;
+    double ratio{1}; // signed mm/mm or degrees/degrees, relative to construction
+    std::string id{zima::kernel::make_stable_id()};
+    bool operator==(const MechanismFlexibilityBinding&) const = default;
 };
 struct MechanismJointPoint {
     std::string joint_id;
@@ -192,6 +216,9 @@ struct PlanarMechanismDefinition {
     std::vector<MechanismBranch> branches;
     std::string driven_joint_id;
     double drive_speed{1}; // radians/s or mm/s
+    MechanismKinematics kinematics{MechanismKinematics::Planar};
+    std::vector<MechanismCoupling> couplings;
+    std::vector<MechanismFlexibilityBinding> flexibility;
     bool operator==(const PlanarMechanismDefinition&) const = default;
 };
 
@@ -245,6 +272,8 @@ struct PartOccurrence {
     // Disposable appearance publication stamp, never serialized. Geometry
     // identity is checked independently when a source is replaced/reopened.
     std::optional<std::uint64_t> source_appearance_generation;
+    // An acknowledged unresolved definition keeps its last valid frame.
+    bool placement_valid{true};
 };
 
 inline bool is_skeleton(const PartOccurrence& value) {
@@ -503,6 +532,10 @@ public:
         const MateReference& reference) const;
     [[nodiscard]] AxisResolution resolve_axis(
         const MateReference& reference) const;
+    // Rigid rotation around an authored coaxial reference. Returns no pose when
+    // another constraint or coordinate lock prevents the requested rotation.
+    [[nodiscard]] std::optional<ComponentPlacement> component_axis_rotation(
+        const std::string& occurrence_id,std::size_t reference_index,double degrees) const;
     [[nodiscard]] PointResolution resolve_point(
         const MateReference& reference) const;
     [[nodiscard]] SphereResolution resolve_sphere(

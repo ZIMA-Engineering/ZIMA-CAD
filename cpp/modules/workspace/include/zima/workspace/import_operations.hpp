@@ -15,6 +15,7 @@ struct PartImportOptions {
     std::string sketch_id;
     double unitless_scale_mm{1.0};
     std::size_t maximum_entities{100000};
+    bool allow_invalid_step_geometry{};
 };
 struct PartImportReport {
     std::vector<std::string> body_ids, container_ids;

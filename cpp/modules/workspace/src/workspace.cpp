@@ -232,6 +232,11 @@ void Workspace::add_part(
 
 const document::PartDocument* Workspace::cached_part_source_document(
         const std::filesystem::path& requested,const std::string& id) const {
+    const auto* session=cached_part_source_session(requested,id);
+    return session?&session->document():nullptr;
+}
+const document::DocumentSession* Workspace::cached_part_source_session(
+        const std::filesystem::path& requested,const std::string& id) const {
     if(requested.empty()||id.empty()||id.find(":family:")!=std::string::npos||find(id))return nullptr;
     const auto path=std::filesystem::absolute(requested).lexically_normal();
     const auto cached=native_part_cache_.find({path,id});
@@ -239,7 +244,7 @@ const document::PartDocument* Workspace::cached_part_source_document(
             !std::filesystem::is_regular_file(path)||
             std::filesystem::last_write_time(path)!=cached->second.modified||
             cached->second.part.session.document().document_id!=id||document_id_for_path(path))return nullptr;
-    return &cached->second.part.session.document();
+    return &cached->second.part.session;
 }
 
 const assembly::AssemblyDocument* Workspace::cached_assembly_source_document(
@@ -1375,6 +1380,13 @@ zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
             continue;
         }
         const auto* part = open_part(occurrence.source_document_id);
+        // Reuse a closed native source only through the existing path/identity/
+        // file-time guard. Open sources and Family members keep their existing
+        // authoritative resolution path. No calculated geometry is regenerated.
+        if(!part && cached_part_source_document(dependency_path,occurrence.source_document_id)) {
+            const NativeSourceKey cached_key{std::filesystem::absolute(dependency_path).lexically_normal(),occurrence.source_document_id};
+            part=&native_part_cache_.at(cached_key).part;
+        }
         if (!part) {
             // Keep the exact resolved path and Family/source identity as inputs;
             // do not alias different files merely because their IDs match.

@@ -63,7 +63,7 @@ DimensionPresentation dimension_presentation(const kernel::ViewerDimension &d, P
         const auto radial = b - w1;
         const double size = std::hypot(radial.x(), radial.y());
         if (!std::isfinite(size) || size < 1e-6) return out;
-        const auto tip = w1 + radial * (70.0 / size);
+        const auto tip = w1 + radial * (140.0 / size);
         out.curves.push_back({w1, tip});
         out.handles = {tip, tip, tip};
         out.text_baseline = tip + QPointF(10, -10);

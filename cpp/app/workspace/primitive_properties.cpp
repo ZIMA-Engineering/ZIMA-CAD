@@ -1542,16 +1542,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         }
         if(feature_kind==zima::document::FeatureKind::SheetForm)dialog->set_sheet_form_draft_resolver([this,owner_id](auto& feature) {
             const auto* owner=workspace_.open_part(owner_id);if(!owner)return false;
-            auto candidate=owner->session.document();
-            if(auto* existing=candidate.find_container(feature.id))*existing=feature;
-            else {candidate.insert_history_entry(zima::document::PartHistoryKind::Feature,feature.id);candidate.history.push_back(feature);}
-            const auto& input=owner->session.calculated_boundaries();
-            auto references=construction_reference_source_geometry(input);
-            const auto views=input.empty()?zima::document::HistoryReferenceViews{}:
-                zima::document::solid_state_reference_views(candidate,input.back(),references);
-            candidate.resolve_constructions(std::move(references),views);
-            feature.placement=candidate.find_container(feature.id)->placement;
-            return feature.placement.reference_valid;
+            return zima::workspace::resolve_sheet_form_draft(owner->session,feature);
         });
         if(part)dialog->set_sheet_default_thickness(zima::document::sheet_metal_defaults(part->session.document()).thickness_mm.value_or(1));
         dialog->set_reference_request_callback(

@@ -15,6 +15,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QSaveFile>
+#include <QSettings>
 #include <iostream>
 #include <stdexcept>
 #include <functional>
@@ -52,12 +53,75 @@ struct Cleanup {
         }
     }
 };
+
+void verify_remembered_directory(const QString& executable) {
+    QTemporaryDir fixture;
+    require(fixture.isValid(), "No remembered-directory fixture");
+    const auto root=fixture.path();
+    const auto state=QDir(root).filePath("state");
+    const auto first=QDir(root).filePath("first");
+    const auto last=QDir(root).filePath(QString::fromUtf8("poslední pracovní adresář"));
+    require(QDir().mkpath(first)&&QDir().mkpath(last),"Cannot prepare working directories");
+    {QSettings config(last+"/config.ini",QSettings::IniFormat);config.setValue("Application/Theme","light");config.setValue("Setup/Status","completed");config.sync();}
+    auto environment=QProcessEnvironment::systemEnvironment();
+    environment.insert("ZIMA_VERIFY_INSTANCE_DIRECTORY",root);
+    environment.insert("ZIMA_VERIFY_WORKSPACE_STATE_DIRECTORY",state);
+    Cleanup cleanup{root};
+    const auto launch=[&](QProcess& process,const QStringList& arguments) {
+        process.setProgram(executable);process.setProcessEnvironment(environment);process.setArguments(arguments);process.start();
+        require(process.waitForStarted(),"Cannot launch remembered-directory GUI");
+        const auto pid=process.processId();
+        require(until([&]{return !report(root,pid).isEmpty();}),"Remembered-directory GUI did not report");
+        return pid;
+    };
+    const auto close=[&](QProcess& process,qint64 pid) {
+        command(root,pid,"quit");require(process.waitForFinished(10000)&&process.exitCode()==0,"Remembered-directory GUI did not close cleanly");
+    };
+    QProcess baseline;
+    const auto baseline_pid=launch(baseline,{});
+    const auto fallback=report(root,baseline_pid)["directory"].toString();
+    close(baseline,baseline_pid);
+    QProcess older,changed;
+    const auto older_pid=launch(older,{"--working-directory",first});
+    const auto changed_pid=launch(changed,{"--working-directory",first});
+    QSaveFile request(QDir(root).filePath(QString::number(changed_pid)+".command"));
+    require(request.open(QIODevice::WriteOnly),"Cannot request File Manager working-directory change");
+    request.write(QJsonDocument(QJsonObject{{"id",1},{"request",QJsonObject{{"command","gui.working-directory"},{"arguments",QJsonObject{{"path",last}}}}}}).toJson());
+    require(request.commit(),"Cannot publish File Manager request");
+    require(until([&]{return report(root,changed_pid)["request"].toInt()==1;}),"File Manager did not change directory");
+    require(report(root,changed_pid)["success"].toBool()&&report(root,changed_pid)["directory"].toString()==last,"File Manager working directory differs");
+    close(changed,changed_pid);close(older,older_pid);
+    QProcess reopened;
+    const auto reopened_pid=launch(reopened,{});
+    require(report(root,reopened_pid)["directory"].toString()==last,"A fresh process did not restore the last File Manager directory");
+    require(report(root,reopened_pid)["baseColor"].toString()=="#ffffff","Restored project configuration was not loaded");
+    close(reopened,reopened_pid);
+    require(QDir().rename(last,last+" moved"),"Cannot simulate a missing remembered directory");
+    QProcess missing;
+    const auto missing_pid=launch(missing,{});
+    require(report(root,missing_pid)["directory"].toString()==fallback,"Missing remembered directory did not fall back to configured directory");
+    close(missing,missing_pid);
+    QProcess explicit_directory;
+    const auto explicit_pid=launch(explicit_directory,{"--working-directory",first});
+    require(report(root,explicit_pid)["directory"].toString()==first,"Remembered directory overrode explicit startup directory");
+    close(explicit_directory,explicit_pid);
+    const auto part_path=last+" moved/external.prtz";
+    zima::document::PartDocument::create_default().save(std::filesystem::u8path(part_path.toStdString()));
+    QProcess document;
+    const auto document_pid=launch(document,{part_path});
+    require(report(root,document_pid)["directory"].toString()==last+" moved"&&report(root,document_pid)["documents"].toArray()==QJsonArray{"external.prtz"},"Remembered directory overrode shell document context");
+    close(document,document_pid);
+    std::cout<<"Working directory: GUI change, fresh process restore, Unicode, project overrides, concurrent close, missing path, explicit directory and external document passed\n";
+}
 }
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName("zima-instance-contract");
     try {
+        if(app.arguments().size()==3&&app.arguments().at(2)=="--remember-working-directory") {
+            verify_remembered_directory(app.arguments().at(1));return 0;
+        }
         QTemporaryDir temp;
         require(temp.isValid(), "No test directory");
         const auto root = temp.path();
@@ -122,6 +186,7 @@ int main(int argc, char** argv) {
         const auto executable = app.arguments().at(1);
         auto environment = QProcessEnvironment::systemEnvironment();
         environment.insert("ZIMA_VERIFY_INSTANCE_DIRECTORY", root);
+        environment.insert("ZIMA_VERIFY_WORKSPACE_STATE_DIRECTORY", QDir(root).filePath("state"));
         QProcess first, second, third;
         Cleanup cleanup{root};
         for (auto* process : {&first, &second, &third}) {

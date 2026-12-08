@@ -10,6 +10,7 @@
 #include <zima/interchange/step_model.hpp>
 #include <zima/workspace/imported_feature_operations.hpp>
 #include <zima/workspace/placement_edit.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 using namespace zima;
 using commands::Json;
 namespace fs = std::filesystem;
@@ -237,6 +238,45 @@ void edit_verify(const kernel::OcctKernel& kernel, fs::path directory) {
 }
 #include "cylinder_face_placement_contract.inc"
 #include "sphere_face_placement_contract.inc"
+static void verify_construction_save_cache(const kernel::OcctKernel& kernel,fs::path directory) {
+    auto part=document::PartDocument::create_default();
+    const auto feature=test::circular_feature(part,5,20);
+    part.insert_history_entry(document::PartHistoryKind::Feature,feature.id);part.history.push_back(feature);
+    const auto calculated=kernel.evaluate_history(part.kernel_operations());
+    workspace::Workspace live;
+    const auto file=directory/"construction-cache.prtz";
+    live.add_part(part,calculated,file);live.activate(part.document_id);
+    command_host::Host host(live,kernel,directory);
+    run(host,"save");
+    auto& session=live.open_part(part.document_id)->session;
+    const auto* packet=session.calculated_boundaries().data();
+    const auto encoded=session.native_calculated_cache();
+    require(encoded!=nullptr,"Construction cache fixture was not saved");
+    const auto calls=kernel::body_calculation_count.load();
+    std::vector<std::string> ids;
+    for(const auto* kind:{"plane","axis","point"}) {
+        const auto created=run(host,"construction.create",{{"kind",kind},{"name",std::string(kind)+" cache fixture"}}).data;
+        ids.push_back(created.at("construction"));
+        require(session.calculated_boundaries().data()==packet &&
+                session.native_calculated_cache()->data==encoded->data,
+            "Construction creation discarded the unchanged solid/native save packet");
+        run(host,"construction.set",{{"construction",ids.back()},{"values",{{"x",7}}}});
+        require(session.calculated_boundaries().data()==packet,"Construction edit copied its solid packet");
+        run(host,"save");
+        require(session.native_calculated_cache()->data==encoded->data,"Construction Save repacked an unchanged solid");
+        std::vector<kernel::BodyResult> reopened;
+        const auto restored=document::PartDocument::load(file,&reopened);
+        require(restored.constructions==session.document().constructions && reopened.size()==calculated.size() &&
+                reopened.back().source_fingerprint==calculated.back().source_fingerprint &&
+                reopened.back().volume==session.calculated_boundaries().back().volume &&
+                reopened.back().mesh.triangle_references==session.calculated_boundaries().back().mesh.triangle_references,
+            "Construction Save lost native definitions, geometry, analysis or reference identity");
+        run(host,"undo");run(host,"redo");
+        require(session.calculated_boundaries().data()==packet && session.native_calculated_cache()->data==encoded->data,
+            "Construction Undo/Redo discarded the native save packet");
+    }
+    require(kernel::body_calculation_count.load()==calls,"Construction editing or Save calculated a solid");
+}
 int main(int argc, char** argv) { try {
     if (argc == 2 && std::string_view(argv[1]) == "--refresh-start-templates") {
         for (const auto* name : {"START_PART_mm.prtz", "START_SKELETON_mm.prtz", "START_PART_in.prtz", "START_SKELETON_in.prtz"}) {
@@ -261,6 +301,7 @@ int main(int argc, char** argv) { try {
     const auto directory = root / ("zima-constructions-" + document::PartDocument::create_default().document_id);
     require(fs::create_directory(directory), "Cannot create fixture directory");
     kernel::OcctKernel kernel; verify(kernel, directory); edit_verify(kernel, directory); cylinder_face_placement_verify(kernel,directory); sphere_face_placement_verify(kernel,directory);
+    verify_construction_save_cache(kernel,directory);
     require(directory.parent_path() == root, "Unexpected cleanup path"); fs::remove_all(directory);
     std::cout << "Construction queries and edits: geometry, identities, ownership, atomic rejection, locks, Undo/Redo and native persistence passed\n";
     return 0;

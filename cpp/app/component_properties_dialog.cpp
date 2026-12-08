@@ -31,6 +31,13 @@ namespace zima::app {
 
 namespace {
 
+void fixed_assembly_step(ui::UnitDoubleSpinBox* field) {
+    // Assembly placement steps are one canonical mm/degree in either direction,
+    // including zero. Text entry and display units retain their full precision.
+    field->setProperty("zimaFixedNumericStep",true);
+    field->setSingleStep(1./field->native_per_unit());
+}
+
 const char* mate_type_label(zima::assembly::MateKind kind) {
     switch (kind) {
     case zima::assembly::MateKind::PlaneCoincident: return QT_TR_NOOP("Plocha");
@@ -89,6 +96,7 @@ public:
         upper_enabled_ = new QCheckBox(this);
         upper_ = new ui::UnitDoubleSpinBox(quantity,this);
         for (auto* field : {current_, lower_, upper_}) {
+            fixed_assembly_step(static_cast<ui::UnitDoubleSpinBox*>(field));
             field->setObjectName(field == current_ ? "mateCurrentValue" :
                 field == lower_ ? "mateLowerLimit" : "mateUpperLimit");
             field->setRange(angular ? -180.0 : -1'000'000'000.0,
@@ -216,7 +224,7 @@ ComponentPropertiesDialog::ComponentPropertiesDialog(
         auto* field = new ui::UnitDoubleSpinBox(angular?ui::InputQuantity::Angle:ui::InputQuantity::Length,this);
         field->setRange(angular ? -180.0 : -1'000'000.0,
                         angular ? 180.0 : 1'000'000.0);
-        field->setSingleStep(1.0);
+        fixed_assembly_step(field);
         field->setValue(value);
         field->setObjectName(
             angular ? "componentRotation" : "componentTranslation");
@@ -335,6 +343,7 @@ ComponentPropertiesDialog::ComponentPropertiesDialog(
     placement_controls->addWidget(ui::create_numeric_placement_toggle(numeric_panel));
     placement_controls->addStretch();
     placement_controls->addWidget(default_origin);
+    placement_controls->addWidget(ui::create_origin_selection_button(this));
     content_layout()->addLayout(placement_controls);
     content_layout()->addWidget(numeric_panel);
     freedom_ = new QLabel(this);
@@ -395,6 +404,17 @@ void ComponentPropertiesDialog::set_pending_placement(
     notify_preview();
 }
 
+void ComponentPropertiesDialog::set_pending_motion(const zima::assembly::PartOccurrence& occurrence) {
+    if(occurrence.occurrence_id!=initial_.occurrence_id||occurrence.placement_references.size()!=placement_references_.size())return;
+    for(std::size_t i=0;i<placement_references_.size();++i)
+        if(occurrence.placement_references[i].id!=placement_references_[i].id)return;
+    for(std::size_t i=0;i<placement_references_.size();++i) {
+        placement_references_[i].offset=occurrence.placement_references[i].offset;
+        if(auto* field=offset_fields_[i]){const QSignalBlocker blocked(field);field->setValue(placement_references_[i].offset);}
+    }
+    set_pending_placement(occurrence.placement);
+}
+
 bool ComponentPropertiesDialog::set_inline_placement_value(
         const std::string& key, double value) {
     const std::array keys{
@@ -421,15 +441,15 @@ void ComponentPropertiesDialog::set_preview_callback(PreviewCallback callback) {
     notify_preview();
 }
 
-void ComponentPropertiesDialog::set_placement_reference(
+bool ComponentPropertiesDialog::set_placement_reference(
     std::size_t index, bool component_side,
     zima::assembly::MateReference reference, const QString& label,
     std::optional<bool> initial_flip) {
-    if (index >= 3) return;
+    if (index >= 3) return false;
+    const auto previous=placement_references_;
     if (placement_references_.size() <= index) {
         placement_references_.resize(index + 1);
     }
-    const auto previous=placement_references_;
     auto& row = placement_references_[index];
     if (component_side) {
         row.component_reference = std::move(reference);
@@ -448,13 +468,14 @@ void ComponentPropertiesDialog::set_placement_reference(
             row.offset=0;row.offset_locked=true;capture_reference_value_[index]=false;
         } else if(capture_reference_value_[index] || row.offset_locked) {
             const auto measured=measure_reference_?measure_reference_(current_value(),row):std::nullopt;
-            if(!measured){placement_references_=previous;error_->setText(tr("Současnou hodnotu mezi referencemi nelze určit."));return;}
+            if(!measured){placement_references_=previous;error_->setText(tr("Současnou hodnotu mezi referencemi nelze určit."));return false;}
             row.offset=*measured;capture_reference_value_[index]=false;
         }
     }
     refresh_placement_table();
     notify_preview();
     static_cast<void>(label);
+    return true;
 }
 
 void ComponentPropertiesDialog::set_placement_references(
@@ -690,6 +711,7 @@ void ComponentPropertiesDialog::refresh_placement_table() {
                     field->setRange(angular ? -180.0 : -1'000'000'000.0,
                         angular ? 180.0 : 1'000'000'000.0);
                     static_cast<ui::UnitDoubleSpinBox*>(field)->set_quantity(angular?ui::InputQuantity::Angle:ui::InputQuantity::Length);
+                    fixed_assembly_step(static_cast<ui::UnitDoubleSpinBox*>(field));
                     field->setValue(row.offset);
                 }
                 refresh_placement_table();notify_preview();
@@ -697,6 +719,7 @@ void ComponentPropertiesDialog::refresh_placement_table() {
 
         const bool angular = mate_type_is_angular(row.mate_type);
         auto* offset = new ui::UnitDoubleSpinBox(angular?ui::InputQuantity::Angle:ui::InputQuantity::Length,placement_table_);
+        fixed_assembly_step(offset);
         offset->setRange(angular ? -180.0 : -1'000'000'000.0,
             angular ? 180.0 : 1'000'000'000.0);
         offset->setValue(row.offset);

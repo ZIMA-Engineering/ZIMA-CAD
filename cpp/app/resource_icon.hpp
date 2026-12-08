@@ -11,7 +11,7 @@ namespace zima::app {
 [[nodiscard]] QIcon resource_foreground_icon(const QString& name);
 [[nodiscard]] QIcon application_icon();
 [[nodiscard]] QIcon system_application_icon();
-[[nodiscard]] QImage application_wordmark(const QColor& color);
+[[nodiscard]] QImage application_wordmark(const QColor& color, bool startup = false);
 void install_dialog_button_icons();
 
 }  // namespace zima::app

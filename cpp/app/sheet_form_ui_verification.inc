@@ -72,7 +72,16 @@ Q_NEVER_INLINE static int verify_corner_sheet_form_ui(QApplication& application,
                 candidate&&candidate->isVisible()&&candidate->feature_kind()==document::FeatureKind::SheetForm)return candidate;return nullptr;
         };
         const auto open=[&]{window.show_tree_item_properties(row());flush();check(editor(),"Corner FORM Properties missing");return editor();};
-        const auto closed=[&]{QElapsedTimer timer;timer.start();while(editor()&&timer.elapsed()<12000){application.processEvents();QThread::msleep(5);}flush();check(!editor(),"Corner FORM OK failed");};
+        const auto closed=[&](const char* stage){
+            QElapsedTimer timer;timer.start();while(editor()&&timer.elapsed()<12000){application.processEvents();QThread::msleep(5);}flush();
+            if(auto* pending=editor()) {
+                std::cerr<<"Corner FORM confirmation stage: "<<stage<<'\n';
+                for(auto* label:pending->findChildren<QLabel*>())if(label->isVisible()&&!label->text().isEmpty())
+                    std::cerr<<label->objectName().toStdString()<<": "<<label->text().toStdString()<<'\n';
+                static_cast<void>(window.grab().save(QString::fromStdString(document::path_to_utf8(directory/"corner-form-confirmation-failure.png"))));
+                throw std::runtime_error(std::string("Corner FORM OK failed: ")+stage);
+            }
+        };
         const auto saved=[&]{run("save");return document::PartDocument::load(path);};
         const auto inline_candidate=[&] {
             view->set_reference_visibility(viewer::ReferenceVisibility::Dimensions,true);
@@ -157,7 +166,7 @@ Q_NEVER_INLINE static int verify_corner_sheet_form_ui(QApplication& application,
         check(dialog->pending_value().placement.references==placed.placement.references&&
             dialog->buttons()->button(QDialogButtonBox::Ok)->isEnabled(),"Corner support restoration lost positioning references");
         dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();check(saved().history.back()==original.history.back(),"Corner Cancel changed native history");
-        dialog=open();const auto before=run("documents").data;dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed();
+        dialog=open();const auto before=run("documents").data;dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed("unchanged");
         check(run("documents").data==before,"Unchanged corner OK created an Undo revision");
         auto station_plane=placed.placement.references[2];station_plane.semantic_key="origin:plane:yz";
         station_plane.supports_offset=true;station_plane.offset=0.;
@@ -180,7 +189,7 @@ Q_NEVER_INLINE static int verify_corner_sheet_form_ui(QApplication& application,
         dialog=open();check(dialog->set_reference(2,station_plane,"YZ station plane"),"Corner station plane re-entry failed");
         offset2=dialog->findChild<QDoubleSpinBox*>("sheetFormOffset2");offset2->setValue(3.);flush();
         const auto pending=dialog->pending_value();check(std::abs(pending.placement.x-3.)<1e-8,"Corner longitudinal offset did not move placement");
-        dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed();
+        dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed("station offset");
         check(std::abs(saved().history.back().placement.x-3.)<1e-8,"Corner OK lost longitudinal placement");
         run("undo");check(saved().history.back()==original.history.back(),"Corner placement Undo failed");
         run("redo");check(std::abs(saved().history.back().placement.x-3.)<1e-8,"Corner placement Redo failed");
@@ -235,7 +244,7 @@ Q_NEVER_INLINE static int verify_corner_sheet_form_ui(QApplication& application,
         check(dialog->pending_value().sheet_form.source_name==replacement.name,"Corner replacement was not loaded");
         dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();check(saved().history.back().sheet_form==existing,"Corner replacement Cancel changed definition");
         dialog=open();choose(replacement_path,[&]{dialog->findChild<QPushButton*>("sheetFormReplaceDefinition")->click();});
-        dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed();
+        dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed("definition replacement");
         check(saved().history.back().sheet_form.source_name==replacement.name,"Corner replacement OK lost definition");
         run("undo");check(saved().history.back().sheet_form==existing,"Corner replacement Undo failed");
         run("redo");check(saved().history.back().sheet_form.source_name==replacement.name,"Corner replacement Redo failed");
@@ -309,7 +318,7 @@ Q_NEVER_INLINE static int verify_corner_sheet_form_ui(QApplication& application,
         check(dialog->buttons()->button(QDialogButtonBox::Ok)->isEnabled(),"Complete corner creation cannot confirm");
         check(std::ranges::none_of(view->mesh().axes,[&](const auto& axis){return axis.reference.owner_id==created_id&&axis.reference.semantic_key=="axis";}),
             "Corner preview retained arbitrary placement axis");
-        QElapsedTimer confirmation;confirmation.start();dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed();
+        QElapsedTimer confirmation;confirmation.start();dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed("creation");
         std::cout<<"Corner GUI confirmation milliseconds="<<confirmation.elapsed()<<'\n';run("save");
         std::vector<kernel::BodyResult> created_cache;auto created=document::PartDocument::load(stock_path,&created_cache);
         check(created.find_container(created_id),"Corner GUI creation did not persist");

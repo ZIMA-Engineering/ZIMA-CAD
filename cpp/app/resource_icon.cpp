@@ -71,7 +71,7 @@ QIcon svg_icon(const QString& path, bool palette_color, bool neutral_origin = fa
         QPainter checked_painter(&checked);checked_renderer.render(&checked_painter);checked_painter.end();
         icon.addPixmap(checked,QIcon::Normal,QIcon::On);
         icon.addPixmap(checked,QIcon::Active,QIcon::On);
-        if(semantic || (path.endsWith("/origin.svg") && !neutral_origin) || path.endsWith("/active-check.svg")) {
+        if(path.endsWith("/mechanism-ground.svg") || semantic || (path.endsWith("/origin.svg") && !neutral_origin) || path.endsWith("/active-check.svg")) {
             icon.addPixmap(pixmap,QIcon::Active);
             icon.addPixmap(pixmap,QIcon::Selected);
         } else if (palette_color && original.contains("currentColor") && qApp) {
@@ -317,16 +317,19 @@ QIcon window_title_icon() {
     return system_application_icon();
 }
 
-QImage application_wordmark(const QColor& color) {
-    static const QImage wordmark = [] {
-        QSvgRenderer renderer(QStringLiteral(":/zima/branding/wordmark-dark.svg"));
+QImage application_wordmark(const QColor& color, bool startup) {
+    const auto render = [](const QString& path) {
+        QSvgRenderer renderer(path);
         if (!renderer.isValid()) return QImage{};
         QImage image(renderer.defaultSize(), QImage::Format_ARGB32_Premultiplied);
         image.fill(Qt::transparent);
         QPainter painter(&image);
         renderer.render(&painter);
         return image;
-    }();
+    };
+    static const QImage ordinary = render(QStringLiteral(":/zima/branding/wordmark-dark.svg"));
+    static const QImage anniversary = render(QStringLiteral(":/zima/branding/wordmark-nine.svg"));
+    const auto& wordmark = startup ? anniversary : ordinary;
     if (wordmark.isNull()) return {};
     auto tinted = wordmark;
     QPainter painter(&tinted);

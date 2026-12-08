@@ -189,6 +189,7 @@ void AssemblyWorkspaceWindow::create_actions() {
     connect(selection_action_, &QAction::toggled, this, [this](bool enabled) {
         if (viewer_ == nullptr) return;
         if(active_sketch_id_.empty()) {
+            if(viewer_->rigid_motion_active())return;
             viewer_->set_selection_suspended(!enabled);
             return;
         }
@@ -196,6 +197,7 @@ void AssemblyWorkspaceWindow::create_actions() {
         else viewer_->set_selection_contract({});
     });
     connect(selection_action_, &QAction::triggered, this, [this] {
+        if(viewer_&&viewer_->rigid_motion_active()){QSignalBlocker block(selection_action_);selection_action_->setChecked(true);return;}
         if (active_sketch_id_.empty()) return;
         // "Výběr" is a command switch, not a persistent on/off visibility
         // toggle.  Clicking it always finishes the current Sketch tool and

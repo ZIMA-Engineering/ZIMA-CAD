@@ -1,5 +1,6 @@
 #include <zima/workspace/component_properties.hpp>
 #include <zima/document/metadata.hpp>
+#include <zima/workspace/modeling_confirmation.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -39,15 +40,15 @@ void validate_values(const ComponentEdit& edit,const ComponentProperties& value)
             throw Error("invalid_arguments","Axis and point coincidence require a zero distance.");
     }
 }
-void validate_references(const assembly::AssemblyDocument& doc,const ComponentEdit& edit,const ComponentProperties& value) {
+void validate_references(const assembly::AssemblyDocument& doc,const ComponentEdit& edit,const ComponentProperties& value,bool geometry) {
     using namespace assembly;
     for(std::size_t i=0;i<value.references.size();++i) {
         const auto& row=value.references[i];
-        if(i<edit.initial.references.size()&&row==edit.initial.references[i])continue;
         const auto& moving=row.component_reference.instance_path.occurrence_ids;
         const auto& target=row.target_reference.instance_path.occurrence_ids;
         if(moving.empty()||moving.front()!=edit.occurrence_id||(!target.empty()&&target.front()==edit.occurrence_id))
             throw Error("invalid_reference","Place only the owning component against an independent target.");
+        if(!geometry)continue;
         const auto valid=[&](const MateReference& ref){
             if(row.mate_type==MateKind::Tangent) {
                 if(!round_plane_pair(row.component_reference.kind,row.target_reference.kind))return false;
@@ -62,7 +63,6 @@ void validate_references(const assembly::AssemblyDocument& doc,const ComponentEd
         if(!valid(row.component_reference)||!valid(row.target_reference))
             throw Error("missing_reference","Select existing original geometry for both component mate references.");
     }
-    if(value.references==edit.initial.references)return;
     DependencyGraph graph;
     for(const auto& dependency:doc.dependencies)graph.add_dependency(dependency.dependent_occurrence_id,dependency.prerequisite_occurrence_id);
     for(const auto& component:doc.components)for(const auto& row:component.placement_references) {
@@ -108,8 +108,20 @@ bool commit_component_properties(Workspace& live,const ComponentEdit& edit,const
     const bool solve=value.placement!=edit.initial.placement||value.references!=edit.initial.references||value.grounded!=edit.initial.grounded||value.suppressed!=edit.initial.suppressed;
     if(solve)live.refresh_source_geometry();
     auto next=state->session.document();assign(*next.find_occurrence(edit.occurrence_id),value);
-    validate_references(next,edit,value);
-    if(solve)next.calculate_placement_references();
+    validate_references(next,edit,value,false);
+    if(solve) {
+        const auto calculate=[&](assembly::AssemblyDocument& candidate) {
+            // Suppressed occurrences are intentionally absent from reference
+            // resolution. Keep their authored mates and last placement intact.
+            if(!value.suppressed)validate_references(candidate,edit,value,true);
+            candidate.calculate_placement_references();
+            if(!value.suppressed&&!candidate.find_occurrence(edit.occurrence_id)->placement_valid)
+                throw Error("missing_reference","Select existing original geometry for both component mate references.");
+        };
+        auto* attempt=ModelingConfirmationAttempt::current();
+        if(attempt&&attempt->applies(next))attempt->validate_component_placement(next,edit.occurrence_id,calculate);
+        else calculate(next);
+    }
     state->session.commit(std::move(next));return true;
 }
 } // namespace zima::workspace

@@ -12,6 +12,7 @@
     <file alias="bending-starter-presets.json">../../config/lib/01-SHEETMETAL/02-BENDING/starter-presets.json</file>
     <file alias="icons/controller-3d.svg">../../resources/icons/controller-3d.svg</file>
     <file alias="icons/mech.svg">../../resources/icons/mech.svg</file>
+    <file alias="icons/mechanism.svg">../../resources/icons/mechanism.svg</file>
     <file alias="icons/keyway.svg">../../resources/icons/keyway.svg</file>
     <file alias="icons/mech-spline.svg">../../resources/icons/mech-spline.svg</file>
     <file alias="icons/groove.svg">../../resources/icons/groove.svg</file>
@@ -89,6 +90,7 @@
     <file alias="branding/zc-light.svg">../../resources/branding/zc-light.svg</file>
     <file alias="branding/zc-title.svg">../../resources/branding/zc-title.svg</file>
     <file alias="branding/wordmark-dark.svg">../../resources/branding/wordmark-dark.svg</file>
+    <file alias="branding/wordmark-nine.svg">../../resources/branding/wordmark-nine.svg</file>
     <file alias="branding/ZIMA-Engineering.svg">../../resources/branding/ZIMA-Engineering.svg</file>
     <file alias="icons/new.svg">../../resources/icons/new.svg</file>
     <file alias="icons/open.svg">../../resources/icons/open.svg</file>
@@ -155,6 +157,8 @@
     <file alias="icons/pattern.svg">../../resources/icons/pattern.svg</file>
     <file alias="icons/select-parent.svg">../../resources/icons/select-parent.svg</file>
     <file alias="icons/ground.svg">../../resources/icons/ground.svg</file>
+    <file alias="icons/mechanism-ground.svg">../../resources/icons/mechanism-ground.svg</file>
+    <file alias="icons/mechanism-spherical.svg">../../resources/icons/mechanism-spherical.svg</file>
     <file alias="icons/release.svg">../../resources/icons/release.svg</file>
     <file alias="icons/regenerate.svg">../../resources/icons/regenerate.svg</file>
     <file alias="icons/sketch-circle.svg">../../resources/icons/sketch-circle.svg</file>

@@ -454,6 +454,7 @@ struct PrimitiveData {
         std::shared_ptr<PrimitiveData>>> copy_phases;
     bool empty_material_operand{};
     bool reference_only{}; // Stationary endpoint datums are not a material wire.
+    bool invalid_imported_geometry{};
 };
 
 gp_Trsf primitive_transform(const Vec3& translation, const Vec3& rotation_degrees) {
@@ -4034,9 +4035,12 @@ PrimitiveData make_step_data(
         capture_step_topology(
             source->reader().Reader(), result.shape, owner_id, result);
     }
-    if (result.shape.IsNull() || !BRepCheck_Analyzer(result.shape).IsValid()) {
+    if (result.shape.IsNull()) {
         throw std::runtime_error("STEP did not produce a valid shape");
     }
+    result.invalid_imported_geometry = !BRepCheck_Analyzer(result.shape).IsValid();
+    if(result.invalid_imported_geometry && !request.allow_invalid_geometry)
+        throw std::runtime_error("STEP did not produce a valid shape");
     bool placed = false;
     for (const double value : {request.translation.x, request.translation.y, request.translation.z,
             request.rotation_degrees.x, request.rotation_degrees.y, request.rotation_degrees.z}) {
@@ -8459,11 +8463,13 @@ bool OcctKernel::has_current_calculation(const std::vector<BodyResult>& boundari
 // completing a cached compound. Each Body keeps its own area integration policy.
 static void aggregate_body_properties(BodyResult& document,const std::set<std::string>& available) {
     document.volume=0.;document.surface_area=0.;document.physical_properties_current=true;
+    document.invalid_imported_geometry=false;
     document.solid_present=false;document.volume_integrals.reset();document.surface_centroid.reset();
     for(const auto& id:available) {
         const auto& output=document.body_outputs.at(id).get();
         document.volume += output.volume;
         document.surface_area += output.surface_area;
+        document.invalid_imported_geometry=document.invalid_imported_geometry||output.invalid_imported_geometry;
         document.physical_properties_current=document.physical_properties_current&&output.physical_properties_current;
         document.solid_present=document.solid_present||output.has_solid();
     }
@@ -8507,6 +8513,8 @@ void OcctKernel::ensure_body_properties(BodyResult& body) const {
 }
 
 void OcctKernel::ensure_body_properties(BodyResult& body,std::vector<BodyPropertyAnalysis>& analysis) const {
+    if(body.invalid_imported_geometry)
+        throw std::invalid_argument("Physical properties are unavailable for invalid imported geometry.");
     if(body.physical_properties_current)return;
     if(body.kernel_shape==kernel_body_compound&&body.kernel_compound_bodies.empty()&&
         (!body.mesh.triangles.empty()||body.has_solid()))
@@ -10191,7 +10199,14 @@ std::vector<BodyResult> OcctKernel::import_step_components(
         const auto data = make_step_data(requests[index], owner, documents);
         auto result = make_result(data.shape, data.faces, data.edges, data.vertices,
             false, true,
-            !data.faces.empty() || !data.edges.empty() || !data.vertices.empty(), {}, mesh_deflection);
+            !data.faces.empty() || !data.edges.empty() || !data.vertices.empty(), {}, mesh_deflection,
+            !data.invalid_imported_geometry);
+        result.invalid_imported_geometry=data.invalid_imported_geometry;
+        if(data.invalid_imported_geometry) {
+            result.physical_properties_current=false;
+            result.calculation_errors[owner]="Invalid STEP geometry was imported by request. Some faces may not be displayed; physical properties are unavailable.";
+            result.measurement_sources.clear();
+        }
         persist_imported_topology(data, result);
         if (!requests[index].live_cache_fingerprint.empty()) {
             result.source_fingerprint = requests[index].live_cache_fingerprint;
@@ -10264,7 +10279,13 @@ std::vector<FrozenStepComponent> OcctKernel::freeze_step_components(
 BodyResult OcctKernel::compound_bodies(
     const std::vector<PlacedBody>& bodies) const {
     const auto shape = placed_compound(bodies);
-    auto result = make_result(shape, {}, {}, {});
+    const bool invalid=std::ranges::any_of(bodies,[](const auto& value){return value.body.invalid_imported_geometry;});
+    auto result = make_result(shape, {}, {}, {},false,true,false,{},0.,!invalid);
+    result.invalid_imported_geometry=invalid;
+    if(invalid) {
+        result.physical_properties_current=false;
+        for(const auto& body:bodies)result.calculation_errors.insert(body.body.calculation_errors.begin(),body.body.calculation_errors.end());
+    }
     result.source_fingerprint = "compound";
     for (const auto& body : bodies) {
         result.source_fingerprint += ":" + body.body.source_fingerprint;
@@ -10277,6 +10298,8 @@ BodyResult OcctKernel::subtract_bodies(
     const BodyResult& cutter,
     Vec3 target_translation,
     Vec3 target_rotation_degrees, double linear_tolerance, double mesh_deflection) const {
+    if(target.invalid_imported_geometry||cutter.invalid_imported_geometry)
+        throw std::runtime_error("Modeling requires valid imported geometry.");
     const bool trace=std::getenv("ZIMA_CPP_PROFILE_COMMAND")!=nullptr;
     auto phase_stamp=trace?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
     const auto phase=[&](const char* name) {
@@ -11131,7 +11154,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history_recovering(
             values[boundary].source_fingerprint=
                 history_fingerprint(operations,boundary+1)+
                 context.dependency_key;
-            values[boundary].calculation_errors.clear();
+            if(!values[boundary].invalid_imported_geometry)values[boundary].calculation_errors.clear();
             values[boundary].ordered_up_to_failures.clear();
             for(const auto& [failure_index,message]:failed)
                 if(failure_index<=boundary) {
@@ -11480,6 +11503,7 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
                 place_body_result(solid,placement);
             }
             solid.calculation_errors=local.back().calculation_errors;
+            solid.invalid_imported_geometry=local.back().invalid_imported_geometry;
             source_solids.emplace(id,std::move(solid));
         }
         if(context.require_original_faces||context.require_original_vertices) {
@@ -11507,11 +11531,11 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
             }
         }
         if(!local.empty()&&((aggregate_property_demand==AggregatePropertyDemand::All&&
-                std::ranges::any_of(local,[](const auto& boundary){return !boundary.physical_properties_current;})) ||
-                (aggregate_property_demand==AggregatePropertyDemand::Final&&!local.back().physical_properties_current))) {
+                std::ranges::any_of(local,[](const auto& boundary){return !boundary.physical_properties_current&&!boundary.invalid_imported_geometry;})) ||
+                (aggregate_property_demand==AggregatePropertyDemand::Final&&!local.back().physical_properties_current&&!local.back().invalid_imported_geometry))) {
             auto analyzed=local.get();
             if(aggregate_property_demand==AggregatePropertyDemand::All) {
-                for(auto& boundary:analyzed)ensure_body_properties(boundary);
+                for(auto& boundary:analyzed)if(!boundary.invalid_imported_geometry)ensure_body_properties(boundary);
             } else ensure_body_properties(analyzed.back());
             local=std::move(analyzed);
         }
@@ -11700,7 +11724,7 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
             if (!recover_errors) throw;
             output = preserve_failed_inputs(error.what());
         }
-        if(aggregate_property_demand!=AggregatePropertyDemand::Deferred&&
+        if(!output->invalid_imported_geometry&&aggregate_property_demand!=AggregatePropertyDemand::Deferred&&
                 aggregate_property_demand!=AggregatePropertyDemand::DeferredAdaptive&&
                 !output->physical_properties_current) {
             auto analyzed=output.get();ensure_body_properties(analyzed);output=std::move(analyzed);
@@ -13572,6 +13596,11 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
         for (std::size_t operation_index = reusable_prefix;
              operation_index < operations.size(); ++operation_index) {
             const auto& operation = operations[operation_index];
+            if(!operation.suppressed&&!boundaries.empty()&&boundaries.back().invalid_imported_geometry) {
+                const auto* datum=std::get_if<FeatureGroupRequest>(&operation.primitive);
+                if(!datum||!datum->children.empty()||(!datum->allow_empty&&datum->reference_profiles.empty()))
+                    throw std::runtime_error("Modeling requires valid imported geometry.");
+            }
             native_original_before=context.original_faces;
             native_reference_before.emplace(original_references);
             std::vector<ResolvedOrderedUpToLimit> resolved_up_to;
@@ -18710,6 +18739,8 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                  (extrusion_request->extent == ExtrusionRequest::Extent::Blind &&
                   !extrusion_request->reverse_limit && !extrusion_request->ordered_end_limit && !extrusion_request->through_all_reverse)));
             const bool standalone_import = imported_step && result_shape.IsNull();
+            if(operand.invalid_imported_geometry&&!standalone_import)
+                throw std::runtime_error("Invalid STEP geometry must remain in a separate Body.");
             std::optional<BodyResult> standalone_import_result;
             ViewerMesh operand_mesh;
             const auto cached_reference = cache_reference_mesh
@@ -18723,7 +18754,17 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 auto operand_result = make_operation_result(
                     operand.shape, operand.faces, operand.edges,
                     operand.vertices, standalone_import,
-                    standalone_import && persist_boundary_shape, true);
+                    standalone_import && (persist_boundary_shape||operand.invalid_imported_geometry), true,
+                    {}, !operand.invalid_imported_geometry);
+                if(operand.invalid_imported_geometry) {
+                    operand_result.invalid_imported_geometry=true;
+                    operand_result.physical_properties_current=false;
+                    operand_result.calculation_errors[operation.owner_id]=
+                        "Invalid STEP geometry was imported by request. Some faces may not be displayed; physical properties are unavailable.";
+                    // Face-level material measurements must not bypass the
+                    // invalid source's unavailable physical-analysis state.
+                    operand_result.measurement_sources.clear();measurement_sources.clear();
+                }
                 append_reference_geometry(original_references,
                     std::move(operand_result.mesh.original_references));
                 if (standalone_import) {
@@ -19039,7 +19080,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 // A preceding final-first packet may intentionally have no
                 // display mesh. The requested output belongs to this row;
                 // publish the live unchanged solid rather than that packet.
-                if (!complete_appended_input && !result_shape.IsNull() && (persist_boundary_shape ||
+                if (!retained.invalid_imported_geometry && !complete_appended_input && !result_shape.IsNull() && (persist_boundary_shape ||
                         context.full_output_boundaries.contains(operation_index + 1) ||
                         retained_final_first_boundaries.contains(operation_index + 1)))
                     retained = make_published_result(result_shape,
@@ -19049,6 +19090,16 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 boundaries.push_back(
                     publish_pass_through_result(std::move(retained)));
             } else if (standalone_import_result) {
+                // This freshly evaluated import is the exact Body boundary.
+                // Reusing its already published operand packet must also
+                // satisfy downstream reference demand, just like the normal
+                // make_published_result path. No second tessellation is needed.
+                if(const auto requested=context.reference_output_boundaries.find(operation_index+1);
+                        requested!=context.reference_output_boundaries.end()) {
+                    standalone_import_result->mesh.original_references=
+                        reference_geometry_for_history_references(original_references,requested->second);
+                    standalone_import_result->history_reference_coverage=requested->second;
+                }
                 boundaries.push_back(std::move(*standalone_import_result));
             } else if(result_shape.IsNull()) {
                 // A cut against empty material has a calculated but empty
@@ -19066,7 +19117,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
             if(boundaries.size()>1&&!operation.replaces_body)boundaries.back().sheet_cuts=boundaries[boundaries.size()-2].sheet_cuts;
             boundaries.back().sheet_cuts.insert(boundaries.back().sheet_cuts.end(),operand.sheet_cuts.begin(),operand.sheet_cuts.end());
             if (imported_step) {
-                if (standalone_import && persist_boundary_shape) {
+                if (standalone_import && (persist_boundary_shape||operand.invalid_imported_geometry)) {
                     persist_imported_topology(operand, boundaries.back());
                 }
             }
@@ -19499,8 +19550,8 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
             }
         }
         if(aggregate_property_demand==AggregatePropertyDemand::All) {
-            for(auto& boundary:boundaries)ensure_body_properties(boundary);
-        } else if(aggregate_property_demand==AggregatePropertyDemand::Final&&!boundaries.empty())
+            for(auto& boundary:boundaries)if(!boundary.invalid_imported_geometry)ensure_body_properties(boundary);
+        } else if(aggregate_property_demand==AggregatePropertyDemand::Final&&!boundaries.empty()&&!boundaries.back().invalid_imported_geometry)
             ensure_body_properties(boundaries.back());
         // Pending analysis at any editable history position must also work
         // after native reopen, when this kernel's live shape cache is absent.

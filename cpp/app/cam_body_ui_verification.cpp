@@ -51,7 +51,7 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
             QTimer timeout;timeout.setSingleShot(true);QObject::connect(&timeout,&QTimer::timeout,[&]{timed_out=true;if(auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget()))d->reject();});
             choose.start();timeout.start(10000);trigger->click();choose.stop();timeout.stop();flush();check(chosen&&!timed_out,"CAM library/export file chooser failed");
         };
-        const auto library=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/lib/CAM";
+        const auto library=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/lib/05-CAM";
         auto doc=document::PartDocument::create_default();auto stock_feature=test::rectangular_feature(doc,{20,10,6});
         auto target_feature=test::rectangular_feature(doc,{20,10,4});auto fixture_feature=test::rectangular_feature(doc,{30,14,2});doc.history={stock_feature,target_feature,fixture_feature};
         document::BodyHistoryGraph graph;const auto stock=graph.create_body("Authored stock");graph.insert({document::PartHistoryKind::Feature,stock_feature.id});
@@ -376,7 +376,7 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
             check(!std::filesystem::exists(output_path/(std::string("tool-template-")+unit+".prtz")),"Tool save silently changed the extension");
         }
         {
-            const auto tool_path=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/lib/CAM/Tools/Milling/End_mill_10.toolz";
+            const auto tool_path=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/lib/05-CAM/Tools/Milling/End_mill_10.toolz";
             check(window.open_document_path(QString::fromStdString(document::path_to_utf8(tool_path))),"Factory tool did not open in the GUI");flush();
             window.viewer_->fit_all();flush();
             check(window.viewer_->grabFramebuffer().save(QString::fromStdString(document::path_to_utf8(directory/"cam-library-tool.png"))),"Tool framebuffer capture failed");

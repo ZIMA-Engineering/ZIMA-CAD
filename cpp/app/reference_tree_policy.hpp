@@ -234,7 +234,7 @@ private:
     mutable std::map<std::tuple<std::string,std::string,std::string>,bool> component_queries_;
 };
 template<class Index> std::string occurrence_reference_issue(const assembly::PartOccurrence& component,const Index& index) {
-    std::string issue;
+    std::string issue=component.placement_valid?"":"placement";
     for (const auto& row : component.placement_references) {
         for (const auto* ref : {&row.component_reference,&row.target_reference})
             if (!index.contains(ref->owner_id,ref->semantic_key,ref->instance_path.encoded()))

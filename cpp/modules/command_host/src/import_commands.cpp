@@ -110,6 +110,7 @@ void Host::register_import_commands() {
         } else args.push_back({"mesh_deflection_mm",false,Type::Number});
         if(format==interchange::Format::Step||format==interchange::Format::Iges)
             args.push_back({"insert_components_directly",false,Type::Boolean});
+        if(format==interchange::Format::Step)args.push_back({"allow_invalid_geometry",false,Type::Boolean});
         args.push_back({"output_directory",false});args.push_back({"document",false});
         const auto command=dxf?"import.dxf":
             format==interchange::Format::Step?"import.step":
@@ -125,6 +126,7 @@ void Host::register_import_commands() {
                     if(interchange::format_from_path(source)!=format)
                         return Result::failure("unsupported_format",tr("The source extension does not match the requested import format."));
                     workspace::PartImportOptions options;
+                    options.allow_invalid_step_geometry=a.value("allow_invalid_geometry",false);
                     if(a.contains("mesh_deflection_mm"))options.mesh_deflection=sketch_commands::number(a["mesh_deflection_mm"]);
                     if(dxf) {
                         options.sketch_id=a.value("sketch",std::string{});

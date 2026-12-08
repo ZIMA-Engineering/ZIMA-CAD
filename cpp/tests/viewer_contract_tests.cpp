@@ -660,7 +660,18 @@ int main() {
             mesh.original_references.axes.push_back({{40,0,5},{0,1,0},10,{"straight",solid_state_child_key("source","axis:primary"),"active"}});
             mesh.original_references.axes.push_back({{60,0,5},{0,1,0},10,{"source","axis:primary","passive"}});
             mesh.points.push_back({{0,0,5},{"restore",solid_state_child_key("source","vertex"),"active"},{},false});
+            mesh.triangle_references.compact();
+            const auto prior_faces=mesh.triangle_references;
             associate_solid_state_display(mesh);
+            require(mesh.triangle_references.indexed()&&
+                std::as_const(mesh.triangle_references).front().display_owner_id=="source"&&
+                prior_faces.front().display_owner_id.empty(),
+                "State ancestry must update indexed records without changing the prior snapshot");
+            ViewerMesh ordinary;ordinary.triangle_references.append_repeated(64,{"source","face","active"});
+            const auto ordinary_faces=ordinary.triangle_references;
+            associate_solid_state_display(ordinary);
+            require(ordinary.triangle_references.storage_identity()==ordinary_faces.storage_identity(),
+                "Ordinary display association must retain unchanged shared reference storage");
             require(mesh.points.front().display_owner_id.empty(),"State topology vertex recolours with its whole container");
             const auto axes=[&](double x){return filter_candidates(ordered_viewer_candidates(mesh,{x,0,0},{0,0,1},.1),{CandidateKind::Axis});};
             const auto current=axes(0);

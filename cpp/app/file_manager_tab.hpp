@@ -54,6 +54,7 @@ public:
     std::function<QString(const QString&,const QString&,const QString&)> native_parameter_edit_requested;
     std::function<void(const QString&)> component_selection_changed;
     std::function<void(QMenu*,const QString&)> component_menu_requested;
+    std::function<void(const QString&)> native_file_rename_requested;
     [[nodiscard]] QString selected_component_file() const;
 
     [[nodiscard]] QString current_directory() const { return current_directory_; }

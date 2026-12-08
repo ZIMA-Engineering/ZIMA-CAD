@@ -194,7 +194,7 @@ zima::assembly::MateReferenceKind AssemblyWorkspaceWindow::component_reference_k
 QString AssemblyWorkspaceWindow::placement_reference_hover_label(
     const zima::viewer::ViewerCandidate& offered) const {
     const auto candidate = placement_reference_source_candidate(offered);
-    const auto& geometry = pending_construction_reference_index_
+    const auto& geometry = pending_component_placement_index_ ? viewer_->mesh().original_references : pending_construction_reference_index_
         ? construction_reference_geometry_ : primitive_reference_geometry_;
     const bool first_row = pending_construction_reference_index_==0 ||
         pending_primitive_reference_index_==0;
@@ -205,6 +205,46 @@ QString AssemblyWorkspaceWindow::placement_reference_hover_label(
             : reference_display_label(zima::kernel::EdgeReference{candidate.owner_id,
                   candidate.semantic_key, candidate.instance_path}, geometry);
     if (!short_label) return {};
+
+    if(pending_component_placement_index_) {
+        const auto* top=workspace_.open_assembly(workspace_.displayed_document_id());
+        if(!top)return *short_label;
+        auto source_id=top->session.document().document_id;
+        auto source_file=top->path;
+        QString name=QString::fromStdString(top->session.document().name);
+        const auto path=assembly::InstancePath::decode(candidate.instance_path);
+        const std::vector<assembly::OccurrenceSnapshot>* children=nullptr;
+        for(const auto& id:path.occurrence_ids) {
+            if(!children) {
+                const auto* component=top->session.document().find_occurrence(id);
+                if(!component)break;
+                source_id=component->source_document_id;
+                source_file=component->source_path.is_absolute()?component->source_path:source_file.parent_path()/component->source_path;
+                name=QString::fromStdString(component->source_path.empty()?component->name:document::path_to_utf8(component->source_path.filename()));
+                children=&component->nested_snapshot;
+            } else {
+                const auto child=std::ranges::find(*children,id,&assembly::OccurrenceSnapshot::occurrence_id);
+                if(child==children->end())break;
+                name=QString::fromStdString(child->name);source_id=child->source_document_id;
+                source_file.clear();children=&child->children;
+            }
+        }
+        const auto* open=workspace_.open_part(source_id);
+        const auto* part=open?&open->session.document():source_file.empty()?nullptr:
+            workspace_.cached_part_source_document(source_file,source_id);
+        QString entity_name;
+        if(part) {
+            if(const auto* feature=part->find_container(candidate.owner_id))entity_name=QString::fromStdString(feature->name);
+            else if(const auto* construction=part->find_construction(candidate.owner_id))entity_name=QString::fromStdString(construction->name);
+        }
+        QString entity=*short_label;
+        if(candidate.semantic_key.starts_with("origin:plane:"))
+            entity=tr("Rovina")+QStringLiteral(" (")+QString::fromStdString(candidate.semantic_key.substr(13)).toUpper()+')';
+        else if(candidate.semantic_key.starts_with("origin:axis:"))
+            entity=tr("Osa")+QStringLiteral(" (")+QString::fromStdString(candidate.semantic_key.substr(12)).toUpper()+')';
+        else if(!entity_name.isEmpty())entity+=QStringLiteral(" (")+entity_name+')';
+        return name+QStringLiteral(" — ")+entity;
+    }
 
     std::string source_document_id = workspace_.active_document_id();
     QString document_label;
@@ -345,6 +385,7 @@ bool AssemblyWorkspaceWindow::accept_placement_branch(const viewer::ViewerCandid
 }
 
 bool AssemblyWorkspaceWindow::finish_active_reference_selection() {
+    if(component_placement_dialog_&&local_origin_selection_active_)set_local_origin_selection_mode(false);
     end_placement_branch_selection();
     if(feature_reference_end_&&properties_dialog_){auto end=feature_reference_end_;end();return true;}
     if (shaft_thread_dialog_ != nullptr) { shaft_thread_dialog_->end_reference_entry();return true; }
@@ -896,6 +937,7 @@ void AssemblyWorkspaceWindow::bind_local_origin_selection(QDialog* dialog) {
         selectable_local_origin_container_ids_.clear();
         suspended_primitive_reference_index_.reset();
         suspended_construction_reference_index_.reset();
+        suspended_component_reference_index_.reset();
         origin_suspended_candidate_filter_ = {};
         origin_suspended_selection_contract_.clear();
     });
@@ -919,12 +961,18 @@ void AssemblyWorkspaceWindow::set_local_origin_selection_mode(bool active) {
         suspended_primitive_reference_auto_advance_ = primitive_reference_auto_advance_;
         suspended_construction_reference_index_ = pending_construction_reference_index_;
         suspended_construction_reference_auto_advance_ = construction_reference_auto_advance_;
+        suspended_component_reference_index_ = pending_component_placement_index_;
+        suspended_component_reference_side_ = pending_component_placement_component_side_;
+        suspended_component_reference_auto_advance_ = component_placement_auto_advance_;
         pending_primitive_reference_index_.reset();
         pending_construction_reference_index_.reset();
+        pending_component_placement_index_.reset();
         if (primitive_reference_dialog_)
             primitive_reference_dialog_->set_active_reference_index(std::nullopt);
         if (construction_reference_dialog_)
             construction_reference_dialog_->set_active_reference_index(std::nullopt);
+        if (component_placement_dialog_)
+            component_placement_dialog_->set_active_reference_cell(std::nullopt);
         selectable_local_origin_container_ids_.clear();
         for(const auto& [id,origin]:owned_sketch_origin_ids_)
             selectable_local_origin_container_ids_.insert(id);
@@ -946,7 +994,7 @@ void AssemblyWorkspaceWindow::set_local_origin_selection_mode(bool active) {
                 (candidate.instance_path == workspace_.active_occurrence_path() &&
                  selectable_local_origin_container_ids_.contains(candidate.owner_id));
         });
-        state_->setText(tr("POČÁTEK: kliknutím zobrazte nebo skryjte počátek dílu, podsestavy či kontejneru."));
+        state_->setText(tr("Počátek: kliknutím zobrazte nebo skryjte počátek dílu, podsestavy či kontejneru."));
         return;
     }
     tree_->setProperty("commandSelectionActive", false);
@@ -961,6 +1009,11 @@ void AssemblyWorkspaceWindow::set_local_origin_selection_mode(bool active) {
         const bool automatic = suspended_construction_reference_auto_advance_;
         suspended_construction_reference_index_.reset();
         start_construction_reference_selection(index, automatic);
+    } else if (suspended_component_reference_index_ && component_placement_dialog_) {
+        const auto index = *suspended_component_reference_index_;
+        suspended_component_reference_index_.reset();
+        start_component_placement_reference_selection(index,
+            suspended_component_reference_side_, suspended_component_reference_auto_advance_);
     } else {
         viewer_->set_selection_contract(origin_suspended_selection_contract_);
         viewer_->set_candidate_filter(origin_suspended_candidate_filter_, origin_suspended_advance_on_hover_);
@@ -1784,6 +1837,7 @@ bool AssemblyWorkspaceWindow::component_placement_reference_candidate_allowed(
 void AssemblyWorkspaceWindow::start_component_placement_reference_selection(
     std::size_t index, bool component_side, bool auto_advance) {
     if (component_placement_dialog_ == nullptr) return;
+    if (local_origin_selection_active_) set_local_origin_selection_mode(false);
     component_placement_auto_advance_ = auto_advance;
     pending_component_placement_index_ = index;
     pending_component_placement_component_side_ = component_side;
@@ -1791,12 +1845,20 @@ void AssemblyWorkspaceWindow::start_component_placement_reference_selection(
     tree_->setProperty("commandSelectionActive", true);
     viewer_->set_selection_contract({zima::viewer::CandidateKind::Vertex,
         zima::viewer::CandidateKind::Axis, zima::viewer::CandidateKind::Plane,
-        zima::viewer::CandidateKind::Face});
+        zima::viewer::CandidateKind::Face, zima::viewer::CandidateKind::Dimension});
     viewer_->set_visible_reference_selection(true,true);
     viewer_->set_candidate_priority([this](const auto& candidate) {
         return visible_reference_pick_priority(candidate,viewer_->selection_filter());
     });
     viewer_->set_candidate_filter([this](const auto& candidate) {
+        // A visible rotation grip manipulates the existing private placement;
+        // it does not fill or replace the currently armed reference cell.
+        if(candidate.kind==viewer::CandidateKind::Dimension&&component_placement_dialog_&&
+           candidate.owner_id==component_placement_assembly_document_id_&&
+           candidate.instance_path==workspace_.active_occurrence_path()&&
+           candidate.semantic_key.starts_with("placement-reference:"+component_placement_dialog_->occurrence_id()+":")&&
+           candidate.geometry_index<viewer_->mesh().dimensions.size())
+            return viewer_->mesh().dimensions[candidate.geometry_index].rotation_handle;
         return component_placement_reference_candidate_allowed(candidate);
     });
     state_->setText(component_side
@@ -1865,19 +1927,17 @@ void AssemblyWorkspaceWindow::accept_component_placement_reference(
             }
         }
     }
-    component_placement_dialog_->set_placement_reference(
-        selected_index, component_side, std::move(reference), semantic_label, initial_flip);
+    if (!component_placement_dialog_->set_placement_reference(
+            selected_index, component_side, std::move(reference), semantic_label, initial_flip))
+        return;
     const bool auto_advance = component_placement_auto_advance_;
     if (auto_advance)
         component_placement_dialog_->set_reference_inspected(
             selected_index, component_side, true);
     pending_component_placement_index_.reset();
     viewer_->clear_selection();
-    // Auto-advance the picking flow, matching Python's _advance_pick /
-    // _activate_pick chain: after the component-side cell of a row is
-    // filled, arm the row's target-side cell next; once both sides of a row
-    // are filled, arm the next row's component-side cell (up to 3 rows).
-    // The user is never made to hunt for the next cell to click.
+    // Complete the current pair, then continue down to the next empty cell.
+    // Existing references are never offered for automatic replacement.
     const auto& rows = component_placement_dialog_->placement_references();
     const bool row_target_filled = selected_index < rows.size() &&
         !rows[selected_index].target_reference.owner_id.empty();
@@ -1894,10 +1954,15 @@ void AssemblyWorkspaceWindow::accept_component_placement_reference(
                 selected_index, true, true);
             return;
         }
-        if (selected_index + 1 < 3) {
-            start_component_placement_reference_selection(
-                selected_index + 1, true, true);
-            return;
+        for (auto index = selected_index + 1; index < 3; ++index) {
+            if (index >= rows.size() || rows[index].component_reference.owner_id.empty()) {
+                start_component_placement_reference_selection(index, true, true);
+                return;
+            }
+            if (rows[index].target_reference.owner_id.empty()) {
+                start_component_placement_reference_selection(index, false, true);
+                return;
+            }
         }
     }
     component_placement_auto_advance_ = false;

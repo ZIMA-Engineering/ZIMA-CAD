@@ -41,6 +41,9 @@ std::optional<MotionInputHandle> PlanarMotionInput::handle(double radius) const 
     return out;
 }
 std::optional<double> PlanarMotionInput::sample(Vec3 origin,Vec3 direction) const {
+    return sample_motion_input(frame_,radial_tolerance_,origin,direction);
+}
+std::optional<double> sample_motion_input(const MotionInputHandle& frame_,double radial_tolerance_,Vec3 origin,Vec3 direction) {
     const auto ray=unit(direction);if(!finite(origin)||!ray)return {};
     const auto w=sub(origin,frame_.center);
     if(frame_.angular) {

@@ -24,7 +24,7 @@ struct ConstructionReferencePrefix {
         return std::array<std::size_t,6>{g.vertices.size(),g.triangles.size(),g.triangle_references.size(),g.edges.size(),g.points.size(),g.axes.size()};
     }
     static auto data(const kernel::ViewerReferenceGeometry& g) {
-        return std::array<const void*,6>{g.vertices.data(),g.triangles.data(),g.triangle_references.data(),g.edges.data(),g.points.data(),g.axes.data()};
+        return std::array<const void*,6>{g.vertices.data(),g.triangles.data(),g.triangle_references.storage_identity(),g.edges.data(),g.points.data(),g.axes.data()};
     }
     bool matches(const kernel::ViewerReferenceGeometry& g) const {
         if(storage!=data(g))return false;
@@ -464,6 +464,17 @@ void AssemblyWorkspaceWindow::show_construction_properties(
                     viewer_->set_transient_context_mesh({});refresh_scene();
                 }
             }
+            if(!overlay&&workspace_.open_assembly(document_id)&&preview.kind==document::ConstructionKind::Point) {
+                // Assembly's full scene owns the point marker. Consume the
+                // shared editing generator for its auxiliary frame as well,
+                // including after replacement/numeric edits end scene reuse.
+                auto frame=*construction_preview_mesh_;
+                frame.vertices.clear();frame.triangles.clear();frame.points.clear();frame.dimensions.clear();
+                frame.original_references={};
+                std::erase_if(frame.edges,[&](const auto& edge){return edge.reference.owner_id!=preview.container_origin.id||!edge.reference.semantic_key.starts_with("origin:plane:");});
+                std::erase_if(frame.axes,[&](const auto& axis){return axis.reference.owner_id!=preview.container_origin.id;});
+                viewer_->set_transient_context_mesh(std::move(frame));
+            }
             if (dialog->active_axis_target()) axis_selection();
             else if (!pending_construction_reference_index_) {
                 tree_->setProperty("commandSelectionActive", false);
@@ -490,6 +501,7 @@ void AssemblyWorkspaceWindow::show_construction_properties(
         pending_curve_axis_index_.reset();
         construction_dimension_object_id_.clear();
         construction_preview_mesh_.reset();
+        viewer_->set_transient_context_mesh({});
         if (construction_preview_in_overlay_) {
             viewer_->set_transient_context_mesh({});
             viewer_->set_transient_dimensions({});

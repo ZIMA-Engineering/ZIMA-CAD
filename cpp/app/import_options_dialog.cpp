@@ -49,6 +49,13 @@ ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_defl
     deflection_->setValue(default_deflection);deflection_->setSingleStep(0.05);deflection_->setSuffix(tr(" mm"));
     form->addRow(tr("Jemnost zobrazení — odchylka"),deflection_);
     content_layout()->addLayout(form);
+    if(step) {
+        invalid_step_geometry_=new QCheckBox(tr("Allow invalid STEP geometry"),this);
+        invalid_step_geometry_->setObjectName("importAllowInvalidStepGeometry");
+        invalid_step_geometry_->setChecked(false);
+        invalid_step_geometry_->setToolTip(tr("Import readable shapes even when geometry validation fails. Invalid parts remain marked; physical properties are unavailable and some faces may not be displayed."));
+        content_layout()->addWidget(invalid_step_geometry_);
+    }
     if(assembly_context) {
         direct_components_=new QCheckBox(tr("Vložit komponenty přímo do sestavy"),this);
         direct_components_->setObjectName("importDirectComponents");
@@ -61,5 +68,6 @@ ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_defl
 }
 double ImportOptionsDialog::mesh_deflection() const { return deflection_->value(); }
 bool ImportOptionsDialog::insert_components_directly() const { return direct_components_&&direct_components_->isChecked(); }
+bool ImportOptionsDialog::allow_invalid_step_geometry() const { return invalid_step_geometry_&&invalid_step_geometry_->isChecked(); }
 bool ImportOptionsDialog::submit() { return std::isfinite(mesh_deflection()) && mesh_deflection()>0; }
 }

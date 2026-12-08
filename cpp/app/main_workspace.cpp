@@ -12986,6 +12986,7 @@ int verify_startup_contract(
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_MECH_GEAR_WORKSPACE")) return zima::app::verify_mech_gear_workspace_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_MECH_GROOVE_WORKSPACE")) return zima::app::verify_mech_groove_workspace_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_MODES")) return zima::app::verify_assembly_modes_ui(application,window,test_directory);
+    if (qEnvironmentVariableIsSet("ZIMA_VERIFY_FLEXIBILITY_ONLY")) return zima::app::verify_flexibility_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_WRAPPING_ONLY")) return zima::app::verify_wrapping_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_SURFACE_INTERSECTION_ONLY")) return zima::app::verify_surface_intersection_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_SPLINE_TANGENT_ONLY")) return verify_spline_tangent_selection(application,test_directory);

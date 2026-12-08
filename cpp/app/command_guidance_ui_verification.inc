@@ -122,17 +122,18 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
         guidance->set_message(QString(8,' ') + QObject::tr("Dokument je uložen, ale miniaturu nelze vytvořit.").repeated(12),true);flush();
         auto* feedback=window.findChild<QWidget*>("workspaceFeedbackHeader");
         auto* files=window.findChild<QWidget*>("fileManagerStack");
-        check(feedback&&feedback->isVisible()&&guidance->parentWidget()==feedback&&files&&files->isVisible(),"File Manager lost its feedback host");
-        const QRect feedback_bounds(feedback->mapTo(&window,QPoint{}),feedback->size());
-        const QRect files_bounds(files->mapTo(&window,QPoint{}),files->size());
-        check(!feedback_bounds.intersects(files_bounds)&&feedback->rect().contains(guidance->geometry()),"Feedback covers File Manager controls or clips a long message");
+        check(feedback&&feedback->isHidden()&&guidance->isHidden()&&files&&files->isVisible(),"File Manager displays Vladimir or reserves an empty feedback row");
+        guidance->set_guidance_enabled(true);window.resize(1300,800);flush();
+        check(guidance->isHidden()&&feedback->isHidden(),"Settings or resizing restored File Manager guidance");
         guidance->set_notice("<a href=\"updates\">2026120702</a>");flush();
+        check(guidance->isHidden()&&feedback->isVisible()&&guidance->notice_label()->isVisible(),"Hiding File Manager guidance also hid its independent update notice");
         QMetaObject::invokeMethod(guidance->notice_label(),"linkActivated",Qt::DirectConnection,Q_ARG(QString,QStringLiteral("updates")));flush();
         auto* update_settings=window.findChild<QDialog*>("globalSettingsDialog");
         check(update_settings&&update_settings->isVisible(),"Update notice no longer opens Settings");
         update_settings->reject();guidance->set_notice({});flush();
         check(window.execute_console_command("documents").data==revision,"Guidance settings changed document history");
         window.findChild<QAction*>("closeDocumentAction")->trigger();flush(); // File Manager
+        check(guidance->isVisible(),"Leaving File Manager did not restore model guidance");
         check(window.execute_console_command("save").ok,"Cannot save private guidance fixture before closing its last tab");flush();
         window.findChild<QAction*>("closeDocumentAction")->trigger();flush(); // Part
         check(!window.findChild<QAction*>("closeDocumentAction")->isEnabled(),"Last tab did not close");

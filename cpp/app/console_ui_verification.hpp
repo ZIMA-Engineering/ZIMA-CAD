@@ -18,6 +18,7 @@ int verify_mech_spline_workspace_ui(QApplication&,AssemblyWorkspaceWindow&,const
 int verify_mech_gear_workspace_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
 int verify_mech_groove_workspace_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
 int verify_assembly_modes_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
+int verify_flexibility_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
 int verify_command_console(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
 int verify_work_plane_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
 int verify_rotation_handle_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);

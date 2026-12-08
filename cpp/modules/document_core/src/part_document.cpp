@@ -160,6 +160,9 @@ std::string calculation_definition_fingerprint(const nlohmann::json& root) {
         if (key == "form_corner_finish") continue;
         // Sketcher camera presentation cannot invalidate calculated geometry.
         if (key == "sketch_views") continue;
+        // Flexibility prepares transient motion from the nominal result. Its
+        // controls/limits do not change authored material or its calculation.
+        if (key == "flexibility") continue;
         output << nlohmann::json(key) << ':';
         if (key == "history") {
             // This array is an entity table, not the modeling order. The INI
@@ -1061,12 +1064,12 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
     auto ini = read_ini(path);
     profile.phase("INI scan");
     const auto native_format=ini_value(ini, "Document", "format_version");
-    if (native_format != "58") {
+    if (native_format != "59") {
         throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
     }
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 81},
+        {"format_version", 82},
         {"document_id", ini_required(ini, "Document", "document_id")},
         {"type", ini_value(ini, "Document", "type", "part")},
         {"name", ini_value(ini, "Document", "name", "Nový díl")},
@@ -1082,6 +1085,7 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
         {"form_outward",nlohmann::json::parse(ini_value(ini,"Document","form_outward","false"))},
         {"form_corner_finish",nlohmann::json::parse(ini_value(ini,"Document","form_corner_finish","false"))},
         {"body_properties", nlohmann::json::parse(ini_value(ini,"Document","body_properties"))},
+        {"flexibility",nlohmann::json::parse(ini_required(ini,"Document","flexibility"))},
         {"dimension_layouts", nlohmann::json::parse(ini_value(ini,"Document","dimension_layouts","[]"))},
         {"dimension_identifiers", nlohmann::json::parse(ini_required(ini, "Document", "dimension_identifiers"))},
         {"reference_errors", nlohmann::json::parse(ini_required(ini,"Document","reference_errors"))},
@@ -1266,7 +1270,7 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "58"},
+        {"format_version", "59"},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
         {"type", "part"},
         {"document_id", root.at("document_id").get<std::string>()},
@@ -1283,6 +1287,7 @@ NativeCalculatedCachePtr write_part_ini(
         {"form_corner_finish",root.value("form_corner_finish",false)?"true":"false"},
         {"bending_tool_default",root.value("bending_tool_default",nlohmann::json(nullptr)).dump()},
         {"body_properties", root.at("body_properties").dump()},
+        {"flexibility",root.at("flexibility").dump()},
         {"dimension_layouts", root.value("dimension_layouts",nlohmann::json::array()).dump()},
         {"dimension_identifiers", root.at("dimension_identifiers").dump()},
         {"reference_errors",root.at("reference_errors").dump()},
@@ -6376,6 +6381,8 @@ PartDocument PartDocument::body_document(const std::string& body_id) const {
     // Document annotations are already in document coordinates. A temporary
     // body carrier must not duplicate or transform them as body-local data.
     result.symbol_annotations.clear();
+    // This temporary calculation carrier owns no Part-level motion authoring.
+    result.flexibility.clear();
     // Analysis frames belong to a history boundary. A transient Body carrier
     // keeps only its own records, expressed in its local coordinate frame.
     std::erase_if(result.body_properties,[&](const auto& row){return row.body_id!=body_id;});
@@ -13234,6 +13241,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                 {}, container.id, container.imported_step.topology};
             step.translation = translation;
             step.rotation_degrees = rotation;
+            step.allow_invalid_geometry = container.imported_step.allow_invalid_geometry;
             primitive = std::move(step);
         } else if (container.feature_kind == FeatureKind::Fillet) {
             require_default_sketch_feature_placement(container.placement);
@@ -14128,7 +14136,7 @@ PartDocument PartDocument::load(
 }
 PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     std::vector<zima::kernel::BodyResult>* calculated_boundaries) {
-    if (root.value("format","")!="zima-cad-cpp" || root.at("format_version")!=81 || root.value("type","")!="part")
+    if (root.value("format","")!="zima-cad-cpp" || root.at("format_version")!=82 || root.value("type","")!="part")
         throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
     NativeIoProfile profile("Part reconstruction");
     const auto& calculated_cache=root.at("calculated_boundaries");
@@ -14182,6 +14190,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     document.form_outward=root.value("form_outward",false);
     document.form_corner_finish=root.value("form_corner_finish",false);
     document.body_properties = parse_body_properties(root.at("body_properties").dump());
+    document.flexibility=flexibility_definitions_from_json(root.at("flexibility"));
     document.dimension_layouts=zima::document::dimension_layouts_from_json(root.value("dimension_layouts",nlohmann::json::array()));
     document.dimension_identifiers = DimensionIdentifiers::from_serialized(root.at("dimension_identifiers").dump());
     document.body_color = root.at("body_color").get<std::string>();
@@ -14961,6 +14970,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
                     "Sweep/Loft requires at least one profile Sketch");
             }
         } else if (container.feature_kind == FeatureKind::ImportedStep) {
+            container.imported_step.allow_invalid_geometry = source.value("allow_invalid_geometry", false);
             if (!source.at("import_mesh_deflection").is_null()) {
                 const double value=source.at("import_mesh_deflection").get<double>();
                 if (!std::isfinite(value) || value<=0) throw std::runtime_error("Invalid import mesh deflection");
@@ -16347,6 +16357,7 @@ nlohmann::json PartDocument::serialized(
                     {"sketch_serialized", profile.sketch_serialized}});
             }
         } else if (container.feature_kind == FeatureKind::ImportedStep) {
+            serialized["allow_invalid_geometry"] = container.imported_step.allow_invalid_geometry;
             serialized["import_mesh_deflection"] = container.imported_step.mesh_deflection
                 ? nlohmann::json(*container.imported_step.mesh_deflection) : nlohmann::json(nullptr);
             serialized["source_path"] = container.imported_step.source_path;
@@ -16572,7 +16583,7 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 81},
+        {"format_version", 82},
         {"reference_errors", reference_errors},
         {"removed_reference_states",removed_reference_states},
         {"document_id", document_id},
@@ -16602,6 +16613,7 @@ nlohmann::json PartDocument::serialized(
         {"form_outward",form_outward},
         {"form_corner_finish",form_corner_finish},
         {"body_properties", nlohmann::json::parse(serialize_body_properties(body_properties))},
+        {"flexibility",flexibility_definitions_json(flexibility)},
         {"body_color", body_color},
         {"appearance", serialize_appearance(appearance)},
         {"face_colors", face_colors},

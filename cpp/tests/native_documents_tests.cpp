@@ -207,10 +207,10 @@ int main(){
         {
             const auto fixture=fs::absolute("cpp/tests/fixtures/parity/ventilation-linux.prtz");
             const auto before=bytes(fixture);
-            require(before.find("format_version=58")!=std::string::npos&&
+            require(before.find("format_version=59")!=std::string::npos&&
                 // Approved Surface-from-Body conversion: retain 18 of 20
                 // source faces instead of persisting the two removed faces.
-                before.find("definition_fingerprint=62d3154a1a02f7adb3557e260f01f8130208ac71b954022e265e96fc4ee00500")!=std::string::npos,
+                before.find("definition_fingerprint=38e55fb4ff94f563b323f8b249ac6e4789ef878f360fab9758673891d864c229")!=std::string::npos,
                 "Converted cross-platform fixture lost its format or definition identity");
             std::vector<kernel::BodyResult> calculated;
             const auto portable=document::PartDocument::load(fixture,&calculated);

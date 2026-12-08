@@ -49,6 +49,7 @@ struct ModelingConfirmation::Pending {
     std::string message;
     std::optional<assembly::AssemblyDocument> assembly_result;
     std::optional<document::FemCondition> fem_result;
+    std::optional<document::BodyFlexibilityDefinition> flexibility_result;
 };
 ModelingConfirmation::ModelingConfirmation()=default;
 ModelingConfirmation::~ModelingConfirmation()=default;
@@ -95,6 +96,48 @@ void ModelingConfirmationAttempt::validate(document::FemCondition& candidate,
         throw;
     }
 }
+std::string ModelingConfirmationAttempt::validate_flexibility(document::BodyFlexibilityDefinition& candidate,
+        const std::function<void(document::BodyFlexibilityDefinition&)>& validate) {
+    // Structural validation precedes acknowledgement, including on retry.
+    const nlohmann::json input={{"document",document_id_},{"flexibility",document::flexibility_definitions_json({candidate})}};
+    auto sources=source_generations(workspace_);auto& pending=confirmation_.pending_;
+    if(pending&&pending->flexibility_result&&pending->input==input&&pending->sources==sources) {
+        candidate=*pending->flexibility_result;accepted_owners_=pending->failed_owners;return pending->message;
+    }
+    confirmation_.clear();
+    try {validate(candidate);}
+    catch(const std::exception& error) {
+        if(dynamic_cast<const std::bad_alloc*>(&error))throw;
+        pending=std::make_unique<ModelingConfirmation::Pending>();
+        pending->input=input;pending->sources=std::move(sources);pending->flexibility_result=candidate;
+        pending->failed_owners.insert(candidate.id);pending->message=error.what();failed_=true;throw;
+    }
+    return {};
+}
+void ModelingConfirmationAttempt::validate_component_placement(
+        assembly::AssemblyDocument& candidate,const std::string& owner,
+        const std::function<void(assembly::AssemblyDocument&)>& validate) {
+    const nlohmann::json input={{"component_placement",owner},{"document",candidate.serialized()}};
+    auto sources=source_generations(workspace_);
+    auto& pending=confirmation_.pending_;
+    if(pending&&pending->assembly_result&&pending->input==input&&pending->sources==sources) {
+        candidate=*pending->assembly_result;accepted_owners_=pending->failed_owners;return;
+    }
+    confirmation_.clear();
+    try {validate(candidate);}
+    catch(const std::exception& error) {
+        if(dynamic_cast<const std::bad_alloc*>(&error))throw;
+        const auto& before=workspace_.open_assembly(document_id_)->session.document();
+        for(auto& component:candidate.components)
+            if(const auto* old=before.find_occurrence(component.occurrence_id))
+                component.placement=old->placement;
+        candidate.find_occurrence(owner)->placement_valid=false;
+        pending=std::make_unique<ModelingConfirmation::Pending>();
+        pending->input=input;pending->sources=std::move(sources);pending->assembly_result=candidate;
+        pending->failed_owners.insert(owner);pending->message=error.what();failed_=true;
+        throw;
+    }
+}
 std::vector<kernel::BodyResult> ModelingConfirmationAttempt::calculate(
         document::PartDocument& candidate,const PartCalculationPolicy& policy,
         const Calculation& calculate,const Calculation& recover_calculation) {
@@ -132,6 +175,19 @@ std::vector<kernel::BodyResult> ModelingConfirmationAttempt::calculate(
     std::set<std::string> failures;std::string message;
     for(const auto& [owner,error]:calculated.back().calculation_errors) {
         if(!changed.contains(owner))continue;
+        // Moving an unchanged, explicitly accepted invalid STEP does not create
+        // a new modeling failure. Keep the warning and unavailable properties,
+        // while ordinary new errors still require the two-step confirmation.
+        const auto* old=state->session.document().find_container(owner);
+        const auto* edited=candidate.find_container(owner);
+        const auto& previous=state->session.calculated_boundaries();
+        if(old&&edited&&old->feature_kind==document::FeatureKind::ImportedStep&&
+                old->imported_step.allow_invalid_geometry&&old->imported_step==edited->imported_step&&
+                old->combine_mode==edited->combine_mode&&edited->placement.reference_valid&&
+                error=="Invalid STEP geometry was imported by request. Some faces may not be displayed; physical properties are unavailable."&&
+                !previous.empty()&&previous.back().invalid_imported_geometry&&
+                previous.back().calculation_errors.contains(owner)&&previous.back().calculation_errors.at(owner)==error)
+            continue;
         failures.insert(owner);if(message.empty())message=error;
     }
     if(failures.empty())return calculated;

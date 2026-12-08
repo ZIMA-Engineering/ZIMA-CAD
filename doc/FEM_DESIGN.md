@@ -10,6 +10,102 @@ original staged design; the linked current workflow defines delivered scope.
 Optional [thermal expansion](FEM_THERMAL_EXPANSION.md) is included from
 2026112204 and reports temperature and heating-induced displacement together.
 
+## Planned Assembly FEM: local connections (2026-12-08)
+
+Status: agreed design for a future implementation, not delivered functionality.
+The current mechanism and Part-flexibility release does not include this work.
+Displaying an active Part's FEM results inside an Assembly is already supported;
+it is distinct from solving several Assembly Bodies together.
+
+### First workflow
+
+Create an FEM study in the Assembly and select the participating Body
+occurrences. Reuse the Part FEM menus, Properties, condition entry, mesh controls
+and result inspection. The study owns its loads, external restraints and
+connections; source Parts retain their materials and authored geometry.
+Repeated occurrences of the same Part remain distinct analysis participants.
+Do not silently import or duplicate independent Part studies and their loads.
+
+Start with one connection behavior: an ideal bonded **Connect** between two
+selected Body occurrences. Select the corresponding faces and either use their
+whole eligible interface or limit it with an explicitly referenced, closed
+Sketch region. Reuse Assembly Sketch/reference authoring and the existing FEM
+bounded-region workflow. Show the resulting patch on both participants before
+confirmation. Both participants and the finite patch must be unambiguous;
+selection alone must not bond every nearby or touching face.
+
+The patch is both the connection geometry and the limit of its action. For an
+HEA member joined to another member only at specified weld locations, connect
+only those patches, not the complete contacting HEA cross-section. An annular
+patch is another valid authored region. This first idealization does not
+calculate weld throat stresses, weld strength or bolt behavior.
+
+Within the bonded patch, enforce displacement continuity between corresponding
+locations and transmit equal and opposite interface forces. Preserve the
+resultant force and moment balance. This is the intended meaning of direct
+force transfer; it does not prescribe equal stresses or a uniform pressure
+distribution. Do not turn the whole patch into an undeformable rigid plate.
+Connect is an internal compatibility condition between two Bodies, not a
+restraint fixing either Body to ground. External supports remain explicit.
+
+Outside authored connections, do not introduce implicit bonds, friction or
+nonpenetration. This first model can therefore represent an intentionally
+disconnected or insufficiently supported system; diagnose it instead of
+automatically attaching it to another Body or to ground.
+
+### Later selection assistance and connection types
+
+Automatic detection may propose touching or overlapping interface regions of
+the selected Body pairs. Resolve them from the exact authored surfaces with
+explicit distance and angular tolerances. The user can accept individual
+proposals, restrict them with Sketch regions, or exclude faces/patches from
+connection generation. Exclusion removes a proposed connection, not material
+or mesh elements from the participating Body. Keep the two participant
+identities and explicit dependency direction; geometric proximity alone must
+not create a persisted connection. Do not infer a bond from an Assembly
+placement mate or mechanism joint without an explicit analysis definition.
+
+Nominal geometric contact is only a candidate region. Actual contact under
+load, separation and friction require a later contact formulation. Similarly,
+representing a bolt by a prescribed clamping action must distinguish internal
+pretension from an external force. Its washer footprint describes a bearing
+load region; it is not automatically the complete load-bearing interface
+between the clamped Parts. A bonded annulus is an explicit simplification,
+not an automatic physical bolt model. See COMSOL's discussion of
+[pretensioned fasteners and plate contact](https://doc.comsol.com/6.4/doc/com.comsol.help.sme/sme_ug_modeling.05.186.html).
+Future connection behaviors may add contact, bolt pretension, weld properties
+and compliant connectors to the same selection workflow.
+
+An optional Boolean-union idealization is a separate explicit choice for a
+fully bonded structure. Preserve material domains and occurrence provenance;
+do not use global fusion for a partially welded or locally connected assembly.
+
+### Ownership, calculation and verification requirements
+
+Persist study definitions, participant occurrence paths, stable Body/face
+identities, sides and bounded-region references in the native Assembly.
+Keep all source Parts read-only. Source geometry, placement, material or
+relevant Family changes invalidate the affected mesh/results. If a participant
+or reference is absent in a Family variant, retain the definition for repair
+and report it as unresolved; never silently connect a different face or reuse
+stale results. Any future format implementation needs its own scoped template,
+factory-library and native persistence verification.
+
+Editing a connection prepares a private patch preview; explicit calculation
+owns meshing and solving. Cancel changes nothing, unchanged OK creates no
+transaction, and changed OK records one ordinary Undo transaction. Reuse valid
+source geometry and connection preparation only while their actual inputs
+remain valid. Review localization in cs/en/de/fr/ru when implementing UI.
+
+Before delivery, verify full-face and bounded connections, an annulus and a
+partial HEA weld example; independently check displacement continuity and
+force/moment balance, including unequal materials and nonmatching meshes.
+Exercise repeated Parts, rotated occurrences, reversed selection order/sides,
+empty or missing regions, disconnected systems and Family suppression/restore.
+Cover real GUI selection and preview, Cancel, Undo/Redo, save/reopen, source
+changes and mesh convergence. Measure complete preparation and solve costs;
+do not claim contact, bolt or weld accuracy from the initial bonded examples.
+
 ## Historical implementation milestones
 
 Status: the first FEM Body/source GUI milestone was published in Windows

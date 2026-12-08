@@ -70,6 +70,7 @@ void AssemblyWorkspaceWindow::keyPressEvent(QKeyEvent* event) {
         drawing_workspace_->erase_selected_entities();event->accept();return;
     }
     if (event->key() == Qt::Key_Escape && placement_reference_drag_document_) {
+        end_component_motion_preview();
         placement_reference_drag_document_.reset();
         placement_reference_drag_document_id_.clear();
         placement_reference_drag_occurrence_id_.clear();
@@ -77,17 +78,22 @@ void AssemblyWorkspaceWindow::keyPressEvent(QKeyEvent* event) {
         placement_reference_drag_changed_ = false;
         placement_reference_drag_angular_ = false;
         preserve_view_on_refresh_ = true;
-        refresh_scene();
+        if (component_placement_dialog_) {
+            component_placement_dialog_->set_pending_placement(
+                component_placement_dialog_->pending_value().placement);
+        } else {
+            refresh_scene();
+        }
         state_->setText(tr("Tažení reference umístění bylo zrušeno beze změny."));
         event->accept();
         return;
     }
     if (event->key() == Qt::Key_Escape && component_drag_document_) {
-        const auto placement = component_drag_document_->find_occurrence(component_drag_occurrence_id_)->placement;
+        const auto initial = *component_drag_document_->find_occurrence(component_drag_occurrence_id_);
         const auto path=component_drag_instance_path_;
         component_drag_preview_.reset();
         end_component_drag();
-        if (component_placement_dialog_) component_placement_dialog_->set_pending_placement(placement);
+        if (component_placement_dialog_) component_placement_dialog_->set_pending_motion(initial);
         else { preserve_view_on_refresh_=true;refresh_scene();select_occurrence(path);set_selected_component_origin(path); }
         state_->setText(tr("Tažení komponenty bylo zrušeno beze změny."));
         event->accept();

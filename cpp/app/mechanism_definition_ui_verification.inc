@@ -5,7 +5,7 @@
     const auto file=motion_directory/(std::string("author-")+language+".asmz");author.save(file);
     check(window.open_document_path(QString::fromStdWString(file.wstring())),"Mechanism authoring fixture did not open");flush();
     window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
-    for(const char* action_name:{"defineMechanismAction","manualMechanismAction"}) {
+    for(const char* action_name:{"prepareMechanismAction","resetMechanismAction"}) {
         auto* action=window.findChild<QAction*>(action_name);auto* widget=window.tools_toolbar_->widgetForAction(action);
         check(widget&&widget->grab().save(QString::fromStdWString((directory/(std::string(action_name)+"-"+language+".png")).wstring())),"Mechanism native command capture failed");
     }
@@ -32,11 +32,21 @@
     };
     const auto launch=[&](std::string id={}) {
         auto* action=window.findChild<QAction*>("defineMechanismAction");check(action&&action->isEnabled(),"Mechanism editor command unavailable");
-        check(action->text()==settings.qt_translations.value("Define planar mechanism")&&!action->icon().pixmap(24,24).isNull(),"Mechanism action is not localized or has no icon");
-        action->setData(QString::fromStdString(id));action->trigger();flush();
+        check(action->text()==settings.qt_translations.value("Define mechanism")&&!action->icon().pixmap(24,24).isNull(),"Mechanism action is not localized or has no icon");
+        if(id.empty()) {
+            auto* group=row("assembly-mechanisms-group",window.workspace_.active_occurrence_path());check(group,"Mechanisms group missing");
+            tree->scrollToItem(group);flush();bool invoked=false;
+            QTimer::singleShot(0,[&] {
+                auto* menu=window.findChild<QMenu*>("assemblyGroupMenu");check(menu,"Mechanisms context menu missing");
+                auto* create=menu->findChild<QAction*>("createMechanismFromGroupAction");
+                check(create&&create->text()==settings.qt_translations.value("New mechanism")&&!create->icon().isNull(),"New mechanism action is unavailable or untranslated");
+                invoked=true;menu->setActiveAction(create);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);
+            });
+            tree->customContextMenuRequested(tree->visualItemRect(group).center());flush();check(invoked,"Context creation was not invoked");
+        }else {action->setData(QString::fromStdString(id));action->trigger();flush();}
         auto* dialog=dynamic_cast<MechanismDefinitionDialog*>(window.properties_dialog_);check(dialog,"Mechanism editor did not open");
         check(dialog->parentWidget()==&window&&(dialog->windowFlags()&Qt::WindowType_Mask)==Qt::SubWindow&&window.rect().contains(dialog->geometry()),"Mechanism editor bypassed internal presentation");
-        check(dialog->windowTitle()==settings.qt_translations.value("Planar mechanism properties"),"Mechanism title is not localized");return dialog;
+        check(dialog->windowTitle()==settings.qt_translations.value("Mechanism properties"),"Mechanism title is not localized");return dialog;
     };
     tree->clearSelection();flush();auto* dialog=launch();
     dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
@@ -103,10 +113,10 @@
     window.undo_action_->trigger();flush();check(session->document().serialized()==native_before,"Mechanism Undo did not restore native document");
     window.redo_action_->trigger();flush();check(session->document().serialized()==committed,"Mechanism Redo did not restore definition identity");
     session->document().save(file);const auto reopened=assembly::AssemblyDocument::load(file);check(reopened.mechanisms==std::vector{authored},"Mechanism native reopening changed definitions");
-    window.findChild<QAction*>("manualMechanismAction")->trigger();flush();
-    window.properties_dialog_->findChild<QPushButton*>("prepareMechanismMotion")->click();flush();
+    window.findChild<QAction*>("prepareMechanismAction")->trigger();flush();
     check(view->rigid_motion_active()&&view->motion_control_handle_position(),"GUI-authored definition did not prepare manual View control");
-    window.properties_dialog_->reject();flush();
+    window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Assembly);flush();
+    window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
     check(kernel::body_calculation_count.load()==calls_before,"Mechanism authoring performed an OCCT body calculation");
     auto* definition_row=row("mechanism-definition",{});check(definition_row,"Definition Tree row missing after creation");
     tree_pick(definition_row);
@@ -145,6 +155,8 @@
     assembly::PreparedPlanarMotion sliding_motion(sliding_session,sliding_definition.id);
     check(sliding_motion.move_to(sliding_session,23).valid(),"GUI-authored slider did not move");
     test::motion_fixture::near(sliding_motion.poses()[1].point({17,0,0}),{23,0,0},"GUI-authored slider violates independent axis coordinate");
+#include "spatial_definition_ui_verification.inc"
+#include "progressive_definition_ui_verification.inc"
     // Existing branch definitions are preserved in both root and nested owners.
     for(bool nested_edit:{false,true}) {
         check(window.open_document_path(QString::fromStdWString((motion_directory/(nested_edit?"parent.asmz":"linkage.asmz")).wstring())),"Mechanism edit fixture failed to open");flush();

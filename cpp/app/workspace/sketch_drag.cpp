@@ -433,67 +433,82 @@ bool AssemblyWorkspaceWindow::begin_placement_reference_drag(
         !candidate.semantic_key.starts_with("placement-reference:") ||
         candidate.owner_id != workspace_.active_document_id() ||
         candidate.instance_path != workspace_.active_occurrence_path() ||
-        properties_dialog_ != nullptr) return false;
+        (properties_dialog_ && !component_placement_dialog_)) return false;
     auto* assembly = workspace_.open_assembly(candidate.owner_id);
     if (assembly == nullptr) return false;
-    const auto separator = candidate.semantic_key.rfind(':');
+    const auto key=candidate.semantic_key.ends_with(":handle")
+        ?candidate.semantic_key.substr(0,candidate.semantic_key.size()-7):candidate.semantic_key;
+    const auto separator = key.rfind(':');
     if (separator == std::string::npos || separator <= 20) return false;
     const std::string occurrence_id =
-        candidate.semantic_key.substr(20, separator - 20);
+        key.substr(20, separator - 20);
     std::size_t row_index{};
     try {
         row_index = static_cast<std::size_t>(
-            std::stoul(candidate.semantic_key.substr(separator + 1)));
+            std::stoul(key.substr(separator + 1)));
     } catch (const std::exception&) {
         return false;
     }
-    const auto* occurrence =
-        assembly->session.document().find_occurrence(occurrence_id);
+    auto input = assembly->session.document();
+    auto* occurrence = input.find_occurrence(occurrence_id);
+    if (component_placement_dialog_) {
+        if (!occurrence ||
+            component_placement_dialog_->occurrence_id() != occurrence_id) return false;
+        *occurrence = component_placement_dialog_->pending_value();
+        try { assembly::ComponentPlacementContext(input).solve(input,occurrence_id,false); }
+        catch (const std::exception&) { return false; }
+    }
     if (occurrence == nullptr ||
         row_index >= occurrence->placement_references.size()) return false;
     const auto& row = occurrence->placement_references[row_index];
-    if(row.offset_locked || occurrence->grounded || occurrence->suppressed)return false;
+    const bool free_rotation=row.mate_type==assembly::MateKind::AxisCoincident;
+    if((row.offset_locked&&!free_rotation) || occurrence->grounded || occurrence->suppressed)return false;
+    if(free_rotation&&!input.component_axis_rotation(occurrence_id,row_index,1.))return false;
     if (row.mate_type != zima::assembly::MateKind::PlaneCoincident &&
-        row.mate_type != zima::assembly::MateKind::PlaneAngle) return false;
+        row.mate_type != zima::assembly::MateKind::PlaneAngle && !free_rotation) return false;
     zima::kernel::Vec3 reference_point;
     zima::kernel::Vec3 reference_direction;
-    {
+    if(!free_rotation) {
         const auto target =
-            assembly->session.document().resolve_plane(row.target_reference);
+            input.resolve_plane(row.target_reference);
         if (target.status != zima::assembly::MateStatus::Valid) return false;
         reference_point = target.plane.point;
         reference_direction = target.plane.normal;
     }
-    placement_reference_drag_document_ = assembly->session.document();
+    placement_reference_drag_document_ = std::move(input);
+    prepare_component_motion_preview(*placement_reference_drag_document_);
     placement_reference_drag_document_id_ = candidate.owner_id;
     placement_reference_drag_occurrence_id_ = occurrence_id;
     placement_reference_drag_index_ = row_index;
     placement_reference_drag_axis_point_ = reference_point;
     placement_reference_drag_axis_direction_ = reference_direction;
+    placement_reference_drag_free_rotation_=free_rotation;
     placement_reference_drag_angular_ =
-        row.mate_type == zima::assembly::MateKind::PlaneAngle;
+        row.mate_type == zima::assembly::MateKind::PlaneAngle || free_rotation;
     if(placement_reference_drag_angular_) {
         if(row.flip)placement_reference_drag_axis_direction_={-reference_direction.x,-reference_direction.y,-reference_direction.z};
-        placement_reference_drag_plane_normal_=assembly->session.document().placement_reference_angle_axis(row);
+        if(!free_rotation)placement_reference_drag_plane_normal_=placement_reference_drag_document_->placement_reference_angle_axis(row);
         if(candidate.geometry_index<viewer_->mesh().dimensions.size())
             placement_reference_drag_plane_normal_=viewer_->mesh().dimensions[candidate.geometry_index].plane_normal;
-        if (const auto shown = viewer_->dimension_source(candidate); shown && shown->rotation_handle) {
+        if (const auto shown = viewer_->dimension_source(candidate); shown && shown->kind==kernel::ViewerDimensionKind::Angular) {
+            placement_reference_drag_last_angle_=shown->value;
             // Use the owning Assembly frame, not the displayed top-level
             // occurrence transform. The radial arm is perpendicular to the
             // reference plane's normal, so it also supplies the zero-angle ray.
-            const auto local_scene = assembly->session.document().build_scene();
-            for (const auto& dimension : local_scene.dimensions) {
-                if (dimension.reference.owner_id != candidate.owner_id ||
-                    dimension.reference.semantic_key != candidate.semantic_key ||
-                    !dimension.reference.instance_path.empty()) continue;
-                placement_reference_drag_axis_point_ = dimension.witness_first;
-                placement_reference_drag_axis_direction_ = {
-                    dimension.line_first.x - dimension.witness_first.x,
-                    dimension.line_first.y - dimension.witness_first.y,
-                    dimension.line_first.z - dimension.witness_first.z};
-                placement_reference_drag_plane_normal_ = dimension.plane_normal;
-                break;
+            auto origin = shown->witness_first;
+            auto end = shown->line_first;
+            auto normal = shown->plane_normal;
+            if (!candidate.instance_path.empty()) {
+                const auto prefix = assembly::InstancePath::decode(candidate.instance_path);
+                const auto top = workspace_.displayed_document_id();
+                origin = workspace_.occurrence_point_from_scene(top, prefix, origin);
+                end = workspace_.occurrence_point_from_scene(top, prefix, end);
+                normal = workspace_.occurrence_direction_from_scene(top, prefix, normal);
             }
+            placement_reference_drag_axis_point_ = origin;
+            placement_reference_drag_axis_direction_ = {
+                end.x - origin.x, end.y - origin.y, end.z - origin.z};
+            placement_reference_drag_plane_normal_ = normal;
         }
     }
     placement_reference_drag_changed_ = false;
@@ -528,19 +543,63 @@ void AssemblyWorkspaceWindow::update_placement_reference_drag(
         placement_reference_drag_index_ >= occurrence->placement_references.size())
         return;
     auto& row = occurrence->placement_references[placement_reference_drag_index_];
-    if (row.lower_limit) value = std::max(value, *row.lower_limit);
-    if (row.upper_limit) value = std::min(value, *row.upper_limit);
-    if (std::abs(value - row.offset) <= 1.0e-9) return;
+    if(placement_reference_drag_angular_&&!placement_reference_drag_free_rotation_ && (row.lower_limit||row.upper_limit)) {
+        // Track the continuous pointer angle even while clamped at a stop.
+        // Wrapping atan2 at +/-180 must never teleport to the opposite limit.
+        placement_reference_drag_last_angle_+=std::remainder(value-placement_reference_drag_last_angle_,360.);
+        value=std::clamp(placement_reference_drag_last_angle_,row.lower_limit.value_or(-180.),row.upper_limit.value_or(180.));
+    }
+    if (!placement_reference_drag_free_rotation_ && row.lower_limit) value = std::max(value, *row.lower_limit);
+    if (!placement_reference_drag_free_rotation_ && row.upper_limit) value = std::min(value, *row.upper_limit);
+    if (std::abs(value - (placement_reference_drag_free_rotation_?placement_reference_drag_last_angle_:row.offset)) <= 1.0e-9) return;
     const double previous_value = row.offset;
-    row.offset = value;
-    try { placement_reference_drag_document_->calculate_placement_references(); }
+    const auto previous_placement=occurrence->placement;
+    if(placement_reference_drag_free_rotation_) {
+        const auto rotated=placement_reference_drag_document_->component_axis_rotation(
+            placement_reference_drag_occurrence_id_,placement_reference_drag_index_,
+            std::remainder(value-placement_reference_drag_last_angle_,360.));
+        if(!rotated)return;
+        occurrence->placement=*rotated;
+    }else row.offset = value;
+    try {
+        if(component_motion_context_&&component_motion_context_->matches(*placement_reference_drag_document_))
+            component_motion_context_->solve(*placement_reference_drag_document_,placement_reference_drag_occurrence_id_,false);
+        else assembly::ComponentPlacementContext(*placement_reference_drag_document_).solve(*placement_reference_drag_document_,placement_reference_drag_occurrence_id_,false);
+    }
     catch (const std::exception& error) {
         row.offset = previous_value;
+        occurrence->placement=previous_placement;
         state_->setText(QObject::tr(error.what()));
         return;
     }
     placement_reference_drag_changed_ = true;
-    if (placement_reference_drag_document_id_ != workspace_.displayed_document_id() &&
+    if(placement_reference_drag_free_rotation_)placement_reference_drag_last_angle_=value;
+    auto grip=placement_reference_drag_axis_point_;
+    std::vector<std::pair<kernel::Vec3,kernel::Vec3>> guides;
+    if(placement_reference_drag_angular_) {
+        const auto axis=placement_reference_drag_plane_normal_;
+        const auto ray=placement_reference_drag_axis_direction_;
+        const double length=std::hypot(axis.x,axis.y,axis.z);
+        if(length>1e-12) {
+            const kernel::Vec3 normal{axis.x/length,axis.y/length,axis.z/length};
+            const kernel::Vec3 side{normal.y*ray.z-normal.z*ray.y,
+                normal.z*ray.x-normal.x*ray.z,normal.x*ray.y-normal.y*ray.x};
+            const double angle=value*std::acos(-1.)/180.;
+            grip={grip.x+ray.x*std::cos(angle)+side.x*std::sin(angle),
+                grip.y+ray.y*std::cos(angle)+side.y*std::sin(angle),
+                grip.z+ray.z*std::cos(angle)+side.z*std::sin(angle)};
+        }
+        guides.emplace_back(placement_reference_drag_axis_point_,grip);
+    }else {
+        const auto axis=placement_reference_drag_axis_direction_;
+        const double length=std::hypot(axis.x,axis.y,axis.z);
+        if(length>1e-12)grip={grip.x+axis.x*value/length,grip.y+axis.y*value/length,grip.z+axis.z*value/length};
+        guides.emplace_back(placement_reference_drag_axis_point_,grip);
+    }
+    if(update_component_motion_preview(*placement_reference_drag_document_,grip,std::move(guides))) {
+        // Only the driven component moves during this gesture. Its followers
+        // consume the final exact frame once, on release.
+    }else if (placement_reference_drag_document_id_ != workspace_.displayed_document_id() &&
         !workspace_.active_occurrence_path().empty()) {
         viewer_->set_mesh(workspace_.build_scene_with_assembly_override(
             workspace_.displayed_document_id(),
@@ -556,18 +615,45 @@ void AssemblyWorkspaceWindow::update_placement_reference_drag(
 
 void AssemblyWorkspaceWindow::end_placement_reference_drag() {
     if (!placement_reference_drag_document_) return;
+    const auto context=component_motion_context_;
+    const auto occurrence=placement_reference_drag_occurrence_id_;
+    end_component_motion_preview();
     const std::string document_id = placement_reference_drag_document_id_;
     auto result = std::move(*placement_reference_drag_document_);
     const bool changed = placement_reference_drag_changed_;
+    const bool free_rotation=placement_reference_drag_free_rotation_;
     placement_reference_drag_document_.reset();
     placement_reference_drag_document_id_.clear();
     placement_reference_drag_occurrence_id_.clear();
     placement_reference_drag_index_ = 0;
     placement_reference_drag_changed_ = false;
     placement_reference_drag_angular_ = false;
+    placement_reference_drag_free_rotation_=false;
+    if (component_placement_dialog_) {
+        // The drag owns a private candidate. Releasing updates the dialog's
+        // draft; its followers settle only when OK commits the transaction.
+        if(changed&&free_rotation) {
+            component_placement_dialog_->set_pending_placement(result.find_occurrence(occurrence)->placement);
+        }else if (changed) {
+            component_placement_dialog_->set_placement_references(
+                result.find_occurrence(occurrence)->placement_references);
+        } else {
+            component_placement_dialog_->set_pending_placement(
+                component_placement_dialog_->pending_value().placement);
+        }
+        if(pending_component_placement_index_)
+            component_placement_dialog_->set_active_reference_cell(
+                pending_component_placement_index_,pending_component_placement_component_side_);
+        return;
+    }
     if (changed) {
         if (auto* assembly = workspace_.open_assembly(document_id)) {
-            assembly->session.commit(std::move(result));
+            try {
+                if(context&&!context->matches(assembly->session.document()))throw std::runtime_error("The document changed while component properties were open.");
+                if(context)context->solve(result,occurrence);
+                else assembly::ComponentPlacementContext(result).solve(result,occurrence);
+                assembly->session.commit(std::move(result));
+            }catch(const std::exception& error){state_->setText(tr(error.what()));}
         }
     }
     refresh_tabs();

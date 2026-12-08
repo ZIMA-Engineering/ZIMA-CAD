@@ -1,6 +1,7 @@
 #include <zima/document/placement_orientation.hpp>
 #include <zima/workspace/placement_edit.hpp>
 #include <zima/kernel/axis_display.hpp>
+#include <zima/sketcher/external_curve_center.hpp>
 #include "workspace_internal.hpp"
 #include "../bending_tools_editor.hpp"
 #include "new_document_options.hpp"
@@ -28,6 +29,12 @@ std::optional<std::array<double, 2>> sketch_point_reference_position(
     }
     if (reference_id == "sketch_origin") {
         return std::array{0.0, 0.0};
+    }
+    if(const auto source=zima::sketcher::external_center_source(reference_id)) {
+        const auto curve=std::ranges::find(sketch.external_references,*source,
+            &zima::sketcher::SketchExternalReference::id);
+        return curve==sketch.external_references.end()||curve->broken
+            ? std::nullopt : zima::sketcher::external_reference_center(*curve);
     }
     const auto external = std::ranges::find_if(
         sketch.external_references, [&](const auto& reference) {

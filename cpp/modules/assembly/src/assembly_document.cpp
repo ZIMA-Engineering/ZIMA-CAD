@@ -19,6 +19,7 @@
 #include <zima/document/placement_reference_geometry.hpp>
 #include <zima/document/document_copy_json.hpp>
 #include <zima/assembly/assembly_document.hpp>
+#include <zima/assembly/component_placement_context.hpp>
 #include <zima/assembly/scene_reference_geometry.hpp>
 #include <zima/assembly/reference_instance_index.hpp>
 #include <zima/assembly/scene_composition.hpp>
@@ -163,6 +164,8 @@ void append_viewer_mesh(zima::kernel::ViewerMesh& target,
     // including the large triangle/tag arrays following a wire-only Origin.
     const auto append=[](auto& destination,auto& incoming) {
         if(destination.empty())destination=std::move(incoming);
+        else if constexpr(requires{destination.reserve_indexed(0);})
+            destination.append_transformed(incoming,[](auto&){});
         else destination.insert(destination.end(),std::make_move_iterator(incoming.begin()),
             std::make_move_iterator(incoming.end()));
     };
@@ -201,7 +204,7 @@ void prefix_viewer_mesh_instance(zima::kernel::ViewerMesh& mesh,
     const auto prefix = [&](auto& reference) {
         reference.instance_path = paths(reference.instance_path);
     };
-    for (auto& reference : mesh.triangle_references) prefix(reference);
+    mesh.triangle_references.transform_records(prefix);
     for (auto& edge : mesh.edges) {
         prefix(edge.reference);
         for (auto& reference : edge.edge_treatment_side_references) prefix(reference);
@@ -211,7 +214,7 @@ void prefix_viewer_mesh_instance(zima::kernel::ViewerMesh& mesh,
     for (auto& axis : mesh.axes) prefix(axis.reference);
     for (auto& dimension : mesh.dimensions) prefix(dimension.reference);
     for (auto& marker : mesh.constraint_markers) prefix(marker.reference);
-    for (auto& reference : mesh.original_references.triangle_references) prefix(reference);
+    mesh.original_references.triangle_references.transform_records(prefix);
     for (auto& edge : mesh.original_references.edges) {
         prefix(edge.reference);
         for (auto& reference : edge.edge_treatment_side_references) prefix(reference);
@@ -492,6 +495,7 @@ nlohmann::json serialize_snapshot(const OccurrenceSnapshot& snapshot) {
         {"manually_suppressed", snapshot.manually_suppressed},
         {"dependency_suppressed", snapshot.dependency_suppressed},
         {"visible", snapshot.visible}, {"grounded", snapshot.grounded},
+        {"placement_valid",snapshot.placement_valid},
         {"placement", {
             {"x", snapshot.placement.x}, {"y", snapshot.placement.y},
             {"z", snapshot.placement.z},
@@ -516,6 +520,7 @@ OccurrenceSnapshot load_snapshot(const nlohmann::json& source) {
     snapshot.dependency_suppressed = source.at("dependency_suppressed").get<bool>();
     snapshot.visible = source.at("visible").get<bool>();
     snapshot.grounded = source.at("grounded").get<bool>();
+    snapshot.placement_valid=source.value("placement_valid",true);
     const auto& placement = source.at("placement");
     snapshot.placement = {
         placement.at("x").get<double>(), placement.at("y").get<double>(),
@@ -799,11 +804,15 @@ PlacementSystem make_placement_system(const AssemblyDocument& document,const Par
         Vec3 moving_point{},moving_direction{};
         if(row.mate_type==MateKind::PointCoincident) {
             const auto moving=resolve_point_in_scene(row.component_reference,reference_scene),target=resolve_point_in_scene(row.target_reference,reference_scene);
-            if(moving.status!=MateStatus::Valid || target.status!=MateStatus::Valid)continue;
+            if(moving.status!=MateStatus::Valid || target.status!=MateStatus::Valid) {
+                system.unresolved_contact=true;continue;
+            }
             moving_point=moving.point;equation.target_point=target.point;
         } else if(row.mate_type==MateKind::AxisCoincident) {
             const auto moving=resolve_axis_in_scene(row.component_reference,reference_scene),target=resolve_axis_in_scene(row.target_reference,reference_scene);
-            if(moving.status!=MateStatus::Valid || target.status!=MateStatus::Valid)continue;
+            if(moving.status!=MateStatus::Valid || target.status!=MateStatus::Valid) {
+                system.unresolved_contact=true;continue;
+            }
             moving_point=moving.axis.point;moving_direction=moving.axis.direction;
             equation.target_point=target.axis.point;equation.target_direction=target.axis.direction;
         } else if(row.mate_type==MateKind::Tangent) {
@@ -831,7 +840,9 @@ PlacementSystem make_placement_system(const AssemblyDocument& document,const Par
             equation.target_direction=equation.moving_plane?axis:plane.plane.normal;
         } else {
             const auto moving=resolve_plane_in_scene(row.component_reference,reference_scene),target=resolve_plane_in_scene(row.target_reference,reference_scene);
-            if(moving.status!=MateStatus::Valid || target.status!=MateStatus::Valid)continue;
+            if(moving.status!=MateStatus::Valid || target.status!=MateStatus::Valid) {
+                system.unresolved_contact=true;continue;
+            }
             moving_point=moving.plane.point;moving_direction=moving.plane.normal;
             equation.target_point=target.plane.point;equation.target_direction=target.plane.normal;
         }
@@ -1134,17 +1145,18 @@ void copy_surface_frames(kernel::ViewerMesh& mesh,const std::vector<OccurrenceSn
         face(reference);
         previous_result=reference;
     };
-    for(auto& reference:mesh.triangle_references)repeated_face(reference);
+    mesh.triangle_references.transform_records(repeated_face);
     if(adjacent_faces)for(auto& edge:mesh.edges)for(auto& reference:edge.edge_treatment_side_references)repeated_face(reference);
     // Display and original packets may have distinct material-side metadata.
     transformed.clear();contours.clear();previous_source.reset();previous_result.reset();
-    for(auto& reference:mesh.original_references.triangle_references)repeated_face(reference);
+    mesh.original_references.triangle_references.transform_records(repeated_face);
     if(adjacent_faces)for(auto& edge:mesh.original_references.edges)for(auto& reference:edge.edge_treatment_side_references)repeated_face(reference);
 }
 }
 
 kernel::ViewerMesh AssemblyDocument::build_drawing_scene() const {
     auto mesh=build_scene();
+    std::erase_if(mesh.dimensions,[](const auto& dimension){return dimension.rotation_handle;});
     copy_surface_frames(mesh,occurrence_snapshot(),true,true);
     return mesh;
 }
@@ -1273,6 +1285,8 @@ PartOccurrence AssemblyDocument::create_assembly_occurrence(
             const auto& data=child.calculated_source.scene_independent_data();
             snapshot.volume += data.volume;
             snapshot.surface_area += data.surface_area;
+            snapshot.invalid_imported_geometry=snapshot.invalid_imported_geometry||data.invalid_imported_geometry;
+            snapshot.calculation_errors.insert(data.calculation_errors.begin(),data.calculation_errors.end());
             snapshot.physical_properties_current=snapshot.physical_properties_current&&data.physical_properties_current;
             snapshot.solid_present=snapshot.solid_present||data.has_solid();
         }
@@ -1299,7 +1313,8 @@ std::vector<OccurrenceSnapshot> AssemblyDocument::occurrence_snapshot() const {
             component.visible, component.grounded, component.placement,
             component.nested_snapshot,component.derived_copy ?
                 document::primary_derived_copy_source(*component.derived_copy) :
-                std::string{},component.derived_copy&&component.derived_copy->pattern.has_value(),component.source_missing,component.source_name});
+                std::string{},component.derived_copy&&component.derived_copy->pattern.has_value(),component.source_missing,component.source_name,component.placement_valid,
+                component.calculated_source.scene_independent_data().invalid_imported_geometry});
     }
     return result;
 }
@@ -1440,9 +1455,14 @@ kernel::ViewerMesh placement_reference_scene(const AssemblyDocument& document,
     // ordinary component mates, select the exact authored supports before the
     // same occurrence and leaf-surface transformations used by drawing scenes.
     // This is operation-local input preparation, not a second placement solver.
-    if(!document.cuts.empty())return document.build_drawing_scene();
     detail::validate_serialization_scene(document);
     auto selected=document;
+    // Reference resolution consumes authored geometry, never its manipulation
+    // annotations. Retire only rows on this private geometry carrier; the caller
+    // retains the complete equations. This also prevents handle queries from
+    // recursively generating their own annotation scene.
+    for(auto& component:selected.components)component.placement_references.clear();
+    if(!document.cuts.empty())return selected.build_drawing_scene();
     std::map<std::string,std::vector<document::ConstructionReference>> requested;
     const auto collect=[&](const MateReference& reference) {
         auto path=reference.instance_path;
@@ -1912,22 +1932,23 @@ void AssemblyDocument::calculate_derived_copies(const zima::kernel::GeometryKern
     }
 }
 
-void AssemblyDocument::calculate_placement_references() {
-    // No partial placement changes escape if any component has conflicting rows.
-    auto pending = *this;
-    // A follower must consume its targets' current positions, independently
-    // of the persisted tree order. Only the immediate owner positions an
-    // occurrence; a nested target depends on its top-level component here.
-    const auto count = pending.components.size();
-    std::unordered_map<std::string, std::size_t> indices;
-    indices.reserve(count);
-    for (std::size_t i = 0; i < count; ++i)
-        indices.emplace(pending.components[i].occurrence_id, i);
-    std::vector<std::vector<std::size_t>> followers(count);
-    std::vector<std::size_t> prerequisites(count, 0), ready;
-    ready.reserve(count);
+struct ComponentPlacementContext::Impl {
+    std::string document_id;
+    std::vector<PartOccurrence> inputs;
+    std::unordered_map<std::string,std::size_t> indices;
+    std::vector<std::vector<std::size_t>> followers;
+    std::vector<std::size_t> order;
+};
+ComponentPlacementContext::ComponentPlacementContext(const AssemblyDocument& document):impl_(std::make_unique<Impl>()) {
+    auto& context=*impl_;
+    context.document_id=document.document_id;context.inputs=document.components;
+    const auto count=document.components.size();
+    auto& indices=context.indices;auto& followers=context.followers;auto& ready=context.order;
+    indices.reserve(count);followers.resize(count);ready.reserve(count);
+    for(std::size_t i=0;i<count;++i)indices.emplace(document.components[i].occurrence_id,i);
+    std::vector<std::size_t> prerequisites(count,0);
     for (std::size_t i = 0; i < count; ++i) {
-        const auto& component = pending.components[i];
+        const auto& component = document.components[i];
         if (!component.grounded) {
             std::unordered_set<std::size_t> targets;
             for (const auto& row : component.placement_references) {
@@ -1944,18 +1965,61 @@ void AssemblyDocument::calculate_placement_references() {
     }
     for (std::size_t cursor = 0; cursor < ready.size(); ++cursor) {
         const auto index = ready[cursor];
+        for(const auto follower:followers[index])if(--prerequisites[follower]==0)ready.push_back(follower);
+    }
+    if(ready.size()!=count)throw std::runtime_error("Assembly placement references contain a cycle.");
+}
+ComponentPlacementContext::~ComponentPlacementContext()=default;
+bool ComponentPlacementContext::matches(const AssemblyDocument& document) const {
+    if(document.document_id!=impl_->document_id||document.components.size()!=impl_->inputs.size())return false;
+    return std::ranges::equal(document.components,impl_->inputs,[](const auto& a,const auto& b) {
+        return a.occurrence_id==b.occurrence_id&&a.source_document_id==b.source_document_id&&
+            a.grounded==b.grounded&&a.suppressed==b.suppressed&&a.source_missing==b.source_missing&&
+            a.calculated_source.shares_with(b.calculated_source)&&
+            std::ranges::equal(a.placement_references,b.placement_references,[](const auto& x,const auto& y) {
+                return x.id==y.id&&x.mate_type==y.mate_type&&x.component_reference==y.component_reference&&x.target_reference==y.target_reference;
+            });
+    });
+}
+std::size_t ComponentPlacementContext::solve(AssemblyDocument& document,const std::string& root,bool include_followers) const {
+    if(!matches(document))throw std::invalid_argument("The document changed while component properties were open.");
+    const auto count=document.components.size();
+    std::vector<bool> affected(count,root.empty());
+    if(!root.empty()) {
+        const auto found=impl_->indices.find(root);
+        if(found==impl_->indices.end())throw std::invalid_argument("Assembly occurrence does not exist");
+        affected[found->second]=true;
+        if(include_followers)for(const auto index:impl_->order)if(affected[index])
+            for(const auto follower:impl_->followers[index])affected[follower]=true;
+    }
+    // The dependency graph is reusable; every equation still consumes current
+    // exact source geometry and current target poses. Publish only on success.
+    auto pending=document;std::size_t visited{};
+    for(const auto index:impl_->order) {
+        if(!affected[index])continue;
+        ++visited;
         auto& component = pending.components[index];
+        if(component.suppressed)continue;
+        component.placement_valid=true;
         if (!component.grounded && !component.placement_references.empty()) {
             const auto system = make_placement_system(pending, component);
-            component.placement = solve_placement(system, component);
+            component.placement_valid=!system.unresolved_contact;
+            for(const auto& row:component.placement_references) {
+                const auto& path=row.target_reference.instance_path.occurrence_ids;
+                if(!path.empty())if(const auto* target=pending.find_occurrence(path.front()))
+                    component.placement_valid=component.placement_valid&&target->placement_valid;
+            }
+            if(component.placement_valid)component.placement = solve_placement(system, component);
         }
-        for (const auto follower : followers[index])
-            if (--prerequisites[follower] == 0) ready.push_back(follower);
     }
-    if (ready.size() != count)
-        throw std::runtime_error("Assembly placement references contain a cycle.");
-    for (std::size_t i = 0; i < components.size(); ++i)
-        components[i].placement = pending.components[i].placement;
+    for(std::size_t i=0;i<count;++i)if(affected[i]) {
+        document.components[i].placement=pending.components[i].placement;
+        document.components[i].placement_valid=pending.components[i].placement_valid;
+    }
+    return visited;
+}
+void AssemblyDocument::calculate_placement_references() {
+    ComponentPlacementContext(*this).solve(*this);
 }
 
 zima::kernel::Vec3 AssemblyDocument::placement_reference_angle_axis(const ComponentPlacementReference& reference) const {
@@ -2019,6 +2083,41 @@ zima::kernel::Vec3 AssemblyDocument::component_drag_translation(
 
 int AssemblyDocument::remaining_degrees_of_freedom(const std::string& occurrence_id) const {
     return component_constraint_state(occurrence_id).remaining_dof;
+}
+
+std::optional<ComponentPlacement> AssemblyDocument::component_axis_rotation(
+        const std::string& id,std::size_t index,double degrees) const {
+    const auto* component=find_occurrence(id);
+    if(!component||component->grounded||component->suppressed||component->derived_copy||
+            !std::isfinite(degrees)||index>=component->placement_references.size())return {};
+    const auto& row=component->placement_references[index];
+    if(row.mate_type!=MateKind::AxisCoincident)return {};
+    const auto axis=resolve_axis(row.target_reference);
+    if(axis.status!=MateStatus::Valid||length(axis.axis.direction)<=1e-12)return {};
+    const auto system=make_placement_system(*this,*component);
+    if(system.unresolved_contact)return {};
+    const auto direction=scaled(axis.axis.direction,1/length(axis.axis.direction));
+    const Motion motion{0,0,0,direction.x,direction.y,direction.z};
+    const auto turn=step_pose({{},placement_rotation({})},motion,degrees*std::numbers::pi/180.,1).rotation;
+    auto pose=placement_pose(component->placement);
+    pose.position=add(axis.axis.point,multiply(turn,subtract(pose.position,axis.axis.point)));
+    pose.rotation=multiply(turn,pose.rotation);
+    // Validate the same exact equations used by ordinary placement. A lever
+    // cannot release an independent mate or silently turn it into a parameter.
+    for(const double residual:placement_residuals(system,pose))
+        if(!std::isfinite(residual)||std::abs(residual)>1e-8)return {};
+    auto result=component->placement;
+    result.x=pose.position.x;result.y=pose.position.y;result.z=pose.position.z;
+    set_placement_rotation(result,pose.rotation);
+    const auto& before=component->placement;
+    const std::array<double,6> changes{result.x-before.x,result.y-before.y,result.z-before.z,
+        std::remainder(result.rotation_x-before.rotation_x,360.),std::remainder(result.rotation_y-before.rotation_y,360.),
+        std::remainder(result.rotation_z-before.rotation_z,360.)};
+    const std::array<const char*,6> locks{"placement:x","placement:y","placement:z",
+        "placement:rotation_x","placement:rotation_y","placement:rotation_z"};
+    for(std::size_t i=0;i<changes.size();++i)
+        if(component->value_locks.contains(locks[i])&&std::abs(changes[i])>1e-8)return {};
+    return result;
 }
 
 ComponentConstraintState AssemblyDocument::component_constraint_state(const std::string& occurrence_id) const {
@@ -2103,10 +2202,9 @@ void append_occurrence_mesh(kernel::ViewerMesh& scene,const kernel::ViewerMesh& 
         detail::validate_scene_triangle_index(index, source_mesh.vertices.size(), false);
         scene.triangles.push_back(vertex_offset + index);
     }
-    for (auto reference : source_mesh.triangle_references) {
+    scene.triangle_references.append_transformed(source_mesh.triangle_references,[&](auto& reference) {
         assign_instance(reference, reference_paths);
-        scene.triangle_references.push_back(std::move(reference));
-    }
+    });
     for (auto edge : source_mesh.edges) {
         if(edge.annotation)kernel::transform_annotation(*edge.annotation,[&](auto p){return transform.point(p);});
         assign_instance(edge.reference, reference_paths);
@@ -2163,10 +2261,9 @@ void append_occurrence_mesh(kernel::ViewerMesh& scene,const kernel::ViewerMesh& 
         detail::validate_scene_triangle_index(index, source_references.vertices.size(), true);
         target_references.triangles.push_back(reference_offset + index);
     }
-    for (auto reference : source_references.triangle_references) {
+    target_references.triangle_references.append_transformed(source_references.triangle_references,[&](auto& reference) {
         assign_instance(reference, reference_paths);
-        target_references.triangle_references.push_back(std::move(reference));
-    }
+    });
     for (auto edge : source_references.edges) {
         assign_instance(edge.reference, reference_paths);
         for(auto& reference:edge.edge_treatment_side_references)assign_instance(reference,reference_paths);
@@ -2223,7 +2320,8 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
             count+=field(component.calculated_source->mesh).size();
             if(component.source_kind==ComponentSourceKind::Part)count+=field(part_origin).size();
         }
-        field(scene).reserve(count);
+        if constexpr(requires{field(scene).reserve_indexed(count);})field(scene).reserve_indexed(count);
+        else field(scene).reserve(count);
     };
     reserve_components([](auto& mesh)->auto&{return mesh.vertices;});
     reserve_components([](auto& mesh)->auto&{return mesh.triangles;});
@@ -2303,6 +2401,9 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
         for (std::size_t index = 0; index < component.placement_references.size();
              ++index) {
             const auto& row = component.placement_references[index];
+            // Ordinary Assembly manipulation is an explicitly bounded driving
+            // dimension. A free coaxial joint belongs to mechanism control.
+            if(row.mate_type==MateKind::AxisCoincident)continue;
             if (std::abs(row.offset) <= visible_placement_dimension_epsilon &&
                 row.mate_type != MateKind::PlaneAngle) continue;
             zima::kernel::ViewerDimension dimension;
@@ -2366,19 +2467,12 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
                 bool hinge = false;
                 for (const auto& reference : component.placement_references) {
                     if (reference.mate_type != MateKind::AxisCoincident) continue;
-                    for (const auto* geometry : {&scene.original_references, &datums.original_references}) {
-                        for (const auto& axis : geometry->axes) {
-                            const auto& wanted = reference.target_reference;
-                            if (axis.reference.owner_id != wanted.owner_id ||
-                                axis.reference.semantic_key != wanted.semantic_key ||
-                                axis.reference.instance_path != wanted.instance_path.encoded()) continue;
-                            if (length(axis.direction) <= 1e-12 || length(normal) <= 1e-12 ||
-                                length(cross(axis.direction, normal)) > 1e-6 * length(axis.direction) * length(normal)) continue;
-                            center = axis.point;
-                            hinge = true;
-                            break;
-                        }
-                        if (hinge) break;
+                    const auto resolved=resolve_axis(reference.target_reference);
+                    if(resolved.status!=MateStatus::Valid)continue;
+                    const auto& axis=resolved.axis;
+                    if(length(axis.direction)>1e-12 && length(normal)>1e-12 &&
+                        length(cross(axis.direction,normal))<=1e-6*length(axis.direction)*length(normal)) {
+                        center=axis.point;hinge=true;
                     }
                     if (hinge) break;
                 }
@@ -2401,13 +2495,19 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
                     dimension.line_first = add(center, scaled(first_ray,30/length(first_ray)));
                     dimension.line_second = add(center, scaled(second_ray,30/length(second_ray)));
                     dimension.rotation_handle = hinge && !component.grounded &&
-                        !component.suppressed && !row.offset_locked;
+                        !component.suppressed && !row.offset_locked && (row.lower_limit||row.upper_limit);
                 }
             } else {
                 continue;
             }
-            if (!dimension.rotation_handle && std::abs(row.offset) <= visible_placement_dimension_epsilon) continue;
-            scene.dimensions.push_back(std::move(dimension));
+            if(dimension.rotation_handle) {
+                auto handle=dimension;
+                handle.reference.semantic_key+=":handle";
+                scene.dimensions.push_back(std::move(handle));
+                dimension.rotation_handle=false;
+            }
+            if(row.mate_type!=MateKind::AxisCoincident && std::abs(row.offset)>visible_placement_dimension_epsilon)
+                scene.dimensions.push_back(std::move(dimension));
         }
     }
     detail::validate_scene_cut_targets(*this, [&](const auto& target) {
@@ -2550,8 +2650,7 @@ void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const 
                 continue;
             }
             const auto key=std::pair{file,component.source_document_id};
-            if(component.source_kind==ComponentSourceKind::Part&&
-                    !sources.contains(key)&&!pending_parts.contains(key))
+            if(component.source_kind==ComponentSourceKind::Part&&!sources.contains(key)&&!pending_parts.contains(key))
                 prefetch_parts(owner,owner_path,component_index);
             if(!sources.contains(key)) {
                 const auto pending=pending_parts.find(key);
@@ -2633,7 +2732,7 @@ AssemblyDocument AssemblyDocument::load(const std::filesystem::path& path, const
         bool resolve_sources, const LoadedPartSink& retain_part, const LoadedAssemblySink& retain_assembly) {
     document::NativeReadCapture::observe(path);
     const auto ini = read_ini(path);
-    if (ini_value(ini, "Document", "format_version") != "40" ||
+    if (ini_value(ini, "Document", "format_version") != "42" ||
         ini_value(ini, "Document", "type") != "assembly") {
         throw std::runtime_error("Unsupported ZIMA-CAD Assembly document format");
     }
@@ -2656,7 +2755,7 @@ AssemblyDocument AssemblyDocument::load(const std::filesystem::path& path, const
     return document;
 }
 AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
-    if (root.value("format", "") != "zima-cad-cpp" || root.at("format_version") != 54 ||
+    if (root.value("format", "") != "zima-cad-cpp" || root.at("format_version") != 56 ||
         root.value("type", "") != "assembly") {
         throw std::runtime_error("Invalid Assembly Container data");
     }
@@ -2788,6 +2887,7 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
         component.suppressed = source.at("suppressed").get<bool>();
         component.visible = source.at("visible").get<bool>();
         component.grounded = source.at("grounded").get<bool>();
+        component.placement_valid=source.value("placement_valid",true);
         component.bom_ignore_variant = source.value("bom_ignore_variant",false);
         if(!source.at("derived_copy").is_null()) {
             component.derived_copy=source.at("derived_copy").get<document::DerivedCopyParameters>();
@@ -2956,6 +3056,7 @@ nlohmann::json AssemblyDocument::serialized(
             {"suppressed", component.suppressed},
             {"visible", component.visible},
             {"grounded", component.grounded},
+            {"placement_valid",component.placement_valid},
             {"bom_ignore_variant", component.bom_ignore_variant},
             {"derived_copy",component.derived_copy?nlohmann::json(*component.derived_copy):nlohmann::json(nullptr)},
             {"copy_placement",component.derived_copy?nlohmann::json(component.copy_placement):nlohmann::json(nullptr)},
@@ -3050,7 +3151,7 @@ nlohmann::json AssemblyDocument::serialized(
         history_json.push_back({{"kind",kind},{"id",entry.id}});
     }
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 54},
+        {"format", "zima-cad-cpp"}, {"format_version", 56},
         {"renders",renders},
         {"mechanisms",detail::mechanisms_json(mechanisms)},
         {"history_order",std::move(history_json)},{"history_cursor",effective_history_cursor()},
@@ -3094,7 +3195,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "40"},
+        {"format_version", "42"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

@@ -1,6 +1,7 @@
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/metadata_operations.hpp>
 #include "workspace_internal.hpp"
+#include "../workspace_preferences.hpp"
 #include "../sketch_confirmation_controls.hpp"
 #include <zima/ui/operation_elapsed.hpp>
 #include "ordinary_selection.hpp"
@@ -472,6 +473,7 @@ void AssemblyWorkspaceWindow::change_working_directory(const std::filesystem::pa
         apply_application_font(*qApp,application_settings_);
         reload_file_managers();
     }
+    remember_working_directory(property("workspacePreferencesPath").toString(), directory);
 }
 
 void AssemblyWorkspaceWindow::set_working_directory() {

@@ -122,7 +122,7 @@ std::optional<kernel::StepProduct> snapshot_product(const assembly::OccurrenceSn
 }
 }
 StepImportedPart import_step_part(document::PartDocument doc,
-        const std::vector<kernel::BodyResult>& previous,const std::filesystem::path& source, std::optional<double> mesh_deflection) {
+        const std::vector<kernel::BodyResult>& previous,const std::filesystem::path& source, std::optional<double> mesh_deflection, bool allow_invalid_geometry) {
     if (mesh_deflection && (!std::isfinite(*mesh_deflection) || *mesh_deflection<=0))
         throw std::invalid_argument("Import mesh deflection must be positive");
     const auto absolute=std::filesystem::absolute(source);
@@ -137,7 +137,9 @@ StepImportedPart import_step_part(document::PartDocument doc,
     for(const auto& node:nodes)if(!node.assembly) {
         auto container=document::PartDocument::create_imported_step_container(absolute,node.definition_id,node.name);
         container.imported_step.mesh_deflection=mesh_deflection;
+        container.imported_step.allow_invalid_geometry=allow_invalid_geometry;
         requests.push_back({document::path_to_utf8(absolute),node.definition_id,{},{},container.id});
+        requests.back().allow_invalid_geometry=allow_invalid_geometry;
         containers.push_back(std::move(container));
     }
     if(requests.empty())throw std::runtime_error("STEP neobsahuje žádné díly");
@@ -161,7 +163,7 @@ StepImportedPart import_step_part(document::PartDocument doc,
     return {std::move(doc),std::move(calculated),{}};
 }
 StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
-        const std::filesystem::path& directory,const std::map<std::string,std::string>& precision, std::optional<double> mesh_deflection) {
+        const std::filesystem::path& directory,const std::map<std::string,std::string>& precision, std::optional<double> mesh_deflection, bool allow_invalid_geometry) {
     if (mesh_deflection && (!std::isfinite(*mesh_deflection) || *mesh_deflection<=0))
         throw std::invalid_argument("Import mesh deflection must be positive");
     const auto absolute=std::filesystem::absolute(source);
@@ -178,7 +180,9 @@ StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
         unique_parts.push_back(&node);
         auto container=document::PartDocument::create_imported_step_container(absolute,node.definition_id,node.name);
         container.imported_step.mesh_deflection=mesh_deflection;
-        requests.push_back({document::path_to_utf8(absolute),node.definition_id,{},{},container.id});containers.push_back(std::move(container));
+        container.imported_step.allow_invalid_geometry=allow_invalid_geometry;
+        requests.push_back({document::path_to_utf8(absolute),node.definition_id,{},{},container.id});
+        requests.back().allow_invalid_geometry=allow_invalid_geometry;containers.push_back(std::move(container));
     }
     kernel::OcctKernel kernel;
     auto frozen=kernel.freeze_step_components(requests,prepared.get(),true);

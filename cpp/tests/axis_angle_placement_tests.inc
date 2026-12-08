@@ -88,7 +88,9 @@ void axis_angle_model() {
             if(failure==0)bad.triangle_references.erase(std::ranges::find_if(bad.triangle_references,[](const auto& ref){return ref.owner_id=="zero";}));
             if(failure==1) {auto parallel=std::make_shared<kernel::SurfaceGeometry>(*zero);parallel->axis=axis;
                 std::ranges::find_if(bad.triangle_references,[](const auto& ref){return ref.owner_id=="zero";})->surface=parallel;}
-            if(failure==2){bad.axes.clear();std::erase_if(bad.triangle_references,[](const auto& ref){return ref.owner_id=="source";});}
+            if(failure==2){bad.axes.clear();
+                const auto removed=std::ranges::remove_if(bad.triangle_references,[](const auto& ref){return ref.owner_id=="source";});
+                bad.triangle_references.erase(removed.begin(),removed.end());}
             auto broken=valid;require(!document::resolve_placement(broken,bad),"Broken axis angle was accepted");
             close({broken.x,broken.y,broken.z},position,"Lost axis angle moved origin");
             close({broken.rotation_x,broken.rotation_y,broken.rotation_z},{valid.rotation_x,valid.rotation_y,valid.rotation_z},"Lost axis angle changed last frame");

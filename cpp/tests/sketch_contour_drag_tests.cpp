@@ -220,7 +220,7 @@ void circle_relations() {
     auto s=Sketch::create_default();const auto id=s.add_circle(0,0,10);auto d=s.create_circle_diameter_dimension(id);d.upper_limit=22;d.lower_limit=18;s.apply_dimension(d);
     const auto before=s.serialized();for(double r:{8.,12.,0.})check(!s.drag_contour(id,{10,0},{r,0})&&s.serialized()==before,"Circle absolute limit escaped");
 }
-void mechanisms() {
+void mechanism_contour_cases() {
     using namespace zima::test::mechanism;
     for(auto kind:{Kind::SliderCrank,Kind::FourBar,Kind::MidpointBranch,Kind::Watt,Kind::ScottRussell})
     for(bool reverse:{false,true})for(bool external:{false,true})for(double rotation:{0.,27.}) {
@@ -382,7 +382,7 @@ void benchmark() {
 }
 int main() {
     try {
-        const auto start=std::chrono::steady_clock::now();lines();constrained_lines();circles();circle_relations();mechanisms();circular_contacts();dependencies();structural_dimensions();benchmark();
+        const auto start=std::chrono::steady_clock::now();lines();constrained_lines();circles();circle_relations();mechanism_contour_cases();circular_contacts();dependencies();structural_dimensions();benchmark();
         std::cout<<"Contour matrix: "<<cases<<" cases, "<<gestures<<" gestures, "<<point_drags<<" point drags, "<<edits<<" dimension edits, "<<checks<<" checks, "
             <<std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()<<" s\n";
     } catch(const std::exception& e) {std::cerr<<"Contour regression: "<<e.what()<<'\n';return 1;}

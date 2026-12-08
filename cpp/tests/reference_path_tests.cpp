@@ -1,5 +1,6 @@
 #include <zima/kernel/reference_path.hpp>
 #include <zima/kernel/geometry_kernel.hpp>
+#include <zima/kernel/exact_surface.hpp>
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
@@ -13,8 +14,10 @@
 using zima::kernel::ReferencePath;
 using zima::kernel::ReferencePathPrefix;
 static void check(bool ok,const char* message) { if(!ok)throw std::runtime_error(message); }
+#include "indexed_reference_storage_contract.inc"
 int main() {
     try {
+        indexed_reference_storage_contract();
         const std::array<std::string,8> values{"", "/a", "/a/b", "/a/b/", "/a/bb",
             "/a/b/c/d/e/f/g/h/i/j/k/l/m", std::string("/a\0b",4), "/nested/\xC5\xBElu\xC5\xA5"};
         std::vector<ReferencePath> paths;

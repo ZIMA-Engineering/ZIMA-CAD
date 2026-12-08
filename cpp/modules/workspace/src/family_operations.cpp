@@ -1,5 +1,6 @@
 #include "group_solid_state_calculation.hpp"
 #include <zima/workspace/family_operations.hpp>
+#include <zima/workspace/flexibility_operations.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <numbers>
 #include <zima/workspace/native_documents.hpp>
@@ -458,6 +459,9 @@ template<class Doc> Doc reidentify(Doc doc,const std::string& id) {
 }
 template<class Doc> Doc member(const Doc& base,const document::FamilyTable& table,const document::FamilyInstance& row) {
     auto next=reidentify(base,base.document_id+":family:"+row.id);
+    // Mechanisms belong to this particular construction variant. A newly
+    // evaluated member must not inherit the generic's potentially absent links.
+    if constexpr(std::is_same_v<Doc,assembly::AssemblyDocument>)next.mechanisms.clear();
     apply(next,table,row);next.family.parent_id=base.document_id;next.family.row_id=row.id;
     return next;
 }
@@ -493,7 +497,11 @@ template<class Doc> Doc merge_member(const Doc& base,const Doc& before,Doc next)
     if(next.name!=before.name)row->name=next.name;
     else if(next.user_parameters.contains("name")&&before.user_parameters.contains("name")&&next.user_parameters.at("name")!=before.user_parameters.at("name"))row->name=next.user_parameters.at("name");
     document::validate_family_table(table,base.name);
+    // Publish shared model edits without publishing a member's motion definition
+    // into the generic or into its sibling variants.
+    if constexpr(std::is_same_v<Doc,assembly::AssemblyDocument>)next.mechanisms=base.mechanisms;
     next=reidentify(std::move(next),base.document_id);
+    if constexpr(std::is_same_v<Doc,document::PartDocument>)next.flexibility=base.flexibility;
     next.name=base.name;next.user_parameters["name"]=base.user_parameters.contains("name")?base.user_parameters.at("name"):base.name;
     next.user_parameter_values["name"]=base.user_parameter_values.contains("name")?base.user_parameter_values.at("name"):std::map<std::string,std::string>{};
     next.family_table=document::serialize_family_table(table);
@@ -506,7 +514,7 @@ std::vector<kernel::BodyResult> evaluated_part(document::PartDocument& next,
     const auto operations=group_solid_state_cached_operations(next,&previous);
     bool exact=previous.size()==operations.size();
     for(std::size_t i=0;exact&&i<previous.size();++i)exact=previous[i].source_fingerprint==kernel::history_fingerprint(operations,i+1);
-    if(exact)return previous;
+    if(exact){refresh_flexibility_definitions(next,previous);return previous;}
     auto input=previous;
     if(shared&&!shared->empty()) {
         // A row may change only Body visibility/mirroring. Reuse an already
@@ -545,6 +553,7 @@ std::vector<kernel::BodyResult> evaluated_part(document::PartDocument& next,
     exact=calculated.size()==resolved.size();
     for(std::size_t i=0;exact&&i<calculated.size();++i)exact=calculated[i].source_fingerprint==kernel::history_fingerprint(resolved,i+1);
     if(!exact)calculated=calculate_part(kernel,next,&calculated,{reject_errors});
+    refresh_flexibility_definitions(next,calculated);
     return calculated;
 }
 std::set<std::string> evaluated_rows(const document::FamilyDocument& family) {
@@ -610,9 +619,15 @@ bool commit_family_part(Workspace& live,const std::string& id,document::PartDocu
         auto next=member(base,table,row);std::vector<kernel::BodyResult> previous;
         phase("member definition");
         const auto* existing=std::as_const(live).open_part(next.document_id);
+        std::optional<document::PartDocument> previous_document;
         if(existing)previous=existing->session.calculated_boundaries();
         else if(const auto old=parent->session.document().family.evaluated.find(row.id);old!=parent->session.document().family.evaluated.end())
-            static_cast<void>(document::PartDocument::from_serialized(*old->second,&previous));
+            previous_document=document::PartDocument::from_serialized(*old->second,&previous);
+        // Existing variants retain their own flexible inputs and limits. New
+        // variants inherit the generic definition with remapped local references.
+        if(next.document_id==id)next.flexibility=candidate.flexibility;
+        else if(existing)next.flexibility=existing->session.document().flexibility;
+        else if(previous_document)next.flexibility=previous_document->flexibility;
         phase("previous member");
         auto result=evaluated_part(next,previous,kernel,&base_calculated);
         phase("member calculation");
@@ -669,6 +684,11 @@ bool commit_family_assembly(Workspace& live,const std::string& id,assembly::Asse
         auto next=member(base,table,row);const auto* existing=std::as_const(live).open_assembly(next.document_id);
         std::optional<assembly::AssemblyDocument> previous;
         if(!existing)if(const auto old=parent->session.document().family.evaluated.find(row.id);old!=parent->session.document().family.evaluated.end())previous=assembly::AssemblyDocument::from_serialized(*old->second);
+        // The native evaluated packet owns the variant's definitions, including
+        // unresolved links. Suppression changes availability, never identity.
+        if(next.document_id==id)next.mechanisms=candidate.mechanisms;
+        else if(existing)next.mechanisms=existing->session.document().mechanisms;
+        else if(previous)next.mechanisms=previous->mechanisms;
         evaluate_assembly(next,existing?&existing->session.document():previous?&*previous:nullptr,kernel,live);
         auto session=existing?existing->session:assembly::AssemblySession(next);
         if(existing)session.commit(std::move(next));

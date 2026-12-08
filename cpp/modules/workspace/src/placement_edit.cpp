@@ -200,12 +200,15 @@ bool commit_construction(Workspace& live, const std::string& document_id,
         if(existing&&*existing==value)return false;
         auto next = before;
         replace_construction(next, std::move(value), mode);
-        auto calculated = part->session.calculated_boundaries();
+        const auto& calculated = part->session.calculated_boundaries();
         static_cast<void>(refresh_removed_reference_states(next));
         next.resolve_constructions(construction_reference_source_geometry(calculated));
         require_resolved(next, id);
         static_cast<void>(refresh_sketch_external_references(next, calculated));
-        commit_part_document(live,document_id,std::move(next),std::move(calculated));
+        // Construction edits update authored reference geometry only. Retain
+        // the exact calculated packet and its encoded native cache, including
+        // its analysis, instead of copying and repacking an unchanged solid.
+        commit_part_document_metadata(live,document_id,std::move(next));
         return true;
     }
     auto* assembly = live.open_assembly(document_id);

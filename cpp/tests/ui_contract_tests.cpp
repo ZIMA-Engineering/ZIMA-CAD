@@ -1349,6 +1349,49 @@ void verify_point_marker_colours(QApplication& application,QWidget& parent) {
 }
 
 int verify_stable_placement_rows() {
+    for (bool alternate_units : {false, true}) {
+        QWidget host;
+        host.setProperty("zimaDocumentUnits", QVariantMap{
+            {"Length", alternate_units ? "in" : "mm"}, {"Angle", alternate_units ? "rad" : "deg"}});
+        auto* layout = new QVBoxLayout(&host);
+        zima::ui::ContainerPlacementSection section(&host, layout, true, true);
+        const auto steps = [](QDoubleSpinBox* field) {
+            require(field, "Placement numeric field missing");
+            field->setValue(0);
+            for (double expected : {-1., -2.}) {
+                field->stepDown();
+                require(std::abs(field->value() - expected) < 1e-10, "Placement negative step was refined");
+            }
+            for (double expected : {-1., 0., 1., 2.}) {
+                QKeyEvent up(QEvent::KeyPress, Qt::Key_Up, Qt::NoModifier);
+                QApplication::sendEvent(field, &up);
+                require(std::abs(field->value() - expected) < 1e-10, "Placement step changed across zero or display units");
+            }
+            field->setValue(.125);
+            field->stepDown();
+            require(std::abs(field->value() + .875) < 1e-10, "Placement fixed step rounded an authored fraction");
+            field->stepUp();
+            require(std::abs(field->value() - .125) < 1e-10, "Placement opposite step lost precision");
+        };
+        for (const char* name : {"containerPlacementX", "containerPlacementY", "containerPlacementZ",
+                "containerRotationOffsetX", "containerRotationOffsetY", "containerRotationOffsetZ"})
+            steps(host.findChild<QDoubleSpinBox*>(name));
+        const auto source = zima::document::PartDocument::create_default();
+        const auto geometry = source.origin_viewer_mesh().original_references;
+        section.set_branch_geometry_resolver([&]() -> const auto& { return geometry; });
+        QString error;
+        require(section.set_reference(0, {{}, source.document_id + ":origin", "origin:plane:xy", 0, true},
+            "XY", &error), "Placement step fixture rejected its plane");
+        for (int reopen = 0; reopen < 2; ++reopen) {
+            auto* field = dynamic_cast<QDoubleSpinBox*>(section.reference_table()->cellWidget(0, 3));
+            steps(field);
+            require(std::abs(section.references().front().offset - .125) < 1e-10,
+                "Reference offset steps did not update the private definition");
+            const auto saved = section.combined_references(3);
+            section.initialize_from_references(saved, {});
+            require(section.combined_references(3) == saved, "Rebuilding placement rows changed fractional values");
+        }
+    }
     {
         using namespace zima;
         const auto source=document::PartDocument::create_default();
@@ -6848,8 +6891,7 @@ int main(int argc, char* argv[]) {
         emit mate_table->cellClicked(0, 1);
         require(placement_reference_requests ==
                     std::vector<std::pair<std::size_t, bool>>{{0, true}},
-                "Clicking a populated assembly reference did not arm one-shot "
-                "replacement");
+                "Clicking a populated assembly reference did not request replacement");
         placement_dialog->set_active_reference_cell(0, true);
         auto* component_reference_item =
             dynamic_cast<zima::ui::ReferenceCellItem*>(mate_table->item(0, 1));

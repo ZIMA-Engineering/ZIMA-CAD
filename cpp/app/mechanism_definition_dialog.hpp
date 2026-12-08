@@ -21,10 +21,21 @@ public:
         std::function<void(assembly::PlanarMechanismDefinition)>,QWidget*);
     [[nodiscard]] Input active_input() const { return input_; }
     [[nodiscard]] bool accepts_member(const std::string&) const;
+    [[nodiscard]] bool accepts_partner(const std::string&) const;
+    void set_partner(const std::string&);
     [[nodiscard]] bool accepts_reference(const assembly::MateReference&) const;
     void set_member(const std::string&);
     void set_reference(assembly::MateReference);
     void end_input();
+    void select_joint(const std::string&);
+    void select_member(const std::string&);
+    enum class AuthoringCommand { Ground, Revolute, Prismatic, Fixed };
+    void begin_command(AuthoringCommand,const std::vector<std::string>& selected={});
+    void edit_joint(const std::string&);
+    void edit_anchor(const std::string&);
+    struct FlexibleInput {std::string definition_id,input_id,name;bool angular{};};
+    using FlexibleInputs=std::function<std::vector<FlexibleInput>(const std::string& occurrence)>;
+    void set_flexible_inputs(FlexibleInputs);
     [[nodiscard]] const std::set<std::string>& inspected_members() const { return inspected_members_; }
     [[nodiscard]] std::vector<assembly::MateReference> inspected_references() const;
 protected:
@@ -36,14 +47,26 @@ private:
     std::set<std::string> inspected_members_;
     std::set<int> inspected_supports_;
     bool inspect_plane_{};
-    QTableWidget *members_{},*adopted_{},*supports_{},*plane_table_{};
-    QComboBox *plane_{},*joint_{},*drive_{};
+    bool guided_supports_{}, ground_member_{};
+    std::optional<AuthoringCommand> command_;
+    std::vector<QWidget*> overview_controls_,joint_controls_;
+    std::vector<assembly::MechanismComponent> initial_members_;
+    std::vector<std::string> command_joints_;
+    std::string ground_target_,edited_anchor_;
+    QTableWidget *members_{},*adopted_{},*supports_{},*plane_table_{},*couplings_{};
+    QComboBox *plane_{},*joint_{},*drive_{},*mode_{},*coordinate_{};
     QCheckBox *lower_enabled_{},*upper_enabled_{};
     ui::UnitDoubleSpinBox *lower_{},*upper_{};
     QLabel* status_{};
+    QTableWidget* flexibility_{};
+    FlexibleInputs flexible_inputs_;
     std::string selected_joint_;
     void refresh();
+    void refresh_command();
     void refresh_joint();
+    void refresh_couplings();
+    void refresh_flexibility();
+    void add_flexibility();
     void notify();
     void arm(Input,int row=0);
     void add_joint(assembly::MechanismJointKind);

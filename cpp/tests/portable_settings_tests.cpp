@@ -67,7 +67,7 @@ int main(int argc, char** argv) {
         require(settings.language == "de" && settings.units["Length"] == "cm", "common overrides lost");
         require(QDir::cleanPath(settings.resolved_paths["Templates"]) == root + "/config/my-templates", "platform-relative path wrong");
         require(settings.resolved_paths["WorkingDirectory"] == root + "/Projects", "portable project default wrong");
-        require(settings.resolved_paths["CamTools"].endsWith("/config/lib/CAM/Tools"),"CAM library default lost its factory configuration anchor");
+        require(settings.resolved_paths["CamTools"].endsWith("/config/lib/05-CAM/Tools"),"CAM library default lost its factory configuration anchor");
         {
             QSettings config(root+"/config/"+platform+"/config.ini",QSettings::IniFormat);
             config.setValue("CAM/ToolsDirectory","../custom-tools");config.sync();

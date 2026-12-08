@@ -368,7 +368,9 @@ void compound_lifecycle() {
     check(!display.triangles.empty()&&display.triangles.size()==boundaries.back().mesh.triangles.size(),"Active spline Body omitted its final material from the View");
     const auto rollback=state.session.rollback_boundary(parent.id);check(rollback&&rollback->input_body,"Spline lifecycle input missing");
     auto refs=rollback->input_body->mesh.original_references;
-    auto broken=part;std::erase_if(refs.triangle_references,[&](const auto& face){return face.owner_id==parent.placement.references[0].owner_id&&face.semantic_key==parent.placement.references[0].semantic_key;});
+    auto broken=part;
+    const auto removed=std::ranges::remove_if(refs.triangle_references,[&](const auto& face){return face.owner_id==parent.placement.references[0].owner_id&&face.semantic_key==parent.placement.references[0].semantic_key;});
+    refs.triangle_references.erase(removed.begin(),removed.end());
     check(workspace::refresh_mech_splines(broken,refs,{}),"Spline lost axis did not become unresolved");
     check(broken.reference_errors.contains(parent.id),"Spline missing source not reported");
     for(const auto& item:part.history)if(item.id==parent.id||item.mech_spline_binding.parent_id==parent.id)

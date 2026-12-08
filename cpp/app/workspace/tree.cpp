@@ -1122,7 +1122,33 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
         row->setData(0,Qt::UserRole,QString::fromStdString(mechanism.id));
         row->setData(0,Qt::UserRole+1,QString::fromStdString(parent_path.encoded()));
         row->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
-        row->setData(0,Qt::UserRole+3,"mechanism-definition");row->setIcon(0,resource_icon("mech"));
+        row->setData(0,Qt::UserRole+3,"mechanism-definition");row->setIcon(0,resource_tree_icon("mechanism"));
+        for(const auto& member:mechanism.components)if(member.grounded) {
+            const auto* component=owner->session.document().find_occurrence(member.occurrence_id);
+            auto* item=new QTreeWidgetItem(row,{tr("Fix to Assembly")+QStringLiteral(" — ")+QString::fromStdString(component?component->name:member.occurrence_id)});
+            item->setData(0,Qt::UserRole,QString::fromStdString(member.occurrence_id));
+            item->setData(0,Qt::UserRole+1,QString::fromStdString(parent_path.encoded()));
+            item->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
+            item->setData(0,Qt::UserRole+3,"mechanism-anchor");
+            item->setData(0,Qt::UserRole+4,QString::fromStdString(mechanism.id));
+            item->setIcon(0,resource_tree_icon("mechanism-ground"));item->setToolTip(0,tr("Fix to Assembly"));
+        }
+        for(const auto& joint:mechanism.joints) {
+            const auto type=joint.kind==assembly::MechanismJointKind::Spherical?tr("Spherical joint"):joint.kind==assembly::MechanismJointKind::Cylindrical?tr("Cylindrical joint"):
+                joint.kind==assembly::MechanismJointKind::Revolute?tr("Revolute joint"):joint.kind==assembly::MechanismJointKind::Prismatic?tr("Sliding joint"):tr("Rigid connection");
+            auto* item=new QTreeWidgetItem(row,{joint.name.empty()?type:QString::fromStdString(joint.name)});
+            item->setData(0,Qt::UserRole,QString::fromStdString(joint.id));
+            item->setData(0,Qt::UserRole+1,QString::fromStdString(parent_path.encoded()));
+            item->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
+            item->setData(0,Qt::UserRole+3,"mechanism-joint");
+            item->setData(0,Qt::UserRole+4,QString::fromStdString(mechanism.id));
+            item->setData(0,Qt::UserRole+5,joint.placement_reference.has_value());
+            item->setIcon(0,resource_icon(joint.kind==assembly::MechanismJointKind::Spherical?"mechanism-spherical":joint.kind==assembly::MechanismJointKind::Revolute?"rotation-clockwise":joint.kind==assembly::MechanismJointKind::Prismatic||joint.kind==assembly::MechanismJointKind::Cylindrical?"axis":"assembly"));
+            item->setToolTip(0,type);
+            if(joint.placement_reference&&!owner->session.document().find_placement_reference(*joint.placement_reference)) {
+                item->setForeground(0,QColor("#E45454"));item->setToolTip(0,tr("A mechanism reference is missing. Repair it before preparing motion."));
+            }
+        }
     }
     parent=group("assembly-model-group",tr("Sestava"),"assembly");
     parent->setExpanded(true);
@@ -1319,6 +1345,8 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
             tree_reference_state_.apply(item,owner_assembly_document_id,component.occurrence_id,
                 references?occurrence_reference_issue(*occurrence,*references):std::string{});
         }
+        if(!component.placement_valid)
+            tree_reference_state_.apply(item,owner_assembly_document_id,component.occurrence_id,"placement");
         if(component.source_missing) {
             item->setData(0,reference_document_role,QString::fromStdString(owner_assembly_document_id));
             item->setData(0,reference_object_role,QString::fromStdString(component.occurrence_id));
@@ -1338,6 +1366,14 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
             item->setForeground(0, QBrush(QColor(125, 125, 125)));
         }
         if (component.source_missing) item->setForeground(0, QBrush(QColor("#d94a4a")));
+        if (component.invalid_imported_geometry) {
+            item->setText(0, item->text(0) + tr(" [invalid geometry]"));
+            const auto issue=tr("Invalid STEP geometry was imported by request. Some faces may not be displayed; physical properties are unavailable.");
+            const auto previous=item->toolTip(0);
+            item->setToolTip(0,previous.isEmpty()?issue:previous+QStringLiteral("\n")+issue);
+            if(!suppressed&&component.visible)
+                item->setForeground(0,QBrush(QColor(210,75,65)));
+        }
         if (component.source_kind != zima::assembly::ComponentSourceKind::Part) {
             const auto* active_source = active_occurrence
                 ? workspace_.open_assembly(component.source_document_id) : nullptr;

@@ -54,7 +54,7 @@ void AssemblyWorkspaceWindow::import_file() {
     import_selected_file(path);
 }
 
-void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::optional<double> mesh_deflection, bool insert_components_directly) {
+void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::optional<double> mesh_deflection, bool insert_components_directly, bool allow_invalid_step_geometry) {
     const auto context = !active_sketch_id_.empty()
         ? zima::interchange::Context::Sketch
         : workspace_.open_part(workspace_.active_document_id()) != nullptr
@@ -80,12 +80,13 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             connect(dialog,&QDialog::accepted,this,[this,dialog,path,target_id] {
                 const double selected=dialog->mesh_deflection();
                 const bool direct=dialog->insert_components_directly();
-                QTimer::singleShot(0,this,[this,path,target_id,selected,direct] {
+                const bool allow_invalid=dialog->allow_invalid_step_geometry();
+                QTimer::singleShot(0,this,[this,path,target_id,selected,direct,allow_invalid] {
                     if(workspace_.active_document_id()!=target_id || !active_sketch_id_.empty()) {
                         QMessageBox::warning(this,tr("Import nelze provést"),tr("Cílový dokument se během nastavení importu změnil."));
                         return;
                     }
-                    import_selected_file(path,selected,direct);
+                    import_selected_file(path,selected,direct,allow_invalid);
                 });
             });
             connect(dialog,&QObject::destroyed,this,[this,dialog] {
@@ -127,6 +128,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
         try {
             zima::workspace::PartImportOptions options;
             options.mesh_deflection = mesh_deflection;
+            options.allow_invalid_step_geometry = allow_invalid_step_geometry;
             options.sketch_id = active_sketch_id_;
             const auto report = zima::workspace::import_part(workspace_, workspace_.active_document_id(),
                 std::filesystem::u8path(path.toStdString()), options,
@@ -156,7 +158,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
     begin_status_operation(tr("Importuji %1…").arg(QFileInfo(path).fileName()));
     try {
         zima::workspace::AssemblyImportOptions options;
-        options.geometry.mesh_deflection=mesh_deflection;options.geometry.sketch_id=active_sketch_id_;
+        options.geometry.mesh_deflection=mesh_deflection;options.geometry.allow_invalid_step_geometry=allow_invalid_step_geometry;options.geometry.sketch_id=active_sketch_id_;
         options.insert_components_directly=insert_components_directly;
         options.working_directory=working_directory_;options.templates=native_template_settings(application_settings_);
         const auto report=zima::workspace::import_assembly(workspace_,workspace_.active_document_id(),

@@ -1,0 +1,180 @@
+#include "flexibility_definition_dialog.hpp"
+#include "resource_icon.hpp"
+#include <zima/ui/reference_cell.hpp>
+#include <zima/ui/unit_spin_box.hpp>
+#include <QTableWidget>
+#include <QHeaderView>
+#include <QComboBox>
+#include <QCheckBox>
+#include <QLineEdit>
+#include <QFormLayout>
+#include <QVBoxLayout>
+#include <QToolButton>
+#include <QLabel>
+#include <QSignalBlocker>
+#include <algorithm>
+
+namespace zima::app {
+namespace {
+QTableWidget* reference_table(QWidget* parent,const char* name,int columns) {
+    auto* out=new QTableWidget(0,columns,parent);out->setObjectName(name);
+    out->verticalHeader()->hide();out->verticalHeader()->setDefaultSectionSize(32);
+    out->setSelectionMode(QAbstractItemView::NoSelection);out->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    for(int col=0;col<columns;++col){out->setColumnWidth(col,32);out->horizontalHeader()->setSectionResizeMode(col,QHeaderView::Fixed);}
+    out->horizontalHeader()->setSectionResizeMode(2,QHeaderView::Stretch);ui::install_reference_cell_delegate(out);return out;
+}
+}
+FlexibilityDefinitionDialog::FlexibilityDefinitionDialog(document::PartDocument source,document::BodyFlexibilityDefinition value,
+        std::function<void(document::BodyFlexibilityDefinition)> commit,QWidget* owner)
+    :PropertiesSubWindow(tr("Flexibility properties"),owner),pending(std::move(value)),source_(std::move(source)),commit_(std::move(commit)) {
+    setObjectName("flexibilityDefinitionDialog");setAttribute(Qt::WA_DeleteOnClose);
+    auto* form=new QFormLayout;content_layout()->addLayout(form);
+    auto* name=new QLineEdit(QString::fromStdString(pending.name),this);name->setObjectName("flexibilityName");form->addRow(tr("Název"),name);
+    connect(name,&QLineEdit::textChanged,this,[this](const auto& text){pending.name=text.toStdString();show_submission_error({});});
+    body_=new QComboBox(this);body_->setObjectName("flexibilityBody");body_->addItem(tr("Vyberte…"),QString{});
+    for(const auto& body:source_.body_history.bodies())if(body.kind()==document::BodyKind::Material&&!body.suppressed) {
+        const auto existing=std::ranges::find(source_.flexibility,body.scope.id,&document::BodyFlexibilityDefinition::body_id);
+        if(existing==source_.flexibility.end()||existing->id==pending.id)body_->addItem(QString::fromStdString(body.name),QString::fromStdString(body.scope.id));
+    }
+    if(!pending.body_id.empty()&&body_->findData(QString::fromStdString(pending.body_id))<0)body_->addItem(tr("Missing flexibility Body"),QString::fromStdString(pending.body_id));
+    body_->setCurrentIndex(std::max(0,body_->findData(QString::fromStdString(pending.body_id))));form->addRow(tr("Těleso"),body_);
+    connect(body_,&QComboBox::currentIndexChanged,this,[this]{
+        pending.body_id=body_->currentData().toString().toStdString();pending.regions.clear();inspected_regions_.clear();input_=Input::None;refresh();notify();
+    });
+    kind_=new QComboBox(this);kind_->setObjectName("flexibilityKind");kind_->addItems({tr("Helical spring"),tr("Leaf spring")});
+    kind_->setCurrentIndex(pending.kind==mechanisms::FlexibilityKind::LeafSpring?1:0);form->addRow(tr("Flexibility type"),kind_);
+    connect(kind_,&QComboBox::currentIndexChanged,this,[this](int kind){
+        pending.kind=kind?mechanisms::FlexibilityKind::LeafSpring:mechanisms::FlexibilityKind::HelicalSpring;
+        if(!kind){pending.bend_plane.reset();inspected_attachments_.erase(2);}
+        // Different physical quantities must not reinterpret a previous limit.
+        pending.lower.reset();pending.upper.reset();input_=Input::None;refresh();notify();
+    });
+    attachments_=reference_table(this,"flexibilityAttachments",4);content_layout()->addWidget(attachments_);
+    connect(attachments_,&QTableWidget::cellClicked,this,[this](int row,int col){if(col==2)arm(row==0?Input::FixedPoint:row==1?Input::MovingPoint:Input::BendPlane);});
+    auto* axis_hint=new QLabel(tr("A Helical Sweep compresses and extends perpendicular to its first Sketch."),this);
+    axis_hint->setObjectName("flexibilityAxisHint");axis_hint->setWordWrap(true);content_layout()->addWidget(axis_hint);
+    auto* limits=new QHBoxLayout;content_layout()->addLayout(limits);
+    lower_enabled_=new QCheckBox(tr("Od"),this);upper_enabled_=new QCheckBox(tr("Do"),this);
+    lower_enabled_->setObjectName("flexibilityLowerEnabled");upper_enabled_->setObjectName("flexibilityUpperEnabled");
+    lower_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);upper_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);
+    lower_->setObjectName("flexibilityLower");upper_->setObjectName("flexibilityUpper");
+    for(auto* spin:{lower_,upper_}){spin->set_display_decimals(6);spin->setRange(-1e9,1e9);}
+    limits->addWidget(lower_enabled_);limits->addWidget(lower_);limits->addWidget(upper_enabled_);limits->addWidget(upper_);
+    auto* limit_hint=new QLabel(tr("Limits are changes from the original shape. For a helical spring: negative compresses, positive extends. Zero at both limits prevents movement."),this);
+    limit_hint->setWordWrap(true);content_layout()->addWidget(limit_hint);
+    const auto update_limits=[this]{
+        show_submission_error({});
+        pending.lower=lower_enabled_->isChecked()?std::optional(lower_->value()):std::nullopt;
+        pending.upper=upper_enabled_->isChecked()?std::optional(upper_->value()):std::nullopt;
+        lower_->setEnabled(lower_enabled_->isChecked());upper_->setEnabled(upper_enabled_->isChecked());
+    };
+    connect(lower_enabled_,&QCheckBox::toggled,this,update_limits);connect(upper_enabled_,&QCheckBox::toggled,this,update_limits);
+    connect(lower_,&QDoubleSpinBox::valueChanged,this,update_limits);connect(upper_,&QDoubleSpinBox::valueChanged,this,update_limits);
+    auto* hint=new QLabel(tr("Select features in this Body. Assign fixed, deforming and moving regions."),this);hint->setWordWrap(true);content_layout()->addWidget(hint);
+    regions_=reference_table(this,"flexibilityRegions",5);regions_->setColumnWidth(4,170);regions_->setMinimumHeight(140);content_layout()->addWidget(regions_,1);
+    connect(regions_,&QTableWidget::cellClicked,this,[this](int row,int col){if(col==2)arm(Input::Region,row);});
+    refresh();set_initial_size({660,620});
+}
+QString FlexibilityDefinitionDialog::reference_label(const std::string& owner,const std::string& semantic) const {
+    if(owner.empty())return tr("Vyberte…");
+    QString name;
+    if(owner==source_.document_id+":origin")name=QString::fromStdString(source_.name);
+    for(const auto& b:source_.body_history.bodies())if(owner==b.origin().id)name=QString::fromStdString(b.name);
+    for(const auto& f:source_.history)if(owner==f.id||owner==f.container_origin.id)name=QString::fromStdString(f.name);
+    for(const auto& c:source_.constructions)if(owner==c.id||owner==c.container_origin.id)name=QString::fromStdString(c.name);
+    if(name.isEmpty())name=tr("Selected reference");
+    if(semantic=="origin:plane:xy")name+=" / XY";else if(semantic=="origin:plane:xz")name+=" / XZ";else if(semantic=="origin:plane:yz")name+=" / YZ";
+    return name;
+}
+void FlexibilityDefinitionDialog::notify(){show_submission_error({});if(changed)changed();}
+void FlexibilityDefinitionDialog::arm(Input input,int row){input_=input;region_row_=row;refresh();notify();}
+void FlexibilityDefinitionDialog::end_input(){input_=Input::None;inspected_attachments_.clear();inspected_regions_.clear();refresh();notify();}
+bool FlexibilityDefinitionDialog::accepts(const viewer::ViewerCandidate& c) const {
+    if(!c.instance_path.empty()||c.owner_id.empty()||input_==Input::None)return false;
+    if(reference_available) {
+        auto support=c;if(input_==Input::BendPlane)support.kind=viewer::CandidateKind::Plane;
+        if(!reference_available(support))return false;
+    }
+    if(input_==Input::FixedPoint||input_==Input::MovingPoint)return c.kind==viewer::CandidateKind::Vertex;
+    if(input_==Input::BendPlane)return c.kind==viewer::CandidateKind::Plane||c.kind==viewer::CandidateKind::Face;
+    const auto* feature=source_.find_container(c.owner_id);const auto* body=source_.body_history.owner(c.owner_id);
+    return feature&&!feature->suppressed&&body&&body->scope.id==pending.body_id&&
+        (c.kind==viewer::CandidateKind::Container||c.kind==viewer::CandidateKind::Face);
+}
+void FlexibilityDefinitionDialog::set_reference(const viewer::ViewerCandidate& c) {
+    if(!accepts(c))return;
+    if(input_==Input::FixedPoint)pending.fixed_point={c.owner_id,c.semantic_key,{}};
+    else if(input_==Input::MovingPoint)pending.moving_point={c.owner_id,c.semantic_key,{}};
+    else if(input_==Input::BendPlane)pending.bend_plane=kernel::FaceReference{c.owner_id,c.semantic_key,{}};
+    else {
+        document::FlexibilityRegion region{c.owner_id,{},mechanisms::FlexibilityRole::Deforming};
+        if(c.kind==viewer::CandidateKind::Face)region.face=kernel::FaceReference{c.owner_id,c.semantic_key,{}};
+        for(std::size_t i=0;i<pending.regions.size();++i)if(i!=static_cast<std::size_t>(region_row_)&&pending.regions[i].feature_id==region.feature_id&&pending.regions[i].face==region.face)return;
+        if(region_row_==static_cast<int>(pending.regions.size()))pending.regions.push_back(region);
+        else if(region_row_>=0&&region_row_<static_cast<int>(pending.regions.size())){region.role=pending.regions[region_row_].role;pending.regions[region_row_]=region;}
+    }
+    input_=Input::None;refresh();notify();
+}
+std::vector<viewer::ViewerCandidate> FlexibilityDefinitionDialog::inspected() const {
+    std::vector<viewer::ViewerCandidate> result;
+    for(int row:inspected_attachments_) {
+        const auto& p=row==0?pending.fixed_point:pending.moving_point;
+        if(row<2&&!p.owner_id.empty())result.push_back({viewer::CandidateKind::Vertex,0,0,p.owner_id,p.semantic_key,{}});
+        else if(row==2&&pending.bend_plane)result.push_back({viewer::CandidateKind::Plane,0,0,pending.bend_plane->owner_id,pending.bend_plane->semantic_key,{}});
+    }
+    for(int row:inspected_regions_)if(row>=0&&row<static_cast<int>(pending.regions.size())) {
+        const auto& region=pending.regions[row];result.push_back({region.face?viewer::CandidateKind::Face:viewer::CandidateKind::Container,0,0,region.feature_id,region.face?region.face->semantic_key:std::string{},{}});
+    }
+    if(reference_available)std::erase_if(result,[this](const auto& candidate){return !reference_available(candidate);});
+    return result;
+}
+void FlexibilityDefinitionDialog::refresh() {
+    const bool leaf=pending.kind==mechanisms::FlexibilityKind::LeafSpring;
+    findChild<QLabel*>("flexibilityAxisHint")->setVisible(!leaf);
+    const QSignalBlocker lo(lower_),hi(upper_),le(lower_enabled_),he(upper_enabled_);
+    lower_->set_quantity(leaf?ui::InputQuantity::Angle:ui::InputQuantity::Length);upper_->set_quantity(leaf?ui::InputQuantity::Angle:ui::InputQuantity::Length);
+    lower_enabled_->setChecked(pending.lower.has_value());upper_enabled_->setChecked(pending.upper.has_value());
+    lower_->setValue(pending.lower.value_or(0));upper_->setValue(pending.upper.value_or(0));lower_->setEnabled(pending.lower.has_value());upper_->setEnabled(pending.upper.has_value());
+    attachments_->setRowCount(0);attachments_->setRowCount(leaf?3:2);
+    attachments_->setHorizontalHeaderLabels({tr("Č."),QString{},tr("Attachments"),QString{}});
+    attachments_->setFixedHeight(attachments_->rowCount()*32+attachments_->horizontalHeader()->height()+4);
+    for(int row=0;row<attachments_->rowCount();++row) {
+        const auto owner=row<2?(row==0?pending.fixed_point.owner_id:pending.moving_point.owner_id):(pending.bend_plane?pending.bend_plane->owner_id:std::string{});
+        const auto semantic=row<2?(row==0?pending.fixed_point.semantic_key:pending.moving_point.semantic_key):(pending.bend_plane?pending.bend_plane->semantic_key:std::string{});
+        const auto input=row==0?Input::FixedPoint:row==1?Input::MovingPoint:Input::BendPlane;
+        const bool available=!owner.empty()&&(!reference_available||reference_available({row<2?viewer::CandidateKind::Vertex:viewer::CandidateKind::Plane,0,0,owner,semantic,{}}));
+        attachments_->setItem(row,0,new QTableWidgetItem(QString::number(row+1)));
+        // Required references are replaceable, not removable definitions.
+        auto* arrow=ui::build_reference_row_indicator([this,input]{arm(input);});ui::set_reference_row_populated(arrow,false);arrow->setToolTip(tr("Replace this attachment."));
+        for(auto* child:arrow->findChildren<QWidget*>())child->setToolTip(arrow->toolTip());attachments_->setCellWidget(row,1,arrow);
+        auto* field=new ui::ReferenceCellItem;attachments_->setItem(row,2,field);if(!owner.empty())field->set_reference(QString::fromStdString(owner));
+        field->setText((row==0?tr("Fixed attachment"):row==1?tr("Moving attachment"):tr("Bend plane"))+" — "+reference_label(owner,semantic));
+        field->set_missing(!owner.empty()&&!available);field->set_active_input(input_==input);field->set_inspected(available&&inspected_attachments_.contains(row));
+        attachments_->setCellWidget(row,3,ui::centered_cell_widget(ui::build_reference_inspection_button(available,available&&inspected_attachments_.contains(row),[this,row](bool on){if(on)inspected_attachments_.insert(row);else inspected_attachments_.erase(row);refresh();notify();})));
+    }
+    regions_->setRowCount(0);regions_->setRowCount(static_cast<int>(pending.regions.size())+1);
+    regions_->setHorizontalHeaderLabels({tr("Č."),QString{},tr("Region"),QString{},tr("Motion role")});
+    for(int row=0;row<regions_->rowCount();++row) {
+        const bool filled=row<static_cast<int>(pending.regions.size());regions_->setItem(row,0,new QTableWidgetItem(QString::number(row+1)));
+        auto* indicator=ui::build_reference_row_indicator([this,row,filled]{
+            if(filled){pending.regions.erase(pending.regions.begin()+row);inspected_regions_.clear();}
+            arm(Input::Region,std::min(row,static_cast<int>(pending.regions.size())));
+        });ui::set_reference_row_populated(indicator,filled);indicator->setToolTip(filled?tr("Remove this flexibility region."):tr("Vyberte…"));
+        for(auto* child:indicator->findChildren<QWidget*>())child->setToolTip(indicator->toolTip());regions_->setCellWidget(row,1,indicator);
+        auto* field=new ui::ReferenceCellItem;regions_->setItem(row,2,field);field->setText(filled?reference_label(pending.regions[row].feature_id,{}):tr("Vyberte…"));
+        if(filled){field->set_reference(QString::fromStdString(pending.regions[row].feature_id));field->set_missing(!source_.find_container(pending.regions[row].feature_id));if(pending.regions[row].face)field->setText(field->text()+" / "+tr("Plocha"));}
+        field->set_active_input(input_==Input::Region&&region_row_==row);field->set_inspected(inspected_regions_.contains(row));
+        regions_->setCellWidget(row,3,ui::centered_cell_widget(ui::build_reference_inspection_button(filled,inspected_regions_.contains(row),[this,row](bool on){if(on)inspected_regions_.insert(row);else inspected_regions_.erase(row);refresh();notify();})));
+        if(filled) {
+            auto* role=new QComboBox(regions_);role->addItems({tr("Fixed region"),tr("Deforming region"),tr("Moving region")});role->setCurrentIndex(static_cast<int>(pending.regions[row].role));
+            connect(role,&QComboBox::currentIndexChanged,this,[this,row](int index){pending.regions[row].role=static_cast<mechanisms::FlexibilityRole>(index);notify();});regions_->setCellWidget(row,4,role);
+        }
+    }
+}
+bool FlexibilityDefinitionDialog::submit() {
+    if((pending.lower&&*pending.lower>0)||(pending.upper&&*pending.upper<0)) {
+        show_submission_error(tr("The lower limit must be zero or negative; the upper limit must be zero or positive."));return false;
+    }
+    try {commit_(pending);return true;}catch(const std::exception&){show_submission_error(tr("Flexibility could not be prepared. Check the Body, attachments, regions and limits."));return false;}
+}
+}

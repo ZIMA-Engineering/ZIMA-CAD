@@ -2,7 +2,10 @@
 #include <zima/document/file_path.hpp>
 #include "workspace/workspace_internal.hpp"
 #include "window_title_icon.hpp"
+#include "mechanism_motion_controller.hpp"
+#include "flexibility_motion_controller.hpp"
 #include "guide_capture.hpp"
+#include "workspace_preferences.hpp"
 #include "controller_input.hpp"
 #include "updateservice.h"
 #include <zima/workspace/document_operations.hpp>
@@ -24,11 +27,16 @@ AssemblyWorkspaceWindow::AssemblyWorkspaceWindow(const QString& working_director
     application_settings_ = ApplicationSettings::load(
         !settings_directory.isEmpty() ? settings_directory :
             has_explicit_working_directory ? working_directory : QString{});
+    const QString preferences_path = workspace_preferences_path(application_settings_);
+    setProperty("workspacePreferencesPath", preferences_path);
     if (!has_explicit_working_directory) {
-        const QString configured =
-            application_settings_.resolved_paths.value("WorkingDirectory");
+        const QString remembered = remembered_working_directory(preferences_path);
+        const QString configured = remembered.isEmpty()
+            ? application_settings_.resolved_paths.value("WorkingDirectory") : remembered;
         if (!configured.trimmed().isEmpty() && QFileInfo(configured).isDir()) {
             working_directory_ = std::filesystem::u8path(QFileInfo(configured).absoluteFilePath().toStdString());
+            if (!remembered.isEmpty() && settings_directory.isEmpty())
+                application_settings_ = ApplicationSettings::load(remembered);
         }
     }
     setProperty("instanceWorkingDirectory",QString::fromStdString(document::path_to_utf8(working_directory_)));
@@ -81,6 +89,8 @@ AssemblyWorkspaceWindow::AssemblyWorkspaceWindow(const QString& working_director
     initialize_controllers();
     documentation::install_command_capture(*this,application_settings_.language);
     if(application_settings_.browser.open_on_start)QTimer::singleShot(0,this,[this]{open_browser();});
+    remember_working_directory(preferences_path,
+        QString::fromStdString(document::path_to_utf8(working_directory_)));
 }
 
 void AssemblyWorkspaceWindow::changeEvent(QEvent* event) {
@@ -90,6 +100,8 @@ void AssemblyWorkspaceWindow::changeEvent(QEvent* event) {
 }
 
 AssemblyWorkspaceWindow::~AssemblyWorkspaceWindow() {
+    delete FlexibilityMotionController::find(this);
+    delete MechanismMotionController::find(this);
     delete controller_settings_dialog_.data();
     delete controller_input_;controller_input_=nullptr;
     stop_render();

@@ -37,7 +37,8 @@ void viewer_surface_inventory_contract() {
                 if(face.surface)face.surface=changed;
                 if(face.contour_surface)face.contour_surface=changed;
             }
-            std::erase_if(mesh.triangle_references,[](const auto& face){return face.semantic_key=="face:1";});
+            const auto removed=std::ranges::remove_if(mesh.triangle_references,[](const auto& face){return face.semantic_key=="face:1";});
+            mesh.triangle_references.erase(removed.begin(),removed.end());
         }
         for(bool filtered:{false,true}) {
             const std::function<bool(const k::FaceReference&)> allowed=[&](const auto& face) {

@@ -1,6 +1,7 @@
 #include "sketch_fillet_helpers.hpp"
 #include <zima/workspace/render_operations.hpp>
 #include "../assembly_scene_reference.hpp"
+#include "../flexibility_motion_controller.hpp"
 #include "../ordinary_occurrence_pick.hpp"
 #include "../assembly_activation_scene.hpp"
 #include "../assembly_annotation_scene.hpp"
@@ -75,6 +76,13 @@ void AssemblyWorkspaceWindow::schedule_background_physical_analysis() {
 
 void AssemblyWorkspaceWindow::run_background_physical_analysis() {
     if(closing_||properties_dialog_||!active_sketch_id_.empty()||part_rollback_||assembly_cut_rollback_)return;
+    // Explicit operations (especially Save) own a guarded private snapshot.
+    // Publishing speculative analysis while their nested event loop runs would
+    // change its generation and prevent an otherwise unchanged Save from
+    // marking the live document saved. Resume idle analysis after the operation.
+    if(operation_activity_&&operation_activity_->active()) {
+        schedule_background_physical_analysis();return;
+    }
     const auto id=workspace_.active_document_id();
     const auto* part=workspace_.open_part(id);
     if(!part) {
@@ -104,7 +112,8 @@ void AssemblyWorkspaceWindow::run_background_physical_analysis() {
                 if(!window)return;
                 window->background_physical_analysis_jobs_.erase(key);
                 auto* current=window->workspace_.open_assembly(id);
-                if(!changed||!current||current->runtime_identity!=identity||
+                if((window->operation_activity_&&window->operation_activity_->active())||
+                        !changed||!current||current->runtime_identity!=identity||
                         current->session.revision()!=revision||
                         current->session.data_generation()!=generation) {
                     window->schedule_background_physical_analysis();return;
@@ -159,7 +168,8 @@ void AssemblyWorkspaceWindow::run_background_physical_analysis() {
             if(!window)return;
             window->background_physical_analysis_jobs_.erase(key);
             auto* current=window->workspace_.open_part(id);
-            if(!changed||!current||current->runtime_identity!=identity||
+            if((window->operation_activity_&&window->operation_activity_->active())||
+                    !changed||!current||current->runtime_identity!=identity||
                     current->session.revision()!=revision||
                     current->session.data_generation()!=generation) {
                 window->schedule_background_physical_analysis();
@@ -274,6 +284,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                                             std::function<bool()> retain_assembly_scene,
                                             std::function<std::optional<zima::kernel::ViewerMesh>()> prepared_assembly_input,
                                             bool retain_parameter_dimensions) {
+    delete FlexibilityMotionController::find(this);
     if(retain_parameter_dimensions)viewer_->set_transient_dimensions({});
     // Reopening the exact command consumes this entry before refreshing.
     // Any other scene transition retires it, including a different tab/View.
@@ -3512,6 +3523,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     update_measurement_ui();
     update_family_selection();
     schedule_background_physical_analysis();
+    inspect_mechanism_selection();
 }
 
 } // namespace zima::app

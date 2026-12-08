@@ -32,6 +32,7 @@ bool MeshView::begin_rigid_motion(std::vector<std::string> paths) {
     upload_mesh();
     auto state=std::make_unique<Impl::RigidMotion>();state->paths=std::move(paths);
     state->poses.resize(state->paths.size()+1);state->source_bounds.resize(state->poses.size());
+    if(impl_->deformation)state->stationary_source_bounds.resize(state->poses.size());
     state->triangles.reserve(impl_->mesh.triangle_references.size());
     std::vector<float> triangles,lines;triangles.reserve(impl_->mesh.triangles.size());
     lines.reserve(impl_->line_vertex_count);
@@ -41,6 +42,9 @@ bool MeshView::begin_rigid_motion(std::vector<std::string> paths) {
         for(unsigned c=0;c<3;++c) {
             triangles.push_back(float(slot));
             state->source_bounds[slot].include(impl_->mesh.vertices[impl_->mesh.triangles[t*3+c]]);
+            if(impl_->deformation&&(t<impl_->deformation->range.triangle||
+                    t>=impl_->deformation->range.triangle+impl_->deformation->nominal.triangle_references.size()))
+                state->stationary_source_bounds[slot].include(impl_->mesh.vertices[impl_->mesh.triangles[t*3+c]]);
         }
     }
     for(std::size_t i=0;i<impl_->line_ranges.size();++i) {
@@ -48,10 +52,14 @@ bool MeshView::begin_rigid_motion(std::vector<std::string> paths) {
         const auto slot=state->slot(edge.reference.instance_path);
         lines.insert(lines.end(),impl_->line_ranges[i].second,float(slot));
         for(auto p:edge.points)state->source_bounds[slot].include(p);
+        if(impl_->deformation&&(impl_->line_mesh_edge_indices[i]<impl_->deformation->range.edge||
+                impl_->line_mesh_edge_indices[i]>=impl_->deformation->range.edge+impl_->deformation->nominal.edges.size()))
+            for(auto p:edge.points)state->stationary_source_bounds[slot].include(p);
     }
     for(const auto& image:impl_->mesh.images) {
         auto& bounds=state->source_bounds[state->slot(image.reference.instance_path)];
         for(auto p:image.surface_vertices)bounds.include(p);
+        if(impl_->deformation)for(auto p:image.surface_vertices)state->stationary_source_bounds[state->slot(image.reference.instance_path)].include(p);
     }
     // Unknown or invisible members do not silently create an inert handle.
     if(std::ranges::any_of(state->source_bounds.begin()+1,state->source_bounds.end(),[](const auto& b){return !b.valid;})) {
@@ -132,13 +140,45 @@ void MeshView::upload_rigid_motion() {
 }
 
 void MeshView::paint_motion_control(QPainter& painter) const {
+    if(impl_->rigid_motion)paint_transient_screen_icons(painter);
+    // Only the mechanism's prepared presentation is meaningful in a moved
+    // scene. Ordinary construction annotations remain suspended until exit.
+    if(impl_->rigid_motion)for(const auto& edge:impl_->transient_edges) {
+        if(!edge.reference.semantic_key.starts_with("mechanism-joint:")&&!edge.reference.semantic_key.starts_with("mechanism-link:"))continue;
+        const auto color=edge.color=="#00D1FF"?QColor("#00D1FF"):
+            palette().color(QPalette::Window).lightness()>128?QColor("#538A35"):QColor("#A2E88A");
+        painter.setPen(QPen(color,1.5));
+        for(std::size_t i=1;i<edge.points.size();++i) {
+            const auto first=project_motion_control_point(edge.points[i-1]),second=project_motion_control_point(edge.points[i]);
+            if(first&&second)painter.drawLine(*first,*second);
+        }
+    }
     if(impl_->motion_control)if(const auto control=impl_->motion_control()) {
-        painter.setPen(QPen(palette().color(QPalette::Window).lightness()>128?QColor("#538A35"):QColor("#A2E88A"),1.5));
-        for(const auto& [a,b]:control->guides) {
+        painter.setPen(QPen(control->purple_guides?QColor("#D05CFF"):
+            palette().color(QPalette::Window).lightness()>128?QColor("#538A35"):QColor("#A2E88A"),1.5));
+        if(control->show_lever)for(const auto& [a,b]:control->guides) {
             const auto first=project_motion_control_point(a),second=project_motion_control_point(b);
             if(first&&second)painter.drawLine(*first,*second);
         }
-        if(const auto point=project_motion_control_point(control->grip))
-            draw_circular_marker(painter,*point,QColor("#D05CFF"),6.0);
+        if(control->show_lever)if(const auto point=project_motion_control_point(control->grip))
+            draw_circular_marker(painter,*point,QColor(control->azure_grips?"#00D1FF":"#D05CFF"),6.0);
+        if(control->show_lever&&control->center_grip)if(const auto point=project_motion_control_point(*control->center_grip))
+            draw_circular_marker(painter,*point,QColor("#00D1FF"),6.0);
+        painter.setPen(QPen(QColor("#00A8CC"),1.2));
+        for(const auto& [a,b]:control->orientation_guides) {
+            const auto first=project_motion_control_point(a),second=project_motion_control_point(b);
+            if(first&&second)painter.drawLine(*first,*second);
+        }
+        for(const auto& node:control->nodes)if(const auto point=project_motion_control_point(node.point)) {
+            if(!node.diamond)draw_circular_marker(painter,*point,QColor("#00D1FF"),6.0);
+            else {
+                painter.setPen(QPen(QColor("#164B59"),1.5));painter.setBrush(QColor("#00D1FF"));
+                painter.drawPolygon(QPolygonF{*point+QPointF(0,-8),*point+QPointF(8,0),*point+QPointF(0,8),*point+QPointF(-8,0)});
+            }
+            if(!node.label.empty()) {
+                painter.setPen(palette().color(QPalette::WindowText));
+                painter.drawText(*point+QPointF(9,-9),QString::fromStdString(node.label));
+            }
+        }
     }
 }

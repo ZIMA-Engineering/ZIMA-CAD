@@ -9,6 +9,7 @@
 #include <zima/viewer/dimension_units.hpp>
 
 #include <QColor>
+#include <QIcon>
 #include <QOpenGLFunctions>
 #include <QOpenGLWidget>
 
@@ -74,9 +75,24 @@ struct SymbolHandles {
 };
 // Transient mechanism controls. Helpers are presentation strokes, never native
 // reference geometry. The command owns exact anchors and the input lifecycle.
+struct MotionGrip {kernel::Vec3 point;bool diamond{};std::string label;};
 struct MotionControl {
     kernel::Vec3 grip;
     std::vector<std::pair<kernel::Vec3,kernel::Vec3>> guides;
+    bool purple_guides{};
+    std::optional<kernel::Vec3> center_grip;
+    bool azure_grips{};
+    bool show_lever{true};
+    std::vector<MotionGrip> nodes;
+    std::vector<std::pair<kernel::Vec3,kernel::Vec3>> orientation_guides;
+};
+// Command-owned screen icons follow an exact scene anchor, while their size
+// and orientation remain in logical display pixels. They are not geometry.
+struct TransientScreenIcon {
+    kernel::Vec3 anchor;
+    kernel::EdgeReference reference;
+    QIcon icon;
+    QSize size{24,24};
 };
 struct ExtentManipulator {
     std::string start_key;
@@ -165,8 +181,11 @@ public:
     [[nodiscard]] std::optional<QPointF> placement_origin_handle_position() const;
     void set_motion_control_callbacks(std::function<std::optional<MotionControl>()> provider,
         std::function<bool(kernel::Vec3,kernel::Vec3)> begin,OriginRayCallback move,
-        std::function<void(bool)> finish);
-    [[nodiscard]] std::optional<QPointF> motion_control_handle_position() const;
+        std::function<void(bool)> finish,
+        std::function<bool(kernel::Vec3,kernel::Vec3)> center_begin = {},
+        std::function<bool(std::size_t,kernel::Vec3,kernel::Vec3)> node_begin = {});
+    [[nodiscard]] std::vector<std::optional<QPointF>> motion_node_positions() const;
+    [[nodiscard]] std::optional<QPointF> motion_control_handle_position(bool center = false) const;
     // Explicit manual-motion presentation: unchanged material buffers, transient
     // rigid deltas in displayed construction coordinates, control-only picking.
     // Ordinary annotations/inspection resume on end; native mesh stays unchanged.
@@ -176,6 +195,15 @@ public:
     [[nodiscard]] bool set_rigid_motion_poses(std::span<const kernel::RigidTransform> deltas);
     void end_rigid_motion();
     [[nodiscard]] bool rigid_motion_active() const;
+    // Transient deformation of one prepared native-faced region. The caller
+    // publishes any display refinement once, then updates only this region's
+    // coordinates/normals. Ordinary reference picking is suspended throughout.
+    struct DeformationRange {std::size_t vertex{},triangle{},edge{},point{};};
+    [[nodiscard]] bool begin_deformation(DeformationRange,const kernel::ViewerMesh& region);
+    [[nodiscard]] bool set_deformed_region(const kernel::ViewerMesh& region);
+    [[nodiscard]] bool replace_deformation_scene(kernel::ViewerMesh,DeformationRange,const kernel::ViewerMesh& region);
+    void end_deformation();
+    [[nodiscard]] bool deformation_active() const;
     [[nodiscard]] std::optional<QPointF> symbol_handle_position(int index) const;
     void set_object_frame_provider(std::function<std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope>(const kernel::ViewerMesh&)>);
 
@@ -355,6 +383,8 @@ public:
         std::function<zima::kernel::Vec3(const zima::kernel::Vec3&)> transform);
     void set_transient_edges(std::vector<zima::kernel::ViewerEdge> edges);
     [[nodiscard]] const std::vector<zima::kernel::ViewerEdge>& transient_edges() const;
+    void set_transient_screen_icons(std::vector<TransientScreenIcon> icons);
+    [[nodiscard]] const std::vector<TransientScreenIcon>& transient_screen_icons() const;
     // Read-only command context (Origin axes/planes and draft markers) is
     // painted above the already uploaded model. It deliberately contributes
     // no picking geometry; command inputs continue to use the persisted base
@@ -535,6 +565,7 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
 
 private:
+    void paint_transient_screen_icons(QPainter&) const;
     void finish_motion_control(bool cancel);
     [[nodiscard]] std::optional<QPointF> project_motion_control_point(kernel::Vec3) const;
     std::optional<kernel::AnnotationStroke> symbol_handle_annotation() const;

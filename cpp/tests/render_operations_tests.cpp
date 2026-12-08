@@ -77,7 +77,7 @@ void verify_assembly_render() {
     require(changed.renders.front().definition.objects.front().placement.reference_valid,"Assembly camera reference did not repair");
     require(session.undo(),"Assembly camera source restoration failed");
     const auto encoded=session.document().serialized();
-    require(encoded.at("format_version")==54,"Assembly Render schema is not current");
+    require(encoded.at("format_version")==56,"Assembly Render schema is not current");
     require(assembly::AssemblyDocument::from_serialized(encoded).renders==session.document().renders,"Assembly Render native roundtrip lost data");
     const auto retained=std::make_shared<const document::RenderImageData>(document::RenderImageData{"aW1hZ2U=","dGh1bWI="});
     require(workspace::commit_render_images(live,doc.document_id,scene_id,{{"image","Snapshot","2026-12-07T12:00:00Z",64,32,retained}}),"Assembly gallery save failed");

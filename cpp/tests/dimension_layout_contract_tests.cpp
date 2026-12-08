@@ -1080,7 +1080,7 @@ int main(int argc, char **argv) {
                 const auto project=[&](kernel::Vec3 p){return QPointF(p.x*zoom,p.y*zoom);};
                 const auto layout=viewer::dimension_presentation(handle,project,40);
                 require(layout.valid && layout.curves.size()==1 && layout.arrows.empty(),"Hinge control is not one radial arm");
-                near(QLineF(layout.curves.front().front(),layout.handles[0]).length(),70);
+                near(QLineF(layout.curves.front().front(),layout.handles[0]).length(),140);
                 near(QLineF(layout.curves.front().front(),project(handle.witness_first)).length(),0);
             }
         }

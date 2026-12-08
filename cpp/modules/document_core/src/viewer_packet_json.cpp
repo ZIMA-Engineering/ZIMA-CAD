@@ -551,7 +551,7 @@ zima::kernel::ViewerReferenceGeometry load_reference_geometry(
     if (triangle_runs.size() % 2 != 0) {
         throw std::runtime_error("Reference triangle runs are invalid");
     }
-    result.triangle_references.reserve(result.triangles.size()/3);
+    result.triangle_references.reserve_indexed(result.triangles.size()/3);
     for (std::size_t run = 0; run < triangle_runs.size(); run += 2) {
         const auto& reference = reference_at(triangle_runs[run]);
         const auto count = triangle_runs[run + 1];
@@ -559,8 +559,7 @@ zima::kernel::ViewerReferenceGeometry load_reference_geometry(
                 result.triangles.size() / 3) {
             throw std::runtime_error("Reference triangle run is invalid");
         }
-        result.triangle_references.insert(result.triangle_references.end(), count,
-            reference);
+        result.triangle_references.append_repeated(count,reference);
     }
     if (result.triangles.size() % 3 != 0 ||
         result.triangle_references.size() != result.triangles.size() / 3) {
@@ -874,6 +873,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
     }
     nlohmann::json packet = {
         {"calculation_errors", result.calculation_errors},
+        {"invalid_imported_geometry", result.invalid_imported_geometry},
         {"volume", result.physical_properties_current?nlohmann::json(result.volume):
             nlohmann::json{{"pending",true},{"solid",result.solid_present}}},
         {"surface_area", result.physical_properties_current?nlohmann::json(result.surface_area):nlohmann::json(nullptr)},
@@ -1228,6 +1228,7 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
         }result.sheet_cuts.push_back(std::move(region));
     }
     result.calculation_errors = source.value("calculation_errors", std::map<std::string, std::string>{});
+    result.invalid_imported_geometry = source.value("invalid_imported_geometry", false);
     if (const auto caches = source.find("body_histories"); caches != source.end()) {
         for (const auto& [id, rows] : caches->at("boundaries").items()) {
             auto loaded=process_rows<zima::kernel::BodyResult>(rows.size(),[&](std::size_t index) {
@@ -1389,18 +1390,17 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
             source.at("triangle_reference_runs_binary"),shared_strings));
         if(runs.size()!=face_references.size())
             throw std::runtime_error("Viewer triangle reference runs are invalid");
-        result.mesh.triangle_references.reserve(result.mesh.triangles.size()/3);
+        result.mesh.triangle_references.reserve_indexed(result.mesh.triangles.size()/3);
         for(std::size_t run=0;run<runs.size();++run) {
             const auto count=runs[run];
             if(count==0||
                 result.mesh.triangle_references.size()+count>
                     result.mesh.triangles.size()/3)
                 throw std::runtime_error("Viewer triangle reference run is invalid");
-            result.mesh.triangle_references.insert(
-                result.mesh.triangle_references.end(),count,face_references[run]);
+            result.mesh.triangle_references.append_repeated(count,face_references[run]);
         }
         if(result.mesh.triangle_references.empty())
-            result.mesh.triangle_references.resize(result.mesh.triangles.size()/3);
+            result.mesh.triangle_references.append_repeated(result.mesh.triangles.size()/3,{});
         if(result.mesh.triangles.size()%3!=0||
             result.mesh.triangle_references.size()!=result.mesh.triangles.size()/3)
             throw std::runtime_error("Viewer triangle references are not aligned");

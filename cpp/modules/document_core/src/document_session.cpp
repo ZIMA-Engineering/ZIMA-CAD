@@ -167,6 +167,7 @@ DocumentSession::DocumentSession(
           std::make_shared<const std::vector<zima::kernel::BodyResult>>(
               std::move(calculated_boundaries)),std::move(native_cache),0,false})) {
     validate_physical_units(current_->document);
+    validate_flexibility_definitions(current_->document.flexibility);
     refresh_body_properties(current_->document,*current_->calculated_boundaries);
     retain_shaft_reference_geometry(current_->document,*current_->calculated_boundaries);
     current_->document.synchronize_dimension_identifiers();
@@ -386,6 +387,7 @@ void DocumentSession::replace(
     PartDocument document,
     std::vector<zima::kernel::BodyResult> calculated_boundaries) {
     validate_physical_units(document);
+    validate_flexibility_definitions(document.flexibility);
     refresh_body_properties(document,calculated_boundaries);
     retain_shaft_reference_geometry(document,calculated_boundaries);
     document.synchronize_dimension_identifiers();
@@ -408,6 +410,7 @@ void DocumentSession::commit(
     PartDocument document,
     std::vector<zima::kernel::BodyResult> calculated_boundaries) {
     validate_physical_units(document);
+    validate_flexibility_definitions(document.flexibility);
     const auto intercept=commit_interceptor;
     if(intercept&&intercept(document,calculated_boundaries))return;
     static_assert(std::is_nothrow_move_assignable_v<PartDocument>);
@@ -430,6 +433,7 @@ void DocumentSession::commit(
 
 void DocumentSession::commit_metadata(PartDocument document) {
     validate_physical_units(document);
+    validate_flexibility_definitions(document.flexibility);
     const auto intercept=metadata_commit_interceptor;
     if(intercept&&intercept(document))return;
     const auto& calculated=*current_->calculated_boundaries;

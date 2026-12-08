@@ -11,6 +11,9 @@ namespace zima::ui {
 // Refine the ordinary unit step below one displayed unit. This is an input
 // gesture, not a change to stored precision, ranges or geometric tolerances.
 inline double refined_decimal_value(double value,int direction,int decimals) {
+    // Leaving exact zero upwards starts at one displayed unit. Approaching
+    // zero and stepping below it retain the progressive decimal refinement.
+    if(value==0. && direction>0)return 1.;
     const double quantum=std::pow(10.,-std::clamp(decimals,0,12));
     const double magnitude=std::abs(value);
     const bool inward=value*direction<0.;

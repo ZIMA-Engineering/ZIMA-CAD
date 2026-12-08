@@ -2,7 +2,7 @@
 #include <zima/workspace/model_calculation.hpp>
 #include <algorithm>
 namespace zima::workspace {
-void remove_component(Workspace& live,const kernel::OcctKernel& kernel,const std::string& owner,const std::string& occurrence) {
+assembly::AssemblyDocument prepare_component_removal(const Workspace& live,const kernel::OcctKernel& kernel,const std::string& owner,const std::string& occurrence) {
     auto* state=live.open_assembly(owner);
     if(!state)throw ComponentOperationError("unsupported_document","Component commands require an open Assembly.");
     const auto& before=state->session.document();
@@ -32,6 +32,10 @@ void remove_component(Workspace& live,const kernel::OcctKernel& kernel,const std
     std::erase_if(next.dependencies,[&](const auto& edge){return edge.dependent_occurrence_id==occurrence;});
     next.calculate_placement_references();
     calculate_resolved_assembly_cuts(kernel,next,false,&live);
-    state->session.commit(std::move(next));
+    return next;
+}
+void remove_component(Workspace& live,const kernel::OcctKernel& kernel,const std::string& owner,const std::string& occurrence) {
+    auto next=prepare_component_removal(live,kernel,owner,occurrence);
+    live.open_assembly(owner)->session.commit(std::move(next));
 }
 } // namespace zima::workspace

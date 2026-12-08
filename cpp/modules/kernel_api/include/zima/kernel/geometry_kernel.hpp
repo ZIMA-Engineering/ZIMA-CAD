@@ -2,6 +2,7 @@
 
 #include <zima/kernel/kernel_shape_archive.hpp>
 #include <zima/kernel/immutable_vector.hpp>
+#include <zima/kernel/indexed_value_vector.hpp>
 #include <zima/kernel/reference_path.hpp>
 #include <zima/kernel/ordered_up_to_diagnostic.hpp>
 #include <zima/kernel/appearance.hpp>
@@ -107,6 +108,21 @@ struct FaceReference {
             instance_path==other.instance_path;
     }
 };
+
+// Storage equivalence is deliberately stricter than topology identity. Equal
+// owner/key/path alone must never merge different measured or exact supports.
+struct SameFaceReferenceRecord {
+    bool operator()(const FaceReference& a,const FaceReference& b)const {
+        return a==b&&a.surface==b.surface&&
+            a.measured_area.has_value()==b.measured_area.has_value()&&
+            (!a.measured_area||std::bit_cast<std::uint64_t>(*a.measured_area)==std::bit_cast<std::uint64_t>(*b.measured_area))&&
+            a.surface_result==b.surface_result&&a.sheet_role==b.sheet_role&&
+            std::bit_cast<std::uint64_t>(a.sheet_thickness)==std::bit_cast<std::uint64_t>(b.sheet_thickness)&&
+            a.sheet_owner==b.sheet_owner&&a.display_owner_id==b.display_owner_id&&
+            a.contour_surface==b.contour_surface&&a.continuation_group==b.continuation_group&&a.exact_surface==b.exact_surface;
+    }
+};
+using FaceReferenceArray=IndexedValueVector<FaceReference,SameFaceReferenceRecord>;
 
 struct EdgeReference {
     std::string owner_id;
@@ -500,7 +516,7 @@ struct ViewerConstraintMarker {
 struct ViewerReferenceGeometry {
     std::vector<Vec3> vertices;
     std::vector<std::uint32_t> triangles;
-    std::vector<FaceReference> triangle_references;
+    FaceReferenceArray triangle_references;
     std::vector<ViewerEdge> edges;
     std::vector<ViewerPoint> points;
     std::vector<ViewerAxis> axes;
@@ -548,7 +564,7 @@ struct ViewerMesh {
     std::vector<std::uint32_t> triangles;
     // One entry per triangle. Invalid entries are displayed but never offered
     // as persistent modeling references.
-    std::vector<FaceReference> triangle_references;
+    FaceReferenceArray triangle_references;
     std::vector<ViewerEdge> edges;
     std::vector<ViewerPoint> points;
     std::vector<ViewerAxis> axes;
@@ -857,6 +873,9 @@ struct StepRequest {
     // The immutable source B-Rep and its identity locators stay unplaced.
     Vec3 translation{};
     Vec3 rotation_degrees{};
+    // Explicit import opt-in. Invalid nonempty geometry remains diagnostic
+    // display/reference data; it is never certified material for analysis.
+    bool allow_invalid_geometry{};
 };
 
 struct Sweep3DRequest {
@@ -1532,9 +1551,12 @@ struct BodyResult {
     // immutable packets are not selectable topology and never enter mesh.
     // Native persistence retains them for reference resolution without OCCT.
     std::map<std::string,std::shared_ptr<const ViewerReferenceGeometry>> solid_state_reference_views;
-    // Failed/blocked feature owners. Geometry is the last valid input, never a
-    // successful result of these operations. Persist with calculation snapshots.
+    // Failed/blocked feature owners. Geometry is the last retained input, never
+    // a successful result of these operations. An explicitly permitted invalid
+    // STEP import retains its real source shape and the flag below for display.
+    // Persist both diagnostics and validity with calculation snapshots.
     std::map<std::string, std::string> calculation_errors;
+    bool invalid_imported_geometry{};
     // Last resolved shaft references, isolated from selectable topology.
     std::string shaft_thread_owner;
     std::array<FaceReference,4> shaft_thread_references{};

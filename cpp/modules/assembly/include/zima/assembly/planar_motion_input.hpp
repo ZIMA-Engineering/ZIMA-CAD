@@ -12,6 +12,9 @@ struct MotionInputResult {
     MotionInputStatus status{MotionInputStatus::Inactive};
     mechanisms::MotionResult solve;
 };
+// Shared exact camera-ray projection for planar and spatial scalar controls.
+[[nodiscard]] std::optional<double> sample_motion_input(const MotionInputHandle&,
+    double radial_tolerance,kernel::Vec3 ray_origin,kernel::Vec3 ray_direction);
 
 // Transient scalar input, not a native mate editor. View rays use exact joint
 // anchors and a frozen drag frame. No mesh/OCCT work or construction writes.

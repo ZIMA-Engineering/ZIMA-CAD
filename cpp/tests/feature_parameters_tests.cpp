@@ -186,6 +186,14 @@ int main() { try {
             check(std::abs(axis.direction.x-1)<1e-9,"Downstream Axis lost the selected plane normal");
         }
         if(type==FeatureType::Plane) {
+            const auto& reference=result.original_references.triangle_references.front();
+            check(reference.contour_surface&&reference.contour_surface->kind==zima::kernel::SurfaceGeometry::Kind::Plane,
+                "Feature Plane must publish its exact authored support for downstream Assembly references");
+            const auto& support=*reference.contour_surface;
+            check(std::abs(support.origin.x-18)<1e-9&&std::abs(support.origin.y+3)<1e-9&&
+                std::abs(support.origin.z)<1e-9&&std::abs(support.axis.x-1)<1e-9&&
+                std::abs(support.axis.y)<1e-9&&std::abs(support.axis.z)<1e-9,
+                "Feature Plane analytic support differs from its authored offset work frame");
             Placement placement;placement.references={{"",feature.id,"plane",3}};
             check(resolve_placement(placement,result.original_references),"A following container cannot use Feature Plane");
             check(std::abs(placement.x-21)<1e-9,"Referenced Feature Plane offset is incorrect");

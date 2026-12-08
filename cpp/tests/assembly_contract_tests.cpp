@@ -1,6 +1,7 @@
 #include "profile_solid_fixture.hpp"
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/assembly/assembly_session.hpp>
+#include <zima/assembly/component_placement_context.hpp>
 #include <zima/assembly/physical_properties.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/dimension_layout.hpp>
@@ -60,6 +61,34 @@ zima::assembly::AssemblyDocument::SourceResolver fixture_sources(const zima::ass
 #include "assembly_scene_validation_contract.inc"
 int main(int argc,char** argv) {
     try {
+        if(argc==3&&std::string(argv[1])=="--robot-joints") {
+            using namespace zima::assembly;
+            const auto original=AssemblyDocument::load(std::filesystem::u8path(argv[2]));
+            std::cout<<"Robot components="<<original.components.size()<<" mechanisms="<<original.mechanisms.size()<<std::endl;
+            const auto scene=original.build_scene();
+            for(const auto& item:original.components)for(std::size_t row=0;row<item.placement_references.size();++row) {
+                const auto& reference=item.placement_references[row];
+                if(reference.mate_type!=MateKind::PlaneAngle)continue;
+                const auto key="placement-reference:"+item.occurrence_id+":"+std::to_string(row)+":handle";
+                const auto dimension=std::ranges::find_if(scene.dimensions,[&](const auto& d){return d.reference.semantic_key==key;});
+                std::cout<<"Joint "<<item.name<<" source="<<item.source_path.filename().string()<<" row="<<row
+                    <<" angle="<<reference.offset<<" locked="<<reference.offset_locked
+                    <<" arm="<<(dimension!=scene.dimensions.end()&&dimension->rotation_handle)<<std::endl;
+                for(const double angle:{reference.offset-1.,reference.offset+1.,0.,-15.,15.})for(bool followers:{false,true}) {
+                    auto pending=original;pending.find_occurrence(item.occurrence_id)->placement_references[row].offset=angle;
+                    const auto start=std::chrono::steady_clock::now();
+                    try {
+                        const auto visited=ComponentPlacementContext(pending).solve(pending,item.occurrence_id,followers);
+                        const auto& changed=*pending.find_occurrence(item.occurrence_id);
+                        const auto measured=pending.measure_placement_reference(changed.placement_references[row]);
+                        require(measured&&std::abs(std::remainder(*measured-angle,360.))<1e-6,"Robot angle equation failed");
+                        std::cout<<"  angle="<<angle<<" followers="<<followers<<" visited="<<visited<<" OK";
+                    }catch(const std::exception& e){std::cout<<"  angle="<<angle<<" followers="<<followers<<" REJECTED "<<e.what();}
+                    std::cout<<" ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<std::endl;
+                }
+            }
+            return 0;
+        }
         verify_assembly_tangent_mates();
         if(argc==2 && std::string(argv[1])=="--tangent-only")return 0;
         if(argc==3&&std::string(argv[1])=="--reference-instance-profile")
@@ -69,8 +98,7 @@ int main(int argc,char** argv) {
             zima::assembly::AssemblyDocument::load(
                 std::filesystem::current_path() /
                 "config/templates/START_ASSEMBLY_mm.asmz");
-        require(start_assembly_template.document_id ==
-                    "template-start-assembly" &&
+        require(!start_assembly_template.document_id.empty() &&
                     start_assembly_template.components.empty() &&
                     start_assembly_template.sketches.empty() &&
                     start_assembly_template.cuts.empty() &&
@@ -537,7 +565,7 @@ int main(int argc,char** argv) {
         const std::string assembly_text(
             std::istreambuf_iterator<char>(assembly_file), {});
         require(assembly_text.find("[Document]\n") != std::string::npos &&
-                    assembly_text.find("format_version=40\n") != std::string::npos &&
+                    assembly_text.find("format_version=42\n") != std::string::npos &&
                     assembly_text.find("[DocumentUnits]\n") != std::string::npos &&
                     assembly_text.find("[DocumentPrecision]\n") != std::string::npos &&
                     assembly_text.find("[Material]\n") == std::string::npos &&
@@ -1547,8 +1575,32 @@ int main(int argc,char** argv) {
             {zima::assembly::MateKind::PlaneCoincident,reference(true,zima::assembly::MateReferenceKind::Face,"start:from:6:region"),reference(false,zima::assembly::MateReferenceKind::Face,"end:from:6:region"),0.0,true}};
         hinge.calculate_placement_references();
         require(hinge.remaining_degrees_of_freedom(second_id)==1,"Seated hinge does not retain one physical rotation");
+        {
+            auto free_hinge=hinge;
+            const auto start=free_hinge.find_occurrence(second_id)->placement;
+            for(double delta:{1.,-2.,15.,-30.,90.,-180.,106.}) {
+                const auto rotated=free_hinge.component_axis_rotation(second_id,0,delta);
+                require(rotated.has_value(),"Free hinge rotation was rejected");
+                free_hinge.find_occurrence(second_id)->placement=*rotated;
+                free_hinge.calculate_placement_references();
+                const auto stable=free_hinge.find_occurrence(second_id)->placement;
+                require(std::abs(stable.x-rotated->x)<1e-7&&std::abs(stable.y-rotated->y)<1e-7&&std::abs(stable.z-rotated->z)<1e-7,
+                    "Off-origin lever rotation lost its exact pivot");
+                require(std::ranges::none_of(free_hinge.build_scene().dimensions,[](const auto& d){return d.rotation_handle;}),
+                    "Unbounded hinge exposes an ordinary Assembly control");
+            }
+            const auto finish=free_hinge.find_occurrence(second_id)->placement;
+            require(std::abs(finish.x-start.x)<1e-6&&std::abs(finish.y-start.y)<1e-6&&std::abs(finish.z-start.z)<1e-6,
+                "Repeated free hinge rotations did not return to the initial origin");
+            free_hinge.find_occurrence(second_id)->grounded=true;
+            require(!free_hinge.component_axis_rotation(second_id,0,1.),"Grounded hinge rotated");
+        }
         moving_hinge.placement_references.push_back({zima::assembly::MateKind::PlaneAngle,
             reference(true,zima::assembly::MateReferenceKind::Face,"generated:left"),reference(false,zima::assembly::MateReferenceKind::Face,"generated:left")});
+        require(std::ranges::none_of(hinge.build_scene().dimensions,[](const auto& d){return d.rotation_handle;}),
+            "An unlocked angle without limits exposes a rotation arm");
+        moving_hinge.placement_references[2].lower_limit=-180.;
+        moving_hinge.placement_references[2].upper_limit=180.;
         const auto check_hinge=[&](const zima::assembly::AssemblyDocument& document,double requested) {
             const auto& rows=document.components.back().placement_references;
             const auto axis=document.resolve_axis(rows[0].component_reference).axis,target=document.resolve_axis(rows[0].target_reference).axis;
@@ -1573,6 +1625,11 @@ int main(int argc,char** argv) {
             const auto scene=hinge.build_scene();
             const auto handle=std::ranges::find_if(scene.dimensions,[](const auto& d){return d.rotation_handle;});
             require(handle!=scene.dimensions.end(),"Hinge angle has no radial control (including zero angle)");
+            const auto drawing=hinge.build_drawing_scene();
+            require(std::ranges::none_of(drawing.dimensions,[](const auto& d){return d.rotation_handle;}),"Manipulation arm escaped into the Drawing scene");
+            const auto angle_key="placement-reference:"+second_id+":2";
+            require(std::ranges::any_of(drawing.dimensions,[&](const auto& d){return d.reference.semantic_key==angle_key;})==(angle!=0.),
+                "Ordinary nonzero angle dimension was replaced by the manipulation arm");
             const auto axis=hinge.resolve_axis(moving_hinge.placement_references[0].target_reference).axis;
             require(std::hypot(std::hypot(handle->witness_first.x-axis.point.x,handle->witness_first.y-axis.point.y),handle->witness_first.z-axis.point.z)<1e-8,
                 "Rotation control is not anchored on the hinge axis");

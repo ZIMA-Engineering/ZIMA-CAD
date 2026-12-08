@@ -377,6 +377,7 @@ void refresh_model_annotations(DrawingView &view,
                                       r.semantic_key, source.instance_path};
     };
     for (const auto &d : source.dimensions) {
+      if(d.rotation_handle)continue; // View manipulation controls are not Drawing annotations.
       ModelAnnotation item;
       item.source = identity(d.reference);
       if(d.reference.semantic_key=="gear:pitch-circle") {

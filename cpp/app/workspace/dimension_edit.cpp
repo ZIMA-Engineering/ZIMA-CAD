@@ -80,6 +80,7 @@ QString AssemblyWorkspaceWindow::dimension_identifier(
 
 void AssemblyWorkspaceWindow::edit_dimension_inline(
     const zima::viewer::ViewerCandidate& candidate) {
+    if(candidate.semantic_key.starts_with("placement-reference:")&&candidate.semantic_key.ends_with(":handle"))return;
     if (candidate.semantic_key.starts_with("measurement:")) return;
     if(candidate.semantic_key.starts_with("parameter:gear_")) {
         state_->setText(tr("This dimension is not directly editable"));return;

@@ -6,18 +6,138 @@ Windows 2026120701. The native reference-to-motion adapter is now verified as a
 library. Shared rigid-pose picking, native calculated source packets and the
 production View material pipeline now pass the measured checks below. The workspace
 manual command is connected and its five-language interaction matrix has passed;
-planar definition authoring now passes its five-language GUI matrix. Coupling
-authoring remains pending.
-Updated 2026-12-07. The explicit approval and its boundaries are recorded below.
+planar and spatial definitions, exact joint supports and spatial transmissions
+are integrated. Dedicated incremental authoring commands are being verified in
+the isolated candidate runtime; the complete package has not been released.
+Updated 2026-12-08. The explicit approval and its boundaries are recorded below.
+
+### Current delivery authorization (2026-12-08)
+
+The user explicitly included Body-owned Part flexibility (the H-spring and
+leaf-spring scope below) in the current mechanism delivery, rather than only
+future preparation. They reconfirmed permission to change native Part and
+Assembly formats and to remove obsolete ZIMA-CAD build artifacts. Preserve
+authored models, private browser data, the running development application and
+recoverable backups. Format permission does not waive factory-asset calculation,
+template creation, protected Toyota-copy verification or packaging gates.
+Commit, push and publish the Windows GitHub release after the agreed work is
+complete and verified. This is authorization, not a completion claim.
+
+Each Assembly Family variant owns its own mechanism definitions. The generic
+construction and newly created variants do not share a mutable mechanism list.
+Existing native evaluated variant packets provide that storage inside the same
+`.asmz`; this ownership fix introduces neither a schema field nor a sidecar.
+Shared geometry edits preserve each variant's definitions. Suppressing a link
+invalidates prepared motion and makes it unavailable without deleting the link's
+identity, definition or last construction frame. Returning the same occurrence
+restores availability after explicit preparation.
+
+Ordinary Assembly positioning remains independent of Mechanisms. Rotation arms
+and ordinary angle annotations are separate; the purple endpoint has no value
+label and never exports as a drawing dimension. The user refined ordinary
+Assembly control eligibility on 2026-12-08: both an angular arm and a constrained
+translation grip require an unlocked driving dimension with an authored lower
+or upper limit. An unbounded angle remains an ordinary annotation, and a free
+coaxial mate alone exposes no ordinary arm. Unreferenced component positioning
+retains its origin grip and remaining translation freedoms. While Component
+Properties is open, a partially constrained component also exposes that grip
+when a pure translation remains possible. Its drag uses the existing exact
+translation projector, preserves rotations and reference offsets, and obeys
+coordinate locks. A rotational freedom about an offset axis alone is not a
+translation control. Mechanism joint
+controls have their separate preparation lifecycle. Both manipulation types obey all
+authored bounds, including signed values and overshoot. Properties previews move
+only the edited occurrence; OK solves its followers and commits one transaction.
+Green mechanism helpers belong only to the active mechanism workflow.
+
+Verification is recorded incrementally in
+[the continuation record](verification/20261208-variant-controls-continuation.md).
 
 The separate directly evaluated spatial transmission subproblem now has native
 core verification: explicit revolute/prismatic supports, signed angular ratios,
 coaxial screw lead, retained construction phases and limits. It accepts a support
 forest and one independent coupled coordinate, not arbitrary closed spatial
-linkages. Assembly persistence, adoption and GUI integration for this core remain
-pending; the installed UI still exposes the planar capabilities described below.
+linkages. Assembly persistence, adoption and GUI integration are implemented;
+arbitrary closed spatial linkage solving remains outside this verified scope.
 See `doc/verification/20261207-transmission-core.md` for the mathematical matrix
 and the distinction between core timing and complete user-visible interaction.
+
+## Agreed interaction update (2026-12-08)
+
+Status: partially implemented and verified in the Windows development build.
+Explicit Prepare below Selection, dialog-free View controls, joint Tree inspection,
+gesture cancellation, construction reset and source invalidation passed the
+five-language GUI matrix after restart. Existing planar definition authoring also
+passed. Pairwise Add Joint and the two separate fixed-constraint commands now
+reuse the shared definition editor and are undergoing GUI verification. Explicit
+anchor presentations and partner inspection remain pending. Spatial transmission
+authoring uses the existing spatial definition editor. See the
+[restart verification record](verification/20261208-assembly-restart-checkpoint.md).
+This section supersedes the older dialog-based interaction as the target workflow;
+the complete target is not yet a released feature set.
+
+- Move **Prepare motion** directly below **Selection** in the right command panel.
+  Preparation is explicit after activating a mechanism or changing its sources;
+  ordinary selection and activation must not calculate motion. Remove the separate
+  manual-control dialog from the normal workflow. Select the intended mechanism
+  in the Tree when several definitions exist; never silently prepare another one.
+- After preparation, **Selection** directly drags purple controls in the View.
+  Light-green helper geometry and joint symbols describe the mechanism. Retain
+  explicit construction-position reset and cancellation of an active drag.
+  Definitions remain native Assembly data; prepared equations and moved poses
+  remain disposable runtime state. No FEM result-persistence change was requested.
+- Author mechanism joints deliberately. Existing Assembly constraints may provide
+  optional suggestions, but must not be copied wholesale or silently released.
+  A shared Add Joint dialog selects two components, suggests compatible joint
+  types from exact available references and existing constraints, and permits
+  explicit type selection. Show only the required axes, points, lead, ratio or
+  limits for that type. Ambiguous supports require explicit selection. Preview
+  the connection and identify any construction constraints that must be released
+  for this mechanism before OK; preserve ordinary Assembly placement.
+- Show each authored joint below **Mechanisms > mechanism** in the Tree with its
+  type icon and authored name. Selecting it highlights the corresponding View
+  symbol and supports without solving, committing or opening Properties.
+- Provide two separate fixed-constraint commands. **Fix to Assembly** grounds
+  selected immediate components only within the chosen mechanism. **Fix Parts
+  Together** preserves the relative position and orientation between a selected
+  base component and one or more additional components; the rigid group can move
+  unless anchored. The user's shorthand names are `FIX ASSEMBLY` and `FIX Parts`.
+  Use clear localized display labels rather than requiring these English names
+  in every language: Czech **Ukotvit k sestavě** and **Pevně spojit díly**.
+- Both fixed commands support multiple selection. Grounding creates independently
+  editable anchors. Fixing parts creates individually editable relationships to
+  the explicitly chosen base component. Display a FIX symbol at the affected part
+  in the View and its corresponding Tree entry; distinguish grounding from a
+  connection to another part. General revolute, sliding and screw joints initially
+  remain individual pairwise entries, since supports and parameters can differ.
+- Selecting a component in the Mechanisms workspace highlights its **Fix to
+  Assembly** symbol and corresponding Tree entry, when that grounding exists in
+  the selected mechanism. This specifically identifies mechanism grounding; do
+  not automatically highlight every incident joint or present ordinary Assembly
+  grounding as a mechanism FIX. Keep the component as the primary selection.
+  The related FIX highlight is inspection feedback only: it neither adds nor
+  removes grounding, opens Properties, prepares motion or creates an Undo step.
+- For **Fix Parts Together**, provide a context action **Select partners**
+  (Czech **Vybrat partnery**) on a component in the View and Tree. It identifies
+  the components directly connected to it by fixed relationships in the selected
+  mechanism and highlights those occurrences together with the corresponding
+  relationship entries. Keep the starting component identifiable so the user can
+  see what is connected to what. Do not silently include unrelated joints or
+  expand the complete transitive rigid group. Selecting a relationship entry
+  reveals its two participants through the same inspection path.
+  Reuse the established occurrence-selection presentation and Tree synchronization;
+  no geometry calculation, definition changes or ownership activation is involved.
+  The existing **Select parent** command in `workspace/context_menu.cpp` selects
+  the containing Assembly occurrence, not a mate partner, and retains that meaning.
+
+Implementation must retain stable identities, immediate Assembly ownership,
+explicit release policy, reference-loss handling, native save/reopen and Undo/Redo.
+Fixed relative relationships are not implemented by silently grounding both parts.
+Any required persistence extension must follow the approved format-change and
+factory-template verification safeguards. All new command text, tooltips and
+validation messages require complete cs/en/de/fr/ru localization. The existing
+menu checkmark correction is separately implemented and verified in a candidate
+build; it has not yet been delivered to the running user instance.
 
 ## First calculation core (2026-12-07)
 
@@ -83,8 +203,9 @@ transient poses. **Construction position** resets them; Escape during a drag
 restores its starting pose; closing the shared internal dialog restores ordinary
 construction display. Immediate Assembly ownership is retained inside a nested
 displayed occurrence, while passive repeated occurrences remain stationary.
-The current interaction requires a driven joint with one grounded support and
-visible member geometry. It does not create definitions or coupling relations.
+The original planar interaction required a driven joint with one grounded support
+and visible member geometry. The December 8 update below removes the authored
+drive requirement for manual control; planar input still needs a grounded support.
 See `doc/verification/20261207-manual-mechanism-workspace.md` for exact coverage,
 delivery evidence and remaining limits.
 
@@ -1173,3 +1294,83 @@ The four-bar fixture stays away from its branch-merging singularity. These sampl
 do not validate arbitrary spline cams, a general iterative solver, singular
 continuation, contact feasibility, nested coordination or performance. Those
 remain explicit implementation gates rather than inferred success.
+
+## Point targets, adopting poses and trajectories (2026-12-08 discussion)
+
+The saved GP10 arm now provides the acceptance fixture for independent spatial
+joint control, including its middle joint. Native marker equations and actual
+GUI drags passed for all three existing joints; see the continuation verification
+record. This does not establish inverse kinematics or trajectory playback.
+
+The user proposed selecting an attachment point on the moving end and asking
+the mechanism to reach a target point. Reuse an existing native point or ordinary
+Point authoring; a complete tool solid is not required. Position-only targeting
+does not imply an orientation target. Preserve joint stops, prefer continuation
+near the accepted pose, verify the endpoint equation independently, and reject
+unreachable targets without changing accepted state. Singularities and multiple
+branches require explicit tests before exposing this command.
+
+The user clarified that adopting a reached pose means **new ordinary component
+placement in the Assembly**, not merely a different mechanism playback start.
+This is a distinct, undoable command. It must reconcile construction constraints
+with the adopted placement: writing transforms while retaining contradictory
+global-plane equations would allow the next regeneration to undo the result.
+Do not silently remove, replace or reinterpret authored constraints. The command
+needs a concrete placement-ownership design and native/GUI verification before
+implementation; transient motion alone is not evidence that pose adoption works.
+
+Family regeneration must resolve each active variant's own mechanism and stable
+reference identities. Missing members retain their definitions and last valid
+frames; unavailable dependencies must not collapse a chain to an Origin or cause
+nearest-object substitution. A restored member can resolve by its native identity
+on explicit regeneration. Repeating an unsatisfiable solve is not a repair.
+
+The user explicitly placed **both trajectory workflows in future scope**:
+
+- Author an ordinary Sketch/3D curve and bind the selected moving point to it.
+  Follow exact curve identity, direction and branch; verify the whole traversed
+  path, not only its endpoint, against reachability and joint stops.
+- Record the trajectory of a selected native point during mechanism motion.
+  Persist sampling/interpolation meaning and tolerance when producing an authored
+  curve; do not present a display polyline as exact mechanical geometry.
+
+These trajectory additions are not release gates for the current repair,
+spatial-mechanism and Part-flexibility package. They remain unimplemented.
+
+The user further clarified that an ordinary Assembly Sketch or 3D Curve may
+already define the path. Mechanisms must consume that existing native geometry,
+not require another drawing inside a separate mechanism editor. Bind an exact
+point-on-curve coordinate and connect the moving member/tool point to it; retain
+curve identity, traversal direction, branch and permitted interval. Source edits
+invalidate preparation and resolve on explicit regeneration. External source
+geometry stays read-only and immediate Assembly ownership still applies.
+
+Final workflow clarification: all ordinary curve drawing and point creation,
+placement and constraint authoring remain in **Assembly**. Mechanisms only
+consume those native references and may generate the recorded trajectory of a
+selected moving point. Do not duplicate Sketch/3D Curve/Point editors in the
+mechanism workspace. The user also explicitly deferred speed profiles,
+acceleration/deceleration and motion optimization to a later stage.
+
+## Manual control and separate motor command (2026-12-08)
+
+Manual dragging does not require an authored motor or driven-joint selection.
+Prepare chooses an initial movable joint for the runtime control only; the native
+definition retains an empty `driven_joint_id`. Spatial joints can then be selected
+individually in the Tree. Grounding, connected support geometry, authored limits
+and solver feasibility still apply. Incomplete or disconnected definitions report
+their preparation failure without changing construction placement.
+
+The requested **Motor** command is a separate future feature: select what will be
+moved and how it will be driven. Do not equate this with the initial joint chosen
+for a manual grip, or require it before manual dragging. Its command, icon and
+drive-definition workflow have not been implemented in this repair.
+
+The Mechanisms Tree group exposes New mechanism. Individual definitions have a
+distinct mechanism icon, Properties and deletion. The redundant management command
+is removed from the right toolbar. Unselected grounding markers are yellow;
+selected markers use the existing cyan inspection state. Joint symbols are visible
+before preparation; the purple handle controls a prepared manual movement.
+
+Verification and remaining placement/performance issues are recorded in
+`verification/20261208-manual-motion-and-import-origin.md`.

@@ -1021,7 +1021,7 @@ struct PickingMetadata::Impl {
     using StateOccurrence=std::pair<std::string,std::string>;
     // The string views below refer only to these immutable owned vectors, never
     // to the caller's packet (which may be retired asynchronously).
-    const std::vector<kernel::FaceReference> display_faces,reference_faces;
+    const kernel::FaceReferenceArray display_faces,reference_faces;
     std::vector<std::size_t> thread_edges;
     std::array<std::vector<std::size_t>,2> external_origins;
     std::map<StateOccurrence,std::set<std::string>> current_state_owners;

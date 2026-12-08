@@ -66,6 +66,8 @@ public:
 
     // Updates a pending drag pose and recalculates its transient preview.
     void set_pending_placement(const zima::assembly::ComponentPlacement& placement);
+    // One private point-drag update, including bounded driving distances.
+    void set_pending_motion(const zima::assembly::PartOccurrence& occurrence);
     [[nodiscard]] bool set_inline_placement_value(
         const std::string& key, double value);
     void set_placement_error(const QString& message);
@@ -77,8 +79,9 @@ public:
     void set_reference_request_callback(ReferenceRequestCallback callback);
     void set_preview_callback(PreviewCallback callback);
     // Assigns the picked reference to row `index`'s component-side or
-    // target-side cell and refreshes that row's display.
-    void set_placement_reference(std::size_t index, bool component_side,
+    // target-side cell and refreshes that row's display. Failed assignment
+    // retains the pending definition and the currently armed input.
+    bool set_placement_reference(std::size_t index, bool component_side,
         zima::assembly::MateReference reference, const QString& label,
         std::optional<bool> initial_flip = std::nullopt);
     // Replace the complete pending placement in one preview transaction.

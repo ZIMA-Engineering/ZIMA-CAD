@@ -1,4 +1,5 @@
 #include "planar_motion_fixture.hpp"
+#include "progressive_mechanism_contract.hpp"
 #include <zima/assembly/planar_motion.hpp>
 #include <zima/assembly/planar_motion_scene.hpp>
 #include <zima/kernel/occt_kernel.hpp>
@@ -56,6 +57,31 @@ void lifecycle(Fixture f) {
         check(m.move_to(s,-1.01).motion.status==mechanisms::MotionStatus::LimitReached&&m.poses()==last,"Limit failure was not atomic");}
     // Missing row is retained in native data, but cannot prepare motion.
     invalid=f.document;invalid.components[1].placement_references.clear();rejected(invalid,MotionPreparationIssue::MissingReference);
+}
+void hidden_supports(const Fixture& f) {
+    const auto calculations=kernel::body_calculation_count.load();
+    for(std::size_t hidden=0;hidden<f.document.components.size();++hidden) {
+        auto source=f.document;source.components[hidden].visible=false;
+        AssemblySession session(source);const auto before=session.document().serialized();
+        PreparedPlanarMotion motion(session,source.mechanisms.front().id);
+        PreparedPlanarMotionScene display(session,motion);
+        check(display.scene().instances().size()==source.components.size()-1,"Hidden support became visible in planar motion");
+        for(double theta:{1.,1.4,.4,1.1}) {
+            check(motion.move_to(session,-theta).valid()&&display.synchronize(session,motion),"Hidden support blocked planar motion");
+            const auto initial=oracle(.7,f.size,f.branch),expected=oracle(theta,f.size,f.branch);
+            for(std::size_t i=0;i<source.components.size();++i) {
+                const Vec3 local{3*f.size,2*f.size,4*f.size};
+                const auto point=[&](const auto& pose) {
+                    const double c=std::cos(pose.angle),s=std::sin(pose.angle);
+                    return add(f.origin,kernel::inertia_transform(f.frame,{pose.origin[0]+c*local.x-s*local.y,pose.origin[1]+s*local.x+c*local.y,local.z}));
+                };
+                near(motion.poses()[i].point(point(initial[i])),point(expected[i]),"Hidden support changed the exact planar branch");
+            }
+        }
+        check(session.document().serialized()==before&&!session.can_undo(),"Hidden support preparation changed visibility or native state");
+        source.components[hidden].suppressed=true;rejected(source,MotionPreparationIssue::MissingComponent);
+    }
+    check(kernel::body_calculation_count.load()==calculations,"Hidden support preparation calculated material");
 }
 void owner_and_nested(Fixture f,const std::filesystem::path& directory) {
     auto simple=f.document;simple.components.resize(2);auto& definition=simple.mechanisms[0];definition.components.resize(2);
@@ -172,6 +198,7 @@ int main() {try {
     for(double size:{.01,1.})for(int branch:{-1,1})for(bool rotated:{false,true})for(bool axes:{false,true}) {
         const auto directory=std::filesystem::path(root.path().toStdString())/std::to_string(count);std::filesystem::create_directories(directory);
         auto f=fixture(directory,size,branch,rotated,axes);AssemblySession session(f.document);
+        if(count==0)test::progressive_mechanism_contract<PreparedPlanarMotion>(f.document,directory);
         const auto serialized=session.document().serialized();const auto revision=session.revision();const auto calculations=kernel::body_calculation_count.load();
         auto start=std::chrono::steady_clock::now();PreparedPlanarMotion motion(session,f.document.mechanisms.front().id);
         preparation_ms+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
@@ -226,6 +253,7 @@ int main() {try {
         motion.reset();check(motion.poses()==reset,"Reset did not restore exact identity transforms");
         check(display.synchronize(session,motion)&&display.scene().poses()==display_reset,"Display Reset did not restore exact construction transforms");
         check(kernel::body_calculation_count.load()==calculations&&session.revision()==revision&&!session.can_undo()&&session.document().serialized()==serialized,"Motion altered native construction/history or calculated material");
+        hidden_supports(f);
         if(size==1&&branch==1&&!rotated&&!axes){lifecycle(f);slider(f);shared_scene_lifecycle(f);owner_and_nested(f,directory);}
     }
     std::cout<<"Native planar adapter: "<<count<<" forward/reverse poses, 16 exact point/axis, branch, scale and 3D frame cases passed; average preparation "<<preparation_ms/16<<" ms; average native move+transform "<<motion_ms/count<<" ms (no renderer)\n";
