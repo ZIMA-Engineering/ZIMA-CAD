@@ -591,3 +591,25 @@ It is not counted as passed. The targeted interaction matrices above are
 separate from that route; release acceptance additionally requires the supported
 candidate and signed-package smoke gates. No failing assertion was removed or
 weakened to obtain the reported results.
+
+
+## Saved POKUS follow-up: placement ownership and activation
+
+The user's saved Part 60 reproduces a Tree-only false missing-reference state:
+its two existing exact external placement supports were omitted from the Tree
+index. The index now consumes the same available native support packets as the
+resolver, while unavailable, foreign-dependent and missing identities remain
+errors. New placement entry is restricted to the exact active Part occurrence.
+Explicit Up-to limits separately support another Part or Skeleton with the
+existing one-way dependency and read-only source contracts.
+
+Measured activation on the same saved occurrence improves from 9.409 s to
+0.222 s, with no material calculation or base publication. Three drawn owned
+Sketch returns take 0.249–0.267 s; at a 3000x1650 physical viewport they take
+0.279–0.303 s. The actual saved Extrusion 02 Tree row is valid in both GUI runs.
+Full presentation after a genuine changed Part still costs about 9.23 s in the
+Hole propagation fixture and remains a performance limitation. See the exact
+scope, native/GUI matrices and Save measurements in
+[active Part placement verification](20261208-active-part-placement-scope.md).
+The [mechanism Point follow-up](20261208-mechanism-point-tree-followup.md)
+records Tree ownership presentation and movement of both final wrist joints.

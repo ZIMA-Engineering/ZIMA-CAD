@@ -87,6 +87,31 @@ restoration. All original native files remained byte-identical; private fixture
 changes were restored from the verified inventory after the test. The Hole
 exercise measures source propagation, not the user's exact Extrusion Boolean.
 
-The narrow activation optimization and the ordinary-Part Up-to extension are
-pending rebuilt native and GUI verification. No timing improvement is claimed
-for those changes before their measured runs.
+The rebuilt native activation/cache contract passes, including exact rotated
+reference geometry and source/placement/visibility/history invalidation. The
+external limit matrix passes 96 signed/rotated plane cases across ordinary and
+Skeleton Parts, curved and split supports, and 32 point-limit cases. The actual
+GUI/CLI face/vertex matrix passes in 10.779 s. It includes hover, cycling, LMB,
+self-occurrence exclusion, Cancel/OK, correction, exact volume, Undo/Redo and
+native persistence. The five-language GUI/catalog contract passes in 44.033 s.
+
+On code commit 5012241f8, the exact saved Part 60 activation drops from
+9,408.95 ms to 222.340 ms at the same 861x767 logical viewport (DPR 1.5).
+The test requires zero base-scene rebuilds and zero material calculations.
+It also requires the actual saved Extrusion 02 Tree row to have no missing
+reference or calculation error; that check passes. Three successive drawn
+owned-Sketch sessions finish in 249.293 / 251.855 / 266.648 ms and cancel in
+241.675 / 248.202 / 264.342 ms, preserving exact material and document state.
+
+A second complete GUI run at 2000x1100 logical pixels (3000x1650 physical)
+passes with 241.073 ms activation and 279.303 / 303.146 / 286.719 ms Sketch
+Finish. The same saved Tree check passes. No compilation or other verification
+job ran during these measurements. Native geometry, references, model precision
+and source files are unchanged. This improvement concerns activation; it does
+not claim to remove the separately recorded full-presentation cost after a
+real Part geometry change.
+
+Evidence directories: `build/verification/pokus-part60-activation-fixed-1208`,
+`pokus-part60-activation-wide-1208`, `ordinary-part-limit-gui-1208` and
+`part-limit-localization-1208`; native logs are `activation-profile-native-1208.log`
+and `ordinary-part-limit-native-1208.log`. Linux execution is unverified.
