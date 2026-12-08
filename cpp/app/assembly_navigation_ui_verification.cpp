@@ -929,6 +929,14 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                             face.surface->kind==kernel::SurfaceGeometry::Kind::Plane)++faces[face.instance_path];
                     check(!faces.empty(),"Command inventory has no representative source");
                     auto path=assembly::InstancePath::decode(std::ranges::max_element(faces,{},[](const auto& entry){return entry.second;})->first);
+                    const auto requested=qEnvironmentVariable("ZIMA_VERIFY_COMMAND_INSTANCE_PATH");
+                    if(!requested.isEmpty()) {
+                        check(faces.contains(requested.toStdString()),"Requested command occurrence has no visible planar geometry");
+                        path=assembly::InstancePath::decode(requested.toStdString());
+                    }
+                    QThreadPool::globalInstance()->waitForDone();
+                    const auto activation_calculations=kernel::body_calculation_count.load();
+                    QElapsedTimer activation_timer;activation_timer.start();
                     if(context=="standalone")check(window.open_component_source(path.encoded()),"Cannot open standalone command fixture");
                     else {
                         if(context=="assembly") {check(path.occurrence_ids.size()>1,"Command fixture has no nested Assembly");path.occurrence_ids.pop_back();}
@@ -936,6 +944,9 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                         check(window.activate_occurrence_for_test(path.encoded()),"Cannot activate command inventory context");
                     }
                     flush();render_frame();
+                    std::cout<<"Command context activation ready ms="<<activation_timer.nsecsElapsed()/1e6
+                        <<" path="<<path.encoded()<<" body_calculations="
+                        <<kernel::body_calculation_count.load()-activation_calculations<<std::endl;
                 }
                 if(mechanical_support||surface_support) {
                     check((mechanical_support&&command_group=="mechanical")||(surface_support&&command_group=="surface"),

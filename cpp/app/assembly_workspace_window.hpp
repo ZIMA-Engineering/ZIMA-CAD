@@ -94,6 +94,7 @@ class AssemblyWorkspaceWindow final : public QMainWindow {
     friend int verify_assembly_modes_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_flexibility_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_assembly_navigation_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
+    friend int verify_external_placement_ui(QApplication&,const std::filesystem::path&);
 public:
     explicit AssemblyWorkspaceWindow(
         const QString& working_directory = {}, const QString& settings_directory = {});

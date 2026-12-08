@@ -136,12 +136,15 @@ int main(int argc,char** argv) {QApplication app(argc,argv);try {
             auto reopened=document::PartDocument::from_serialized(part.serialized(cache),&reopened_cache);
             require(reopened.history.back().placement==part.history.back().placement,"Reopen changed recovered Sketch placement");
         }
-        const auto geometry=workspace::construction_reference_source_geometry(cache);
+        auto geometry=workspace::construction_reference_source_geometry(cache);
+        document::append_cached_external_placement_geometry(part,geometry);
         const auto index=app::part_reference_index(part,geometry);
         const auto statuses=workspace::cached_history_placement_reference_status(part,cache);
         workspace::Workspace live;
         live.add_part(part,cache);
         kernel::OcctKernel kernel;
+        if(!cache.empty())for(const auto& [id,error]:cache.back().calculation_errors)
+            std::cout<<"calculation error "<<id<<": "<<error<<'\n';
         for(const auto& feature:part.history) {
             auto placement=feature.placement;
             const auto status=statuses.find(feature.id);
@@ -200,6 +203,36 @@ int main(int argc,char** argv) {QApplication app(argc,argv);try {
         auto reference=sketcher::Sketch::create_external_reference(sketcher::ExternalReferenceKind::Point);
         reference.broken=true;part.sketches.front().external_references.push_back(reference);
         require(!issue().empty(),"A broken external Sketch reference was accepted");
+    }
+    {
+        auto part=document::PartDocument::create_default();
+        auto sketch=sketcher::Sketch::create_default();
+        auto feature=document::PartDocument::create_feature_container(sketch.id);
+        feature.feature.type=document::FeatureType::Point;sketch.owner_container_id=feature.id;
+        part.sketches={sketch};
+        document::ExternalPlacementSource source;
+        source.document_id="source";source.source_file="source.prtz";
+        source.dependent_document_id=part.document_id;source.context_assembly_id="assembly";
+        source.dependent_instance_path="3:dep";source.source_instance_path="3:src";
+        auto packet=std::make_shared<kernel::ViewerReferenceGeometry>();
+        kernel::ViewerPoint point;point.reference={"source-point","point",document::external_placement_instance_key(source)};
+        point.position={12,23,34};packet->points.push_back(point);source.reference_geometry=packet;
+        document::ConstructionReference ref{point.reference.instance_path,point.reference.owner_id,point.reference.semantic_key};
+        ref.external_source=source;feature.placement.references={ref};part.history={feature};
+        const auto issue=[&] { return app::placement_reference_issue(part.history.front().placement,app::part_reference_index(part)); };
+        require(issue().empty(),"Available exact external placement support marks Tree red");
+        auto& stored=part.history.front().placement.references.front();
+        stored.external_source->available=false;
+        require(!issue().empty(),"Unavailable retained repair packet marks Tree valid");
+        stored.external_source->available=true;stored.semantic_key="missing-point";
+        require(!issue().empty(),"External availability substitutes for the selected exact identity");
+        stored.semantic_key=ref.semantic_key;stored.external_source->dependent_document_id="other-part";
+        require(!issue().empty(),"Another dependent Part's packet validates the Tree");
+        stored=ref;const auto before=part.serialized();
+        const auto reopened=document::PartDocument::from_serialized(before);
+        require(app::placement_reference_issue(reopened.history.front().placement,app::part_reference_index(reopened)).empty(),
+            "Native reopening loses external Tree support");
+        require(part.serialized()==before,"Reference Tree validation modified the document");
     }
     {
         auto part=document::PartDocument::create_default();

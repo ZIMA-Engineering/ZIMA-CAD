@@ -1,6 +1,7 @@
 #include "assembly_workspace_window.hpp"
 #include "primitive_properties_dialog.hpp"
 #include "general_surface_dialog.hpp"
+#include "external_placement_entry.hpp"
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/document/placement_orientation.hpp>
 #include <zima/viewer/mesh_view.hpp>
@@ -22,7 +23,7 @@
 #include <iostream>
 
 namespace zima::app {
-// Actual View entry and standalone editing of a durable cross-Part binding.
+// Reject new cross-Part placement entry and retain editing of existing native bindings.
 int verify_external_placement_ui(QApplication& application,const std::filesystem::path& directory) {
     using namespace zima;
     const auto check=[](bool ok,const char* message){if(!ok){std::cerr<<"External placement check failed: "<<message<<std::endl;throw std::runtime_error(message);}};
@@ -100,17 +101,19 @@ int verify_external_placement_ui(QApplication& application,const std::filesystem
                 auto* action=window.findChild<QAction*>("featureShortcut0Action");check(action&&action->isEnabled(),"Active Part Point unavailable");action->trigger();flush();
                 check(dialog(),"External Point Properties missing");return dialog();
             };
-            const auto pick=[&](bool rotate=true) {
-                view->set_selection_filter(viewer::SelectionFilter::Points);view->fit_all();flush();
-                std::optional<QPointF> pixel;
-                const auto wanted=[&](const auto& c){return c.instance_path==source_path.encoded()&&c.owner_id==anchor.container_origin.id&&c.semantic_key=="point";};
-                for(int y=8;y<view->height()-8&&!pixel;y+=4)for(int x=8;x<view->width()-8&&!pixel;x+=4)
-                    if(std::ranges::any_of(view->selection_candidates_at(QPointF(x,y)),wanted))pixel=QPointF(x,y);
-                check(pixel.has_value(),"Foreign Part point was not offered in the View");
-                QMouseEvent move(QEvent::MouseMove,*pixel,QPointF(view->mapToGlobal(pixel->toPoint())),Qt::NoButton,Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&move);flush();
-                for(int cycle=0;cycle<32&&(!view->offered_candidate()||!wanted(*view->offered_candidate()));++cycle)click(view,*pixel,Qt::RightButton);
-                check(view->offered_candidate()&&wanted(*view->offered_candidate()),"Foreign Part candidate cycle lost occurrence identity");
-                click(view,*pixel);
+            const auto seed_existing_binding=[&](bool rotate=true) {
+                // Fixture injection represents a previously persisted binding. New
+                // View/Tree entry is tested separately and must reject this support.
+                auto* editor=dialog();check(editor,"Existing binding fixture editor missing");
+                auto reference=external_placement_pick(window.workspace_,editor,view->base_mesh_revision(),
+                    {source_path.encoded(),anchor.container_origin.id,"point"});
+                check(reference.has_value(),"Cannot prepare existing external binding fixture");
+                auto geometry=external_placement_local_geometry(
+                    window.workspace_.open_part(dependent.document_id)->session.document(),body,*reference,
+                    external_placement_entry_frame(editor));
+                document::history_reference_detail::append(window.primitive_reference_geometry_,geometry);
+                window.primitive_reference_geometry_index_.reset();++window.primitive_reference_geometry_generation_;
+                check(editor->set_reference(0,*reference,"Existing source"),"Existing binding fixture rejected");flush();
                 if(rotate)check(dialog()->set_inline_parameter_value("placement:rotation_x",13)&&
                     dialog()->set_inline_parameter_value("placement:rotation_y",21)&&
                     dialog()->set_inline_parameter_value("placement:rotation_z",-17),"Point orientation is not editable");flush();
@@ -120,8 +123,25 @@ int verify_external_placement_ui(QApplication& application,const std::filesystem
                 check(std::hypot(p.rotation_x-13,p.rotation_y-21,p.rotation_z+17)<1e-8,"External placement changed the authored orientation");
             };
             const auto calculations=kernel::body_calculation_count.load();const auto before=run("documents");
-            auto* pending=create();pick();auto value=pending->pending_value();
-            check(value.placement.references.size()==1&&value.placement.references.front().external_source.has_value(),"Foreign click did not create a durable binding");
+            auto* pending=create();
+            view->set_selection_filter(viewer::SelectionFilter::Points);view->fit_all();flush();
+            const auto source_pixel=view->project_motion_control_point({70,20,10});
+            check(source_pixel.has_value(),"Cannot project visible foreign source point");
+            const auto wanted=[&](const auto& c){return c.instance_path==source_path.encoded()&&
+                c.owner_id==anchor.container_origin.id&&c.semantic_key=="point";};
+            viewer::ViewerCandidate foreign;foreign.kind=viewer::CandidateKind::Vertex;
+            foreign.geometry=viewer::CandidateGeometry::OriginalReference;
+            foreign.owner_id=anchor.container_origin.id;foreign.semantic_key="point";foreign.instance_path=source_path.encoded();
+            for(std::size_t row=0;row<5;++row) {
+                window.start_primitive_reference_selection(row,false);flush();
+                const auto before_entry=pending->pending_value().placement;
+                check(std::ranges::none_of(view->selection_candidates_at(*source_pixel),wanted),
+                    "Passive Part support is offered for placement");
+                click(view,*source_pixel);window.accept_primitive_reference(foreign,false);flush();
+                check(pending->pending_value().placement==before_entry,"Foreign placement confirmation changed a row");
+            }
+            window.start_primitive_reference_selection(0,false);seed_existing_binding();auto value=pending->pending_value();
+            check(value.placement.references.size()==1&&value.placement.references.front().external_source.has_value(),"Existing binding fixture lost its durable source");
             check(value.placement.references.front().external_source->source_instance_path==source_path.encoded(),"Wrong source occurrence persisted");position(value.placement);
             pending->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
             check(run("documents")==before,"External placement Cancel changed the documents");
@@ -130,14 +150,14 @@ int verify_external_placement_ui(QApplication& application,const std::filesystem
                 auto* extrusion=window.findChild<QAction*>("extrusionAction");
                 check(extrusion&&extrusion->isEnabled(),"Active Part Extrusion unavailable");
                 extrusion->trigger();flush();pending=dialog();check(pending,"Extrusion Properties missing");
-                pick(false);const auto chosen=pending->pending_value();
+                seed_existing_binding(false);const auto chosen=pending->pending_value();
                 check(chosen.placement.references.size()==1&&chosen.placement.references.front().external_source,
-                    "Extrusion did not retain the picked external identity");
+                    "Extrusion fixture lost its existing external identity");
                 const auto chosen_binding=chosen.placement.references.front();
                 check(chosen_binding.owner_id==anchor.container_origin.id&&
                     chosen_binding.semantic_key=="point"&&
                     chosen_binding.external_source->source_instance_path==source_path.encoded(),
-                    "Extrusion stored a different reference from the actual confirmed candidate");
+                    "Extrusion fixture changed the injected native source identity");
                 for(int trial=0;trial<3;++trial) {
                     auto* open=pending->findChild<QPushButton*>("primitiveOwnSketchButton");check(open&&open->isEnabled(),"Owned Sketch unavailable");
                     open->click();flush();check(window.active_sketch_for_test(),"Sketch entry failed");
@@ -188,7 +208,7 @@ int verify_external_placement_ui(QApplication& application,const std::filesystem
                 check(read_bytes(source_file)==original_source,"Profile workflow modified the external source");
                 continue;
             }
-            pending=create();pick();value=pending->pending_value();position(value.placement);const auto feature=value.id;
+            pending=create();seed_existing_binding();value=pending->pending_value();position(value.placement);const auto feature=value.id;
             check(kernel::body_calculation_count.load()==calculations,"Repeated external reference entry evaluated history");
             pending->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!dialog(),"External Point OK did not close");
             const auto committed_calculations=kernel::body_calculation_count.load();
@@ -199,8 +219,7 @@ int verify_external_placement_ui(QApplication& application,const std::filesystem
             run("redo");run("save");saved=document::PartDocument::load(dependent_file);check(saved.find_container(feature)&&saved.find_container(feature)->placement.references.front()==binding,"External Point Redo lost binding identity");
             check(read_bytes(source_file)==original_source,"External entry modified the source Part");
             check(kernel::body_calculation_count.load()==committed_calculations,"External Point Save or Undo/Redo evaluated history");
-            // Whole-Origin entry must retain the foreign occurrence on every
-            // position/orientation row, not collapse into an active-Part Origin.
+            // The same scope restriction applies to bulk whole-Origin Tree entry.
             pending=create();auto* origin_tree=window.findChild<QTreeWidget*>("documentTree");QTreeWidgetItem* origin_item{};
             for(QTreeWidgetItemIterator it(origin_tree);*it&&!origin_item;++it)
                 if((*it)->data(0,Qt::UserRole).toString().toStdString()==source.document_id+":origin"&&
@@ -208,18 +227,9 @@ int verify_external_placement_ui(QApplication& application,const std::filesystem
             check(origin_item,"Foreign whole Origin is absent from the Tree");
             for(auto* parent=origin_item->parent();parent;parent=parent->parent())origin_tree->expandItem(parent);
             origin_tree->scrollToItem(origin_item);flush();click(origin_tree->viewport(),origin_tree->visualItemRect(origin_item).center());
-            const auto whole=pending->pending_value();
-            check(document::placement_references_use_whole_origin(whole.placement.references),"Foreign whole-Origin click did not populate placement");
-            check(std::ranges::all_of(whole.placement.references,[&](const auto& reference){return reference.external_source&&
-                reference.external_source->source_instance_path==source_path.encoded();}),"Whole-Origin row lost its source occurrence");
-            check(std::hypot(whole.placement.x+5,whole.placement.y-(nested?464.:64.),whole.placement.z+7)<1e-8&&
-                std::hypot(whole.placement.rotation_x,whole.placement.rotation_y,whole.placement.rotation_z+90)<1e-8,
-                "Foreign whole Origin has the wrong position or orientation");
-            check(kernel::body_calculation_count.load()==committed_calculations,"Whole-Origin entry evaluated history");
-            pending->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!dialog(),"Foreign whole-Origin OK failed");run("save");
-            saved=document::PartDocument::load(dependent_file);
-            check(saved.find_container(whole.id)&&saved.find_container(whole.id)->placement==whole.placement,"Whole-Origin native save changed its frame or binding");
-            run("undo");run("save");
+            check(pending->pending_value().placement.references.empty(),"Foreign whole-Origin Tree click populated placement");
+            check(kernel::body_calculation_count.load()==committed_calculations,"Rejected whole-Origin entry evaluated history");
+            pending->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
             // An owned Sketch consumes the same support in its pending parent
             // frame, after the dependent Part occurrence and Body transforms.
             auto* surface_mode=window.findChild<QAction*>("applicationModeAction3");
@@ -252,7 +262,7 @@ int verify_external_placement_ui(QApplication& application,const std::filesystem
                 auto* fields=pending->findChild<QTableWidget*>("primitiveReferenceTable");
                 for(int row=2;row>=0;--row)if(auto* cell=fields->cellWidget(row,0))
                     if(auto* clear=cell->findChild<QPushButton*>();clear&&clear->isEnabled())clear->click();
-                fields->cellClicked(0,1);flush();pick(false);
+                fields->cellClicked(0,1);flush();seed_existing_binding(false);
                 const auto owned=pending->pending_value();
                 check(owned.placement.references.size()==1&&owned.placement.references.front().external_source&&
                     std::hypot(owned.placement.x-local_anchor.x,owned.placement.y-local_anchor.y,owned.placement.z-local_anchor.z)<1e-8,
@@ -314,7 +324,7 @@ int verify_external_placement_ui(QApplication& application,const std::filesystem
             pending=dialog();check(pending,"Shutdown owned Sketch fixture is unavailable");
             pending->findChild<QPushButton*>("featureSketchButton")->click();flush();
             check(window.active_sketch_for_test(),"Shutdown fixture did not enter embedded Sketcher");
-            std::cout<<"External placement GUI "<<(nested?"nested repeated":"flat")<<": View/Cancel/OK/Undo/Redo/native save/standalone clear PASS\n";
+            std::cout<<"External placement GUI "<<(nested?"nested repeated":"flat")<<": foreign View/Tree rejection; existing binding Cancel/OK/Undo/Redo/native save/standalone clear PASS\n";
         }
         return 0;
     }catch(const std::exception& error){std::cerr<<"External placement GUI: "<<error.what()<<'\n';return 1;}

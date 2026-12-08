@@ -14,7 +14,12 @@ template<class RenderFrame> void verify_assembly_part_hole_refresh(QApplication&
     std::map<std::string,std::size_t> paths;
     for(const auto& face:view.mesh().triangle_references)if(!face.instance_path.empty())++paths[face.instance_path];
     check(!paths.empty(),"Hole refresh has no source Part");
-    const auto path=std::ranges::min_element(paths,{},[](const auto& entry){return entry.second;})->first;
+    auto path=std::ranges::min_element(paths,{},[](const auto& entry){return entry.second;})->first;
+    const auto requested=qEnvironmentVariable("ZIMA_VERIFY_COMMAND_INSTANCE_PATH");
+    if(!requested.isEmpty()) {
+        check(paths.contains(requested.toStdString()),"Requested changed Part occurrence is not visible");
+        path=requested.toStdString();
+    }
     const auto source=run("component.get",{{"instance_path",path}}).at("source_document");
     const auto hierarchy=run("component.list",{{"recursive",true},{"limit",10000}});
     check(hierarchy.at("items").size()==hierarchy.at("total").get<std::size_t>(),"Hole refresh hierarchy was truncated");

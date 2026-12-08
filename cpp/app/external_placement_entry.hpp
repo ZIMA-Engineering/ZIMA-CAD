@@ -59,13 +59,14 @@ inline std::optional<document::ConstructionReference> external_placement_pick(
     state->selected.emplace(key,result);return result;
 }
 
-// Local entry and explicit foreign-Part entry share the same downstream rows
-// and equations. Only a verified native binding may cross the Part boundary.
+// Placement authoring stays inside the exact active Part occurrence. Passive
+// Assembly context remains available to the separate Up-to termination entry.
+// Persisted external bindings still use the resolution/repair helpers below.
 inline std::optional<document::ConstructionReference> placement_entry_reference(
-        const workspace::Workspace& live,QObject* entry,std::size_t publication,
+        const workspace::Workspace& live,QObject*,std::size_t,
         document::ConstructionReference reference) {
     if(live.open_part(live.active_document_id())&&reference.instance_path!=live.active_occurrence_path())
-        return external_placement_pick(live,entry,publication,reference);
+        return {};
     try {
         auto path=assembly::InstancePath::decode(reference.instance_path);
         const auto active=assembly::InstancePath::decode(live.active_occurrence_path());
