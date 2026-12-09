@@ -339,7 +339,8 @@ def render(data, page, language, illustrations_only=False):
     parts += ['<aside>' + ''.join(f'<p>{tr(key)}</p>' for key in page["notes"]) + '</aside>']
     links = [f'<a href="{html.escape(data["sources"][key]["url"], quote=True)}">'
              + html.escape(data["sources"][key]["label"]) + '</a>' for key in page["sources"]]
-    parts += [f'<footer>{tr("sources")}: ' + ' · '.join(links) + f'<br>{tr("updated")} · ZIMA Engineering',
+    source_line = (tr("sources") + ': ' + ' · '.join(links) + '<br>') if data.get('show_sources', True) else ''
+    parts += [f'<footer>{source_line}{tr("updated")} · ZIMA Engineering',
               f'<p>{tr("reference_notice")} <span>GPL-3.0-or-later</span></p></footer>',
               '</main></body></html>', '']
     return '\n'.join(parts)

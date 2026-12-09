@@ -1,0 +1,506 @@
+{
+  "root": "config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS",
+  "languages": [
+    "cs",
+    "en",
+    "de",
+    "fr",
+    "ru"
+  ],
+  "show_sources": false,
+  "labels": {
+    "section": [
+      "Jazyky",
+      "Languages",
+      "Sprachen",
+      "Langues",
+      "Языки"
+    ],
+    "sources": [
+      "Zdroje",
+      "Sources",
+      "Quellen",
+      "Sources",
+      "Источники"
+    ],
+    "transmissions": [
+      "Převody",
+      "Transmissions",
+      "Getriebe",
+      "Transmissions",
+      "Передачи"
+    ],
+    "v_pulleys": [
+      "Klínové řemenice",
+      "V-belt pulleys",
+      "Keilriemenscheiben",
+      "Poulies à gorges trapézoïdales",
+      "Клиноремённые шкивы"
+    ],
+    "flat_pulleys": [
+      "Ploché řemenice",
+      "Flat-belt pulleys",
+      "Flachriemenscheiben",
+      "Poulies pour courroies plates",
+      "Плоскоремённые шкивы"
+    ],
+    "profile": [
+      "Profil",
+      "Profile",
+      "Profil",
+      "Profil",
+      "Профиль"
+    ],
+    "quantity": [
+      "Veličina",
+      "Quantity",
+      "Größe",
+      "Grandeur",
+      "Величина"
+    ],
+    "relation": [
+      "Vztah",
+      "Relation",
+      "Beziehung",
+      "Relation",
+      "Зависимость"
+    ],
+    "geometry": [
+      "Geometrické vztahy",
+      "Geometric relations",
+      "Geometrische Beziehungen",
+      "Relations géométriques",
+      "Геометрические зависимости"
+    ],
+    "symbol_bd": [
+      "b_d [mm]",
+      "b_d [mm]",
+      "b_d [mm]",
+      "b_d [mm]",
+      "b_d [mm]"
+    ],
+    "c": [
+      "c [mm]",
+      "c [mm]",
+      "c [mm]",
+      "c [mm]",
+      "c [mm]"
+    ],
+    "e": [
+      "e [mm]",
+      "e [mm]",
+      "e [mm]",
+      "e [mm]",
+      "e [mm]"
+    ],
+    "f": [
+      "f [mm]",
+      "f [mm]",
+      "f [mm]",
+      "f [mm]",
+      "f [mm]"
+    ],
+    "t": [
+      "t [mm]",
+      "t [mm]",
+      "t [mm]",
+      "t [mm]",
+      "t [mm]"
+    ],
+    "dmin": [
+      "D_d,min [mm]",
+      "D_d,min [mm]",
+      "D_d,min [mm]",
+      "D_d,min [mm]",
+      "D_d,min [mm]"
+    ],
+    "transition": [
+      "D_d,34° [mm]",
+      "D_d,34° [mm]",
+      "D_d,34° [mm]",
+      "D_d,34° [mm]",
+      "D_d,34° [mm]"
+    ],
+    "groove_caption": [
+      "Řez drážkou a šířka věnce se třemi drážkami",
+      "Groove section and face width with three grooves",
+      "Nutquerschnitt und Kranzbreite mit drei Rillen",
+      "Section de gorge et largeur de jante à trois gorges",
+      "Сечение канавки и ширина обода с тремя канавками"
+    ],
+    "v_scope": [
+      "Jmenovité rozměry pro úzké klínové řemeny SPZ, SPA, SPB a SPC. Nejde o úplný výrobní předpis s tolerancemi a zaoblením dna.",
+      "Nominal dimensions for narrow V-belts SPZ, SPA, SPB and SPC. Manufacturing tolerances and root fillets require the complete specification.",
+      "Nennmaße für Schmalkeilriemen SPZ, SPA, SPB und SPC. Fertigungstoleranzen und Ausrundungen erfordern die vollständige Spezifikation.",
+      "Dimensions nominales pour courroies étroites SPZ, SPA, SPB et SPC. Les tolérances de fabrication et les congés exigent la spécification complète.",
+      "Номинальные размеры для узких клиновых ремней SPZ, SPA, SPB и SPC. Допуски изготовления и скругления требуют полной спецификации."
+    ],
+    "v_angle": [
+      "Úhel drážky α = 34° do průměru D_d,34° včetně; nad touto mezí α = 38°. Minimální průměr řemenice dále závisí na konkrétním řemenu.",
+      "Groove angle α = 34° through D_d,34° inclusive; above it α = 38°. The minimum pulley diameter also depends on the selected belt.",
+      "Rillenwinkel α = 34° bis einschließlich D_d,34°; darüber α = 38°. Der Mindestdurchmesser hängt auch vom gewählten Riemen ab.",
+      "Angle de gorge α = 34° jusqu’à D_d,34° inclus ; au-delà α = 38°. Le diamètre minimal dépend aussi de la courroie choisie.",
+      "Угол канавки α = 34° до D_d,34° включительно; выше — α = 38°. Минимальный диаметр зависит также от выбранного ремня."
+    ],
+    "v_symbols": [
+      "D_d je vztažný průměr, b_d šířka v této úrovni, c výška nad ní a t celková hloubka od vnějšího povrchu. e je rozteč drážek, f vzdálenost krajní osy od okraje, N počet drážek.",
+      "D_d is the datum diameter, b_d the width at that level, c the height above it and t the full depth from the outer surface. e is groove spacing, f the outer groove-centre edge distance, N the groove count.",
+      "D_d ist der Bezugsdurchmesser, b_d die Breite dort, c die Höhe darüber und t die Gesamttiefe ab Außenfläche. e ist der Rillenabstand, f der Randabstand der äußeren Rillenmitte, N die Rillenzahl.",
+      "D_d est le diamètre de référence, b_d la largeur à ce niveau, c la hauteur au-dessus et t la profondeur depuis la surface extérieure. e est l’entraxe des gorges, f la distance de l’axe extrême au bord, N le nombre de gorges.",
+      "D_d — расчётный диаметр, b_d — ширина на этом уровне, c — высота над ним, t — полная глубина от наружной поверхности. e — шаг канавок, f — расстояние от оси крайней канавки до края, N — число канавок."
+    ],
+    "outer_d": [
+      "Vnější průměr",
+      "Outside diameter",
+      "Außendurchmesser",
+      "Diamètre extérieur",
+      "Наружный диаметр"
+    ],
+    "face_width": [
+      "Šířka věnce",
+      "Face width",
+      "Kranzbreite",
+      "Largeur de jante",
+      "Ширина обода"
+    ],
+    "opening": [
+      "Šířka ústí drážky",
+      "Groove opening width",
+      "Rillenöffnungsbreite",
+      "Largeur à l’ouverture de gorge",
+      "Ширина канавки у входа"
+    ],
+    "floor": [
+      "Šířka dna bez zaoblení",
+      "Root width before fillets",
+      "Grundbreite ohne Ausrundung",
+      "Largeur au fond sans congés",
+      "Ширина дна без скруглений"
+    ],
+    "diameter": [
+      "D [mm]",
+      "D [mm]",
+      "D [mm]",
+      "D [mm]",
+      "D [mm]"
+    ],
+    "crown_narrow": [
+      "h [mm], b < 250 mm",
+      "h [mm], b < 250 mm",
+      "h [mm], b < 250 mm",
+      "h [mm], b < 250 mm",
+      "h [mm], b < 250 mm"
+    ],
+    "crown_wide": [
+      "h [mm], b > 250 mm",
+      "h [mm], b > 250 mm",
+      "h [mm], b > 250 mm",
+      "h [mm], b > 250 mm",
+      "h [mm], b > 250 mm"
+    ],
+    "flat_caption": [
+      "Bombírování: h je radiální převýšení středu nad okrajem věnce",
+      "Crown: h is the radial rise at the face centre above its edge",
+      "Bombierung: h ist die radiale Erhöhung der Kranzmitte gegenüber dem Rand",
+      "Bombé : h est la surélévation radiale au centre par rapport au bord",
+      "Бочкообразность: h — радиальное превышение середины обода над краем"
+    ],
+    "flat_scope": [
+      "Orientační výšky bombírování pro ploché řemeny. Čárkou oddělené průměry jsou jednotlivé hodnoty, znak … označuje interval.",
+      "Reference crown heights for flat belts. Comma-separated diameters are individual values; … denotes an interval.",
+      "Richtwerte der Bombierung für Flachriemen. Kommagetrennte Durchmesser sind Einzelwerte; … bezeichnet einen Bereich.",
+      "Hauteurs indicatives du bombé pour courroies plates. Les diamètres séparés par des virgules sont des valeurs distinctes ; … désigne un intervalle.",
+      "Ориентировочная высота бочкообразности для плоских ремней. Диаметры через запятую — отдельные значения; … обозначает интервал."
+    ],
+    "flat_bounds": [
+      "Pro b = 250 mm, neuvedené průměry a D > 2000 mm zvolte hodnotu podle konkrétního řemenu. Tabulka neurčuje tvar křivky bombírování ani únosnost převodu.",
+      "For b = 250 mm, unlisted diameters and D > 2000 mm, select a value for the actual belt. This table does not specify the crown curve or drive capacity.",
+      "Für b = 250 mm, nicht aufgeführte Durchmesser und D > 2000 mm ist der Wert für den konkreten Riemen festzulegen. Die Tabelle bestimmt weder die Bombierungskurve noch die Belastbarkeit.",
+      "Pour b = 250 mm, les diamètres non indiqués et D > 2000 mm, choisir la valeur selon la courroie réelle. Le tableau ne définit ni la courbe du bombé ni la capacité de transmission.",
+      "Для b = 250 мм, отсутствующих диаметров и D > 2000 мм выбирайте значение для конкретного ремня. Таблица не задаёт кривую бочкообразности или несущую способность передачи."
+    ],
+    "flat_math": [
+      "Vztahy délky a opásání platí pro otevřený převod v jedné rovině, R ≥ r > 0, C > R + r a řemen zanedbatelné tloušťky. C je osová vzdálenost. Převodový poměr používá účinné průměry bez skluzu.",
+      "Length and wrap relations assume an open coplanar drive, R ≥ r > 0, C > R + r and negligible belt thickness. C is centre distance. The speed ratio uses effective diameters without slip.",
+      "Längen- und Umschlingungsbeziehungen gelten für einen offenen, ebenen Trieb mit R ≥ r > 0, C > R + r und vernachlässigbarer Riemendicke. C ist der Achsabstand. Das Verhältnis nutzt wirksame Durchmesser ohne Schlupf.",
+      "Les relations de longueur et d’enroulement supposent une transmission ouverte coplanaire, R ≥ r > 0, C > R + r et une épaisseur négligeable. C est l’entraxe. Le rapport utilise les diamètres effectifs sans glissement.",
+      "Формулы длины и охвата применимы к открытой плоской передаче при R ≥ r > 0, C > R + r и пренебрежимо малой толщине ремня. C — межосевое расстояние. Отношение скоростей использует эффективные диаметры без скольжения."
+    ],
+    "belt_speed": [
+      "Rychlost řemenu, D v mm a n v min⁻¹",
+      "Belt speed, D in mm and n in min⁻¹",
+      "Riemengeschwindigkeit, D in mm und n in min⁻¹",
+      "Vitesse de courroie, D en mm et n en min⁻¹",
+      "Скорость ремня, D в мм и n в мин⁻¹"
+    ],
+    "speed_ratio": [
+      "Převodový poměr",
+      "Speed ratio",
+      "Übersetzungsverhältnis",
+      "Rapport de transmission",
+      "Передаточное отношение"
+    ],
+    "belt_length": [
+      "Geometrická délka řemenu",
+      "Geometric belt length",
+      "Geometrische Riemenlänge",
+      "Longueur géométrique de courroie",
+      "Геометрическая длина ремня"
+    ],
+    "wrap_angle": [
+      "Opásání malé řemenice",
+      "Small-pulley wrap",
+      "Umschlingung der kleinen Scheibe",
+      "Enroulement de la petite poulie",
+      "Угол охвата малого шкива"
+    ],
+    "updated": [
+      "Ověřeno 2026-12-09",
+      "Reviewed 2026-12-09",
+      "Geprüft 2026-12-09",
+      "Vérifié le 2026-12-09",
+      "Проверено 2026-12-09"
+    ]
+  },
+  "pages": [
+    {
+      "path": "",
+      "id": "d947ea2f-8f66-519b-b649-dc8a9a20a15a",
+      "title": "transmissions",
+      "headers": [],
+      "rows": [],
+      "notes": [],
+      "sources": []
+    },
+    {
+      "path": "02-V-PULLEYS",
+      "id": "0576dc2b-5a00-5bc4-bc19-0d6afab02672",
+      "title": "v_pulleys",
+      "headers": [
+        "profile",
+        "symbol_bd",
+        "c",
+        "e",
+        "f",
+        "t",
+        "dmin",
+        "transition"
+      ],
+      "rows": [
+        [
+          "SPZ",
+          "8.5",
+          "2",
+          "12",
+          "8",
+          "11",
+          "63",
+          "80"
+        ],
+        [
+          "SPA",
+          "11",
+          "2.8",
+          "15",
+          "10",
+          "14",
+          "90",
+          "118"
+        ],
+        [
+          "SPB",
+          "14",
+          "3.5",
+          "19",
+          "12.5",
+          "18",
+          "140",
+          "190"
+        ],
+        [
+          "SPC",
+          "19",
+          "4.8",
+          "25.5",
+          "17",
+          "24",
+          "224",
+          "315"
+        ]
+      ],
+      "notes": [
+        "v_symbols",
+        "v_angle",
+        "v_scope"
+      ],
+      "sources": [
+        "optibelt"
+      ],
+      "review": "v_scope",
+      "figures": [
+        {
+          "path": "v-pulley.svg",
+          "caption": "groove_caption",
+          "wide": true
+        }
+      ],
+      "sections": [
+        {
+          "heading": "geometry",
+          "headers": [
+            "quantity",
+            "relation"
+          ],
+          "rows": [
+            [
+              {
+                "key": "outer_d"
+              },
+              "D_a = D_d + 2c"
+            ],
+            [
+              {
+                "key": "face_width"
+              },
+              "b_2 = (N − 1)e + 2f"
+            ],
+            [
+              {
+                "key": "opening"
+              },
+              "b_a = b_d + 2c tan(α/2)"
+            ],
+            [
+              {
+                "key": "floor"
+              },
+              "b_f = b_d − 2(t − c) tan(α/2)"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "path": "03-FLAT-PULLEYS",
+      "id": "1029a6bb-dbab-53fa-ac38-1d7b3e138cf1",
+      "title": "flat_pulleys",
+      "headers": [
+        "diameter",
+        "crown_narrow",
+        "crown_wide"
+      ],
+      "rows": [
+        [
+          "40 … 112",
+          "0.3",
+          "0.3"
+        ],
+        [
+          "125, 140",
+          "0.4",
+          "0.4"
+        ],
+        [
+          "160, 180",
+          "0.5",
+          "0.5"
+        ],
+        [
+          "200, 224",
+          "0.6",
+          "0.6"
+        ],
+        [
+          "250, 355",
+          "0.8",
+          "0.8"
+        ],
+        [
+          "400 … 500",
+          "1.0",
+          "1.0"
+        ],
+        [
+          "560 … 710",
+          "1.2",
+          "1.2"
+        ],
+        [
+          "800 … 1000",
+          "1.2",
+          "1.5"
+        ],
+        [
+          "1120 … 1400",
+          "1.5",
+          "2.0"
+        ],
+        [
+          "1600 … 2000",
+          "1.8",
+          "2.5"
+        ]
+      ],
+      "notes": [
+        "flat_bounds",
+        "flat_math"
+      ],
+      "sources": [
+        "forbo"
+      ],
+      "review": "flat_scope",
+      "figures": [
+        {
+          "path": "flat-pulley.svg",
+          "caption": "flat_caption",
+          "wide": true
+        }
+      ],
+      "sections": [
+        {
+          "heading": "geometry",
+          "headers": [
+            "quantity",
+            "relation"
+          ],
+          "rows": [
+            [
+              {
+                "key": "belt_speed"
+              },
+              "v = πDn / 60000 [m/s]"
+            ],
+            [
+              {
+                "key": "speed_ratio"
+              },
+              "|n_1/n_2| = D_2/D_1"
+            ],
+            [
+              {
+                "key": "belt_length"
+              },
+              "δ = R − r; L = 2√(C² − δ²) + π(R + r) + 2δ asin(δ/C)"
+            ],
+            [
+              {
+                "key": "wrap_angle"
+              },
+              "β = π − 2 asin(δ/C) [rad]"
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "sources": {
+    "optibelt": {
+      "label": "Optibelt Technical Manual V-Belt Drives, table 14, printed page 49",
+      "url": "https://d347awuzx0kdse.cloudfront.net/industrialworld/content-file/Optibelt-TM-v-belt-drives.pdf"
+    },
+    "forbo": {
+      "label": "Forbo Siegling Extremultus Technical Information / Calculation methods, page 7",
+      "url": "https://www.forbo.com/media/document/6c8f7c3c-de51-4e9a-ac23-53d6d8ee9953"
+    }
+  }
+}

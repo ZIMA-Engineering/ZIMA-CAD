@@ -38,7 +38,8 @@ class EngineeringTableImportTest(unittest.TestCase):
                 self.assertRegex(row['storage'], r'^[A-Z0-9]+(?:[-.][A-Z0-9]+)*(?:/[A-Z0-9]+(?:[-.][A-Z0-9]+)*)*$')
         shaft = catalog['04-HRIDELE, DRAZKY A OZUBENI/06-Ozubeni']
         self.assertEqual(shaft['labels']['en'], 'Gears')
-        self.assertEqual(shaft['storage'], '06-GEARS')
+        self.assertEqual(shaft['storage'], '01-GEARS')
+        self.assertEqual(shaft['destination'], '18-TRANSMISSIONS/01-GEARS')
         keys = catalog['08-PERA A DRAZKY/04-Pera usecova']
         self.assertEqual(keys['labels']['en'], 'Woodruff keys')
 
@@ -98,6 +99,26 @@ class EngineeringTableImportTest(unittest.TestCase):
             self.assertLessEqual(report["maximumPackageMemberLength"], 180)
             verified = IMPORTER["verify_import"](source, destination)
             self.assertEqual(verified["contentTreeSha256"], report["contentTreeSha256"])
+
+    def test_gear_relocation_keeps_identity_and_cross_category_links(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1]/'build') as temporary:
+            root=Path(temporary);source=root/'04-MECHANICAL_TABLES';destination=root/'out'
+            shaft=source/'04-HRIDELE, DRAZKY A OZUBENI'
+            gear=shaft/'06-Ozubeni'
+            for path in (shaft,gear):
+                (path/'0000-index').mkdir(parents=True,exist_ok=True)
+            (shaft/'0000-index/index_cs.html').write_text('<a href="../06-Ozubeni/0000-index/index_cs.html">gear</a>',encoding='utf-8')
+            (gear/'0000-index/index_cs.html').write_text('<a href="../../0000-index/index_cs.html">shaft</a>',encoding='utf-8')
+            IMPORTER['import_tree'](source,destination)
+            newgear=destination/'18-TRANSMISSIONS/01-GEARS/0000-index'
+            newshaft=destination/'04-SHAFTS-SPLINES-GEARS/0000-index'
+            self.assertTrue(newgear.is_dir())
+            self.assertFalse((newshaft.parent/'06-GEARS').exists())
+            self.assertIn('../../18-TRANSMISSIONS/01-GEARS/0000-index/index_cs.html',(newshaft/'index_cs.html').read_text(encoding='utf-8'))
+            self.assertIn('../../../04-SHAFTS-SPLINES-GEARS/0000-index/index_cs.html',(newgear/'index_cs.html').read_text(encoding='utf-8'))
+            import uuid
+            expected=uuid.uuid5(IMPORTER['NAMESPACE'],gear.relative_to(source).as_posix())
+            self.assertIn('Id='+str(expected),(newgear/'metadata.ini').read_text(encoding='utf-8'))
 
 
 if __name__ == "__main__":

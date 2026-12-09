@@ -592,6 +592,20 @@ void verify_reference_themes(QApplication& application,const QString& relative_r
             const bool dark=settings.theme=="dark";
             check(read("(() => {const rows=document.querySelectorAll('tbody tr');if(rows.length<2)return false;rows[0].cells[0].click();if(!rows[0].classList.contains('reference-selected-row'))return false;rows[1].cells[1].click();return document.querySelectorAll('.reference-selected-row').length===1&&rows[1].classList.contains('reference-selected-row')&&[...rows[1].cells].every(c=>getComputedStyle(c).backgroundColor==='rgb(0, 209, 255)'&&getComputedStyle(c).color==='rgb(16, 35, 44)')})()").toBool(),"Table reading marker did not move or cover the complete row");
             wait([&]{return read("document.documentElement.dataset.zimaTheme").toString()==theme;},"Unit table did not follow the application theme");
+            if(relative_root.endsWith("18-TRANSMISSIONS")&&!leaf.startsWith("01-GEARS/")) {
+                check(read("[...document.images].every(i=>i.complete&&i.naturalWidth>0)").toBool(),"Transmission illustration did not load");
+                check(read("document.querySelectorAll('footer a').length").toInt()==0,"Transmission page retained source-link controls");
+                const int expected=leaf=="02-V-PULLEYS"?8:3;
+                check(read("document.querySelector('thead tr').cells.length").toInt()==expected,"Pulley table column count changed");
+                read("window.__zcFrameReady=false;requestAnimationFrame(()=>requestAnimationFrame(()=>window.__zcFrameReady=true));true");
+                wait([&]{return read("window.__zcFrameReady===true").toBool();},"Pulley image frame did not settle");
+                const auto bounds=read("(()=>{const r=document.querySelector('figure img').getBoundingClientRect();return [r.left+2,r.top+2]})()").toList();
+                const auto capture=web->grab();const auto pixels=capture.toImage();const auto scale=capture.devicePixelRatio();
+                const auto ink=pixels.pixelColor(qRound(bounds[0].toDouble()*scale),qRound(bounds[1].toDouble()*scale));
+                check(dark?ink.lightness()<96:ink.lightness()>224,"Pulley diagram background did not follow its ink theme");
+                QDir().mkpath("build/verification/transmission-tables-ui");
+                check(capture.save(QString("build/verification/transmission-tables-ui/%1-%2-%3.png").arg(leaf,language,theme)),"Could not capture transmission reference");
+            }
             const auto background=application.palette().color(QPalette::Base);
             check(read("getComputedStyle(document.body).backgroundColor").toString()==QString("rgb(%1, %2, %3)").arg(background.red()).arg(background.green()).arg(background.blue()),"Unit table CSS did not follow the application palette");
             check(read("getComputedStyle(document.querySelector('.reference-brand')).backgroundColor").toString()=="rgba(0, 0, 0, 0)","Reference logo regained an opaque background");
@@ -641,6 +655,13 @@ int main(int argc,char** argv){
         if(argc==2&&std::string(argv[1])=="--directory-prototypes") {verify_directory_prototypes(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--work-examples") {verify_work_examples(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-controls") {verify_checkbox_gestures(application);verify_file_controls(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--transmission-tables") {
+            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","01-GEARS/09-SPAN",3);
+            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","02-V-PULLEYS",3);
+            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","03-FLAT-PULLEYS",3);
+            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","01-SHAFT-END/03-TORQUE",5);
+            return 0;
+        }
         if(argc==2&&std::string(argv[1])=="--drawing-thumbnails") {verify_drawing_part_thumbnails(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-checkboxes") {verify_checkbox_gestures(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--source-branding") {verify_source_branding(application);verify_manufacturer_catalog(application);return 0;}
@@ -688,7 +709,9 @@ int main(int argc,char** argv){
         verify_directory_includes(application);
         verify_native_icons_and_cleanup(application);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/01-GENERAL-STANDARDS/01-UNITS","01-BASE-UNITS",7);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","06-GEARS/09-SPAN",6);
+        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","01-GEARS/09-SPAN",3);
+        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","02-V-PULLEYS",3);
+        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","03-FLAT-PULLEYS",3);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/05-FASTENERS","04-SCREWS/01-HEX-HEAD/01-GRADE-AB",6);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/05-FASTENERS","01-CAPACITY",6);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/05-FASTENERS","02-HOLES",6);
@@ -698,8 +721,8 @@ int main(int argc,char** argv){
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/03-THREADS","04-WHITWORTH",9);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/03-THREADS","03-INCH/02-SIZES",9);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/03-THREADS","06-TRAPEZOID/01-SIZES",9);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","01-SHAFT-END/03-TORQUE",6);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","03-FINE/03-ACCURACY",6);
+        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","01-SHAFT-END/03-TORQUE",5);
+        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","03-FINE/03-ACCURACY",5);
         const QString factory_directory=qEnvironmentVariable("ZIMA_FILE_MANAGER_VERIFY_FACTORY_LABELS");
         if(!factory_directory.isEmpty()){
             check(QFileInfo(factory_directory).isDir(),"Factory label verification directory is missing");int directories=0;

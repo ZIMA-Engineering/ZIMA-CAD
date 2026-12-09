@@ -21,7 +21,12 @@ def number(text):
 class ShaftTables(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.data = generator.load_data(ROOT / 'tools/data/shaft-tables.json')
+        cls.datasets = [generator.load_data(ROOT / f'tools/data/{name}-tables.json') for name in ('shaft', 'gear')]
+        cls.data = dict(cls.datasets[0])
+        for key in ('labels', 'sources', 'curated_source_tables', 'original_source_sha256'):
+            cls.data[key] = {k: v for data in cls.datasets for k, v in data[key].items()}
+        for key in ('pages', 'calculation_corrections'):
+            cls.data[key] = [value for data in cls.datasets for value in data[key]]
         cls.tables = cls.data['curated_source_tables']
         cls.original = json.loads((ROOT / 'tools/data/shaft-retained-source-tables.json').read_text(encoding='utf-8'))
 
@@ -155,21 +160,21 @@ class ShaftTables(unittest.TestCase):
 
     def test_language_files_metadata_and_assets(self):
         czech_prose = re.compile(r'[ěčřžýáíéúůďťňó]|\b(?:od|do|přes|až|nebo)\b', re.I)
-        for page in self.data['pages']:
-            folder = ROOT / self.data['root'] / page['path'] / '0000-index'
+        for data, page in ((data, page) for data in self.datasets for page in data['pages']):
+            folder = ROOT / data['root'] / page['path'] / '0000-index'
             for row in page['rows']:
                 for cell in row:
                     if isinstance(cell, str):
                         self.assertIsNone(czech_prose.search(cell.replace('ČSN', 'CSN')), (page['path'], cell))
-            for language in self.data['languages']:
+            for language in data['languages']:
                 if page['rows']:
-                    self.assertEqual((folder / f'index_{language}.html').read_text(encoding='utf-8'), generator.render(self.data, page, language))
+                    self.assertEqual((folder / f'index_{language}.html').read_text(encoding='utf-8'), generator.render(data, page, language))
                 else:
                     self.assertFalse((folder / f'index_{language}.html').exists())
-            self.assertEqual((folder / 'metadata.ini').read_text(encoding='utf-8'), generator.metadata(self.data, page))
+            self.assertEqual((folder / 'metadata.ini').read_text(encoding='utf-8'), generator.metadata(data, page))
 
     def test_original_diagram_involute_geometry(self):
-        source = ROOT / self.data['root'] / '06-GEARS/0000-index/involute-gear.svg'
+        source = ROOT / self.datasets[1]['root'] / '0000-index/involute-gear.svg'
         document = etree.parse(str(source))
         group = document.xpath('//*[@id="involute-gear"]')[0]
         rp, rb, alpha = float(group.get('data-pitch-radius')), float(group.get('data-base-radius')), math.radians(float(group.get('data-alpha')))

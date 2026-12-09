@@ -11,8 +11,10 @@ Windows 2026120904 acceptance and local delivery are now complete; see the
 [public record](../verification/20261209-windows-0904-public.md). The basic motor
 and symbol are implemented in the subsequent development source using the
 existing native drive fields. Its [finite Windows verification](../verification/20261209-mechanism-motor.md)
-passed 50 motor cases and the existing Assembly/Mechanisms matrix. The remaining
-transmission, trajectory, cam, Part-generator and table work is still pending.
+passed 50 motor cases and the existing Assembly/Mechanisms matrix. The engineering
+tables now contain Transmissions, relocated Gears and V/flat pulley reference
+pages; see their [finite verification](../verification/20261209-transmission-tables.md).
+The remaining transmission, trajectory, cam and Part-generator work is pending.
 
 ## Requested behavior
 

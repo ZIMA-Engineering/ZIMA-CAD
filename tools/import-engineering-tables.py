@@ -321,7 +321,14 @@ def build_mapping(source: Path, included_directories: set[Path]) -> dict[Path, P
             while target_name.casefold() in used:
                 collision+=1;target_name=f"{original_target[:26].rstrip('-')}-{collision:02d}"
             used.add(target_name.casefold())
-            relative_mapping[child] = relative_mapping[parent] / target_name
+            reviewed = reviewed_directory(child)
+            if reviewed and reviewed.get('destination'):
+                target = Path(reviewed['destination'])
+                assert not target.is_absolute() and '..' not in target.parts
+                assert re.fullmatch(r'[A-Z0-9]+(?:[-.][A-Z0-9]+)*(?:/[A-Z0-9]+(?:[-.][A-Z0-9]+)*)*', target.as_posix())
+                relative_mapping[child] = target
+            else:
+                relative_mapping[child] = relative_mapping[parent] / target_name
             queue.append(child)
     return relative_mapping
 

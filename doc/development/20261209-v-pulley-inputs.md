@@ -1,8 +1,9 @@
 # V-pulley generator inputs
 
-Status: research and mathematical design only; no generator is implemented by
-this note. Accessed 2026-12-09. End-user tables will omit source attribution as
-requested; this development record retains verification provenance.
+Status: research and mathematical design; the factory reference pages and
+original dimension schematics are implemented. The native Part generator is
+not implemented by this note. Accessed 2026-12-09. End-user tables omit source
+attribution as requested; this development record retains verification provenance.
 
 ## Checked manufacturer material
 
@@ -64,3 +65,34 @@ Independently verify meridian distances and revolved volume before UI integratio
 The eventual factory examples require explicit regeneration, density/mass checks,
 save/reopen and five-language navigation. No belt-life, load-capacity or slip
 prediction follows merely from matching these dimensions.
+
+## Flat-pulley reference material
+
+[Forbo Siegling Extremultus, Technical Information / Calculation methods](https://www.forbo.com/media/document/6c8f7c3c-de51-4e9a-ac23-53d6d8ee9953),
+printed page 7 (PDF page 7), was downloaded, rendered with Poppler and visually
+checked on 2026-12-09. The compact crown-height table is transcribed into
+`tools/data/transmission-tables.json`; original ZIMA SVGs illustrate radial
+height and exact open-belt tangency without copying the manufacturer's artwork.
+
+The source explicitly prints separate diameter pairs 125 and 140, 160 and 180,
+200 and 224, and 250 and 355. Preserve those discrete values rather than inventing
+continuous ranges. Its two width headings are `b < 250` and `b > 250`; the source
+does not define the equality case. The page therefore directs the user to select
+the actual belt's value for `b = 250`, unlisted diameters and diameters over 2000.
+These are reference heights, not a complete DIN/ISO manufacturing specification,
+an interpolating catalogue, a universal crown curve or a load-capacity result.
+
+The independently derived open-belt geometry uses circle radii R >= r > 0,
+nonintersecting coplanar pulleys with C > R+r, and negligible belt thickness:
+
+```
+delta = R-r
+straight span = sqrt(C*C-delta*delta)
+small-pulley wrap beta = pi-2*asin(delta/C)
+L = 2*straight span + pi*(R+r) + 2*delta*asin(delta/C)
+```
+
+The tests compare this expression with the two exact tangent segment lengths
+plus the independently calculated large/small circle arcs. The speed relation
+uses effective diameters and assumes no slip; it does not silently substitute
+a V-pulley's outside diameter for its datum diameter.
