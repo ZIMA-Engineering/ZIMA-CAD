@@ -98,3 +98,74 @@ physical marker positions as well as coordinate signs. Verify incompatible
 module/angle/hand/profile/axis/spacing cases with unchanged documents and poses.
 Measure complete command opening, reference entry and movement separately from
 pure algebra. Cover all five UI languages and report Linux execution separately.
+
+## Independent pitch equations verified on Windows
+
+The new header-only `zima_cpp_transmission_pitch_geometry_tests` target checks
+the proposed tooth-thickness calculation against points on the existing exact
+analytic generated flanks. It does not sample the display mesh or fitted cubics.
+It adds verification only: no production algorithm, native format or UI changes.
+
+For a normal-system gear, define `an`, `beta`, `mn`, `z`, normal shift `x` and
+positive normal reference-circle thickness reduction `b`. All angles below are
+radians, lengths millimetres, and `inv(a) = tan(a) - a`:
+
+```text
+r = mn*z/(2*cos(beta))
+at = atan(tan(an)/cos(beta))
+aR = acos(r*cos(at)/R)
+external s(R) = R*[pi/z + 4*x*tan(an)/z
+                  + 2*(inv(at)-inv(aR)) - b/(r*cos(beta))]
+internal s(R) = R*[pi/z - 4*x*tan(an)/z
+                  - 2*(inv(at)-inv(aR)) - b/(r*cos(beta))]
+```
+
+The internal generator currently supports `beta = 0` only. Internal shift widens
+the tooth space, while external shift widens the tooth; thickness reduction
+reduces material in both cases. Evaluate these equations only on a valid retained
+involute. Real `acos` arguments alone do not establish that the generated flank
+contains the requested radius.
+
+For an external pair use `Z = z1+z2`; for an internal pair put the ring first and
+use `Z = z_ring-z_pinion`. At centre distance `a`, working radii are `a*zi/Z`
+and working circular pitch is `2*pi*a/Z`. The transverse backlash from separate
+tooth arcs is `j = pitch-s1-s2`. Independently, the existing `fixed_center_pair`
+returns the nominal zero-backlash first shift `x_required`:
+
+```text
+external j = +4*a*tan(an)/Z*(x_required-x1) + 2*a/(mn*Z)*(b1+b2)
+internal j = -4*a*tan(an)/Z*(x_required-x1) + 2*a/(mn*Z)*(b1+b2)
+```
+
+The opposite internal sign is essential. The equations retain negative backlash
+as a diagnostic of overlapping tooth thickness; they do not clamp it to zero.
+The independent rounded example from
+[KHK, Calculation of Gear Dimensions, table 4.7](https://khkgears.net/new/gear_knowledge/gear_technical_reference/calculation_gear_dimensions.html)
+also passes: module 3, 16/24 teeth and centre distance 13.1683 give a ring shift
+of 0.5000162539366683 and working angle 31.09385364570456 degrees, consistent with
+the published rounded 0.5 and 31.0937. This checks pitch algebra, not the validity
+of manufacturing that small ring with the current default cutter.
+
+Windows Release verification on 2026-12-09 passed 108 external profiles, 36
+internal profiles and 144 working-pair closure cases, with 576 comparisons and
+maximum absolute discrepancy `8.526512829121202e-14 mm`. The matrix covers modules
+0.5/2/7, positive/negative/zero shifts, both external helix hands, spur/internal
+gears, different tooth counts, zero/positive thickness reductions and changed
+centre distances. Three retained involute points per generated profile are
+checked independently through their actual polar tooth-space boundaries.
+
+An initial experimental rounded 20-tooth cutter was rejected because its corner
+intersects the opposite flank. That rejection remains an explicit negative test;
+the 36 valid ring fixtures use the established 30-tooth cutter. No failed profile
+is counted as a valid thickness comparison.
+
+The CMake target built successfully and CTest passed in 0.13 s total (0.09 s test).
+These are finite algebra/geometry test timings, not application latency or a
+speedup claim. Evidence: `build/verification/transmission-pitch-tests-1209-build.log`
+and `build/verification/transmission-pitch-tests-1209.log`. The earlier standalone
+probe is retained separately under `build/verification/transmission-pitch-research-1209*`.
+Localization review found no product-visible strings; the five-language source
+and catalogue validator passed with 5,568 source calls and 6,035 keys (evidence:
+`build/verification/transmission-pitch-localization-1209.json`). Linux execution, complete
+contact/interference, joint sign/carrier checks, persistence and the actual
+reference-entry command remain unverified and pending implementation.
