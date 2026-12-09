@@ -1,5 +1,18 @@
 # Application updates
 
+Signed Windows [2026120904](verification/20261209-windows-0904-public.md) was
+published at `2026-12-09T18:08:06Z` from immutable source
+`b826d0ffbf897253eec2a464c84d36676c685909`. It includes multi-turn Assembly angles,
+manual increments and travel limits, PDF tabs/printing, parent navigation above
+Home and the nested-subassembly mate-selection repair from 0903. All 26 mandatory
+gates, nine additional packaged GUI cases, the full five-language Assembly/
+Mechanisms matrix and 1,705 factory loads passed. Candidate/signed smoke,
+anonymous downloads, Ed25519 and trusted/current updater checks passed.
+The normal root BAT uses the same accepted binaries and preserves personal
+settings. Native document formats are unchanged. Previous-installation switching,
+native Linux and physical-printer execution were not rerun. The linked record
+documents finite coverage and recovery from packaging disk exhaustion.
+
 Signed Windows [2026120701](verification/20261207-windows-0701-public.md) was
 published at `2026-12-07T10:40:15Z` from immutable source
 `c49e1e139f0d06d0f155809969dd3e87e0a76316`. It includes shared current Part geometry in Assemblies,
