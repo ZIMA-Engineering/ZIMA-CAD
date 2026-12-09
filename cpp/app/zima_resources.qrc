@@ -1,5 +1,8 @@
 <RCC>
   <qresource prefix="/zima">
+    <file alias="icons/print.svg">../../resources/icons/print.svg</file>
+    <file alias="icons/zoom-in.svg">../../resources/icons/zoom-in.svg</file>
+    <file alias="icons/zoom-out.svg">../../resources/icons/zoom-out.svg</file>
     <file alias="icons/rotation-clockwise.svg">../../resources/icons/rotation-clockwise.svg</file>
     <file alias="icons/rotation-counterclockwise.svg">../../resources/icons/rotation-counterclockwise.svg</file>
     <file alias="icons/language-cs.svg">../../resources/icons/language-cs.svg</file>

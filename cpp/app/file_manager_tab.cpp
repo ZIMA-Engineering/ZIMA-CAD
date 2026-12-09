@@ -1636,7 +1636,7 @@ void FileManagerTab::save_parameter(const QModelIndex &index) {
 bool FileManagerTab::current_source_read_only()const{return !file_manager_source_writable(settings_,working_directory_,current_directory_);}
 QString FileManagerTab::current_source_label()const{const int index=source_index_for(current_directory_);return index<0?QString{}:sources_.at(index).source.name;}
 
-void FileManagerTab::open_entry(const QString& path){const QFileInfo info(path);if(info.isDir()){navigate(path);return;}if(purpose_!=Purpose::Browse){select_component_file(path);return;}const QString suffix=info.suffix().toLower();if(QStringList{"toolz","prtz","asmz","drwz","frmz","tblz","symz","matz"}.contains(suffix)&&open_file_requested){open_file_requested(path);return;}QDesktopServices::openUrl(QUrl::fromLocalFile(path));}
+void FileManagerTab::open_entry(const QString& path){const QFileInfo info(path);if(info.isDir()){navigate(path);return;}if(purpose_!=Purpose::Browse){select_component_file(path);return;}const QString suffix=info.suffix().toLower();if(QStringList{"toolz","prtz","asmz","drwz","frmz","tblz","symz","matz","pdf"}.contains(suffix)&&open_file_requested){open_file_requested(path);return;}QDesktopServices::openUrl(QUrl::fromLocalFile(path));}
 
 void FileManagerTab::show_source_menu(const QPoint& point){
     if(purpose_!=Purpose::Browse)return;

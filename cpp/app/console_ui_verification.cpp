@@ -13,6 +13,9 @@
 #include <zima/document/feature_serialization.hpp>
 #include "feature_parameter_panel.hpp"
 #include "resource_icon.hpp"
+#include "pdf_preview_tab.hpp"
+#include "file_manager_tab.hpp"
+#include <QPdfWriter>
 #include "sketch_geometry_roles.hpp"
 #include "thumbnail_image.hpp"
 #include "../common/interaction_colors.hpp"
@@ -391,6 +394,7 @@ Q_NEVER_INLINE static int verify_sketch_roles(QApplication& application, Assembl
 
 #include "cylinder_mate_ui_verification.inc"
 #include "subassembly_mate_ui_verification.inc"
+#include "pdf_preview_ui_verification.inc"
 #include "component_reference_flow_ui_verification.inc"
 #include "sphere_mate_ui_verification.inc"
 #include "tangent_mate_ui_verification.inc"
@@ -821,6 +825,7 @@ int verify_command_console(QApplication& application,AssemblyWorkspaceWindow& wi
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CREATE_COMPONENT_ONLY"))return verify_create_component(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CYLINDER_MATE_ONLY"))return verify_cylinder_mate(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SUBASSEMBLY_MATE_ONLY"))return verify_subassembly_mate(application,window,directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PDF_PREVIEW_ONLY"))return verify_pdf_preview_ui(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_REFERENCE_FLOW"))return verify_component_reference_flow(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FEATURE_AXIS_ENDS_ONLY"))return verify_feature_axis_ends(application,window,directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_WORK_PLANE_ONLY")) return verify_work_plane_ui(application,window,directory);

@@ -48,7 +48,8 @@ Conda path. Version layout and release gates are in [DISTRIBUTION_CLEANUP_PLAN.m
 
 ## Matching Qt SDK for WebEngine
 
-The browser requires Qt WebEngine Widgets and WebChannel. Use one complete
+The browser requires Qt WebEngine Widgets and WebChannel. The native PDF tab
+also requires Qt Pdf, PdfWidgets and PrintSupport from the same kit. Use one complete
 Qt 6.11.0 MSVC kit for all Qt modules, plugins, helper processes, resources and
 locales. Do not combine official Qt binaries with Qt modules from another kit.
 OCCT 8.0.1 and the other native dependencies use the pinned vcpkg recipes.
@@ -63,6 +64,12 @@ Set `ZIMA_QT_SDK_ROOT` to this directory and select the
 `windows-official-qt-release` CMake preset. The preset uses the existing local
 build directory, preserving `zima-cad.bat`. The normal vcpkg presets remain
 available for builds with a complete vcpkg Qt kit.
+
+The provisioner includes the official QtPdf extension matching Qt 6.11.0.
+Existing SDK directories are extended only after the same archive identity,
+path and collision checks; do not copy PDF DLLs from another Qt release.
+The pinned vcpkg `qtwebengine[webengine]` feature already depends on `pdf`,
+so Windows and Linux use the same PDF modules and shared viewer/printing code.
 
 Pass `-QtSdk C:/zcb/qt611` to `tools/distribution/build-windows.ps1` when packaging
 this kit. The packager rejects Qt dependencies outside the selected SDK and

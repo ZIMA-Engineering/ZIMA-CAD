@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 VERSION = '6.11.0'
 BASE = 'https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6110/qt6_6110_msvc2022_64/'
 ENGINE = 'https://download.qt.io/online/qtsdkrepository/windows_x86/extensions/qtwebengine/6110/msvc2022_64/'
+PDF = 'https://download.qt.io/online/qtsdkrepository/windows_x86/extensions/qtpdf/6110/msvc2022_64/'
 
 def digest(path, algorithm='sha256'):
     with path.open('rb') as stream:
@@ -39,7 +40,9 @@ def main():
         if package.findtext('Name') in names:selected.append((BASE,package))
     for package in packages(ENGINE):
         if package.findtext('Name')=='extensions.qtwebengine.6110.win64_msvc2022_64':selected.append((ENGINE,package))
-    if len(selected)!=len(names)+1:raise ValueError('The official repository lacks required matching SDK modules')
+    for package in packages(PDF):
+        if package.findtext('Name')=='extensions.qtpdf.6110.win64_msvc2022_64':selected.append((PDF,package))
+    if len(selected)!=len(names)+2:raise ValueError('The official repository lacks required matching SDK modules')
     records=[]
     for base,package in selected:
         revision=package.findtext('Version');name=package.findtext('Name')

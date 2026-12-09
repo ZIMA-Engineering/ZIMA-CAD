@@ -50,6 +50,7 @@ endif()
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets OpenGL OpenGLWidgets Svg Network)
 find_package(Qt6 REQUIRED COMPONENTS WebEngineWidgets WebChannel Quick)
+find_package(Qt6 REQUIRED COMPONENTS Pdf PdfWidgets PrintSupport)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Multimedia)
 if(ZIMA_QT_SDK_ROOT AND NOT Qt6_VERSION VERSION_EQUAL "6.11.0")
     message(FATAL_ERROR "The selected SDK must match the shared Qt 6.11.0 dependency pin")
@@ -779,6 +780,22 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_controller_input_tests COMMAND zima_cpp_controller_input_tests)
 endif()
 
+add_library(zima_pdf_preview STATIC app/pdf_preview_tab.cpp app/pdf_preview_tab.hpp)
+set_target_properties(zima_pdf_preview PROPERTIES AUTOMOC ON)
+target_include_directories(zima_pdf_preview PUBLIC app)
+target_link_libraries(zima_pdf_preview PUBLIC Qt6::Pdf Qt6::PdfWidgets Qt6::PrintSupport)
+target_compile_options(zima_pdf_preview PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+if(ZIMA_BUILD_TESTS)
+    add_executable(zima_pdf_preview_tests tests/pdf_preview_tests.cpp
+        app/resource_icon.cpp app/application_settings.cpp app/zima_resources.qrc)
+    set_target_properties(zima_pdf_preview_tests PROPERTIES AUTOMOC ON AUTORCC ON
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/pdf-runtime")
+    target_link_libraries(zima_pdf_preview_tests PRIVATE zima_pdf_preview zima_ui Qt6::Svg Qt6::Test)
+    target_compile_options(zima_pdf_preview_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_test(NAME zima_pdf_preview COMMAND zima_pdf_preview_tests)
+    set_tests_properties(zima_pdf_preview PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 120)
+endif()
+
 add_executable(zima-cad-cpp
     app/controller_workspace.cpp app/controller_dialog.cpp
     app/fem_body_command.cpp app/fem_body_ui_verification.cpp app/fem_video_export.cpp
@@ -865,7 +882,7 @@ if(WIN32 AND TARGET Qt6::QFFmpegMediaPlugin)
 endif()
 target_sources(zima-cad-cpp PRIVATE app/workspace/browser.cpp browser/browser.cpp browser/browser.hpp
     browser/credentials.cpp browser/credentials.hpp)
-target_link_libraries(zima-cad-cpp PRIVATE zima_browser_store qt6keychain Qt6::WebEngineWidgets Qt6::WebChannel Qt6::Quick)
+target_link_libraries(zima-cad-cpp PRIVATE zima_browser_store qt6keychain Qt6::WebEngineWidgets Qt6::WebChannel Qt6::Quick zima_pdf_preview)
 set_target_properties(zima-cad-cpp PROPERTIES AUTOMOC ON)
 add_dependencies(zima-cad-cpp zima-cad-update)
 if(MSVC)

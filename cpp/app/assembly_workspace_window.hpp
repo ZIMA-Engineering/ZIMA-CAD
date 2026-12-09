@@ -95,6 +95,7 @@ class AssemblyWorkspaceWindow final : public QMainWindow {
     friend int verify_flexibility_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_assembly_navigation_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_external_placement_ui(QApplication&,const std::filesystem::path&);
+    friend int verify_pdf_preview_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
 public:
     explicit AssemblyWorkspaceWindow(
         const QString& working_directory = {}, const QString& settings_directory = {});
@@ -281,7 +282,7 @@ private:
     QStackedWidget* preview_stack_{};
     QPointer<QWidget> active_preview_;
     std::map<QString,QWidget*> preview_tabs_;
-    void open_model_preview(const QString& path);
+    bool open_model_preview(const QString& path);
     void select_model_preview(const QString& id);
     bool close_model_preview(int index);
     [[nodiscard]] FileManagerNativeParameters file_manager_native_parameters(const QString& path) const;

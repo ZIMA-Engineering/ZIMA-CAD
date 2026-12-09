@@ -1,6 +1,7 @@
 #include "workspace_internal.hpp"
 #include "../file_manager_tab.hpp"
 #include "../model_preview_tab.hpp"
+#include "../pdf_preview_tab.hpp"
 #include "../component_source_file.hpp"
 
 #include <zima/document/file_path.hpp>
@@ -192,18 +193,20 @@ void AssemblyWorkspaceWindow::reload_file_managers() {
     for(const auto& [id,page]:file_manager_tabs_)page->reload_settings(application_settings_);
 }
 
-void AssemblyWorkspaceWindow::open_model_preview(const QString& path){
-    if(properties_dialog_||!active_sketch_id_.empty()){state_->setText(tr("Nejprve dokončete nebo zrušte otevřené vlastnosti."));return;}
-    const QString canonical=QFileInfo(path).canonicalFilePath();if(canonical.isEmpty())return;
-    const QString id="preview:"+canonical;auto found=preview_tabs_.find(id);if(found!=preview_tabs_.end()){select_model_preview(id);refresh_tabs();return;}
+bool AssemblyWorkspaceWindow::open_model_preview(const QString& path){
+    if(properties_dialog_||!active_sketch_id_.empty()){state_->setText(tr("Nejprve dokončete nebo zrušte otevřené vlastnosti."));return false;}
+    const QString canonical=QFileInfo(path).canonicalFilePath();if(canonical.isEmpty())return false;
+    const QString id="preview:"+canonical;auto found=preview_tabs_.find(id);if(found!=preview_tabs_.end()){select_model_preview(id);refresh_tabs();return true;}
     begin_status_operation(tr("Načítám náhled: %1").arg(QFileInfo(path).fileName()));
-    std::unique_ptr<ModelPreviewTab> pending;
+    std::unique_ptr<QWidget> pending;
     try{
-        if(QFileInfo(path).suffix().compare("dxf",Qt::CaseInsensitive)==0){pending=std::make_unique<ModelPreviewTab>(canonical,preview_stack_);pending->load_dxf();}
-        else{auto data=run_background_task([canonical]{return load_step_preview(canonical);});pending=std::make_unique<ModelPreviewTab>(canonical,preview_stack_);pending->set_step(std::move(data));}
+        if(QFileInfo(path).suffix().compare("pdf",Qt::CaseInsensitive)==0)pending=std::make_unique<PdfPreviewTab>(canonical,preview_stack_);
+        else if(QFileInfo(path).suffix().compare("dxf",Qt::CaseInsensitive)==0){auto page=std::make_unique<ModelPreviewTab>(canonical,preview_stack_);page->load_dxf();pending=std::move(page);}
+        else{auto data=run_background_task([canonical]{return load_step_preview(canonical);});auto page=std::make_unique<ModelPreviewTab>(canonical,preview_stack_);page->set_step(std::move(data));pending=std::move(page);}
         auto* page=pending.release();preview_tabs_[id]=page;preview_stack_->addWidget(page);active_preview_=page;active_browser_=nullptr;active_file_manager_=nullptr;active_render_page_=nullptr;
-        preview_stack_->setCurrentWidget(page);refresh_tabs();update_document_area_visibility();finish_status_operation(tr("Náhled načten."));
+        preview_stack_->setCurrentWidget(page);refresh_tabs();update_document_area_visibility();finish_status_operation(tr("Náhled načten."));return true;
     }catch(const std::exception& error){finish_status_operation(tr("Načtení náhledu selhalo"),false);report_operation_error(tr("Načtení náhledu selhalo"),QObject::tr(error.what()));}
+    return false;
 }
 void AssemblyWorkspaceWindow::select_model_preview(const QString& id){
     const auto found=preview_tabs_.find(id);if(found==preview_tabs_.end())return;
@@ -214,7 +217,7 @@ bool AssemblyWorkspaceWindow::close_model_preview(int index){
     if(index<0||index>=tabs_->count())return false;const QString id=tabs_->tabData(index).toString();const auto found=preview_tabs_.find(id);if(found==preview_tabs_.end())return false;
     const bool active=active_preview_==found->second;auto* page=found->second;preview_tabs_.erase(found);preview_stack_->removeWidget(page);delete page;
     if(active){active_preview_=nullptr;if(!preview_tabs_.empty()){active_preview_=preview_tabs_.begin()->second;preview_stack_->setCurrentWidget(active_preview_);}}
-    refresh_tabs();if(active&&!active_preview_)refresh_scene();else update_document_area_visibility();return true;
+    refresh_tabs();if(active&&!active_preview_){preserve_view_on_refresh_=true;refresh_scene();}else update_document_area_visibility();return true;
 }
 
 FileManagerNativeParameters AssemblyWorkspaceWindow::file_manager_native_parameters(const QString& path)const{
