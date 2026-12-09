@@ -2960,6 +2960,11 @@ Cutter make_route_cutter(const std::vector<CutterJob>& jobs,
             auto rolling=support_driven_fillet::build(ordered,supports,radius,profile.adds_material,tolerance);
             profile.solid=std::move(rolling.solid);
             profile.circular_faces=std::move(rolling.faces);
+            profile.replace_support_contacts=rolling.replace_support_contacts;
+            if(profile.replace_support_contacts) {
+                const BRepAdaptor_Curve source(ordered.front());
+                profile.source_point=source.Value(.5*(source.FirstParameter()+source.LastParameter()));
+            }
         } catch(const std::exception& error) {
             if(std::getenv("ZIMA_CPP_FILLET_ROUTE_PROFILE"))
                 std::fprintf(stderr,"Support-driven Fillet: %s\n",error.what());
@@ -4409,7 +4414,15 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
         TopExp::MapShapesAndAncestors(result.shape,TopAbs_EDGE,TopAbs_FACE,boundaries);
         for(int i=1;i<=boundaries.Extent();++i)
             if(!BRep_Tool::Degenerated(TopoDS::Edge(boundaries.FindKey(i)))&&
-               boundaries.FindFromIndex(i).Size()!=2){closed=false;break;}
+               boundaries.FindFromIndex(i).Size()!=2){
+                if(std::getenv("ZIMA_CPP_FILLET_END_TRACE")) {
+                    const auto edge=TopoDS::Edge(boundaries.FindKey(i));BRepAdaptor_Curve curve(edge);
+                    const auto a=curve.Value(curve.FirstParameter()),b=curve.Value(curve.LastParameter());
+                    std::fprintf(stderr,"Non-manifold blend edge: faces=%d tolerance=%.12g type=%d from=(%.12g,%.12g,%.12g) to=(%.12g,%.12g,%.12g)\n",
+                        int(boundaries.FindFromIndex(i).Size()),BRep_Tool::Tolerance(edge),int(curve.GetType()),a.X(),a.Y(),a.Z(),b.X(),b.Y(),b.Z());
+                }
+                closed=false;break;
+            }
     }
     if(!closed||!BRepCheck_Analyzer(result.shape,true,true,false).IsValid()) {
         throw std::runtime_error(
