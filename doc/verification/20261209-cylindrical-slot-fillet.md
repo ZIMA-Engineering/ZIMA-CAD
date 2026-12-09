@@ -81,5 +81,20 @@ Two mistakenly unfiltered startup invocations also ran the broad startup suite
 and encountered a separate failure in its Assembly plane-Flip check. A debugger
 localized the unchecked empty row access to `verify_component_references`;
 `build/verification/startup-debug-1209/workspace.log` retains the evidence. That
-check must be repaired or its underlying behavior corrected before accepting a
-new complete Windows release; the focused Fillet GUI checks above passed.
+test used selection changes to enter references even though the established
+contract consumes one `itemClicked` event. Its fixture now sends actual Tree
+mouse clicks, follows the shared right-click candidate cycle for the Z axis,
+and checks the pending row before accessing it. Translation-only grips are
+correctly absent when no translation freedom remains. Direct bounded dragging
+uses the existing distance mate with limits, rather than assigning limits to
+coaxiality. The passive higher Assembly has no editable origin row while its
+child is active; the owning Assembly origin shortcut is exercised by clicking.
+
+The complete focused component-reference GUI check subsequently passed in
+22.021 s (`build/verification/component-reference-owner-1209/results.json`).
+It covers repeated plane reversal with geometric checks, origin shortcuts,
+axis picking, constrained movement, 1 mm bounded direct dragging, Undo and
+Escape restoration, changed-source invalidation, nested activation/insertion,
+source tabs, origin visibility and STEP import tabs. No production solver,
+placement or selection behavior changed for this test repair. The focused
+Fillet checks above remain separate evidence; full release gates are pending.
