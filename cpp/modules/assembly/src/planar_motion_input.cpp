@@ -19,6 +19,10 @@ PlanarMotionInput::PlanarMotionInput(const AssemblySession& session,PreparedPlan
     :session_(&session),motion_(&motion),parent_(parent) {
     if(!parent_.valid())throw std::invalid_argument("Invalid motion display frame");
 }
+void PlanarMotionInput::set_increments(double linear,double angular) {
+    if(active()||!std::isfinite(linear)||!std::isfinite(angular)||linear<0||angular<0)throw std::invalid_argument("Invalid manual motion increments");
+    linear_increment_=linear;angular_increment_=angular;
+}
 std::optional<MotionInputHandle> PlanarMotionInput::handle(double radius) const {
     if(!motion_->source_current(*session_)||!std::isfinite(radius)||radius<=0)return {};
     const auto& d=motion_->definition();const auto& j=d.joints[d.driven_joint];
@@ -27,6 +31,9 @@ std::optional<MotionInputHandle> PlanarMotionInput::handle(double radius) const 
     const auto world=parent_*motion_->plane_frame();
     MotionInputHandle out;out.center=world.point({point[0],point[1],0});out.normal=world.direction({0,0,1});
     out.angular=j.kind==mechanisms::JointKind::Revolute;
+    out.value=motion_->input();out.lower=j.lower;out.upper=j.upper;
+    // The displayed moving member may be the first native joint support.
+    if(d.bodies[j.second.body].grounded){out.value=-out.value;out.lower=j.upper?std::optional{-*j.upper}:std::nullopt;out.upper=j.lower?std::optional{-*j.lower}:std::nullopt;}
     if(out.angular) {
         // A ground support may be either side of the native relation. Keep the
         // visible grip on the moving member and account for its signed input.
@@ -70,7 +77,7 @@ bool PlanarMotionInput::begin(Vec3 origin,Vec3 direction,double radius,double to
     const auto hit=sample(origin,direction);if(!hit)return false;
     const auto& d=motion_->definition();const auto& j=d.joints[d.driven_joint];
     sense_=d.bodies[j.second.body].grounded?-1.:1.;
-    saved_=motion_->capture_pose();last_=*hit;anchored_=true;return true;
+    saved_=motion_->capture_pose();last_=*hit;anchored_=true;step_.reset(motion_->input(),frame_.angular?angular_increment_:linear_increment_);return true;
 }
 MotionInputResult PlanarMotionInput::move(Vec3 origin,Vec3 direction) {
     if(!active())return {};
@@ -83,9 +90,10 @@ MotionInputResult PlanarMotionInput::move(Vec3 origin,Vec3 direction) {
     // An exactly opposite sample cannot establish a winding direction.
     if(frame_.angular&&std::abs(std::abs(delta)-std::numbers::pi)<1e-10)
         return {MotionInputStatus::InvalidRay,{}};
-    const double before=motion_->input(),requested=before+sense_*delta;
+    const double before=motion_->input(),requested=step_.advance(sense_*delta,before);
     const auto& d=motion_->definition();const auto& j=d.joints[d.driven_joint];
     double target=requested;if(j.lower)target=std::max(target,*j.lower);if(j.upper)target=std::min(target,*j.upper);
+    step_.limited(requested,target);
     const auto result=motion_->move_to(*session_,target);
     if(result.source_changed)return {MotionInputStatus::SourceChanged,{}};
     if(!result.valid())return {MotionInputStatus::Rejected,result.motion};

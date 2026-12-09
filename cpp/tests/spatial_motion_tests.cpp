@@ -80,6 +80,30 @@ void pointer_input() {
         check(input.finish(true)&&motion.poses()==before,"Spatial limit Cancel changed construction");
     }
     check(!input.select_joint(3)&&!session.can_undo(),"Fixed connection acquired a motion input");
+    input.set_increments(1.,std::numbers::pi/180.);
+    for(std::size_t joint=0;joint<3;++joint) {
+        check(motion.move_joint(session,joint,.123).valid(),"Fractional spatial fixture failed");
+        check(input.select_joint(joint),"Stepped spatial joint selection failed");
+        const auto h=*input.handle(15);const auto start=motion.coordinate(joint);const auto before=motion.poses();
+        const auto unit=h.angular?std::numbers::pi/180.:1.;
+        const auto camera=h.angular?h.normal:cross(h.direction,std::abs(h.direction.z)<.9?kernel::Vec3{0,0,1}:kernel::Vec3{0,1,0});
+        const auto ray=scale(camera,-1);const auto side=cross(h.normal,h.direction);
+        const auto point=[&](double delta){const double a=delta*unit;return add(h.angular?add(h.center,add(scale(h.direction,15*std::cos(a)),scale(side,15*std::sin(a)))):add(h.position,scale(h.direction,a)),scale(camera,100));};
+        check(input.begin(point(0),ray,15,1e-8),"Stepped spatial drag did not begin");
+        for(double delta:{.1,.2,.4,.6,.8,1.2,1.4,1.6,2.2,-.4,-.6}) {
+            const auto result=input.move(point(delta),ray);check(result.status==MotionInputStatus::Moved||result.status==MotionInputStatus::Unchanged,"Stepped spatial input rejected");
+            check(std::abs(motion.coordinate(joint)-start-std::round(delta)*unit)<1e-9,"Spatial increments lost fractional baseline, sub-step accumulation or sign");
+        }
+        check(input.finish(true)&&motion.poses()==before,"Stepped spatial Cancel failed");
+        check(input.begin(point(0),ray,15,1e-8),"Stepped stop gesture did not begin");
+        const double upper=*motion.limits(joint).upper,beyond=(upper-start)/unit+5.;
+        check(input.move(point(beyond),ray).status==MotionInputStatus::AtLimit&&motion.coordinate(joint)==upper,
+            "Step grid overrode an exact non-grid hard stop");
+        check(input.move(point(beyond-1.1),ray).status==MotionInputStatus::Moved&&
+            motion.coordinate(joint)<upper&&motion.coordinate(joint)>=upper-2*unit,
+            "Stepped reversal retained invisible overshoot at a hard stop");
+        check(input.finish(true)&&motion.poses()==before,"Stepped hard-stop Cancel changed the fractional initial pose");
+    }
     std::cout<<"Spatial camera-ray control: 18 gestures in a tilted display frame, every movable joint, invalid rays, rapid stop overshoot/reversal, exact Cancel and fixed-joint rejection passed\n";
 }
 void coupled_pointer_stops() {

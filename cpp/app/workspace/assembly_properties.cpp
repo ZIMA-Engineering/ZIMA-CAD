@@ -8,6 +8,7 @@
 #include "../file_dialog.hpp"
 #include "../assembly_scene_reference.hpp"
 #include "../component_translation_control.hpp"
+#include "../motion_control_presentation.hpp"
 
 #include <QTreeWidgetItemIterator>
 #include <array>
@@ -389,12 +390,15 @@ void AssemblyWorkspaceWindow::show_component_properties(
                 const auto* solved = next.find_occurrence(occurrence_id);
                 const auto state = next.component_constraint_state(occurrence_id);
                 dialog->set_solved_placement(solved->placement, state);
-                viewer_->set_component_origin_handle(component_translation_control(*solved,state,&next)
-                    ?std::optional{viewer::EdgeKey{solved->source_document_id+":origin","origin:point",instance_path}}:std::nullopt);
+                if(!component_drag_document_)set_component_translation_handle(next,*solved,instance_path,component_translation_control(*solved,state,&next));
                 auto dimensions = component_placement_dimensions(
                     *solved, state, instance_path);
-                if(component_drag_document_&&update_component_motion_preview(next,
-                        {solved->placement.x,solved->placement.y,solved->placement.z}))return;
+                if(component_drag_document_) {
+                    std::string label;for(const auto& row:solved->placement_references)if(bounded_translation_row(row)){if(!label.empty())label+=" / ";label+=motion_value_label(*viewer_,row.offset,false);}
+                    if(label.empty())label=motion_value_label(*viewer_,std::hypot(solved->placement.x-component_drag_start_local_origin_.x,solved->placement.y-component_drag_start_local_origin_.y,solved->placement.z-component_drag_start_local_origin_.z),false);
+                    if(update_component_motion_preview(next,{solved->placement.x,solved->placement.y,solved->placement.z},component_drag_control_guides_,std::move(label)))return;
+                    set_component_translation_handle(next,*solved,instance_path,true);
+                }
                 // Reuse the same verified rigid presentation as purple-point
                 // dragging after each solved translation. The native solver
                 // above still owns the frame; no constraint is approximated.

@@ -492,6 +492,9 @@ struct ViewerDimension {
     // Derived Assembly hinge control; edits the same persisted angle value.
     // Presentation only, with a screen-sized radial arm and endpoint grip.
     bool rotation_handle{};
+    // Transient control limits copied from native Assembly mates, in degrees.
+    // Not document-format fields; regeneration derives them from the mate.
+    std::optional<double> motion_lower_limit,motion_upper_limit;
     // Selectable parameter annotation without measuring lines or arrows.
     bool label_only{};
     // Definition-derived linear measurement axis, independent of value or

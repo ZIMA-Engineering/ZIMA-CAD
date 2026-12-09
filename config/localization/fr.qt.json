@@ -4255,5 +4255,6 @@
   "Neplatná velikost stránky PDF.": "Format de page PDF incorrect.",
   "Tisk byl zrušen.": "Impression annulée.",
   "Tisk PDF…": "Impression du PDF…",
-  "Tisk PDF": "Imprimer le PDF"
+  "Tisk PDF": "Imprimer le PDF",
+  "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje.": "La flèche vers le haut diminue la limite inférieure ; la flèche vers le bas l’augmente."
 }

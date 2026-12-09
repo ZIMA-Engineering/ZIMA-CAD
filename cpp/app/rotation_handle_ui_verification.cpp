@@ -18,6 +18,7 @@
 #include <QQuaternion>
 #include <cmath>
 #include <iostream>
+#include <chrono>
 
 namespace zima::app {
 int verify_rotation_handle_ui(QApplication& application, AssemblyWorkspaceWindow& window,
@@ -105,6 +106,7 @@ int verify_rotation_handle_ui(QApplication& application, AssemblyWorkspaceWindow
         };
         const auto drag=[&](double degrees,bool cancel,std::initializer_list<double> intermediates={}) {
             show();const auto c=candidate();const auto d=view->mesh().dimensions[c.geometry_index];
+            const auto camera=view->camera_state();const auto started=std::chrono::steady_clock::now();
             const auto tip=view->dimension_handle_position(c,0);check(tip.has_value(),"Grip missing");
             const auto purple_ring=[&] {
                 const auto image=view->grabFramebuffer();const auto center=project(d.witness_first);
@@ -118,6 +120,18 @@ int verify_rotation_handle_ui(QApplication& application, AssemblyWorkspaceWindow
                 check(pixels>80,"Rotation circle must remain purple before and during dragging");
             };
             purple_ring();
+            {
+                const auto image=view->grabFramebuffer();const auto center=project(d.witness_first);
+                const double factor=double(image.width())/view->width();int glyph_pixels{};
+                for(int y=std::max(0,int((tip->y()-40)*factor));y<std::min(image.height(),int((tip->y()+40)*factor));++y)
+                    for(int x=std::max(0,int((tip->x()-110)*factor));x<std::min(image.width(),int((tip->x()+110)*factor));++x) {
+                        const double radius=std::hypot(x/factor-center.x(),y/factor-center.y());
+                        if(radius<146)continue;
+                        const auto color=image.pixelColor(x,y);
+                        if(color.red()>140&&color.blue()>170&&color.green()<130)++glyph_pixels;
+                    }
+                check(glyph_pixels>10,"Actual angle label is missing beside the purple grip");
+            }
             // ray_at passes through the float camera matrix; allow a fraction
             // of a screen pixel when independently reconstructing projection.
             check(std::abs(QLineF(project(d.witness_first),*tip).length()-140.)<.1,"Rotation arm did not retain its requested double length");
@@ -136,6 +150,8 @@ int verify_rotation_handle_ui(QApplication& application, AssemblyWorkspaceWindow
             purple_ring();
             if(cancel){QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(view,&escape);flush();}
             mouse(QEvent::MouseButtonRelease,at,Qt::LeftButton,Qt::NoButton);
+            check(view->camera_state()==camera,"Angular drag fitted or moved the camera");
+            std::cout<<"Complete angular mouse gesture "<<degrees<<": "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count()<<" ms\n";
         };
         drag(45,false);check(std::abs(value()-45)<.05,"Radial drag did not commit the angle");
         run("undo");check(std::abs(value())<1e-8,"Radial drag was not one Undo step");
@@ -148,6 +164,18 @@ int verify_rotation_handle_ui(QApplication& application, AssemblyWorkspaceWindow
         const auto follower_plane=saved.resolve_plane(saved.find_occurrence(follower)->placement_references[2].component_reference).plane;
         check(driver_plane.normal.x*follower_plane.normal.x+driver_plane.normal.y*follower_plane.normal.y+driver_plane.normal.z*follower_plane.normal.z>1-1e-7,
             "Dependent mechanism component did not follow the dragged angle");
+        rows[2]["offset"]=0;rows[2]["lower_limit"]=-1080;rows[2]["upper_limit"]=1080;
+        run("component.set",{{"instance_path",path(moving)},{"placement_references",rows}});
+        drag(38.4,false);check(value()==38,"Angular drag did not step in whole degrees");
+        drag(450,false,{90,170,260,350,440});check(value()==450,"Angular drag lost the first complete turn");
+        drag(810,false,{540,630,720,800});check(value()==810,"Angular drag lost successive turns");
+        run("undo");check(value()==450,"Multi-turn Undo lost authored winding");run("redo");check(value()==810,"Multi-turn Redo lost authored winding");
+        drag(-810,false,{720,630,540,450,360,270,180,90,0,-90,-180,-270,-360,-450,-540,-630,-720,-800});
+        check(value()==-810,"Reverse multi-turn drag lost signed winding");
+        run("save");const auto turns=assembly::AssemblyDocument::load(file);const auto turn_scene=turns.build_scene();
+        check(turns.find_occurrence(moving)->placement_references[2].offset==-810,"Native file reduced the multi-turn value");
+        const auto turn_dimension=std::ranges::find_if(turn_scene.dimensions,[&](const auto& d){return !d.rotation_handle&&d.reference.semantic_key=="placement-reference:"+moving+":2";});
+        check(turn_dimension!=turn_scene.dimensions.end()&&turn_dimension->value==-810&&turn_dimension->sweep_degrees==-360,"Dimension must draw one circle while retaining its actual multi-turn label");
         rows[2]["offset"]=0;rows[2]["lower_limit"]=-90;rows[2]["upper_limit"]=90;
         run("component.set",{{"instance_path",path(moving)},{"placement_references",rows}});
         drag(120,false);check(std::abs(value()-90)<.05,"Rotation arm ignored the angle limit");
@@ -261,6 +289,7 @@ int verify_rotation_handle_ui(QApplication& application, AssemblyWorkspaceWindow
         };
         const auto point_drag=[&](double target,bool cancel=false) {
             if(!editor())select_piston();flush();
+            const auto camera=view->camera_state();
             const auto before=editor()?editor()->placement_references()[0].offset:piston_value();
             const auto p=project({before,0,0}),q=project({target,12,0});
             const auto offers=view->selection_candidates_at(p);
@@ -273,9 +302,13 @@ int verify_rotation_handle_ui(QApplication& application, AssemblyWorkspaceWindow
             mouse(QEvent::MouseMove,q,Qt::NoButton,Qt::LeftButton);
             if(cancel){QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(view,&escape);flush();}
             mouse(QEvent::MouseButtonRelease,q,Qt::LeftButton,Qt::NoButton);
+            check(view->camera_state()==camera,"Translation drag fitted or moved the camera");
             std::cout<<"Translation grip target="<<target<<" cancel="<<cancel<<" actual="
                 <<(editor()?editor()->placement_references()[0].offset:piston_value())<<std::endl;
         };
+        point_drag(5.4);check(piston_value()==5,"Sub-mm origin drag moved before a complete step");
+        point_drag(5.6);check(piston_value()==6,"Origin drag did not accumulate a one-mm step");
+        point_drag(5);check(piston_value()==5,"Origin drag did not return to its initial grid position");
         point_drag(50);check(std::abs(piston_value()-20)<1e-7,"Translation grip exceeded its upper stop");
         run("undo");check(std::abs(piston_value()-5)<1e-7,"Bounded translation was not one Undo step");
         run("redo");check(std::abs(piston_value()-20)<1e-7,"Bounded translation Redo failed");

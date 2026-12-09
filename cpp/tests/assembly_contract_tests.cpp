@@ -1,4 +1,5 @@
 #include "profile_solid_fixture.hpp"
+#include "../app/component_translation_control.hpp"
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/assembly/assembly_session.hpp>
 #include <zima/assembly/component_placement_context.hpp>
@@ -1027,6 +1028,26 @@ int main(int argc,char** argv) {
         require(std::abs(angle_alignment - 0.5) < 1.0e-7 &&
                     angled_assembly.remaining_degrees_of_freedom(second_id) == 5,
                 "Plane angle placement reference did not reach its requested angle");
+        for(const bool flip:{false,true})for(const double angle:{-1080.,-725.,-540.,-450.,-360.,-181.,-180.,-0.,0.,180.,181.,360.,450.,540.,725.,1080.}) {
+            auto turns=angled_assembly;auto* component=turns.find_occurrence(second_id);
+            auto& row=component->placement_references.front();row.offset=angle;row.flip=flip;row.lower_limit=-1440.;row.upper_limit=1440.;
+            turns.calculate_placement_references();
+            const auto measured=turns.measure_placement_reference(row);
+            require(measured&&std::abs(*measured-angle)<1e-6,"Multi-turn mate lost its authored angle branch");
+            const auto a=turns.resolve_plane(row.component_reference).plane.normal,b=turns.resolve_plane(row.target_reference).plane.normal;
+            const double expected=std::cos(std::remainder(angle,360.)*std::acos(-1.)/180.)*(flip?-1.:1.);
+            require(std::abs(a.x*b.x+a.y*b.y+a.z*b.z-expected)<1e-7,"Multi-turn plane equation differs from exact oriented normals");
+            require(row.offset==angle&&std::signbit(row.offset)==std::signbit(angle)&&row.lower_limit==-1440.&&row.upper_limit==1440.,"Solver rewrote authored turns, zero side or limits");
+            if(angle==450.||angle==-725.) {
+                const auto file=std::filesystem::temp_directory_path()/"zima-mate-multiple-turns.asmz";turns.save(file);
+                auto restored=zima::assembly::AssemblyDocument::load(file,fixture_sources(turns));restored.calculate_placement_references();
+                const auto verify_turn=[&](const auto& value,double expected){const auto& saved=value.find_occurrence(second_id)->placement_references.front();const auto measured=value.measure_placement_reference(saved);require(saved.offset==expected&&saved.flip==flip&&saved.lower_limit==-1440.&&saved.upper_limit==1440.&&measured&&std::abs(*measured-expected)<1e-6,"Persistence or Undo/Redo lost a multi-turn mate");};
+                verify_turn(restored,angle);zima::assembly::AssemblySession history(restored);
+                auto changed=restored;changed.find_occurrence(second_id)->placement_references.front().offset+=360.;changed.calculate_placement_references();history.commit(std::move(changed));
+                require(history.undo(),"Multi-turn Undo failed");verify_turn(history.document(),angle);
+                require(history.redo(),"Multi-turn Redo failed");verify_turn(history.document(),angle+360.);std::filesystem::remove(file);
+            }
+        }
         const auto angled_placement = angled_assembly.components.back().placement;
         angled_assembly.calculate_placement_references();
         require(angled_assembly.components.back().placement.rotation_x ==
@@ -1577,6 +1598,37 @@ int main(int argc,char** argv) {
             {zima::assembly::MateKind::PlaneCoincident,reference(true,zima::assembly::MateReferenceKind::Face,"start:from:6:region"),reference(false,zima::assembly::MateReferenceKind::Face,"end:from:6:region"),0.0,true}};
         hinge.calculate_placement_references();
         require(hinge.remaining_degrees_of_freedom(second_id)==1,"Seated hinge does not retain one physical rotation");
+        // A bounded slider's display path follows the exact constrained axis,
+        // including a rotated source, and never modifies its native definition.
+        for(double tilt:{0.,37.,-61.}) {
+            auto slider=hinge;
+            slider.find_occurrence(first_id)->placement.rotation_y=tilt;
+            auto* moving=slider.find_occurrence(second_id);
+            auto& stroke=moving->placement_references[1];
+            stroke.offset=2.5;stroke.lower_limit=-8.5;stroke.upper_limit=13.25;
+            slider.calculate_placement_references();
+            const auto before=moving->placement;
+            const auto rows=moving->placement_references;
+            const auto normal=slider.resolve_plane(stroke.target_reference).plane.normal;
+            const auto norm=std::hypot(normal.x,normal.y,normal.z);
+            const auto started=std::chrono::steady_clock::now();
+            for(int repeat=0;repeat<32;++repeat) {
+                const auto guides=zima::app::component_translation_guides(slider,*moving);
+                require(guides.size()==1,"Bounded slider has no unique display path");
+                const auto check_end=[&](auto point,double bound) {
+                    const double amount=(bound-stroke.offset)/norm;
+                    require(std::hypot(point.x-before.x-normal.x*amount,
+                        point.y-before.y-normal.y*amount,point.z-before.z-normal.z*amount)<1e-7,
+                        "Slider display endpoint disagrees with its exact bound and axis");
+                };
+                check_end(guides.front().first,*stroke.lower_limit);
+                check_end(guides.front().second,*stroke.upper_limit);
+            }
+            require(moving->placement==before&&moving->placement_references==rows,
+                "Preparing display paths modified the native slider");
+            std::cout<<"Slider guide preparation (32 repetitions), tilt="<<tilt<<": "
+                <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count()<<" ms\n";
+        }
         {
             auto free_hinge=hinge;
             const auto start=free_hinge.find_occurrence(second_id)->placement;

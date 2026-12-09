@@ -29,7 +29,7 @@ void validate_values(const ComponentEdit& edit,const ComponentProperties& value)
         const bool tangent=row.mate_type==assembly::MateKind::Tangent;
         if(!planar&&!tangent&&row.mate_type!=assembly::MateKind::AxisCoincident&&row.mate_type!=assembly::MateKind::PointCoincident)
             throw Error("invalid_arguments","Unknown component mate type.");
-        const double limit=angular?180:1e9;
+        const double limit=1e9;
         for(auto n:{std::optional<double>(row.offset),row.lower_limit,row.upper_limit})
             if(n&&(!std::isfinite(*n)||std::abs(*n)>limit))throw Error("invalid_arguments","Component mate value is outside the supported range.");
         if((row.lower_limit&&row.offset<*row.lower_limit)||(row.upper_limit&&row.offset>*row.upper_limit))

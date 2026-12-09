@@ -83,6 +83,19 @@ void limits(Fixture f) {
     check(!input.begin(r.first,scaled(r.second,-1),12,.001),"Backward ray was accepted");
     check(!input.begin({std::numeric_limits<double>::quiet_NaN(),0,0},r.second,12,.001),"Nonfinite ray was accepted");
 }
+void stepped_angle(Fixture f) {
+    AssemblySession session(f.document);PreparedPlanarMotion motion(session,f.document.mechanisms[0].id);
+    PlanarMotionInput input(session,motion);input.set_increments(1.,pi/180.);
+    const auto frame=motion.plane_frame();const auto initial=motion.capture_pose();const auto start=motion.input();
+    const auto sample=[&](double degrees){const double a=.7+degrees*pi/180.;return ray(frame,{12*std::cos(a),12*std::sin(a),0},false);};
+    auto r=sample(0);check(input.begin(r.first,r.second,12,.001),"Stepped planar input did not begin");
+    const auto move=[&](double degrees){r=sample(degrees);const auto result=input.move(r.first,r.second);check(result.status==MotionInputStatus::Moved||result.status==MotionInputStatus::Unchanged,"Stepped planar input rejected");check(std::abs(motion.input()-(start-std::round(degrees)*pi/180.))<1e-9,"Sub-degree samples lost their phase or a full turn");};
+    for(int i=1;i<=100;++i)move(i*.2);
+    for(int i=3;i<=80;++i)move(i*10.);
+    for(int i=79;i>=0;--i)move(i*10.);
+    check(input.finish(true)&&motion.input()==start,"Stepped planar Cancel changed the fractional press value");
+    check(motion.restore_pose(session,initial),"Stepped planar checkpoint lost identity");
+}
 void slider(Fixture f,bool swapped,bool perspective) {
     auto& doc=f.document;doc.components.resize(2);auto& fixed=doc.components[0];auto& moving=doc.components[1];
     const auto moving_id=moving.occurrence_id;moving=fixed;moving.occurrence_id=moving_id;moving.grounded=false;
@@ -99,6 +112,13 @@ void slider(Fixture f,bool swapped,bool perspective) {
         check(std::abs(motion.input()-(swapped?-x:x))<1e-9,"Slider pointer sign or scale changed");
         near(input.handle(12)->position,parent.point({x,0,0}),"Slider grip was not on moving support");}
     check(input.finish(true)&&motion.poses()==initial,"Slider Cancel changed construction");
+    input.set_increments(1.,pi/180.);r=ray(parent,{17,0,0},perspective);check(input.begin(r.first,r.second,12,.001),"Stepped slider did not begin");
+    for(double delta:{.1,.2,.4,.6,.8,1.2,1.4,1.6,2.2,-.4,-.6}) {
+        r=ray(parent,{17+delta,0,0},perspective);const auto moved=input.move(r.first,r.second);
+        check(moved.status==MotionInputStatus::Moved||moved.status==MotionInputStatus::Unchanged,"Stepped slider rejected a valid ray");
+        check(std::abs(motion.input()-(swapped?-1.:1.)*(17+std::round(delta)))<1e-9,"Stepped slider lost sub-mm samples, sign or display transform");
+    }
+    check(input.finish(true)&&motion.poses()==initial,"Stepped slider Cancel changed its initial pose");
     r=ray(parent,{17,0,0},perspective);check(!input.begin(r.first,parent.direction({1,0,0}),12,.001),"End-on slider input was accepted");
 }
 }
@@ -111,7 +131,7 @@ int main(){try {
             std::cout<<"angular rotated="<<rotated<<" branch="<<branch<<" axes="<<axes<<" swapped="<<swapped<<" perspective="<<perspective<<std::endl;
             angular(f,swapped,perspective,samples,elapsed);
         }
-        if(!rotated&&branch==1&&!axes){std::cout<<"limits"<<std::endl;limits(f);for(bool swapped:{false,true})for(bool perspective:{false,true}){std::cout<<"slider swapped="<<swapped<<" perspective="<<perspective<<std::endl;slider(f,swapped,perspective);}}
+        if(!rotated&&branch==1&&!axes){std::cout<<"limits and manual increments"<<std::endl;limits(f);stepped_angle(f);for(bool swapped:{false,true})for(bool perspective:{false,true}){std::cout<<"slider swapped="<<swapped<<" perspective="<<perspective<<std::endl;slider(f,swapped,perspective);}}
     }
     std::cout<<samples<<" pointer-driven native poses passed; mean ray/solve/publication "<<elapsed/samples<<" ms (no GUI/raster); limits, invalid rays, sign/order, exact Cancel and stale sources passed\n";
     return 0;

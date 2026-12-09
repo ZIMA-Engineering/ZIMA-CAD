@@ -887,10 +887,11 @@ PlacementSystem make_placement_system(const AssemblyDocument& document,const Par
         equation.point=unrotate(pose.rotation,subtract(moving_point,pose.position));
         equation.direction=unrotate(pose.rotation,moving_direction);
         if(row.mate_type==MateKind::PlaneAngle) {
-            if(row.offset < -180 || row.offset > 180) throw std::runtime_error("Úhel ploch musí být v rozsahu −180 až 180 stupňů.");
             equation.angle_axis=angular_orientation_axis(document,&component,row,equation.target_direction,{&reference_scene.original_references});
             if(row.flip)equation.target_direction=scaled(equation.target_direction,-1);
-            equation.value=row.offset*std::numbers::pi/180.0;
+            // Only the rigid orientation is periodic. Keep authored turns and
+            // limits untouched; the solver consumes their equivalent principal angle.
+            equation.value=std::remainder(row.offset,360.)*std::numbers::pi/180.0;
         } else if(row.mate_type!=MateKind::PointCoincident && row.mate_type!=MateKind::Tangent) {
             // Flip is an absolute orientation choice, independent of the last
             // preview pose: off aligns directions, on makes them opposite.
@@ -2085,8 +2086,10 @@ std::optional<double> AssemblyDocument::measure_placement_reference(
         const auto a=source.plane.normal,b=scaled(target.plane.normal,reference.flip?-1.0:1.0);
         const auto direction=reference_direction(reference.target_reference,{&scene.original_references});
         if(!direction)throw std::runtime_error("Chybí orientační reference úhlu.");
-        return signed_plane_angle(b,a,angular_orientation_axis(*this,component,reference,*direction,
+        const double principal=signed_plane_angle(b,a,angular_orientation_axis(*this,component,reference,*direction,
             {&scene.original_references}))*180.0/std::numbers::pi;
+        const double measured=reference.offset+std::remainder(principal-reference.offset,360.);
+        return measured==0.?std::copysign(0.,reference.offset):measured;
     }
     if(!component)return {};
     const Vec3 origin{component->placement.x,component->placement.y,component->placement.z};
@@ -2599,10 +2602,12 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
             }
             if(dimension.rotation_handle) {
                 auto handle=dimension;
+                handle.motion_lower_limit=row.lower_limit;handle.motion_upper_limit=row.upper_limit;
                 handle.reference.semantic_key+=":handle";
                 scene.dimensions.push_back(std::move(handle));
                 dimension.rotation_handle=false;
             }
+            if(row.mate_type==MateKind::PlaneAngle)dimension.sweep_degrees=std::clamp(row.offset,-360.,360.);
             if(row.mate_type!=MateKind::AxisCoincident && std::abs(row.offset)>visible_placement_dimension_epsilon)
                 scene.dimensions.push_back(std::move(dimension));
         }

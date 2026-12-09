@@ -4255,5 +4255,6 @@
   "Neplatná velikost stránky PDF.": "Invalid PDF page size.",
   "Tisk byl zrušen.": "Printing was canceled.",
   "Tisk PDF…": "Printing PDF…",
-  "Tisk PDF": "Print PDF"
+  "Tisk PDF": "Print PDF",
+  "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje.": "The up arrow decreases the lower limit; the down arrow increases it."
 }

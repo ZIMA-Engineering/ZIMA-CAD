@@ -1079,9 +1079,30 @@ int main(int argc, char **argv) {
             for(double zoom:{0.1,1.0,20.0}) {
                 const auto project=[&](kernel::Vec3 p){return QPointF(p.x*zoom,p.y*zoom);};
                 const auto layout=viewer::dimension_presentation(handle,project,40);
-                require(layout.valid && layout.curves.size()==1 && layout.arrows.empty(),"Hinge control is not one radial arm");
-                near(QLineF(layout.curves.front().front(),layout.handles[0]).length(),140);
-                near(QLineF(layout.curves.front().front(),project(handle.witness_first)).length(),0);
+                require(layout.valid && layout.curves.size()==65 && layout.arrows.empty(),"Unbounded hinge control must have one ring and one radial arm");
+                near(QLineF(layout.curves.back().front(),layout.handles[0]).length(),140);
+                near(QLineF(layout.curves.back().front(),project(handle.witness_first)).length(),0);
+                for(const auto& stroke:layout.curves)if(&stroke!=&layout.curves.back())for(auto p:stroke)
+                    near(QLineF(p,project(handle.witness_first)).length(),140);
+                for(double span:{0.,90.,180.,359.,360.,720.,1440.}) {
+                    auto bounded=handle;bounded.value=450;bounded.motion_lower_limit=410;bounded.motion_upper_limit=410+span;
+                    const auto path=viewer::dimension_presentation(bounded,project,40);
+                    const int segments=std::max(1,int(std::ceil(64*std::min(span,360.)/360.)));
+                    // Conversion of two degree limits can put an exact segment
+                    // count just above an integer. One additional segment is
+                    // valid; the independent endpoint equations define extent.
+                    require(path.valid&&path.curves.size()>=segments+1&&path.curves.size()<=segments+2,"Bounded arc/circle generated the wrong extent");
+                    near(QLineF(path.handles[0],layout.handles[0]).length(),0);
+                    if(span<360) {
+                        const double angle=-40*std::numbers::pi/180.;const QPointF radial(30,40),side(-40,30);
+                        const auto expected=project(handle.witness_first)+(radial*std::cos(angle)+side*std::sin(angle))*(140./50.);
+                        near(QLineF(path.curves.front().front(),expected).length(),0);
+                        const double end=angle+span*std::numbers::pi/180.;
+                        const auto expected_end=project(handle.witness_first)+(radial*std::cos(end)+side*std::sin(end))*(140./50.);
+                        near(QLineF(path.curves[path.curves.size()-2].back(),expected_end).length(),0);
+                    }
+                    require(bounded.value==450,"Control rendering reduced the authored turn count");
+                }
             }
         }
         bounds.include({0, 0, 0});

@@ -781,6 +781,25 @@ int verify_translations(QApplication& application, QWidget& parent) {
             check(!dialog.findChild<QToolButton*>("mateLimitsButton0")->isEnabled(),"Tangent limits are editable");
         }
         {
+            assembly::PartOccurrence occurrence;occurrence.name="Bounded component";
+            occurrence.placement_references={{assembly::MateKind::PlaneAngle,
+                {assembly::MateReferenceKind::Face,{},"source","face"},
+                {assembly::MateReferenceKind::Face,{},"target","face"},450.}};
+            app::ComponentPropertiesDialog dialog(occurrence,[](auto){},&parent);
+            dialog.setAttribute(Qt::WA_DeleteOnClose,false);dialog.show();application.processEvents();
+            dialog.findChild<QToolButton*>("mateLimitsButton0")->click();application.processEvents();
+            QDialog* limits{};for(auto* child:parent.findChildren<QDialog*>("mateLimitsDialog"))if(child->isVisible())limits=child;
+            check(limits,"Translated Assembly limits window did not open");
+            auto* lower=limits->findChild<QDoubleSpinBox*>("mateLowerLimit");
+            auto* upper=limits->findChild<QDoubleSpinBox*>("mateUpperLimit");
+            check(lower&&upper&&upper->mapTo(limits,QPoint{}).y()<lower->mapTo(limits,QPoint{}).y(),"Translated limits order is reversed");
+            check(lower->toolTip()==settings.qt_translations.value("Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje."),
+                "Lower-stop arrow tooltip is untranslated");
+            check(lower->text().contains(lower->locale().negativeSign()),"Translated default lower stop lost negative zero");
+            check(limits->findChild<QDoubleSpinBox*>("mateCurrentValue")->value()==450.,"Translated angle field clips multiple turns");
+            limits->reject();dialog.hide();application.processEvents();
+        }
+        {
             assembly::PartOccurrence occurrence;occurrence.name="Source";
             occurrence.placement={12.25,-3.5,7.125,15.,-20.,35.};
             app::ComponentPropertiesDialog dialog(occurrence,[](auto){},&parent);

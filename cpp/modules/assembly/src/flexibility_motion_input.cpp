@@ -6,10 +6,17 @@ FlexibilityMotionInput::FlexibilityMotionInput(document::PreparedBodyFlexibility
     :motion_(&motion),parent_(parent) {
     if(!parent.valid())throw std::invalid_argument("Invalid flexibility display frame");
 }
+void FlexibilityMotionInput::set_increments(double linear,double angular) {
+    if(active()||!std::isfinite(linear)||!std::isfinite(angular)||linear<0||angular<0)throw std::invalid_argument("Invalid manual motion increments");
+    linear_increment_=linear;angular_increment_=angular;
+}
 std::optional<MotionInputHandle> FlexibilityMotionInput::handle(double radius) const {
     if(!motion_->source_current()||!std::isfinite(radius)||radius<=0)return {};
     const auto& d=motion_->definition();const auto frame=parent_*d.frame;
     MotionInputHandle handle;handle.angular=d.kind==mechanisms::FlexibilityKind::LeafSpring;
+    const double units=handle.angular?std::numbers::pi/180.:1.;
+    handle.value=motion_->coordinate()*units;
+    if(d.lower)handle.lower=*d.lower*units;if(d.upper)handle.upper=*d.upper*units;
     handle.center=frame.translation;handle.normal=frame.direction({0,0,1});
     if(handle.angular) {
         const double a=motion_->coordinate()*std::numbers::pi/180.;
@@ -25,7 +32,7 @@ bool FlexibilityMotionInput::begin(kernel::Vec3 origin,kernel::Vec3 direction,do
     if(active()||!std::isfinite(tolerance)||tolerance<=0)return false;
     const auto h=handle(radius);if(!h)return false;
     const auto sample=sample_motion_input(*h,tolerance,origin,direction);if(!sample)return false;
-    frame_=*h;radial_tolerance_=tolerance;saved_=motion_->coordinate();last_=*sample;anchored_=true;return true;
+    frame_=*h;radial_tolerance_=tolerance;saved_=motion_->coordinate();last_=*sample;anchored_=true;step_.reset(*saved_,frame_.angular?angular_increment_:linear_increment_);return true;
 }
 MotionInputStatus FlexibilityMotionInput::move(kernel::Vec3 origin,kernel::Vec3 direction) {
     if(!active())return MotionInputStatus::Inactive;
@@ -37,8 +44,10 @@ MotionInputStatus FlexibilityMotionInput::move(kernel::Vec3 origin,kernel::Vec3 
     const double angle=std::atan2(std::sin(raw),std::cos(raw));
     if(frame_.angular&&std::abs(std::abs(angle)-std::numbers::pi)<1e-10)return MotionInputStatus::InvalidRay;
     const double before=motion_->coordinate(),delta=frame_.angular?angle*180/std::numbers::pi:raw;
-    const auto result=motion_->move_to(before+delta);
+    const auto proposed=step_.advance(delta,before);
+    const auto result=motion_->move_to(proposed);
     if(!result.valid)return MotionInputStatus::Rejected;
+    step_.limited(proposed,result.coordinate);
     return result.at_limit?MotionInputStatus::AtLimit:result.coordinate==before?MotionInputStatus::Unchanged:MotionInputStatus::Moved;
 }
 bool FlexibilityMotionInput::finish(bool cancel) {

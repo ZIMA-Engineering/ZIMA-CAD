@@ -50,6 +50,13 @@ void pointer_matrix(document::PreparedBodyFlexibility& motion) {
         check(input.finish(true)&&motion.coordinate()==0,"Cancelled flexibility gesture did not restore its checkpoint");
         check(input.begin(ray(0),direction,100,1e-5)&&input.move(ray(1),direction)==S::Moved&&input.finish(false),"Flexibility release failed");
         check(std::abs(motion.coordinate()-1)<1e-9,"Flexibility release lost the accepted coordinate");
+        const auto step_start=motion.coordinate();
+        input.set_increments(1.,1.);check(input.begin(ray(1),direction,100,1e-5),"Stepped flexibility gesture failed");
+        for(double delta:{.1,.2,.4,.6,.8,1.2,1.4,1.6,-.4,-.6}) {
+            const auto result=input.move(ray(1+delta),direction);check(result==S::Moved||result==S::Unchanged,"Stepped flexibility input rejected");
+            check(std::abs(motion.coordinate()-step_start-std::round(delta))<1e-9,"Flexibility lost sub-step accumulation or sign");
+        }
+        check(input.finish(true)&&motion.coordinate()==step_start,"Stepped flexibility Cancel changed the press value");
     }
     check(motion.move_to(0).valid,"Pointer matrix left a non-nominal pose");
 }

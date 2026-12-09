@@ -27,6 +27,7 @@
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QLineEdit>
+#include <QKeyEvent>
 #include <QPushButton>
 #include <cmath>
 #include <iostream>
@@ -230,8 +231,16 @@ void placement_and_pattern_inputs(QApplication& application,QWidget& parent,doub
         limits->setLocale(QLocale::c());
         auto* current=dynamic_cast<ui::UnitDoubleSpinBox*>(limits->findChild<QDoubleSpinBox*>("mateCurrentValue"));
         check(current&&current->native_per_unit()==factor,"Mate limits use different units");near(current->value(),.125*factor);
+        auto* lower=limits->findChild<QDoubleSpinBox*>("mateLowerLimit");auto* upper=limits->findChild<QDoubleSpinBox*>("mateUpperLimit");
+        check(lower&&upper&&lower->text().startsWith('-'),"Default lower limit does not display negative zero");
+        check(upper->mapTo(limits,QPoint{}).y()<lower->mapTo(limits,QPoint{}).y(),"Upper limit is not above lower limit");
         limits->findChild<QCheckBox*>("mateLowerEnabled")->setChecked(true);
         limits->findChild<QCheckBox*>("mateUpperEnabled")->setChecked(true);
+        const auto key=[&](int code){QKeyEvent press(QEvent::KeyPress,code,Qt::NoModifier),release(QEvent::KeyRelease,code,Qt::NoModifier);QApplication::sendEvent(lower,&press);QApplication::sendEvent(lower,&release);application.processEvents();};
+        key(Qt::Key_Up);near(lower->value(),-1.);key(Qt::Key_Up);near(lower->value(),-2.);
+        key(Qt::Key_Down);key(Qt::Key_Down);near(lower->value(),0.);check(lower->text().startsWith('-'),"Returning lower limit to zero lost its negative display");
+        key(Qt::Key_Down);near(lower->value(),1.);key(Qt::Key_Up);near(lower->value(),0.);
+        if(angular){enter(lower,QString::number(-720./factor,'g',16));enter(upper,QString::number(1080./factor,'g',16));near(lower->value(),-720.);near(upper->value(),1080.);}
         enter(limits->findChild<QDoubleSpinBox*>("mateLowerLimit"),".1");
         enter(limits->findChild<QDoubleSpinBox*>("mateUpperLimit"),".2");
         limits->buttons()->button(QDialogButtonBox::Ok)->click();application.processEvents();
@@ -590,7 +599,10 @@ int verify_feature_unit_input(QApplication& app,QWidget& parent) {
         auto multiple=base;
         const auto replacement=multiple.add_circle(0,0,6);
         helix->set_sketch(0,multiple);
-        check(helix->pending.helical.circle_id==helical.helical.circle_id,"Adding another circle changed the selected native identity");
+        check(helix->pending.helical.circle_id.empty()&&helix->pending.helical.sketches[0]==multiple.serialized(),
+            "Accepting a multi-contour base edit silently hid an authored curve");
+        bool ambiguous_base=false;try{const document::helical_geometry::BaseContour contour(multiple);}catch(const std::exception&){ambiguous_base=true;}
+        check(ambiguous_base,"Two disjoint base circles were accepted as one closed contour");
         multiple.remove_geometry(helical.helical.circle_id);helix->set_sketch(0,multiple);
         check(helix->pending.helical.circle_id==replacement,"Redrawing a sole base circle retained its deleted identity");
         static_cast<void>(multiple.add_circle(0,0,7));helix->pending.helical.circle_id.clear();helix->set_sketch(0,multiple);

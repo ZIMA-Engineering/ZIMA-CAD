@@ -86,6 +86,7 @@ struct MotionControl {
     std::vector<MotionGrip> nodes;
     std::vector<std::pair<kernel::Vec3,kernel::Vec3>> orientation_guides;
     std::vector<std::pair<kernel::Vec3,kernel::Vec3>> joint_guides;
+    std::string value_label;
 };
 // Command-owned screen icons follow an exact scene anchor, while their size
 // and orientation remain in logical display pixels. They are not geometry.
@@ -273,7 +274,8 @@ public:
     void set_origin_visibility_filter(std::function<bool(const EdgeKey&)> filter);
     // Exact persisted origin, offered through the common candidate list and
     // painted with the same 6 px purple marker as Part manipulators.
-    void set_component_origin_handle(std::optional<EdgeKey> reference);
+    void set_component_origin_handle(std::optional<EdgeKey> reference,
+        std::vector<std::pair<kernel::Vec3,kernel::Vec3>> guides = {},std::string value_label = {});
     void set_selection_contract(std::vector<CandidateKind> allowed_kinds);
     // Command-scoped visible reference picking; reset by a new contract.
     void set_visible_reference_selection(bool enabled, bool prefer_faces = false);

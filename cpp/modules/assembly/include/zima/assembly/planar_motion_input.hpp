@@ -1,11 +1,15 @@
 #pragma once
 #include <zima/assembly/planar_motion.hpp>
+#include <zima/assembly/manual_motion_step.hpp>
 
 namespace zima::assembly {
 
 struct MotionInputHandle {
     kernel::Vec3 center, position, normal, direction;
     bool angular{};
+    // Derived presentation values: radians for angular controls, mm otherwise.
+    double value{};
+    std::optional<double> lower,upper;
 };
 enum class MotionInputStatus { Moved, Unchanged, AtLimit, Rejected, InvalidRay, SourceChanged, Inactive };
 struct MotionInputResult {
@@ -30,6 +34,7 @@ public:
     // Stale source changes reject restoration and leave the last pose untouched.
     [[nodiscard]] bool finish(bool cancel);
     [[nodiscard]] bool active() const { return saved_.has_value(); }
+    void set_increments(double linear_mm,double angular_radians);
 private:
     [[nodiscard]] std::optional<double> sample(kernel::Vec3,kernel::Vec3) const;
     const AssemblySession* session_;
@@ -39,5 +44,7 @@ private:
     MotionInputHandle frame_;
     double radial_tolerance_{},last_{},sense_{1};
     bool anchored_{};
+    double linear_increment_{},angular_increment_{};
+    ManualMotionStep step_;
 };
 } // namespace zima::assembly

@@ -17,6 +17,10 @@ bool SpatialMotionInput::select_joint(std::size_t index) {
     if(active()||index>=motion_->definition().joints.size()||motion_->definition().joints[index].fixed)return false;
     joint_=index;return true;
 }
+void SpatialMotionInput::set_increments(double linear,double angular) {
+    if(active()||!std::isfinite(linear)||!std::isfinite(angular)||linear<0||angular<0)throw std::invalid_argument("Invalid manual motion increments");
+    linear_increment_=linear;angular_increment_=angular;
+}
 std::optional<MotionInputHandle> SpatialMotionInput::handle(double radius) const {
     return handle(joint_,radius);
 }
@@ -25,6 +29,7 @@ std::optional<MotionInputHandle> SpatialMotionInput::handle(std::size_t index,do
     const auto& d=motion_->definition();if(index>=d.joints.size()||d.joints[index].fixed)return {};
     const auto& j=d.joints[index];const auto& poses=motion_->body_poses();
     MotionInputHandle h;h.angular=j.kind==mechanisms::JointKind::Revolute;
+    h.value=motion_->coordinate(index);h.lower=motion_->limits(index).lower;h.upper=motion_->limits(index).upper;
     h.center=parent_.point(poses[j.parent].point(j.point));h.normal=parent_.direction(poses[j.parent].direction(j.direction));
     if(h.angular) {
         const auto initial_axis=d.bodies[j.parent].construction.direction(j.direction);
@@ -41,7 +46,7 @@ bool SpatialMotionInput::begin(Vec3 origin,Vec3 direction,double radius,double t
     if(active()||!std::isfinite(tolerance)||tolerance<=0)return false;
     const auto h=handle(radius);if(!h)return false;frame_=*h;radial_tolerance_=tolerance;
     const auto sample=sample_motion_input(frame_,tolerance,origin,direction);if(!sample)return false;
-    saved_=motion_->capture_pose();last_=*sample;anchored_=true;center_drag_=false;return true;
+    saved_=motion_->capture_pose();last_=*sample;anchored_=true;center_drag_=false;step_.reset(motion_->coordinate(joint_),frame_.angular?angular_increment_:linear_increment_);return true;
 }
 bool SpatialMotionInput::begin_center(Vec3 origin,Vec3 direction) {
     if(active()||!motion_->source_current(*session_)||!std::isfinite(std::hypot(direction.x,direction.y,direction.z)))return false;
@@ -82,7 +87,8 @@ MotionInputResult SpatialMotionInput::move(Vec3 origin,Vec3 direction) {
     if(frame_rotation_drag_) {
         frame_angle_+=delta;
         const auto axis=parent_.inverse_direction(frame_.normal);
-        const double c=std::cos(frame_angle_),s=std::sin(frame_angle_);
+        const auto angle=manual_motion_step(frame_angle_,0.,angular_increment_);
+        const double c=std::cos(angle),s=std::sin(angle);
         const auto turn=[&](Vec3 p){return add(add(scale(p,c),scale(cross(axis,p),s)),
             scale(axis,(axis.x*p.x+axis.y*p.y+axis.z*p.z)*(1-c)));};
         const auto x=turn(frame_start_.direction({1,0,0})),y=turn(frame_start_.direction({0,1,0})),z=turn(frame_start_.direction({0,0,1}));
@@ -90,9 +96,10 @@ MotionInputResult SpatialMotionInput::move(Vec3 origin,Vec3 direction) {
         const auto result=motion_->move_frame(*session_,point_body_,frame_local_,target);
         return {result.source_changed?MotionInputStatus::SourceChanged:result.valid()?MotionInputStatus::Moved:MotionInputStatus::Rejected,result.motion};
     }
-    const auto before=motion_->coordinate(joint_),requested=before+delta;double target=requested;
+    const auto before=motion_->coordinate(joint_),requested=step_.advance(delta,before);double target=requested;
     const auto& limits=motion_->limits(joint_);
     if(limits.lower)target=std::max(target,*limits.lower);if(limits.upper)target=std::min(target,*limits.upper);
+    step_.limited(requested,target);
     const auto result=motion_->move_joint(*session_,joint_,target);
     if(result.source_changed)return {MotionInputStatus::SourceChanged,{}};
     if(!result.valid())return {MotionInputStatus::Rejected,result.motion};

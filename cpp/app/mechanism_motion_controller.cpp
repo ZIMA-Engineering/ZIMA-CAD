@@ -2,6 +2,7 @@
 #include "mechanism_point_attachment.hpp"
 #include "mechanism_flexibility_scene.hpp"
 #include "resource_icon.hpp"
+#include "motion_control_presentation.hpp"
 #include <zima/workspace/mechanism_part_sources.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include <QTimer>
@@ -125,6 +126,7 @@ void MechanismMotionController::prepare() {
             spatial_=std::make_unique<assembly::PreparedSpatialMotion>(*session_,mechanism_id_,resolved,infer);
             if(!resolved.empty())published_pose_.emplace(spatial_->capture_pose());
             spatial_input_=std::make_unique<assembly::SpatialMotionInput>(*session_,*spatial_,parent_);
+            spatial_input_->set_increments(1.,std::numbers::pi/180.);
             prepare_grips();
         }else {
             motion_=std::make_unique<assembly::PreparedPlanarMotion>(*session_,mechanism_id_);
@@ -133,6 +135,7 @@ void MechanismMotionController::prepare() {
                 retire();set_status(tr("Manual control currently requires a drive with one fixed support."));return;
             }
             input_=std::make_unique<assembly::PlanarMotionInput>(*session_,*motion_,parent_);
+            input_->set_increments(1.,std::numbers::pi/180.);
         }
         if(spatial_&&!spatial_->flexible_occurrences().empty()) {
             flexibility_scene_=std::make_unique<MechanismFlexibilityScene>(*spatial_,session_->document(),parent_,prefix_);
@@ -374,7 +377,11 @@ void MechanismMotionController::install_controls() {
     view_->set_motion_control_callbacks([this]()->std::optional<viewer::MotionControl> {
         if(!current())return {};
         const auto h=handle();if(!h)return {};
-        viewer::MotionControl control;control.grip=h->position;
+        viewer::MotionControl control;present_motion_handle(control,*h,*view_,radius_);
+        // Reversing the fixed support reverses the displayed guide, but the
+        // number must still match the authored mechanism coordinate.
+        if(motion_)control.value_label=motion_value_label(*view_,
+            h->angular?motion_->input()*180./std::numbers::pi:motion_->input(),h->angular);
         control.azure_grips=true;control.purple_guides=true;
         control.show_lever=!spatial_||show_lever_;
         if(spatial_)for(const auto& grip:grips_)control.nodes.push_back({parent_.point(spatial_->body_poses()[grip.body].point(grip.local)),grip.attached});
@@ -391,23 +398,14 @@ void MechanismMotionController::install_controls() {
             }
         }
         if(spatial_)control.center_grip=h->center;
-        if(h->angular) {
-            control.guides.push_back({h->center,h->position});const auto side=cross(h->normal,h->direction);
-            for(int i=0;i<64;++i) {
-                const auto point=[&](int n){const double a=2*std::numbers::pi*n/64;
-                    return add(h->center,add(scale(h->direction,radius_*std::cos(a)),scale(side,radius_*std::sin(a))));};
-                control.guides.push_back({point(i),point(i+1)});
-            }
-        }else control.guides.push_back({add(h->position,scale(h->direction,-radius_)),add(h->position,scale(h->direction,radius_))});
         // Joint controls are lightweight overlays using prepared exact frames.
         // Keep Point and endpoint-orientation indices stable before these nodes.
         for(std::size_t index=0;index<joint_controls_.size();++index)if(const auto joint=joint_handle(index)) {
-            const auto u=scale(joint->direction,radius_*.55),v=cross(joint->normal,u);
-            const auto at=[&](int n){const double a=2*std::numbers::pi*n/64;
-                return add(joint->center,add(scale(u,std::cos(a)),scale(v,std::sin(a))));};
-            for(int n=0;n<64;++n)control.joint_guides.push_back({at(n),at(n+1)});
-            control.joint_guides.push_back({joint->center,joint->position});
-            control.nodes.push_back({joint->position,false,{},true});
+            const auto guides=viewer::motion_guides(joint->center,joint->position,joint->direction,joint->normal,
+                joint->angular,joint->value,joint->lower,joint->upper,radius_*.55);
+            control.joint_guides.insert(control.joint_guides.end(),guides.begin(),guides.end());
+            control.nodes.push_back({joint->position,false,joint_controls_[index].frame_axis?std::string{}:
+                motion_value_label(*view_,joint->value*180./std::numbers::pi,true),true});
         }
         return control;
     },[this](auto o,auto d){

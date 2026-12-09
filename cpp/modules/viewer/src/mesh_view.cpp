@@ -862,6 +862,8 @@ struct MeshView::Impl {
             feature_preview_owner_ids.contains(reference.owner_id);
     }
     std::optional<EdgeKey> component_origin_handle;
+    std::vector<std::pair<kernel::Vec3,kernel::Vec3>> component_origin_guides;
+    std::string component_origin_value_label;
     bool gpu_dirty{true};
     std::size_t base_mesh_revision{};
     // Classification depends only on this packet's keys/presentation flags.
@@ -5145,8 +5147,10 @@ bool MeshView::reference_visible(ReferenceVisibility reference) const {
     return false;
 }
 
-void MeshView::set_component_origin_handle(std::optional<EdgeKey> reference) {
+void MeshView::set_component_origin_handle(std::optional<EdgeKey> reference,
+        std::vector<std::pair<kernel::Vec3,kernel::Vec3>> guides,std::string value_label) {
     impl_->component_origin_handle = std::move(reference);
+    impl_->component_origin_guides=std::move(guides);impl_->component_origin_value_label=std::move(value_label);
     update();
 }
 
@@ -7973,6 +7977,8 @@ if (impl_->show_origins) {
                     painter.setPen(QPen(purple, 2.0));
                     for (const auto& curve : layout.curves) painter.drawPolyline(curve);
                     draw_circular_marker(painter, layout.handles[0], purple, 6.0);
+                    painter.setPen(purple);
+                    painter.drawText(layout.text_baseline,text);
                     painter.setBrush(Qt::NoBrush);
                     continue;
                 }
@@ -8737,7 +8743,13 @@ if (impl_->show_origins) {
                     point.reference.semantic_key != key.semantic_key ||
                     point.reference.instance_path != key.instance_path) continue;
                 if (!impl_->origin_reference_visible(point.reference)) continue;
+                painter.setPen(QPen(QColor("#D05CFF"),1.5));
+                for(const auto& [a,b]:impl_->component_origin_guides)painter.drawLine(project(a),project(b));
                 draw_circular_marker(painter,project(point.position),QColor("#D05CFF"),6.0);
+                if(!impl_->component_origin_value_label.empty()) {
+                    painter.setPen(palette().color(QPalette::WindowText));
+                    painter.drawText(project(point.position)+QPointF(10,-10),QString::fromStdString(impl_->component_origin_value_label));
+                }
                 break;
             }
         }

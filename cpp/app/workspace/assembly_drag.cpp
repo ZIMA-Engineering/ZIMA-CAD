@@ -1,6 +1,7 @@
 #include "workspace_internal.hpp"
 
 #include "../component_translation_control.hpp"
+#include "../motion_control_presentation.hpp"
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -18,7 +19,7 @@ void AssemblyWorkspaceWindow::prepare_component_motion_preview(const assembly::A
 }
 
 bool AssemblyWorkspaceWindow::update_component_motion_preview(const assembly::AssemblyDocument& document,
-        kernel::Vec3 grip,std::vector<std::pair<kernel::Vec3,kernel::Vec3>> guides) {
+        kernel::Vec3 grip,std::vector<std::pair<kernel::Vec3,kernel::Vec3>> guides,std::string value_label) {
     if(!component_motion_base_)return false;
     const auto& base=*component_motion_base_;
     if(base.document_id!=workspace_.active_document_id()||base.document_id!=workspace_.displayed_document_id()||
@@ -58,13 +59,14 @@ bool AssemblyWorkspaceWindow::update_component_motion_preview(const assembly::As
         }
         viewer_->set_motion_control_callbacks([this]()->std::optional<viewer::MotionControl> {
             if(!component_motion_base_)return {};
-            viewer::MotionControl control;control.grip=component_motion_grip_;control.guides=component_motion_guides_;control.purple_guides=true;return control;
+            viewer::MotionControl control;control.grip=component_motion_grip_;control.guides=component_motion_guides_;control.value_label=component_motion_value_label_;control.purple_guides=true;return control;
         },{},{},{});
     }
     std::vector<kernel::RigidTransform> poses;poses.reserve(component_motion_ids_.size());
     for(const auto& id:component_motion_ids_)
         poses.push_back(pose(document.find_occurrence(id)->placement)*pose(base.find_occurrence(id)->placement).inverse());
     component_motion_grip_=grip;component_motion_guides_=std::move(guides);
+    component_motion_value_label_=std::move(value_label);
     if(viewer_->set_rigid_motion_poses(poses))return true;
     end_component_motion_preview();return false;
 }
@@ -73,8 +75,31 @@ bool AssemblyWorkspaceWindow::end_component_motion_preview() {
     const bool active=!component_motion_ids_.empty();
     if(active)viewer_->end_rigid_motion();
     component_motion_base_.reset();component_motion_ids_.clear();component_motion_guides_.clear();
+    component_motion_value_label_.clear();
     component_motion_context_.reset();
     return active;
+}
+
+void AssemblyWorkspaceWindow::set_component_translation_handle(const assembly::AssemblyDocument& document,
+        const assembly::PartOccurrence& occurrence,const std::string& instance_path,bool enabled) {
+    if(!enabled){viewer_->set_component_origin_handle(std::nullopt);return;}
+    const bool dragging=component_drag_document_&&component_drag_occurrence_id_==occurrence.occurrence_id&&
+        component_drag_document_id_==document.document_id;
+    auto guides=dragging?component_drag_control_guides_:component_translation_guides(document,occurrence);
+    const auto prefix=assembly::InstancePath::decode(instance_path).parent().value_or(assembly::InstancePath{});
+    if(!prefix.occurrence_ids.empty())for(auto& [a,b]:guides) {
+        a=workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),prefix,a);
+        b=workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),prefix,b);
+    }
+    std::string label;
+    for(const auto& row:occurrence.placement_references)if(bounded_translation_row(row)) {
+        if(!label.empty())label+=" / ";label+=motion_value_label(*viewer_,row.offset,false);
+    }
+    if(dragging&&label.empty())label=motion_value_label(*viewer_,std::hypot(
+        occurrence.placement.x-component_drag_start_local_origin_.x,
+        occurrence.placement.y-component_drag_start_local_origin_.y,
+        occurrence.placement.z-component_drag_start_local_origin_.z),false);
+    viewer_->set_component_origin_handle(viewer::EdgeKey{occurrence.source_document_id+":origin","origin:point",instance_path},std::move(guides),std::move(label));
 }
 
 void AssemblyWorkspaceWindow::set_selected_component_origin(const std::string& instance_path) {
@@ -92,7 +117,7 @@ void AssemblyWorkspaceWindow::set_selected_component_origin(const std::string& i
         if (!occurrence || occurrence->derived_copy || occurrence->source_kind==zima::assembly::ComponentSourceKind::Pattern) return;
         if(!component_translation_control(*occurrence,owner->session.document().component_constraint_state(occurrence->occurrence_id)))return;
         selected_component_origin_path_=instance_path;
-        viewer_->set_component_origin_handle(zima::viewer::EdgeKey{occurrence->source_document_id+":origin","origin:point",instance_path});
+        set_component_translation_handle(owner->session.document(),*occurrence,instance_path,true);
     } catch (const std::exception&) { return; }
 }
 
@@ -135,6 +160,15 @@ bool AssemblyWorkspaceWindow::begin_component_drag(
     component_drag_start_local_origin_ = {occurrence->placement.x,occurrence->placement.y,occurrence->placement.z};
     component_drag_document_ = std::move(baseline);
     prepare_component_motion_preview(*component_drag_document_);
+    component_drag_control_guides_=component_translation_guides(*component_drag_document_,*component_drag_document_->find_occurrence(pending.occurrence_id));
+    // Prepare the exact translation subspace once per gesture. Snapping its
+    // orthonormal coordinates keeps oblique sliders on their native axis.
+    component_drag_axes_.clear();
+    for(const kernel::Vec3 basis:{kernel::Vec3{1,0,0},kernel::Vec3{0,1,0},kernel::Vec3{0,0,1}}) {
+        auto axis=component_drag_document_->component_drag_translation(pending.occurrence_id,basis);
+        for(const auto& known:component_drag_axes_) {const double amount=axis.x*known.x+axis.y*known.y+axis.z*known.z;axis={axis.x-known.x*amount,axis.y-known.y*amount,axis.z-known.z*amount};}
+        const double length=std::hypot(axis.x,axis.y,axis.z);if(length>1e-8)component_drag_axes_.push_back({axis.x/length,axis.y/length,axis.z/length});
+    }
     component_drag_preview_.reset();
     component_drag_preview_publication_=viewer_->base_mesh_revision();
     component_drag_document_id_=address->owner_assembly_document_id;
@@ -193,7 +227,8 @@ void AssemblyWorkspaceWindow::update_component_drag(
     const zima::kernel::Vec3 delta{ray_origin.x+t*direction.x-component_drag_start_hit_.x,
         ray_origin.y+t*direction.y-component_drag_start_hit_.y,
         ray_origin.z+t*direction.z-component_drag_start_hit_.z};
-    const auto allowed = component_drag_document_->component_drag_translation(component_drag_occurrence_id_,delta);
+    kernel::Vec3 allowed{};
+    for(const auto& axis:component_drag_axes_) {const auto step=std::round(delta.x*axis.x+delta.y*axis.y+delta.z*axis.z);allowed.x+=axis.x*step;allowed.y+=axis.y*step;allowed.z+=axis.z*step;}
     auto placement = component_drag_document_->find_occurrence(component_drag_occurrence_id_)->placement;
     placement.x += allowed.x; placement.y += allowed.y; placement.z += allowed.z;
     auto preview=*component_drag_document_;
@@ -207,7 +242,7 @@ void AssemblyWorkspaceWindow::update_component_drag(
             if(target.status!=assembly::MateStatus::Valid)return;
             const auto n=target.plane.normal;const double length=std::hypot(n.x,n.y,n.z);
             if(length<=1e-12)return;
-            row.offset+=(delta.x*n.x+delta.y*n.y+delta.z*n.z)/length;
+            row.offset+=std::round((delta.x*n.x+delta.y*n.y+delta.z*n.z)/length);
             if(row.lower_limit)row.offset=std::max(row.offset,*row.lower_limit);
             if(row.upper_limit)row.offset=std::min(row.offset,*row.upper_limit);
         }
@@ -219,9 +254,12 @@ void AssemblyWorkspaceWindow::update_component_drag(
             else assembly::ComponentPlacementContext(preview).solve(preview,component_drag_occurrence_id_,false);
             bool translated=false;
             const auto& solved=preview.find_occurrence(component_drag_occurrence_id_)->placement;
-            if(update_component_motion_preview(preview,{solved.x,solved.y,solved.z})) {
+            std::string label;for(const auto& row:moved->placement_references)if(bounded_translation_row(row)){if(!label.empty())label+=" / ";label+=motion_value_label(*viewer_,row.offset,false);}
+            if(label.empty())label=motion_value_label(*viewer_,std::hypot(solved.x-component_drag_start_local_origin_.x,solved.y-component_drag_start_local_origin_.y,solved.z-component_drag_start_local_origin_.z),false);
+            if(update_component_motion_preview(preview,{solved.x,solved.y,solved.z},component_drag_control_guides_,std::move(label))) {
                 component_drag_preview_=std::move(preview);return;
             }
+            set_component_translation_handle(preview,*moved,component_drag_instance_path_,true);
             const auto& previous_document=component_drag_preview_?*component_drag_preview_:*component_drag_document_;
             if(prefix.occurrence_ids.empty()&&component_drag_history_scene_&&
                     component_drag_preview_publication_==viewer_->base_mesh_revision()&&

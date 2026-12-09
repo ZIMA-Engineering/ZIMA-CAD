@@ -944,6 +944,7 @@ private:
     bool placement_reference_drag_angular_{};
     bool placement_reference_drag_free_rotation_{};
     double placement_reference_drag_last_angle_{};
+    double placement_reference_drag_pointer_angle_{},placement_reference_drag_start_value_{};
     double placement_reference_drag_preview_scale_{1.};
     bool placement_reference_drag_changed_{};
     // The exact selected occurrence's origin handle projects camera-plane
@@ -959,6 +960,9 @@ private:
     std::size_t component_motion_publication_{};
     zima::kernel::Vec3 component_motion_grip_;
     std::vector<std::pair<zima::kernel::Vec3,zima::kernel::Vec3>> component_motion_guides_;
+    std::string component_motion_value_label_;
+    std::vector<zima::kernel::Vec3> component_drag_axes_;
+    std::vector<std::pair<zima::kernel::Vec3,zima::kernel::Vec3>> component_drag_control_guides_;
     std::size_t component_drag_preview_publication_{};
     // One previously presented scene, owned by MeshView's existing bounded
     // retention slot. Only the exact direct-drag transaction may reuse it.
@@ -1464,6 +1468,8 @@ private:
         const zima::kernel::Vec3& ray_direction);
     void end_placement_reference_drag();
     void set_selected_component_origin(const std::string& instance_path);
+    void set_component_translation_handle(const zima::assembly::AssemblyDocument&,
+        const zima::assembly::PartOccurrence&,const std::string& instance_path,bool enabled);
     std::string selected_mechanism_id() const;
     std::string active_mechanism_id_,active_mechanism_document_,active_mechanism_top_,active_mechanism_path_;
     std::shared_ptr<const int> active_mechanism_identity_,active_mechanism_top_identity_;
@@ -1481,7 +1487,7 @@ private:
     void prepare_component_motion_preview(const zima::assembly::AssemblyDocument&);
     bool update_component_motion_preview(const zima::assembly::AssemblyDocument&,
         zima::kernel::Vec3 grip,
-        std::vector<std::pair<zima::kernel::Vec3,zima::kernel::Vec3>> guides = {});
+        std::vector<std::pair<zima::kernel::Vec3,zima::kernel::Vec3>> guides = {},std::string value_label = {});
     bool end_component_motion_preview();
     void discard_component_drag_history_scene();
     [[nodiscard]] bool component_drag_history_scene_matches(bool redo) const;

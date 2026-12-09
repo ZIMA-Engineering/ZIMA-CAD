@@ -162,6 +162,14 @@ void MeshView::paint_motion_control(QPainter& painter) const {
         }
         if(control->show_lever)if(const auto point=project_motion_control_point(control->grip))
             draw_circular_marker(painter,*point,QColor(control->azure_grips?"#00D1FF":"#D05CFF"),6.0);
+        if(control->show_lever&&!control->value_label.empty())if(const auto point=project_motion_control_point(control->grip)) {
+            painter.setPen(palette().color(QPalette::WindowText));
+            const auto text=QString::fromStdString(control->value_label);
+            auto baseline=*point+QPointF(10,-10);
+            if(control->guides.size()>1)if(const auto center=project_motion_control_point(control->guides.back().first))
+                baseline=motion_label_baseline(*point,*center,QFontMetricsF(painter.font()).boundingRect(text));
+            painter.drawText(baseline,text);
+        }
         if(control->show_lever&&control->center_grip)if(const auto point=project_motion_control_point(*control->center_grip))
             draw_circular_marker(painter,*point,QColor("#00D1FF"),6.0);
         painter.setPen(QPen(QColor("#00A8CC"),1.2));

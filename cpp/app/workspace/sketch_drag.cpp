@@ -2,6 +2,7 @@
 #include <zima/sketcher/curve_geometry.hpp>
 #include "workspace_internal.hpp"
 #include <QElapsedTimer>
+#include "../motion_control_presentation.hpp"
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -486,6 +487,7 @@ bool AssemblyWorkspaceWindow::begin_placement_reference_drag(
     placement_reference_drag_preview_scale_=1.;
     placement_reference_drag_angular_ =
         row.mate_type == zima::assembly::MateKind::PlaneAngle || free_rotation;
+    placement_reference_drag_last_angle_=free_rotation?0.:row.offset;
     if(placement_reference_drag_angular_) {
         if(row.flip)placement_reference_drag_axis_direction_={-reference_direction.x,-reference_direction.y,-reference_direction.z};
         if(!free_rotation)placement_reference_drag_plane_normal_=placement_reference_drag_document_->placement_reference_angle_axis(row);
@@ -526,6 +528,8 @@ bool AssemblyWorkspaceWindow::begin_placement_reference_drag(
             placement_reference_drag_plane_normal_ = normal;
         }
     }
+    placement_reference_drag_pointer_angle_=placement_reference_drag_last_angle_;
+    placement_reference_drag_start_value_=placement_reference_drag_last_angle_;
     placement_reference_drag_changed_ = false;
     state_->setText(placement_reference_drag_angular_
         ? tr("Tažením měníte úhel reference umístění.")
@@ -558,12 +562,15 @@ void AssemblyWorkspaceWindow::update_placement_reference_drag(
         placement_reference_drag_index_ >= occurrence->placement_references.size())
         return;
     auto& row = occurrence->placement_references[placement_reference_drag_index_];
-    if(placement_reference_drag_angular_&&!placement_reference_drag_free_rotation_ && (row.lower_limit||row.upper_limit)) {
-        // Track the continuous pointer angle even while clamped at a stop.
-        // Wrapping atan2 at +/-180 must never teleport to the opposite limit.
-        placement_reference_drag_last_angle_+=std::remainder(value-placement_reference_drag_last_angle_,360.);
-        value=std::clamp(placement_reference_drag_last_angle_,row.lower_limit.value_or(-180.),row.upper_limit.value_or(180.));
+    if(placement_reference_drag_angular_) {
+        // Raw pointer winding and the accepted stepped value are independent.
+        // Sub-degree samples must accumulate, including across +/-180 degrees.
+        const double turn=std::remainder(value-placement_reference_drag_pointer_angle_,360.);
+        if(std::abs(std::abs(turn)-180.)<1e-10)return;
+        placement_reference_drag_pointer_angle_+=turn;
+        value=placement_reference_drag_pointer_angle_;
     }
+    value=assembly::manual_motion_step(value,placement_reference_drag_start_value_,1.);
     if (!placement_reference_drag_free_rotation_ && row.lower_limit) value = std::max(value, *row.lower_limit);
     if (!placement_reference_drag_free_rotation_ && row.upper_limit) value = std::min(value, *row.upper_limit);
     if (std::abs(value - (placement_reference_drag_free_rotation_?placement_reference_drag_last_angle_:row.offset)) <= 1.0e-9) return;
@@ -588,7 +595,7 @@ void AssemblyWorkspaceWindow::update_placement_reference_drag(
         return;
     }
     placement_reference_drag_changed_ = true;
-    if(placement_reference_drag_free_rotation_)placement_reference_drag_last_angle_=value;
+    placement_reference_drag_last_angle_=value;
     auto grip=placement_reference_drag_axis_point_;
     std::vector<std::pair<kernel::Vec3,kernel::Vec3>> guides;
     if(placement_reference_drag_angular_) {
@@ -605,21 +612,17 @@ void AssemblyWorkspaceWindow::update_placement_reference_drag(
             grip={grip.x+ray.x*std::cos(angle)+side.x*std::sin(angle),
                 grip.y+ray.y*std::cos(angle)+side.y*std::sin(angle),
                 grip.z+ray.z*std::cos(angle)+side.z*std::sin(angle)};
-            const auto point=[&](int i) {
-                const double a=2*std::acos(-1.)*i/64.;const auto center=placement_reference_drag_axis_point_;
-                return kernel::Vec3{center.x+ray.x*std::cos(a)+side.x*std::sin(a),
-                    center.y+ray.y*std::cos(a)+side.y*std::sin(a),center.z+ray.z*std::cos(a)+side.z*std::sin(a)};
-            };
-            for(int i=0;i<64;++i)guides.emplace_back(point(i),point(i+1));
+            const auto radians=[](std::optional<double> v)->std::optional<double>{return v?std::optional{*v*std::numbers::pi/180.}:std::nullopt;};
+            guides=viewer::motion_guides(placement_reference_drag_axis_point_,grip,{},normal,true,
+                angle,radians(row.lower_limit),radians(row.upper_limit),1.);
         }
-        guides.emplace_back(placement_reference_drag_axis_point_,grip);
     }else {
         const auto axis=placement_reference_drag_axis_direction_;
         const double length=std::hypot(axis.x,axis.y,axis.z);
         if(length>1e-12)grip={grip.x+axis.x*value/length,grip.y+axis.y*value/length,grip.z+axis.z*value/length};
-        guides.emplace_back(placement_reference_drag_axis_point_,grip);
+        guides=viewer::motion_guides(placement_reference_drag_axis_point_,grip,axis,{},false,value,row.lower_limit,row.upper_limit,30.);
     }
-    if(update_component_motion_preview(*placement_reference_drag_document_,grip,std::move(guides))) {
+    if(update_component_motion_preview(*placement_reference_drag_document_,grip,std::move(guides),motion_value_label(*viewer_,value,placement_reference_drag_angular_))) {
         // Only the driven component moves during this gesture. Its followers
         // consume the final exact frame once, on release.
     }else if (placement_reference_drag_document_id_ != workspace_.displayed_document_id() &&
@@ -680,6 +683,7 @@ void AssemblyWorkspaceWindow::end_placement_reference_drag() {
         }
     }
     refresh_tabs();
+    preserve_view_on_refresh_=true;
     refresh_scene();
 }
 

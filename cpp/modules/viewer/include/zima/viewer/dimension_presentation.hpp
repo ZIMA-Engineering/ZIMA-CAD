@@ -6,6 +6,7 @@
 #include <QRectF>
 #include <QTransform>
 #include <zima/kernel/dimension_layout.hpp>
+#include <zima/viewer/motion_guides.hpp>
 namespace zima::viewer {
 // One projected packet for painting, picking and grips. Coordinates are screen-like
 // (positive Y down), in pixels or paper mm; no solid calculation or value mutation.
@@ -21,6 +22,12 @@ inline double dimension_screen_dot(QPointF a, QPointF b) { return a.x() * b.x() 
 inline QPointF dimension_screen_unit(QPointF a) {
     auto n = std::hypot(a.x(), a.y());
     return n > 1e-9 ? a / n : QPointF(1, 0);
+}
+inline QPointF motion_label_baseline(QPointF grip,QPointF center,const QRectF& bounds) {
+    const auto outward=dimension_screen_unit(grip-center);
+    const auto anchor=grip+outward*12.;
+    return anchor+QPointF(outward.x()>=0?-bounds.left():-bounds.right(),
+        outward.y()>=0?-bounds.top():-bounds.bottom());
 }
 inline QPointF dimension_readable_direction(QPointF direction) {
     // Camera projection can leave a nominally vertical direction a few
@@ -64,22 +71,15 @@ DimensionPresentation dimension_presentation(const kernel::ViewerDimension &d, P
         const double size = std::hypot(radial.x(), radial.y());
         if (!std::isfinite(size) || size < 1e-6) return out;
         const auto tip = w1 + radial * (140.0 / size);
-        // A presentation-only circle identifies the rotation plane. Keep the
-        // established endpoint and hit/drag contract at its 140 px radius.
-        const auto axis=kernel::dimension_unit(d.plane_normal);
-        const auto u=kernel::dimension_sub(d.line_second,d.witness_first);
-        const kernel::Vec3 v{axis.y*u.z-axis.z*u.y,axis.z*u.x-axis.x*u.z,axis.x*u.y-axis.y*u.x};
-        QPolygonF ring;
-        for(int i=0;i<=64;++i) {
-            const double angle=2*std::acos(-1.)*i/64.;
-            const auto p=kernel::dimension_add(d.witness_first,kernel::dimension_add(
-                kernel::dimension_scale(u,std::cos(angle)),kernel::dimension_scale(v,std::sin(angle))));
-            ring<<w1+(project(p)-w1)*(140.0/size);
-        }
-        out.curves.push_back(std::move(ring));
-        out.curves.push_back({w1, tip});
+        // Preserve the screen-sized grip; limits choose an arc below one turn
+        // and a single circle for a span of one turn or more.
+        const auto radians=[](std::optional<double> value)->std::optional<double>{return value?std::optional{*value*std::numbers::pi/180.}:std::nullopt;};
+        for(const auto& [first,second]:motion_guides(d.witness_first,d.line_second,{},d.plane_normal,true,
+                d.value*std::numbers::pi/180.,radians(d.motion_lower_limit),radians(d.motion_upper_limit),1.))
+            out.curves.push_back({w1+(project(first)-w1)*(140.0/size),w1+(project(second)-w1)*(140.0/size)});
         out.handles = {tip, tip, tip};
-        out.text_baseline = tip + QPointF(10, -10);
+        out.text_baseline = motion_label_baseline(tip,w1,
+            text_bounds.isNull()?QRectF(0,-12,text_width,16):text_bounds);
         out.valid = true;
         return out;
     }

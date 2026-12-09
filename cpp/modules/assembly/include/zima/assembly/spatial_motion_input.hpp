@@ -16,6 +16,7 @@ public:
     [[nodiscard]] MotionInputResult move(kernel::Vec3,kernel::Vec3);
     [[nodiscard]] bool finish(bool cancel);
     [[nodiscard]] bool active() const {return saved_.has_value();}
+    void set_increments(double linear_mm,double angular_radians);
 private:
     const AssemblySession* session_;
     PreparedSpatialMotion* motion_;
@@ -25,6 +26,8 @@ private:
     std::optional<PreparedSpatialMotion::PoseCheckpoint> saved_;
     double radial_tolerance_{},last_{};
     bool anchored_{};
+    double linear_increment_{},angular_increment_{};
+    ManualMotionStep step_;
     bool center_drag_{};
     bool frame_rotation_drag_{};
     double frame_angle_{};

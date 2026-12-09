@@ -1,4 +1,5 @@
 #include "flexibility_motion_controller.hpp"
+#include "motion_control_presentation.hpp"
 #include <QTimer>
 #include <iostream>
 #include <algorithm>
@@ -35,6 +36,7 @@ void FlexibilityMotionController::prepare() {
         if(found==definitions.end())return;
         motion_=std::make_unique<document::PreparedBodyFlexibility>(*session_,*found);
         input_=std::make_unique<assembly::FlexibilityMotionInput>(*motion_);radius_=motion_->definition().length;
+        input_->set_increments(1.,1.);
         original_=view_->mesh();
         if(!publish_scene())throw std::runtime_error("Flexible Body is not independently visible");
         install_controls();feedback_(tr("Ready. Drag the purple control in View."));
@@ -96,8 +98,7 @@ void FlexibilityMotionController::reset() {
 void FlexibilityMotionController::install_controls() {
     view_->set_motion_control_callbacks([this]()->std::optional<viewer::MotionControl> {
         if(!active())return {};const auto handle=input_->handle(radius_);if(!handle)return {};
-        viewer::MotionControl control;control.grip=handle->position;control.purple_guides=true;
-        if(handle->angular)control.guides.push_back({handle->center,handle->position});return control;
+        viewer::MotionControl control;present_motion_handle(control,*handle,*view_,radius_);control.purple_guides=true;return control;
     },[this](auto origin,auto direction){return active()&&input_->begin(origin,direction,radius_,radius_*1e-6);},
     [this](auto origin,auto direction) {
         if(!active())return;const auto before=motion_->coordinate();const auto result=input_->move(origin,direction);

@@ -87,6 +87,37 @@ bool mate_type_is_angular(zima::assembly::MateKind kind) {
     return kind == zima::assembly::MateKind::PlaneAngle;
 }
 
+// The lower-stop control grows toward the negative side with its up arrow.
+// This command-local convention must not reverse other numeric fields.
+class MateLowerLimitSpinBox final : public ui::UnitDoubleSpinBox {
+public:
+    using ui::UnitDoubleSpinBox::UnitDoubleSpinBox;
+    void setValue(double number) { negative_zero_=std::signbit(number);ui::UnitDoubleSpinBox::setValue(number);refresh_text(); }
+    double value()const {const auto number=ui::UnitDoubleSpinBox::value();return number==0.&&negative_zero_?-0.:number;}
+protected:
+    QString textFromValue(double number)const override {
+        auto text=ui::UnitDoubleSpinBox::textFromValue(number);
+        if(number==0.&&negative_zero_&&!text.startsWith(locale().negativeSign()))text.prepend(locale().negativeSign());
+        return text;
+    }
+    double valueFromText(const QString& text)const override {
+        negative_zero_=without_units(text).startsWith(locale().negativeSign());
+        const auto number=ui::UnitDoubleSpinBox::valueFromText(text);
+        return number==0.&&negative_zero_?-0.:number;
+    }
+    void stepBy(int steps)override {
+        if(!steps||isReadOnly()||!hasAcceptableInput())return;
+        interpretText();const double before=value(),next=before-static_cast<double>(steps);
+        setValue(next==0.?std::copysign(0.,before):next);selectAll();
+    }
+    StepEnabled stepEnabled()const override {
+        if(isReadOnly())return StepNone;
+        StepEnabled result=StepNone;if(value()>minimum())result|=StepUpEnabled;if(value()<maximum())result|=StepDownEnabled;return result;
+    }
+private:
+    mutable bool negative_zero_{true};
+};
+
 class MateLimitsDialog final : public zima::ui::PropertiesSubWindow {
 public:
     using Commit = std::function<void(std::optional<double>, std::optional<double>)>;
@@ -101,15 +132,14 @@ public:
         auto* form = new QFormLayout;
         current_ = new ui::UnitDoubleSpinBox(quantity,this);
         lower_enabled_ = new QCheckBox(this);
-        lower_ = new ui::UnitDoubleSpinBox(quantity,this);
+        lower_ = new MateLowerLimitSpinBox(quantity,this);
         upper_enabled_ = new QCheckBox(this);
         upper_ = new ui::UnitDoubleSpinBox(quantity,this);
-        for (auto* field : {current_, lower_, upper_}) {
+        for (auto* field : {current_, static_cast<QDoubleSpinBox*>(lower_), upper_}) {
             fixed_assembly_step(static_cast<ui::UnitDoubleSpinBox*>(field));
             field->setObjectName(field == current_ ? "mateCurrentValue" :
                 field == lower_ ? "mateLowerLimit" : "mateUpperLimit");
-            field->setRange(angular ? -180.0 : -1'000'000'000.0,
-                angular ? 180.0 : 1'000'000'000.0);
+            field->setRange(-1'000'000'000.0,1'000'000'000.0);
         }
         current_->setValue(row.offset);
         current_->setReadOnly(true);
@@ -117,7 +147,8 @@ public:
         lower_enabled_->setObjectName("mateLowerEnabled");
         upper_enabled_->setObjectName("mateUpperEnabled");
         lower_enabled_->setChecked(row.lower_limit.has_value());
-        lower_->setValue(row.lower_limit.value_or(row.offset));
+        lower_->setValue(row.lower_limit.value_or(-0.));
+        lower_->setToolTip(tr("Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje."));
         lower_->setEnabled(lower_enabled_->isChecked());
         upper_enabled_->setChecked(row.upper_limit.has_value());
         upper_->setValue(row.upper_limit.value_or(row.offset));
@@ -127,8 +158,8 @@ public:
         connect(upper_enabled_, &QCheckBox::toggled, upper_,
             &QDoubleSpinBox::setEnabled);
         form->addRow(tr("Hodnota"), current_);
-        form->addRow(tr("Dolní mez"), limit_row(lower_enabled_, lower_));
         form->addRow(tr("Horní mez"), limit_row(upper_enabled_, upper_));
+        form->addRow(tr("Dolní mez"), limit_row(lower_enabled_, lower_));
         error_ = new QLabel(this);
     error_->setObjectName("componentPlacementError");
     error_->setWordWrap(true);
@@ -172,7 +203,7 @@ private:
     Commit commit_;
     QDoubleSpinBox* current_{};
     QCheckBox* lower_enabled_{};
-    QDoubleSpinBox* lower_{};
+    MateLowerLimitSpinBox* lower_{};
     QCheckBox* upper_enabled_{};
     QDoubleSpinBox* upper_{};
     QLabel* error_{};
@@ -728,8 +759,7 @@ void ComponentPropertiesDialog::refresh_placement_table() {
                 if (auto* field = offset_fields_[index]) {
                     const QSignalBlocker blocked(field);
                     const bool angular = mate_type_is_angular(next);
-                    field->setRange(angular ? -180.0 : -1'000'000'000.0,
-                        angular ? 180.0 : 1'000'000'000.0);
+                    field->setRange(-1'000'000'000.0,1'000'000'000.0);
                     static_cast<ui::UnitDoubleSpinBox*>(field)->set_quantity(angular?ui::InputQuantity::Angle:ui::InputQuantity::Length);
                     fixed_assembly_step(static_cast<ui::UnitDoubleSpinBox*>(field));
                     field->setValue(row.offset);
@@ -740,8 +770,7 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         const bool angular = mate_type_is_angular(row.mate_type);
         auto* offset = new ui::UnitDoubleSpinBox(angular?ui::InputQuantity::Angle:ui::InputQuantity::Length,placement_table_);
         fixed_assembly_step(offset);
-        offset->setRange(angular ? -180.0 : -1'000'000'000.0,
-            angular ? 180.0 : 1'000'000'000.0);
+        offset->setRange(-1'000'000'000.0,1'000'000'000.0);
         offset->setValue(row.offset);
         const bool missing=component_item->is_missing()||target_item->is_missing();
         if(component_item->is_missing())inspected_reference_cells_.erase({index,true});
