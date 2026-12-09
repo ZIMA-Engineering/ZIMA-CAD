@@ -4256,5 +4256,17 @@
   "Tisk byl zrušen.": "Printing was canceled.",
   "Tisk PDF…": "Printing PDF…",
   "Tisk PDF": "Print PDF",
-  "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje.": "The up arrow decreases the lower limit; the down arrow increases it."
+  "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje.": "The up arrow decreases the lower limit; the down arrow increases it.",
+  "Motor paused.": "Motor paused.",
+  "Select a driven joint in Motor properties.": "Select a driven joint in Motor properties.",
+  "Choose a revolute or sliding joint for the motor.": "Choose a revolute or sliding joint for the motor.",
+  "Enter a non-zero motor speed.": "Enter a non-zero motor speed.",
+  "Motor running.": "Motor running.",
+  "The motor time or coordinate is invalid.": "The motor time or coordinate is invalid.",
+  "Motor properties": "Motor properties",
+  "Motor speed": "Motor speed",
+  "Signed speed follows the joint direction.": "Signed speed follows the joint direction.",
+  "Motor": "Motor",
+  "Start motor": "Start motor",
+  "Pause motor": "Pause motor"
 }

@@ -29,7 +29,7 @@ public:
     void end_input();
     void select_joint(const std::string&);
     void select_member(const std::string&);
-    enum class AuthoringCommand { Ground, Revolute, Prismatic, Fixed };
+    enum class AuthoringCommand { Ground, Revolute, Prismatic, Fixed, Motor };
     void begin_command(AuthoringCommand,const std::vector<std::string>& selected={});
     void edit_joint(const std::string&);
     void edit_anchor(const std::string&);
@@ -49,14 +49,14 @@ private:
     bool inspect_plane_{};
     bool guided_supports_{}, ground_member_{};
     std::optional<AuthoringCommand> command_;
-    std::vector<QWidget*> overview_controls_,joint_controls_;
+    std::vector<QWidget*> overview_controls_,joint_controls_,motor_controls_;
     std::vector<assembly::MechanismComponent> initial_members_;
     std::vector<std::string> command_joints_;
     std::string ground_target_,edited_anchor_;
     QTableWidget *members_{},*adopted_{},*supports_{},*plane_table_{},*couplings_{};
     QComboBox *plane_{},*joint_{},*drive_{},*mode_{},*coordinate_{};
     QCheckBox *lower_enabled_{},*upper_enabled_{};
-    ui::UnitDoubleSpinBox *lower_{},*upper_{};
+    ui::UnitDoubleSpinBox *lower_{},*upper_{},*motor_speed_{};
     QLabel* status_{};
     QTableWidget* flexibility_{};
     FlexibleInputs flexible_inputs_;
@@ -64,6 +64,7 @@ private:
     void refresh();
     void refresh_command();
     void refresh_joint();
+    void refresh_motor();
     void refresh_couplings();
     void refresh_flexibility();
     void add_flexibility();

@@ -2136,6 +2136,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"||
                item->data(0,Qt::UserRole+3)=="mechanism-definition"||
                item->data(0,Qt::UserRole+3)=="mechanism-joint"||
+               item->data(0,Qt::UserRole+3)=="mechanism-motor"||
                item->data(0,Qt::UserRole+3)=="mechanism-anchor"||
                item->data(0,Qt::UserRole+3)=="document-renders"||
                item->data(0,Qt::UserRole+3)=="part-flexibility-group"||
@@ -2744,13 +2745,17 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id())show_flexibility_properties(owner);
                 return;
             }
-            if(role=="mechanism-definition"||role=="mechanism-joint"||role=="mechanism-anchor") {
+            if(role=="mechanism-definition"||role=="mechanism-joint"||role=="mechanism-anchor"||role=="mechanism-motor") {
                 if(item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
                     item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
                 const auto id=item->data(0,role=="mechanism-definition"?Qt::UserRole:Qt::UserRole+4);
                 const auto joint=role=="mechanism-joint"?item->data(0,Qt::UserRole).toString():QString{};
                 activate_mechanism(id.toString().toStdString());
                 if(role=="mechanism-definition")return;
+                if(role=="mechanism-motor") {
+                    if(auto* action=findChild<QAction*>("defineMechanismMotorAction"))action->trigger();
+                    return;
+                }
                 const auto* prepared_motion=MechanismMotionController::find(this);
                 if(role=="mechanism-definition"||item->data(0,Qt::UserRole+5).toBool()||
                     (role=="mechanism-joint"&&prepared_motion&&prepared_motion->active())) {
@@ -2851,29 +2856,34 @@ void AssemblyWorkspaceWindow::create_layout() {
                 }else if(selected==remove)delete_part_object(id,QStringLiteral("assembly-construction"),false);
                 return;
             }
-            if(item&&(item->data(0,Qt::UserRole+3)=="mechanism-definition"||item->data(0,Qt::UserRole+3)=="mechanism-joint"||item->data(0,Qt::UserRole+3)=="mechanism-anchor")) {
+            if(item&&(item->data(0,Qt::UserRole+3)=="mechanism-definition"||item->data(0,Qt::UserRole+3)=="mechanism-joint"||item->data(0,Qt::UserRole+3)=="mechanism-anchor"||item->data(0,Qt::UserRole+3)=="mechanism-motor")) {
                 if(properties_dialog_||!active_sketch_id_.empty()||
                     item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
                     item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
                 const bool joint=item->data(0,Qt::UserRole+3)=="mechanism-joint";
                 const bool anchor=item->data(0,Qt::UserRole+3)=="mechanism-anchor";
+                const bool motor=item->data(0,Qt::UserRole+3)=="mechanism-motor";
                 const auto member_id=anchor?item->data(0,Qt::UserRole).toString():QString{};
-                const auto id=item->data(0,(joint||anchor)?Qt::UserRole+4:Qt::UserRole).toString();
+                const auto id=item->data(0,(joint||anchor||motor)?Qt::UserRole+4:Qt::UserRole).toString();
                 const auto joint_id=joint?item->data(0,Qt::UserRole).toString():QString{};
                 const bool inferred=item->data(0,Qt::UserRole+5).toBool();
                 QMenu menu(this);menu.setObjectName("mechanismDefinitionMenu");
-                auto* activate=(!joint&&!anchor)?menu.addAction(tr("Aktivní")):nullptr;
+                auto* activate=(!joint&&!anchor&&!motor)?menu.addAction(tr("Aktivní")):nullptr;
                 if(activate) {
                     activate->setObjectName("activateMechanismAction");
                     if(active_application_==ApplicationMode::Mechanisms&&selected_mechanism_id()==id.toStdString())activate->setIcon(resource_icon("active-check"));
                 }
-                auto* properties=menu.addAction(resource_icon("properties"),(inferred||(!joint&&!anchor))?tr("Evaluate constraints"):tr("Vlastnosti…"));
+                auto* properties=menu.addAction(resource_icon("properties"),motor?tr("Motor properties"):(inferred||(!joint&&!anchor))?tr("Evaluate constraints"):tr("Vlastnosti…"));
                 properties->setObjectName("editMechanismDefinitionAction");
-                auto* remove=(joint||anchor)?nullptr:menu.addAction(resource_icon("delete"),tr("Odstranit"));if(remove)remove->setObjectName("removeMechanismDefinitionAction");
+                auto* remove=(joint||anchor||motor)?nullptr:menu.addAction(resource_icon("delete"),tr("Odstranit"));if(remove)remove->setObjectName("removeMechanismDefinitionAction");
                 const auto* selected=exec_tree_menu(menu,item,position);
                 if(activate&&selected==activate)activate_mechanism(id.toStdString());
                 else if(selected==properties) {
                     activate_mechanism(id.toStdString());
+                    if(motor) {
+                        if(auto* action=findChild<QAction*>("defineMechanismMotorAction"))action->trigger();
+                        return;
+                    }
                     if(inferred||(!joint&&!anchor)) {
                         if(auto* action=findChild<QAction*>("prepareMechanismAction")){action->setData(id);action->trigger();}
                         if(auto* motion=MechanismMotionController::find(this);motion&&inferred)motion->inspect_joint(joint_id.toStdString(),true);

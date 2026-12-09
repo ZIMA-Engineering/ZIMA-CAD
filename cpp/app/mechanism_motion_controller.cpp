@@ -44,6 +44,10 @@ MechanismMotionController::MechanismMotionController(QObject* owner,viewer::Mesh
         if(has_motion()&&(!this->current()||!view_->rigid_motion_active()||(sources_&&!sources_->current(true))))source_changed();
         else if(inspection_published_&&!this->current())retire();
     });timer->start();
+    motor_timer_=new QTimer(this);motor_timer_->setTimerType(Qt::PreciseTimer);motor_timer_->setInterval(16);
+    connect(motor_timer_,&QTimer::timeout,this,[this]{
+        if(motor_running_)static_cast<void>(advance_motor(double(motor_clock_.nsecsElapsed())*1e-9));
+    });
 }
 MechanismMotionController::~MechanismMotionController(){retire();}
 MechanismMotionController* MechanismMotionController::find(QObject* owner) {
@@ -66,6 +70,7 @@ bool MechanismMotionController::current() const {
         (!publication_||view_->base_mesh_revision()==publication_);
 }
 void MechanismMotionController::retire() {
+    stop_motor();
     if(view_&&std::ranges::any_of(view_->transient_screen_icons(),[&](const auto& icon){return icon.reference.owner_id==mechanism_id_;}))
         view_->set_transient_screen_icons({});
     if(view_&&inspection_published_&&std::ranges::any_of(view_->transient_edges(),[&](const auto& edge){return edge.reference.owner_id==mechanism_id_;}))
@@ -189,10 +194,81 @@ void MechanismMotionController::prepare() {
     }
 }
 void MechanismMotionController::reset() {
+    stop_motor();
     if(!current()||!has_motion()||!view_->rigid_motion_active()){source_changed();return;}
     view_->set_motion_control_callbacks({},{},{},{});if(spatial_)spatial_->reset();else motion_->reset();
     if(!publish()){source_changed();return;}
     install_controls();set_status(selected_grip_?tr("Ready. Drag the diamond to move; drag X, Y or Z to rotate the end."):tr("Ready. Drag an azure point on the green skeleton."));
+}
+void MechanismMotionController::stop_motor() {
+    motor_running_=false;
+    if(motor_timer_)motor_timer_->stop();
+    motor_clock_.invalidate();
+}
+void MechanismMotionController::pause_motor() {
+    if(!motor_running_)return;
+    stop_motor();set_status(tr("Motor paused."));
+}
+bool MechanismMotionController::start_motor() {
+    stop_motor();
+    if(!active())prepare();
+    if(!active())return false;
+    const auto& definitions=session_->document().mechanisms;
+    const auto found=std::ranges::find(definitions,mechanism_id_,&assembly::PlanarMechanismDefinition::id);
+    if(found==definitions.end()||found->driven_joint_id.empty()) {
+        set_status(tr("Select a driven joint in Motor properties."));return false;
+    }
+    const auto joint=std::ranges::find(found->joints,found->driven_joint_id,&assembly::MechanismJoint::id);
+    if(joint==found->joints.end()||(joint->kind!=assembly::MechanismJointKind::Revolute&&joint->kind!=assembly::MechanismJointKind::Prismatic)) {
+        set_status(tr("Choose a revolute or sliding joint for the motor."));return false;
+    }
+    if(!std::isfinite(found->drive_speed)||found->drive_speed==0) {
+        set_status(tr("Enter a non-zero motor speed."));return false;
+    }
+    if(input_active())finish_input(false);
+    if(spatial_) {
+        const auto& joints=spatial_->definition().joints;
+        const auto prepared=std::ranges::find(joints,joint->id,&mechanisms::TransmissionJoint::id);
+        if(prepared==joints.end()||prepared->fixed) {
+            set_status(tr("Choose a revolute or sliding joint for the motor."));return false;
+        }
+        motor_joint_=std::size_t(prepared-joints.begin());
+        motor_origin_=spatial_->coordinate(motor_joint_);motor_limits_=spatial_->limits(motor_joint_);
+    }else {
+        const auto& definition=motion_->definition();motor_joint_=definition.driven_joint;
+        const auto& prepared=definition.joints[motor_joint_];
+        if(prepared.id!=joint->id) {source_changed();return false;}
+        motor_origin_=motion_->input();motor_limits_={prepared.lower,prepared.upper};
+    }
+    motor_speed_=found->drive_speed;motor_elapsed_=0.;motor_running_=true;
+    motor_clock_.start();motor_timer_->start();set_status(tr("Motor running."));return true;
+}
+bool MechanismMotionController::advance_motor(double elapsed_seconds) {
+    if(!motor_running_)return false;
+    if(!active()){source_changed();return false;}
+    if(!std::isfinite(elapsed_seconds)||elapsed_seconds<motor_elapsed_) {
+        stop_motor();set_status(tr("The motor time or coordinate is invalid."));return false;
+    }
+    const double requested=std::fma(motor_speed_,elapsed_seconds,motor_origin_);
+    if(!std::isfinite(requested)) {
+        stop_motor();set_status(tr("The motor time or coordinate is invalid."));return false;
+    }
+    double target=requested;bool limit=false;
+    if(motor_speed_>0&&motor_limits_.upper&&target>=*motor_limits_.upper){target=*motor_limits_.upper;limit=true;}
+    if(motor_speed_<0&&motor_limits_.lower&&target<=*motor_limits_.lower){target=*motor_limits_.lower;limit=true;}
+    const auto result=spatial_?spatial_->move_joint(*session_,motor_joint_,target):motion_->move_to(*session_,target);
+    if(!result.valid()) {
+        stop_motor();
+        if(result.source_changed){source_changed();return false;}
+        set_status(result.motion.status==mechanisms::MotionStatus::LimitReached?
+            tr("The drive limit has been reached."):
+            tr("This position or orientation is not reachable. The last valid pose is retained."));
+        return false;
+    }
+    motor_elapsed_=elapsed_seconds;
+    if(!publish()){source_changed();return false;}
+    if(limit){stop_motor();set_status(tr("The drive limit has been reached."));}
+    return true;
 }
 void MechanismMotionController::inspect_joint(const std::string& id,bool lever) {
     // Qt emits the confirming click after the double-click inspection. Keep
@@ -213,7 +289,7 @@ void MechanismMotionController::inspect_members(std::set<std::string> members,st
     selected_members_=std::move(members);selected_connections_=std::move(connections);selected_joint_.clear();
     publish_joints();
 }
-void MechanismMotionController::append_fixed_symbols(std::vector<kernel::ViewerEdge>& edges) {
+void MechanismMotionController::append_fixed_symbols(std::vector<kernel::ViewerEdge>& edges,std::vector<viewer::TransientScreenIcon>& anchors) {
     const auto& document=session_->document();
     const auto found=std::ranges::find(document.mechanisms,mechanism_id_,&assembly::PlanarMechanismDefinition::id);
     if(found==document.mechanisms.end())return;
@@ -236,12 +312,10 @@ void MechanismMotionController::append_fixed_symbols(std::vector<kernel::ViewerE
     };
     // Grounding is a screen-sized status mark, independent of model scale,
     // camera orientation, joint selection and the motion guide radius.
-    std::vector<viewer::TransientScreenIcon> anchors;
     for(const auto& member:found->components)if(member.grounded)if(const auto at=frame(member.occurrence_id)) {
         anchors.push_back({at->translation,{mechanism_id_,"mechanism-anchor:"+member.occurrence_id,prefix_.encoded()},
             resource_icon("mechanism-ground"),{24,24}});
     }
-    view_->set_transient_screen_icons(std::move(anchors));
     for(const auto& joint:found->joints)if(joint.kind==assembly::MechanismJointKind::Fixed&&joint.references) {
         const auto& first=joint.references->first.instance_path.occurrence_ids;
         const auto& second=joint.references->second.instance_path.occurrence_ids;
@@ -256,7 +330,14 @@ void MechanismMotionController::append_fixed_symbols(std::vector<kernel::ViewerE
 void MechanismMotionController::publish_joints() {
     if(!current())return;
     std::vector<kernel::ViewerEdge> edges;
-    append_fixed_symbols(edges);inspection_published_=true;
+    std::vector<viewer::TransientScreenIcon> icons;
+    append_fixed_symbols(edges,icons);inspection_published_=true;
+    const auto& authored=session_->document().mechanisms;
+    const auto mechanism=std::ranges::find(authored,mechanism_id_,&assembly::PlanarMechanismDefinition::id);
+    const auto motor=[&](const std::string& id,Vec3 center) {
+        if(mechanism!=authored.end()&&mechanism->driven_joint_id==id)
+            icons.push_back({center,{mechanism_id_,"mechanism-motor:"+id,prefix_.encoded()},resource_icon("mechanism-motor"),{24,24},{28,0}});
+    };
     if(!active()) {
         // Definition inspection is independent of motion preparation. Resolve
         // the saved supports from current native references, without a solve.
@@ -296,6 +377,7 @@ void MechanismMotionController::publish_joints() {
             const double length=std::hypot(normal.x,normal.y,normal.z);
             if(!available||!std::isfinite(length)||length<1e-12)continue;
             center=parent_.point(center);normal=parent_.direction(scale(normal,1./length));
+            motor(joint.id,center);
             auto u=cross(normal,std::abs(normal.z)<.9?Vec3{0,0,1}:Vec3{0,1,0});u=scale(u,1./std::hypot(u.x,u.y,u.z));
             const auto v=cross(normal,u);const double size=std::max(1e-6,view_->world_tolerance_for_pixels(12));
             kernel::ViewerEdge symbol;symbol.overlay=true;symbol.color=joint.id==selected_joint_?"#00D1FF":"#8ACF6A";
@@ -308,7 +390,7 @@ void MechanismMotionController::publish_joints() {
             edges.push_back(symbol);
             symbol.points={add(center,scale(normal,-size*1.5)),add(center,scale(normal,size*1.5))};edges.push_back(std::move(symbol));
         }
-        view_->set_transient_edges(std::move(edges));return;
+        view_->set_transient_screen_icons(std::move(icons));view_->set_transient_edges(std::move(edges));return;
     }
     if(spatial_) {
         const double size=radius_*.13;
@@ -330,6 +412,7 @@ void MechanismMotionController::publish_joints() {
             if(!derived.empty()&&group==derived.end())continue;
             const bool spherical=group!=derived.end()&&group->kind==assembly::DerivedJointKind::Spherical;
             const auto pose=parent_*spatial_->body_poses()[joint.parent];const auto center=pose.point(joint.point),normal=pose.direction(joint.direction);
+            motor(joint.id,center);
             auto u=cross(normal,std::abs(normal.z)<.9?Vec3{0,0,1}:Vec3{0,1,0});u=scale(u,1/std::hypot(u.x,u.y,u.z));const auto v=cross(normal,u);
             kernel::ViewerEdge edge;edge.overlay=true;edge.color=joint.id==selected_joint_?"#00D1FF":"#8ACF6A";
             edge.reference.owner_id=mechanism_id_;edge.reference.semantic_key="mechanism-joint:"+joint.id;
@@ -350,7 +433,7 @@ void MechanismMotionController::publish_joints() {
             kernel::ViewerEdge link;link.overlay=true;link.color="#8ACF6A";link.reference={mechanism_id_,"mechanism-link:"+grip.id,prefix_.encoded()};
             link.points={parent_.point(spatial_->body_poses()[incoming->parent].point(incoming->point)),parent_.point(spatial_->body_poses()[grip.body].point(grip.local))};edges.push_back(std::move(link));
         }
-        view_->set_transient_edges(std::move(edges));return;
+        view_->set_transient_screen_icons(std::move(icons));view_->set_transient_edges(std::move(edges));return;
     }
     const auto frame=parent_*motion_->plane_frame();const double size=radius_*.13;
     const auto& definition=motion_->definition();
@@ -360,6 +443,7 @@ void MechanismMotionController::publish_joints() {
         edge.overlay=true;edge.color=joint.id==selected_joint_?"#00D1FF":"#8ACF6A";
         edge.reference.owner_id=mechanism_id_;edge.reference.semantic_key="mechanism-joint:"+joint.id;
         const auto vertex=[&](double x,double y){return frame.point({center[0]+x,center[1]+y,0});};
+        motor(joint.id,vertex(0,0));
         if(joint.kind==mechanisms::JointKind::Revolute) {
             for(int i=0;i<=32;++i){const double a=2*std::numbers::pi*i/32;edge.points.push_back(vertex(size*std::cos(a),size*std::sin(a)));}
         }else {
@@ -371,7 +455,7 @@ void MechanismMotionController::publish_joints() {
         }
         edges.push_back(std::move(edge));
     }
-    view_->set_transient_edges(std::move(edges));
+    view_->set_transient_screen_icons(std::move(icons));view_->set_transient_edges(std::move(edges));
 }
 void MechanismMotionController::install_controls() {
     view_->set_motion_control_callbacks([this]()->std::optional<viewer::MotionControl> {
@@ -409,6 +493,7 @@ void MechanismMotionController::install_controls() {
         }
         return control;
     },[this](auto o,auto d){
+        pause_motor();
         const bool started=current()&&begin_input(o,d);
         if(started)publish_joints();return started;
     },
@@ -427,8 +512,9 @@ void MechanismMotionController::install_controls() {
         else if(result.status==S::InvalidRay)set_status(tr("Change the viewing direction to move this control."));
         else set_status(selected_grip_?tr("Ready. Drag the diamond to move; drag X, Y or Z to rotate the end."):tr("Ready. Drag an azure point on the green skeleton."));
     },[this](bool cancel){if(current()&&input_active()){finish_input(cancel);static_cast<void>(publish());}},
-    [this](auto o,auto d){return current()&&spatial_input_&&spatial_input_->begin_center(o,d);},
+    [this](auto o,auto d){pause_motor();return current()&&spatial_input_&&spatial_input_->begin_center(o,d);},
     [this](std::size_t index,auto o,auto d){
+        pause_motor();
         if(!current()||!spatial_input_)return false;
         show_lever_=false;
         if(index>=grips_.size()) {

@@ -4256,5 +4256,17 @@
   "Tisk byl zrušen.": "Impression annulée.",
   "Tisk PDF…": "Impression du PDF…",
   "Tisk PDF": "Imprimer le PDF",
-  "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje.": "La flèche vers le haut diminue la limite inférieure ; la flèche vers le bas l’augmente."
+  "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje.": "La flèche vers le haut diminue la limite inférieure ; la flèche vers le bas l’augmente.",
+  "Motor paused.": "Moteur en pause.",
+  "Select a driven joint in Motor properties.": "Sélectionnez une liaison entraînée dans les propriétés du moteur.",
+  "Choose a revolute or sliding joint for the motor.": "Choisissez une liaison pivot ou glissière pour le moteur.",
+  "Enter a non-zero motor speed.": "Saisissez une vitesse de moteur non nulle.",
+  "Motor running.": "Moteur en marche.",
+  "The motor time or coordinate is invalid.": "Le temps ou la coordonnée du moteur est invalide.",
+  "Motor properties": "Propriétés du moteur",
+  "Motor speed": "Vitesse du moteur",
+  "Signed speed follows the joint direction.": "Le signe de la vitesse suit le sens de la liaison.",
+  "Motor": "Moteur",
+  "Start motor": "Démarrer le moteur",
+  "Pause motor": "Mettre le moteur en pause"
 }

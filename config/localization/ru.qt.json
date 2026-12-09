@@ -4256,5 +4256,17 @@
   "Tisk byl zrušen.": "Печать отменена.",
   "Tisk PDF…": "Печать PDF…",
   "Tisk PDF": "Печать PDF",
-  "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje.": "Стрелка вверх уменьшает нижний предел; стрелка вниз увеличивает его."
+  "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje.": "Стрелка вверх уменьшает нижний предел; стрелка вниз увеличивает его.",
+  "Motor paused.": "Двигатель приостановлен.",
+  "Select a driven joint in Motor properties.": "Выберите приводимое соединение в свойствах двигателя.",
+  "Choose a revolute or sliding joint for the motor.": "Выберите вращательное или поступательное соединение для двигателя.",
+  "Enter a non-zero motor speed.": "Задайте ненулевую скорость двигателя.",
+  "Motor running.": "Двигатель работает.",
+  "The motor time or coordinate is invalid.": "Недопустимое время или координата двигателя.",
+  "Motor properties": "Свойства двигателя",
+  "Motor speed": "Скорость двигателя",
+  "Signed speed follows the joint direction.": "Знак скорости определяется направлением соединения.",
+  "Motor": "Двигатель",
+  "Start motor": "Запустить двигатель",
+  "Pause motor": "Приостановить двигатель"
 }

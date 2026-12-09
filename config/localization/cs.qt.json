@@ -4256,5 +4256,17 @@
   "Tisk byl zrušen.": "Tisk byl zrušen.",
   "Tisk PDF…": "Tisk PDF…",
   "Tisk PDF": "Tisk PDF",
-  "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje.": "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje."
+  "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje.": "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje.",
+  "Motor paused.": "Motor pozastaven.",
+  "Select a driven joint in Motor properties.": "Ve vlastnostech motoru vyberte poháněnou vazbu.",
+  "Choose a revolute or sliding joint for the motor.": "Pro motor vyberte rotační nebo posuvnou vazbu.",
+  "Enter a non-zero motor speed.": "Zadejte nenulovou rychlost motoru.",
+  "Motor running.": "Motor běží.",
+  "The motor time or coordinate is invalid.": "Čas nebo souřadnice motoru nejsou platné.",
+  "Motor properties": "Vlastnosti motoru",
+  "Motor speed": "Rychlost motoru",
+  "Signed speed follows the joint direction.": "Znaménko rychlosti určuje směr pohybu podle orientace vazby.",
+  "Motor": "Motor",
+  "Start motor": "Spustit motor",
+  "Pause motor": "Pozastavit motor"
 }

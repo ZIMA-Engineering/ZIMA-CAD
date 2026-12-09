@@ -4256,5 +4256,17 @@
   "Tisk byl zrušen.": "Druck wurde abgebrochen.",
   "Tisk PDF…": "PDF wird gedruckt…",
   "Tisk PDF": "PDF drucken",
-  "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje.": "Der Pfeil nach oben verringert die Untergrenze; der Pfeil nach unten erhöht sie."
+  "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje.": "Der Pfeil nach oben verringert die Untergrenze; der Pfeil nach unten erhöht sie.",
+  "Motor paused.": "Motor pausiert.",
+  "Select a driven joint in Motor properties.": "Wählen Sie in den Motoreigenschaften ein angetriebenes Gelenk aus.",
+  "Choose a revolute or sliding joint for the motor.": "Wählen Sie ein Dreh- oder Schubgelenk für den Motor.",
+  "Enter a non-zero motor speed.": "Geben Sie eine Motorgeschwindigkeit ungleich null ein.",
+  "Motor running.": "Motor läuft.",
+  "The motor time or coordinate is invalid.": "Die Motorzeit oder -koordinate ist ungültig.",
+  "Motor properties": "Motoreigenschaften",
+  "Motor speed": "Motorgeschwindigkeit",
+  "Signed speed follows the joint direction.": "Das Vorzeichen der Geschwindigkeit bezieht sich auf die Gelenkrichtung.",
+  "Motor": "Motor",
+  "Start motor": "Motor starten",
+  "Pause motor": "Motor pausieren"
 }

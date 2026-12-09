@@ -923,6 +923,20 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         }
         reset->setText(tr("Construction position"));const auto* motion=MechanismMotionController::find(this);
         reset->setEnabled(motion&&motion->active());add_command(reset);
+        auto* motor=findChild<QAction*>("runMechanismMotorAction");
+        if(!motor) {
+            motor=new QAction(this);motor->setObjectName("runMechanismMotorAction");
+            connect(motor,&QAction::triggered,this,[this] {
+                if(auto* control=mechanism_controller(selected_mechanism_id())) {
+                    if(control->motor_running())control->pause_motor();
+                    else {control->set_part_sources(workspace_);control->start_motor();refresh_mechanism_motion_tree();}
+                }
+            });
+        }
+        const bool running=motion&&motion->motor_running();
+        motor->setText(running?tr("Pause motor"):tr("Start motor"));
+        motor->setIcon(resource_icon(running?"media-pause":"media-play"));
+        motor->setEnabled(!properties_dialog_&&active_sketch_id_.empty()&&owner&&!selected_mechanism_id().empty());add_command(motor);
 #include "../mechanism_definition_command.inc"
         return;
     }

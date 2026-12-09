@@ -3920,7 +3920,7 @@ void MeshView::paint_transient_screen_icons(QPainter& painter) const {
     for(const auto& item:impl_->transient_screen_icons) {
         const auto center=project_motion_control_point(item.anchor);
         if(!center||item.icon.isNull()||item.size.isEmpty())continue;
-        const QRect rect(center->toPoint()-QPoint(item.size.width()/2,item.size.height()/2),item.size);
+        const QRect rect(center->toPoint()+item.pixel_offset-QPoint(item.size.width()/2,item.size.height()/2),item.size);
         item.icon.paint(&painter,rect,Qt::AlignCenter,QIcon::Normal,QIcon::Off);
     }
 }

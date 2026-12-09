@@ -114,11 +114,11 @@ if(!define) {
     });
 }
 define->setText(tr("Define mechanism"));define->setEnabled(!properties_dialog_&&active_sketch_id_.empty());
-for(int command:{0,3,1,2}) {
-    const char* names[]={"groundMechanismComponentAction","addMechanismRevoluteAction","addMechanismPrismaticAction","fixMechanismComponentsAction"};
-    const char* icons[]={"mechanism-ground","new","axis","assembly"};
+for(int command:{0,3,1,2,4}) {
+    const char* names[]={"groundMechanismComponentAction","addMechanismRevoluteAction","addMechanismPrismaticAction","fixMechanismComponentsAction","defineMechanismMotorAction"};
+    const char* icons[]={"mechanism-ground","new","axis","assembly","mechanism-motor"};
     const QString label=command==0?tr("Fix to Assembly"):command==1?tr("Add revolute joint"):
-        command==2?tr("Add sliding joint"):tr("Fix parts together");
+        command==2?tr("Add sliding joint"):command==3?tr("Fix parts together"):tr("Motor properties");
     auto* action=findChild<QAction*>(names[command]);
     if(!action) {
         action=new QAction(resource_icon(icons[command]),label,this);action->setObjectName(names[command]);

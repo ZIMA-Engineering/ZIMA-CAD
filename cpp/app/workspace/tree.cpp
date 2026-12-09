@@ -1124,6 +1124,14 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
         row->setData(0,Qt::UserRole+1,QString::fromStdString(parent_path.encoded()));
         row->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
         row->setData(0,Qt::UserRole+3,"mechanism-definition");row->setIcon(0,resource_tree_icon("mechanism"));
+        if(!mechanism.driven_joint_id.empty()) {
+            auto* item=new QTreeWidgetItem(row,{tr("Motor")});
+            item->setData(0,Qt::UserRole,QString::fromStdString(mechanism.driven_joint_id));
+            for(int key:{Qt::UserRole+1,Qt::UserRole+2})item->setData(0,key,row->data(0,key));
+            item->setData(0,Qt::UserRole+3,"mechanism-motor");
+            item->setData(0,Qt::UserRole+4,QString::fromStdString(mechanism.id));
+            item->setIcon(0,resource_tree_icon("mechanism-motor"));item->setToolTip(0,tr("Motor properties"));
+        }
         for(const auto& member:mechanism.components)if(member.grounded) {
             const auto* component=owner->session.document().find_occurrence(member.occurrence_id);
             auto* item=new QTreeWidgetItem(row,{tr("Fix to Assembly")+QStringLiteral(" — ")+QString::fromStdString(component?component->name:member.occurrence_id)});
