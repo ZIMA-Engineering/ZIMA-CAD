@@ -1757,6 +1757,22 @@ static int verify_cut_sheet_attachments_ui(QApplication& application,
             check(editor&&editor->isVisible()&&editor->isEnabled(),"Attached feature hides its Sketch editor");
             click(editor,editor->rect().center());check(!dialog->isVisible(),"Visible Sketch button did not open Sketcher");
             if(center&&kind<2)for(double value:{6.,8.,10.}) {
+                // Sketch entry animates the camera. Resolve the label only
+                // after that transition, otherwise event processing between
+                // press and double-click can move it away from the test click.
+                QElapsedTimer settle;settle.start();
+                const auto animating=[&] {
+                    const auto animations=view->findChildren<QVariantAnimation*>();
+                    return std::ranges::any_of(animations,[](const auto* animation) {
+                        return animation->state()==QAbstractAnimation::Running;
+                    });
+                };
+                while(animating()&&settle.elapsed()<5000) {
+                    QEventLoop loop;QTimer::singleShot(16,&loop,&QEventLoop::quit);loop.exec();
+                }
+                check(!animating(),"Midpoint dimension camera did not settle");
+                flush();
+                std::cout<<"Midpoint dimension camera settled ms="<<settle.elapsed()<<'\n'<<std::flush;
                 const auto key="dimension:"+pending.first.id+(kind==0?":midpoint:last":":position:last");
                 const auto& dimensions=view->mesh().dimensions;
                 const auto shown=std::ranges::find_if(dimensions,[&](const auto& d) {
@@ -1768,7 +1784,7 @@ static int verify_cut_sheet_attachments_ui(QApplication& application,
                 candidate.geometry_index=std::distance(dimensions.begin(),shown);
                 const auto position=view->candidate_dimension_label_position(candidate);
                 check(position.has_value(),"Midpoint dimension label is missing");
-                for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease,QEvent::MouseButtonDblClick}) {
+                for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease,QEvent::MouseButtonDblClick,QEvent::MouseButtonRelease}) {
                     QMouseEvent event(type,QPointF(*position),QPointF(view->mapToGlobal(*position)),Qt::LeftButton,
                         type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
                     QApplication::sendEvent(view,&event);flush();
