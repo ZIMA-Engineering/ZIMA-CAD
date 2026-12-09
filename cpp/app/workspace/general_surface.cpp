@@ -283,11 +283,27 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(ui::PropertiesSubWind
         // The existing placement source still admits only preceding children.
         auto mesh=loft_preview?std::move(*loft_preview):document::general_surface_definition_mesh(feature);
         for(auto& edge:mesh.edges)edge.color=interaction::selected.name().toStdString();
+        kernel::ViewerMesh loft_wire;
+        if(loft_preview) {
+            // Loft-prefixed identities are native picker supports, but are
+            // not ordinary Sketch strokes in the shaded renderer. Retain
+            // them in the command scene and publish the same authored wire
+            // through the parent's transient preview path in every mode.
+            for(auto& edge:mesh.edges)edge.overlay=true;
+            loft_wire.edges=mesh.edges;
+            if(sketch_properties_body_id_.empty())
+                if(const auto* live=workspace_.open_part(workspace_.active_document_id())) {
+                    const auto& doc=live->session.document();
+                    const auto* body=doc.body_owner_for_object(pending->id);
+                    if(!body)body=doc.body_history.find(doc.body_history.active_body_id());
+                    if(body)loft_wire=doc.place_body_mesh(std::move(loft_wire),body->scope.id);
+                }
+        }
         mesh.dimensions.clear(); // Placement/Loft annotations already have their owner above.
         append_mesh(*primitive_origin_preview_mesh_,std::move(mesh));
         viewer_->set_feature_preview_owners({value.id,value.feature_id,value.container_origin.id});
         preserve_view_on_refresh_=true;refresh_scene();
-        viewer_->set_transient_edges({});
+        viewer_->set_transient_edges(std::move(loft_wire.edges));
     });
     // Label validation runs immediately when the shared rows are bound. The
     // owned editor must already expose its pending parent's local datum;
