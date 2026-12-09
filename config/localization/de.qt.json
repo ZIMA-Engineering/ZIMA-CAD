@@ -4268,5 +4268,8 @@
   "Signed speed follows the joint direction.": "Das Vorzeichen der Geschwindigkeit bezieht sich auf die Gelenkrichtung.",
   "Motor": "Motor",
   "Start motor": "Motor starten",
-  "Pause motor": "Motor pausieren"
+  "Pause motor": "Motor pausieren",
+  "Carbon weave": "Carbongewebe",
+  "Teardrop tread": "Tränenblech",
+  "Adds the pattern while preserving the current color and finish.": "Fügt das Muster hinzu und behält die aktuelle Farbe und Oberflächenbeschaffenheit bei."
 }

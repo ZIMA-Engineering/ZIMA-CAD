@@ -125,7 +125,7 @@ int verify_surface_texture_scene(QApplication& application,zima::app::AssemblyWo
         unchanged_mesh("Redo");
     }
     const auto after_redo=query();
-    for(const auto* theme:{"light","dark"}) {
+    for(const auto* theme:{"light","dark","light"}) {
         auto settings=app::ApplicationSettings::load(QString::fromStdString(directory.string()));
         settings.theme=theme;app::apply_application_appearance(application,settings);flush();
         dialog=open();dialog->resize(760,690);flush();
@@ -136,6 +136,32 @@ int verify_surface_texture_scene(QApplication& application,zima::app::AssemblyWo
         check(buttons&&buttons->isVisible()&&dialog->rect().contains(buttons->mapTo(dialog,QPoint{0,0})),
             "Texture confirmation escaped the resized internal window");
         if(!evidence.isEmpty())dialog->grab().save(evidence+"/texture-dialog-"+theme+".png");
+        auto* categories=dialog->findChild<QComboBox*>("appearanceCategory");
+        check(categories,"Texture categories missing in the application");
+        categories->setCurrentIndex(categories->findData("Textury"));flush();
+        auto* tiles=dialog->findChild<QListWidget*>("appearancePalette");
+        check(tiles&&tiles->count()>=6,"Industrial texture presets missing in the application");
+        const auto initial_style=dialog->pending().bodies.at(body);
+        const auto pick=[&](const char* name) {
+            const auto items=tiles->findItems(QObject::tr(name),Qt::MatchExactly);
+            check(!items.empty(),"Industrial texture swatch missing");
+            tiles->scrollToItem(items.front());flush();
+            const auto position=tiles->visualItemRect(items.front()).center();
+            QMouseEvent press(QEvent::MouseButtonPress,position,tiles->viewport()->mapToGlobal(position),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+            QMouseEvent release(QEvent::MouseButtonRelease,position,tiles->viewport()->mapToGlobal(position),Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(tiles->viewport(),&press);QApplication::sendEvent(tiles->viewport(),&release);flush();
+        };
+        pick("Teardrop tread");
+        const auto& tread=dialog->pending().bodies.at(body);
+        check(tread.color==initial_style.color&&tread.roughness==initial_style.roughness&&tread.metallic==initial_style.metallic&&
+            tread.texture&&tread.texture->size_mm==std::array<double,2>{60,60},"Tread selection changed the active Part's base finish");
+        if(!evidence.isEmpty()) {
+            dialog->grab().save(evidence+"/tread-dialog-"+theme+".png");
+            view->grabFramebuffer().save(evidence+"/tread-nested-"+theme+".png");
+        }
+        pick("Carbon weave");
+        check(dialog->pending().bodies.at(body).texture&&dialog->pending().bodies.at(body).texture->size_mm==std::array<double,2>{40,40},
+            "Carbon selection missing its physical repeat");
         dialog->reject();flush();check(query()==after_redo,"Theme/resize changed the texture definition");
     }
     check(kernel::body_calculation_count.load()==calculations,"Texture interactions calculated geometry");

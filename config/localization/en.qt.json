@@ -4268,5 +4268,8 @@
   "Signed speed follows the joint direction.": "Signed speed follows the joint direction.",
   "Motor": "Motor",
   "Start motor": "Start motor",
-  "Pause motor": "Pause motor"
+  "Pause motor": "Pause motor",
+  "Carbon weave": "Carbon weave",
+  "Teardrop tread": "Teardrop tread",
+  "Adds the pattern while preserving the current color and finish.": "Adds the pattern while preserving the current color and finish."
 }

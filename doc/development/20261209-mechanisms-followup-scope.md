@@ -121,20 +121,22 @@ host verification requirement.
 
 ## Appearance ideas discussed on 2026-12-09
 
-The user proposed carbon weave and raised teardrop/checker-plate bitmap surfaces.
-The proposed first implementation is visual only, without generating relief
-geometry. Keep the teardrop pattern independent of the user's base appearance
-color: transparent background with restrained light/dark relief detail. Carbon
-would start with a dark weave, with tinting considered separately. Both patterns
-should have a physical repeat size so their apparent feature size remains
-consistent between models. These are design proposals, not implemented assets
-or a replacement for the ongoing transmission work.
+The user approved carbon weave and raised teardrop/checker-plate bitmap surfaces.
+They are now implemented in the development source, with finite Windows
+[verification](../verification/20261209-industrial-textures.md). Both are visual
+color maps, without generating relief geometry. The teardrop factory swatch
+preserves the current target color and finish; carbon supplies a dark satin
+weave. Their physical repeat sizes are editable in the existing millimetre
+controls. This small appearance addition does not replace the ongoing
+transmission work and is not included in the already published 2026120904.
 
-Read-only implementation review found that `SurfaceImage` currently stores RGB,
+Implementation review found that `SurfaceImage` currently stores RGB,
 and both the View shader and CPU renderer multiply the sampled RGB by the base
 color. Physical repeat sizes in millimetres already exist. A neutral white
-background with grayscale detail can therefore retain the selected base color
-without extending persistence. It only modulates color; it does not produce
+background with grayscale detail retains the selected base color without
+extending persistence. The loader prepares that RGB map by compositing the
+factory PNG over white; the original factory alpha is retained. It only modulates
+color; it does not produce
 lighting-dependent relief. True alpha overlays or normal/height maps would be
 separate implementation work, including matching View/render behavior and the
 required conversion plan if persisted data changes. No such format extension

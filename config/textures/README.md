@@ -1,12 +1,12 @@
 # Factory surface textures
 
-The four PNG assets are original generated CAD color maps: `spruce.png`,
+The original four PNG assets are generated CAD color maps: `spruce.png`,
 `oak.png`, `beech.png` and `osb.png`. They were generated on 2026-12-06 using the
 built-in imagegen tool, visually inspected, and copied without alteration from
 the generated-images directory into this factory library. They are illustrative
 surface appearances, not physical material definitions or grade certification.
 
-The Appearance palette uses a default 300 × 300 mm repeat. The native document
+The wood Appearance presets use a default 300 × 300 mm repeat. The native document
 embeds the selected decoded image; this folder is needed to choose a factory
 swatch, not to reopen an already textured Part.
 
@@ -34,3 +34,28 @@ Individual subject prompts:
   wood flakes with detailed little fibers, pale tan and muted honey chips;
   irregular thin flakes typically 10–60 mm long, varied direction with mild
   vertical preference.
+
+## Carbon and teardrop surfaces
+
+`carbon.png` and `teardrop.png` are original images generated on 2026-12-09
+with the built-in imagegen tool and copied unchanged into this directory.
+Their complete generation prompts are in `industrial-prompts.json`.
+The returned originals retain their resolution and, for the teardrop image,
+their real alpha channel. These are illustrative color textures, not actual
+geometric relief, normal maps or certified sheet/laminate specifications.
+
+- Carbon uses a 40 × 40 mm repeat and a satin, nonmetallic preset. Its color
+  remains editable through the ordinary appearance color picker.
+- Teardrop tread uses a 60 × 60 mm repeat. Selecting the factory swatch changes
+  the target's texture while retaining its current color, roughness and metallic
+  setting. Removing the texture retains these properties as well. A saved custom
+  palette copy stores the complete chosen appearance, like other custom swatches.
+
+When a factory PNG has alpha, the palette loader composites it over white once.
+White is neutral in the existing shared RGB multiplication used by both the View
+and CPU renderer. Thus the clear background leaves the base color unchanged and
+the marks modulate it. Body transparency is independent. The native file embeds
+the resulting ordinary RGB data and mapping; no new native format is required.
+Shading painted into the marks is static and does not change direction with the
+lights. A near-black base color naturally gives little contrast with this
+color-map approach. Mapping remains the existing explicit planar projection.

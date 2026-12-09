@@ -4268,5 +4268,8 @@
   "Signed speed follows the joint direction.": "Знак скорости определяется направлением соединения.",
   "Motor": "Двигатель",
   "Start motor": "Запустить двигатель",
-  "Pause motor": "Приостановить двигатель"
+  "Pause motor": "Приостановить двигатель",
+  "Carbon weave": "Карбоновое плетение",
+  "Teardrop tread": "Рифлёный лист",
+  "Adds the pattern while preserving the current color and finish.": "Добавляет рисунок, сохраняя текущие цвет и отделку поверхности."
 }

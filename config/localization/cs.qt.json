@@ -4268,5 +4268,8 @@
   "Signed speed follows the joint direction.": "Znaménko rychlosti určuje směr pohybu podle orientace vazby.",
   "Motor": "Motor",
   "Start motor": "Spustit motor",
-  "Pause motor": "Pozastavit motor"
+  "Pause motor": "Pozastavit motor",
+  "Carbon weave": "Karbon",
+  "Teardrop tread": "Slzičkový plech",
+  "Adds the pattern while preserving the current color and finish.": "Přidá vzor a zachová aktuální barvu i povrchovou úpravu."
 }

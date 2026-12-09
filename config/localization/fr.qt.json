@@ -4268,5 +4268,8 @@
   "Signed speed follows the joint direction.": "Le signe de la vitesse suit le sens de la liaison.",
   "Motor": "Moteur",
   "Start motor": "Démarrer le moteur",
-  "Pause motor": "Mettre le moteur en pause"
+  "Pause motor": "Mettre le moteur en pause",
+  "Carbon weave": "Fibre de carbone",
+  "Teardrop tread": "Tôle larmée",
+  "Adds the pattern while preserving the current color and finish.": "Ajoute le motif en conservant la couleur et la finition actuelles."
 }
