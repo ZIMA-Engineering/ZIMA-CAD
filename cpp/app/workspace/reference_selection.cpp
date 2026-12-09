@@ -1823,12 +1823,12 @@ bool AssemblyWorkspaceWindow::component_placement_reference_candidate_allowed(
         const auto path = zima::assembly::InstancePath::decode(candidate.instance_path);
         if (path == prefix) return !pending_component_placement_component_side_;
         const auto depth=prefix.occurrence_ids.size();
-        const bool cylinder=kind==zima::assembly::MateReferenceKind::CylinderFace || kind==zima::assembly::MateReferenceKind::SphereFace ||
-            (tangent_entry && kind==zima::assembly::MateReferenceKind::Face);
-        if ((cylinder ? path.occurrence_ids.size() <= depth : path.occurrence_ids.size() != depth + 1) ||
+        if (path.occurrence_ids.size() <= depth ||
             !std::equal(prefix.occurrence_ids.begin(), prefix.occurrence_ids.end(), path.occurrence_ids.begin())) return false;
-        // A cylinder inside an inserted subassembly locates that immediate
-        // subassembly as a whole; it never places one of its internal children.
+        // Every supported reference inside an inserted subassembly locates
+        // that immediate subassembly as a whole. Retain the complete leaf
+        // path for geometry identity; ownership stays with its first child
+        // below the editing Assembly, never an internal component.
         const bool own = path.occurrence_ids[depth] == component_placement_occurrence_id_;
         return pending_component_placement_component_side_ ? own : !own;
     } catch (const std::invalid_argument&) { return false; }

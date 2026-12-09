@@ -49,6 +49,7 @@
 #include "controller_dialog.hpp"
 #include "surface_wire_visibility.hpp"
 #include "confirmed_face_hit.hpp"
+#include "construction_reference_candidate_policy.hpp"
 #include <zima/document/sheet_form_definition.hpp>
 #include <zima/document/sheet_form_dimensions.hpp>
 #include <zima/document/body_origin_attachment.hpp>
@@ -389,6 +390,7 @@ Q_NEVER_INLINE static int verify_sketch_roles(QApplication& application, Assembl
 #include "drawing_sheet_axes_ui_verification.inc"
 
 #include "cylinder_mate_ui_verification.inc"
+#include "subassembly_mate_ui_verification.inc"
 #include "component_reference_flow_ui_verification.inc"
 #include "sphere_mate_ui_verification.inc"
 #include "tangent_mate_ui_verification.inc"
@@ -818,6 +820,7 @@ int verify_command_console(QApplication& application,AssemblyWorkspaceWindow& wi
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_TANGENT_MATE_ONLY"))return verify_tangent_mate(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CREATE_COMPONENT_ONLY"))return verify_create_component(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CYLINDER_MATE_ONLY"))return verify_cylinder_mate(application,window,directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SUBASSEMBLY_MATE_ONLY"))return verify_subassembly_mate(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_REFERENCE_FLOW"))return verify_component_reference_flow(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FEATURE_AXIS_ENDS_ONLY"))return verify_feature_axis_ends(application,window,directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_WORK_PLANE_ONLY")) return verify_work_plane_ui(application,window,directory);
