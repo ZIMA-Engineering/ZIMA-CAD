@@ -38,7 +38,35 @@ void verify_assembly_drag_history(QApplication& application,AssemblyWorkspaceWin
             type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
         QApplication::sendEvent(&view,&event);flush();
     };
+    auto camera_seed=view.camera_state();camera_seed[4]*=.91F;camera_seed[5]+=13;camera_seed[6]-=9;
+    view.set_camera_state(camera_seed);render_frame();
     const auto hit=select_origin();
+    const auto camera=view.camera_state();
+    // Clip planes legitimately follow the moved geometry. Compare fixed world
+    // points on screen rather than the changing near-plane ray origins.
+    const std::array screen_points{QPointF{0,0},QPointF{100,70},QPointF{double(view.width()),double(view.height())}};
+    const auto plane_normal=view.ray_at({view.width()/2.,view.height()/2.})->second;
+    const auto intersections=[&] {std::array<kernel::Vec3,3> result;for(std::size_t i=0;i<result.size();++i) {
+        const auto ray=view.ray_at(screen_points[i]);check(ray.has_value(),"Camera witness ray is missing");
+        const auto& [p,d]=*ray;
+        const double t=-(p.x*plane_normal.x+p.y*plane_normal.y+p.z*plane_normal.z)/
+            (d.x*plane_normal.x+d.y*plane_normal.y+d.z*plane_normal.z);
+        result[i]={p.x+t*d.x,p.y+t*d.y,p.z+t*d.z};
+    }return result;};
+    const auto camera_intersections=intersections();
+    const auto unchanged_camera=[&] {
+        if(view.camera_state()!=camera)for(std::size_t i=0;i<camera.size();++i)
+            std::cerr<<"Camera component "<<i<<" before="<<camera[i]<<" after="<<view.camera_state()[i]<<std::endl;
+        const auto current=intersections();
+        for(std::size_t i=0;i<current.size();++i) {
+            const auto a=current[i],b=camera_intersections[i];
+            std::cerr<<"Camera witness "<<i<<" displacement="<<std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)
+                <<" tolerance="<<view.world_tolerance_for_pixels(.002)<<" viewport="<<view.width()<<'x'<<view.height()<<std::endl;
+        }
+        check(view.camera_state()==camera&&std::ranges::equal(current,camera_intersections,
+            [&](kernel::Vec3 a,kernel::Vec3 b){return std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)<view.world_tolerance_for_pixels(.002);}),
+            "Component drag changed the zoom, orientation, pan or camera target");
+    };
     const auto before=run("component.get",{{"instance_path",path}});
     const auto vertices=view.mesh().vertices;const auto triangles=view.mesh().triangles;
     const auto calculations=kernel::body_calculation_count.load();
@@ -52,11 +80,13 @@ void verify_assembly_drag_history(QApplication& application,AssemblyWorkspaceWin
     sample(QEvent::MouseMove,hit+QPointF(31,23),"move-1");
     sample(QEvent::MouseMove,hit+QPointF(48,-11),"move-2");
     sample(QEvent::MouseMove,hit+QPointF(31,23),"move-return");
+    const bool rigid_preview=view.rigid_motion_active();unchanged_camera();
     sample(QEvent::MouseButtonRelease,hit+QPointF(31,23),"release");
+    unchanged_camera();
     std::cout<<"Assembly purple-handle drag ms="<<timer.nsecsElapsed()/1e6<<std::endl;
     std::cout<<"Assembly rigid translation uploads="<<view.property("rigidTranslationUploadCount").toULongLong()<<std::endl;
     if(!fixture_kind.isEmpty())check(view.property("rigidTranslationUploadCount").toULongLong()-rigid_uploads==
-        (fixture_kind=="independent"?3:0),"Mixed occurrence translation did not follow its ownership guard");
+        (fixture_kind=="independent"&&!rigid_preview?3:0),"Mixed occurrence translation did not follow its ownership guard");
     const auto moved=run("component.get",{{"instance_path",path}});
     check(moved.at("placement")!=before.at("placement"),"Purple handle drag did not move the component");
     const auto moved_vertices=view.mesh().vertices;
@@ -152,15 +182,22 @@ void verify_assembly_drag_history(QApplication& application,AssemblyWorkspaceWin
         const auto revisions=run("documents");
         const auto restores=view.property("preparedSceneRestoreCount").toULongLong();
         bool redo=true,retained=false;
-        if(guard_case=="cancel"||guard_case=="no-motion") {
+        if(guard_case=="cancel"||guard_case=="no-motion"||guard_case=="return") {
             const auto origin=select_origin();mouse(QEvent::MouseButtonPress,origin);
-            if(guard_case=="cancel") {
+            if(guard_case=="cancel"||guard_case=="return") {
                 mouse(QEvent::MouseMove,origin+QPointF(-19,27));render_frame();
-                check(view.mesh().vertices!=vertices,"Cancelled drag never displayed its pending movement");
-                QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
-                QApplication::sendEvent(&window,&escape);flush();
+                check(view.rigid_motion_active()||view.mesh().vertices!=vertices,"Cancelled drag never displayed its pending movement");
+                unchanged_camera();
+                if(guard_case=="cancel") {
+                    QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+                    QApplication::sendEvent(&window,&escape);flush();
+                }else mouse(QEvent::MouseMove,origin);
             }
             mouse(QEvent::MouseButtonRelease,origin);render_frame();
+            unchanged_camera();
+            std::cerr<<"Guard "<<guard_case.toStdString()<<" document="<<(run("documents")==revisions)
+                <<" component="<<(run("component.get",{{"instance_path",path}})==before)<<" vertices="<<(view.mesh().vertices==vertices)<<std::endl;
+            if(run("component.get",{{"instance_path",path}})!=before)std::cerr<<"Before "<<before.at("placement").dump()<<" after "<<run("component.get",{{"instance_path",path}}).at("placement").dump()<<std::endl;
             check(run("documents")==revisions&&run("component.get",{{"instance_path",path}})==before&&
                 view.mesh().vertices==vertices&&view.mesh().triangles==triangles,
                 "Cancelled or motionless drag changed document history or geometry");

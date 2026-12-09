@@ -104,7 +104,7 @@ void AssemblyWorkspaceWindow::select_container(const std::string& container_id) 
     if (fallback != nullptr) tree_->setCurrentItem(fallback);
 }
 
-void AssemblyWorkspaceWindow::select_occurrence(const std::string& instance_path) {
+void AssemblyWorkspaceWindow::select_occurrence(const std::string& instance_path,bool additive) {
     auto* root = tree_->topLevelItem(0);
     if (root == nullptr) return;
     std::vector<QTreeWidgetItem*> pending{root};
@@ -112,7 +112,7 @@ void AssemblyWorkspaceWindow::select_occurrence(const std::string& instance_path
         auto* item = pending.back();
         pending.pop_back();
         if (item->data(0, Qt::UserRole + 1).toString().toStdString() == instance_path) {
-            tree_->setCurrentItem(item);
+            tree_->setCurrentItem(item,0,additive?QItemSelectionModel::Toggle:QItemSelectionModel::ClearAndSelect);
             return;
         }
         for (int index = 0; index < item->childCount(); ++index) {

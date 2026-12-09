@@ -16,6 +16,7 @@
 #include <zima/workspace/component_properties.hpp>
 #include <zima/workspace/holes_operations.hpp>
 #include <zima/workspace/section_operations.hpp>
+#include <zima/workspace/sketch_properties.hpp>
 #include "workspace_internal.hpp"
 #include <zima/document/feature_direction.hpp>
 #include <zima/document/bend.hpp>
@@ -378,6 +379,23 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                 }
                 if(!edited)throw std::runtime_error(tr("Tuto kótu upravte tlačítkem Skica v otevřených vlastnostech.").toStdString());
                 guarded->hide();guarded->deleteLater();return;
+            }
+            if(sketch_dimension&&!properties_dialog_&&workspace_.open_assembly(workspace_.active_document_id())) {
+                if(candidate.instance_path!=workspace_.active_occurrence_path())
+                    throw std::runtime_error("Dimension is outside the active editing occurrence");
+                const auto id=workspace_.active_document_id();
+                auto pending=workspace::document_sketch(workspace_,id,candidate.owner_id);
+                const auto& document=workspace_.open_assembly(id)->session.document();
+                const auto* owner=document.find_sketch_container(pending.owner_container_id);
+                if(!owner)if(const auto* cut=document.find_cut(pending.owner_container_id))owner=&cut->definition;
+                if(!owner)throw std::runtime_error("Sketch no longer exists");
+                const auto placement=workspace::sketch_properties_placement(*owner);
+                const auto inspected=pending.owner_container_id;
+                edit_sketch(pending);
+                static_cast<void>(workspace::commit_sketch_properties(workspace_,kernel_,id,std::move(pending),placement));
+                guarded->hide();guarded->deleteLater();preserve_view_on_refresh_=true;
+                static_cast<void>(finish_parameter_dimensions(false));
+                refresh_tabs();refresh_scene();show_parameter_dimensions(inspected);return;
             }
             if (candidate.semantic_key.starts_with("parameter:") &&
                 edge_treatment_dialog_ != nullptr &&
@@ -1074,7 +1092,7 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
             state_->setText(tr("Hodnota kóty byla změněna přímo ve view."));
             guarded->deleteLater();
         } catch (const std::exception& error) {
-            state_->setText(tr(error.what()));
+            const auto message=tr(error.what());
             // The attempted edit is transactional. Explicitly restore the
             // unchanged scene and close the editor after a rejected solve or
             // calculation. A submitted value must never leave a stale input
@@ -1082,6 +1100,7 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
             guarded->hide();
             preserve_view_on_refresh_ = true;
             refresh_scene();
+            state_->setText(message);
             guarded->deleteLater();
         }
     };

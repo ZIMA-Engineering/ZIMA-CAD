@@ -170,12 +170,38 @@ kernel::ViewerReferenceGeometry collect(const Workspace& live,const std::string&
     if(keys.empty())return result;
     visit_original_references(live,doc,[&](const auto& source,const ReferenceFrame& frame) {
         try {
+            // A solid Helical Sweep publishes its authored guide endpoints in
+            // both the calculated packet and its construction presentation.
+            // Collect the reference once across those publications, while
+            // retaining ambiguous identities within a packet or disagreeing
+            // geometry for the ordinary ambiguity check below.
+            const auto prior_points=result.points.size(),prior_axes=result.axes.size();
             append_original_reference_geometry(result,source,frame,[&](OriginalReferenceKind kind,
                 const std::string& owner,const std::string& key,const std::string& path) {
                 const auto sketch_kind=kind==OriginalReferenceKind::Face?Kind::Face:kind==OriginalReferenceKind::Edge?Kind::Edge:
                     kind==OriginalReferenceKind::Point?Kind::Point:Kind::Axis;
                 return keys.contains({sketch_kind,owner,key,path});
             });
+            const auto same_point=[](auto a,auto b) {
+                return std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)<=1e-10;
+            };
+            const auto same_id=[](const auto& a,const auto& b) {
+                return a.owner_id==b.owner_id&&a.semantic_key==b.semantic_key&&a.instance_path==b.instance_path;
+            };
+            for(std::size_t i=result.points.size();i>prior_points;--i) {
+                const auto& p=result.points[i-1];const auto& key=p.reference.semantic_key;
+                if(!key.starts_with("helical:axis-point:")&&!key.starts_with("sweep:path-point:"))continue;
+                if(std::any_of(result.points.begin(),result.points.begin()+prior_points,[&](const auto& earlier) {
+                    return same_id(earlier.reference,p.reference)&&same_point(earlier.position,p.position);
+                }))result.points.erase(result.points.begin()+i-1);
+            }
+            for(std::size_t i=result.axes.size();i>prior_axes;--i) {
+                const auto& a=result.axes[i-1];if(!a.reference.semantic_key.starts_with("helical:rotation-axis:"))continue;
+                if(std::any_of(result.axes.begin(),result.axes.begin()+prior_axes,[&](const auto& earlier) {
+                    return same_id(earlier.reference,a.reference)&&same_point(earlier.point,a.point)&&
+                        same_point(earlier.direction,a.direction)&&std::abs(earlier.display_length-a.display_length)<=1e-10;
+                }))result.axes.erase(result.axes.begin()+i-1);
+            }
         }catch(const ReferenceQueryError& error){throw SketchOperationError(error.code,error.what());}
         return true;
     });

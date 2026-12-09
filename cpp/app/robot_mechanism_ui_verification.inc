@@ -8,6 +8,8 @@ for(std::size_t i=0;i<definition.joints.size();++i)check(definition.joints[i].ki
 const auto native=session.document().serialized();const auto revision=session.revision();const auto calculations=kernel::body_calculation_count.load();
 assembly::PreparedSpatialMotion oracle(session,definition.id);
 window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();
 auto* prepare=window.findChild<QAction*>("prepareMechanismAction");check(prepare&&prepare->isEnabled(),"Robot Prepare command missing");
 QElapsedTimer preparation;preparation.start();prepare->trigger();flush();view->grabFramebuffer();
 auto* controller=MechanismMotionController::find(&window);

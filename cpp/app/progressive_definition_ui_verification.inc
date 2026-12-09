@@ -1,10 +1,14 @@
 // Dedicated actions reuse the same editor and preserve private drafts.
 {
     auto staged=spatial_doc;staged.document_id=kernel::make_stable_id();staged.mechanisms.clear();staged.components.resize(4);
+    assembly::PlanarMechanismDefinition empty;empty.kinematics=assembly::MechanismKinematics::Spatial;empty.name="Explicit mechanism";
+    staged.mechanisms.push_back(empty);
     for(auto& component:staged.components)component.placement_references.clear();
     staged.synchronize_history();const auto staged_file=motion_directory/(std::string("progressive-")+language+".asmz");staged.save(staged_file);
     check(window.open_document_path(QString::fromStdWString(staged_file.wstring())),"Progressive mechanism fixture did not open");flush();
-    window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();tree->clearSelection();
+    window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();tree->clearSelection();
     auto& staged_session=window.workspace_.open_assembly(staged.document_id)->session;
     const auto native=staged_session.document().serialized();const auto calculation_count=kernel::body_calculation_count.load();
     const auto command=[&](const char* id,const char* text) {
@@ -31,23 +35,19 @@
         return nullptr;
     };
     auto* grounding=anchor_row();check(grounding&&!grounding->icon(0).pixmap(24,24).isNull()&&grounding->text(0).startsWith(settings.qt_translations.value("Fix to Assembly")),"Mechanism anchor Tree row/icon/translation missing");
-    const auto anchor_edges=[&](bool selected) {return std::ranges::count_if(view->transient_edges(),[&](const auto& edge){return edge.reference.owner_id==id&&edge.reference.semantic_key=="mechanism-anchor:"+staged.components[0].occurrence_id&&edge.color==(selected?"#00D1FF":"#FFD700");});};
+    const auto anchor_icons=[&] {return std::ranges::count_if(view->transient_screen_icons(),[&](const auto& icon){return icon.reference.owner_id==id&&icon.reference.semantic_key=="mechanism-anchor:"+staged.components[0].occurrence_id&&icon.size==QSize(24,24)&&!icon.icon.isNull();});};
     tree_pick(row("part-occurrence",path(0)));
-    std::cout<<"Anchor inspection selected_edges="<<anchor_edges(true)<<" selected_row="<<grounding->isSelected()
-        <<" current_role="<<tree->currentItem()->data(0,Qt::UserRole+3).toString().toStdString()
-        <<" current_member="<<(tree->currentItem()==row("part-occurrence",path(0)))<<'\n';
-    std::cout<<"Anchor inspection mode="<<int(window.active_application_)<<" selected_mechanism="<<window.selected_mechanism_id()
-        <<" transient="<<view->transient_edges().size()<<" properties="<<bool(window.properties_dialog_)
-        <<" expected="<<id<<'\n';
-    check(anchor_edges(true)>0&&grounding->isSelected()&&tree->currentItem()==row("part-occurrence",path(0)),"Component selection did not inspect its own mechanism anchor while retaining the primary component");
+    check(anchor_icons()==1&&grounding->isSelected()&&tree->currentItem()==row("part-occurrence",path(0)),"Component selection did not inspect its screen-sized mechanism anchor while retaining the primary component");
     auto* anchor_controller=MechanismMotionController::find(&window);check(anchor_controller,"Anchor controller missing");
     anchor_controller->inspect_members({});flush();
-    check(anchor_edges(false)>0,"Unselected mechanism anchor is not yellow");
-    view->grabFramebuffer().save(QString::fromStdWString((directory/(std::string("yellow-anchor-")+language+".png")).wstring()));
+    check(anchor_icons()==1,"Unselected mechanism anchor lost its screen-sized status icon");
+    view->grabFramebuffer().save(QString::fromStdWString((directory/(std::string("anchor-icon-")+language+".png")).wstring()));
     check(!view->rigid_motion_active()&&staged_session.revision()==revision,"Anchor inspection prepared motion or created Undo");
     window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Assembly);flush();
     check(view->transient_edges().empty(),"Mechanism anchor leaked into ordinary Assembly mode");
     window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();
     tree_pick(grounding);click(tree->viewport(),tree->visualItemRect(grounding).center(),true);
     dialog=dynamic_cast<MechanismDefinitionDialog*>(window.properties_dialog_);check(dialog,"Anchor double click did not open the shared editor");
     check(dialog->findChild<QTableWidget*>("mechanismMembers")->rowCount()==1&&!dialog->findChild<QComboBox*>("mechanismDrive")->isVisible(),"Anchor edit reopened the full mechanism manager");
@@ -150,7 +150,7 @@
     }
     check(visible_joint_icons==complete.joints.size(),"Authored joints are missing from the Tree");
     window.findChild<QAction*>("prepareMechanismAction")->trigger();flush();
-    check(view->rigid_motion_active()&&view->motion_control_handle_position()&&staged_session.document().mechanisms.front().driven_joint_id.empty(),"Manual mechanism without a motor did not prepare motion");
+    check(view->rigid_motion_active()&&!view->motion_node_positions().empty()&&staged_session.document().mechanisms.front().driven_joint_id.empty(),"Manual mechanism without a motor did not prepare motion controls");
     assembly::PreparedSpatialMotion prepared(staged_session,id);check(prepared.move_joint(staged_session,0,.4).valid(),"Progressively authored hinge did not move");
     const auto rigid_before=prepared.definition().bodies[1].construction.inverse()*prepared.definition().bodies[2].construction;
     const auto rigid_after=prepared.body_poses()[1].inverse()*prepared.body_poses()[2];
@@ -166,7 +166,8 @@
     window.undo_action_->trigger();flush();window.save_action_->trigger();flush();
     check(assembly::AssemblyDocument::load(staged_file).mechanisms==std::vector{complete},"Progressive mechanism did not survive native GUI save/reopen");
     check(staged_session.document().serialized()["components"]==native["components"]&&kernel::body_calculation_count.load()==calculation_count,"Mechanism authoring changed ordinary placements or calculated material");
-    dialog=launch();dialog->findChild<QLineEdit*>("mechanismName")->setText("Independent mechanism");
+    dialog=launch();const auto second_created=staged_session.document().mechanisms;
+    dialog->findChild<QLineEdit*>("mechanismName")->setText("Independent mechanism");
     tree_pick(row("part-occurrence",path(3)));
     const auto second_id=dialog->pending.id;
     dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
@@ -179,8 +180,10 @@
     }
     dialog=launch(second_id);check(dialog->pending.id==second_id,"Properties opened the wrong mechanism");
     dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
-    window.undo_action_->trigger();flush();check(staged_session.document().mechanisms==std::vector{complete},"Second mechanism Undo changed the first");
+    window.undo_action_->trigger();flush();check(staged_session.document().mechanisms==second_created,"Second mechanism Properties Undo did not restore its explicit empty definition");
+    window.undo_action_->trigger();flush();check(staged_session.document().mechanisms==std::vector{complete},"Second mechanism creation Undo changed the first");
+    window.redo_action_->trigger();flush();check(staged_session.document().mechanisms==second_created,"Second mechanism creation Redo failed");
     window.redo_action_->trigger();flush();check(staged_session.document().mechanisms.size()==2,"Second mechanism Redo failed");
-    window.undo_action_->trigger();flush();window.save_action_->trigger();flush();
+    window.undo_action_->trigger();flush();window.undo_action_->trigger();flush();window.save_action_->trigger();flush();
     std::cout<<"Progressive authoring language="<<language<<": anchor-only save, guarded prepare, no-op, guided rotary/linear/fixed commands, Cancel, automatic members, explicit base, removal of drive, Undo/Redo and reopen passed\n";
 }

@@ -34,6 +34,7 @@ public:
     [[nodiscard]] const mechanisms::FlexibilityDefinition& definition() const { return motion_->definition(); }
     [[nodiscard]] const auto& face_roles() const { return face_roles_; }
     [[nodiscard]] double coordinate() const { return motion_->coordinate(); }
+    [[nodiscard]] bool preserves_coil_sections() const { return motion_->preserves_coil_sections(); }
     [[nodiscard]] kernel::RigidTransform moving_attachment() const {
         auto result=motion_->moving_attachment();
         result.translation.x+=moving_offset_.x;result.translation.y+=moving_offset_.y;result.translation.z+=moving_offset_.z;

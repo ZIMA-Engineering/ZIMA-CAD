@@ -31,6 +31,15 @@ namespace zima::app {
 
 namespace {
 
+// Direction is the existing exact, locked zero-angle relation. Keep the
+// persisted angle/Flip representation so published native readers retain its
+// mathematical meaning; no second constraint or storage flag is needed.
+constexpr int direction_type = 100;
+bool direction_reference(const zima::assembly::ComponentPlacementReference& row) {
+    return row.mate_type==zima::assembly::MateKind::PlaneAngle &&
+        row.offset==0. && row.offset_locked && !row.lower_limit && !row.upper_limit;
+}
+
 void fixed_assembly_step(ui::UnitDoubleSpinBox* field) {
     // Assembly placement steps are one canonical mm/degree in either direction,
     // including zero. Text entry and display units retain their full precision.
@@ -40,13 +49,13 @@ void fixed_assembly_step(ui::UnitDoubleSpinBox* field) {
 
 const char* mate_type_label(zima::assembly::MateKind kind) {
     switch (kind) {
-    case zima::assembly::MateKind::PlaneCoincident: return QT_TR_NOOP("Plocha");
+    case zima::assembly::MateKind::PlaneCoincident: return QT_TR_NOOP("Vzdálenost");
     case zima::assembly::MateKind::AxisCoincident: return QT_TR_NOOP("Osa");
     case zima::assembly::MateKind::PointCoincident: return QT_TR_NOOP("Bod");
     case zima::assembly::MateKind::PlaneAngle: return QT_TR_NOOP("Úhel ploch");
     case zima::assembly::MateKind::Tangent: return QT_TR_NOOP("Tečná");
     }
-    return QT_TR_NOOP("Plocha");
+    return QT_TR_NOOP("Vzdálenost");
 }
 
 bool mate_type_accepts(zima::assembly::MateKind type, zima::assembly::MateReferenceKind kind) {
@@ -687,6 +696,12 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         }
         mate_type->setCurrentIndex(mate_type->findData(
             static_cast<int>(row.mate_type)));
+        const auto& direction_source=row.component_reference.owner_id.empty()
+            ?row.target_reference:row.component_reference;
+        if(direction_source.owner_id.empty() || direction_source.kind==zima::assembly::MateReferenceKind::Face) {
+            mate_type->addItem(tr("Směr"),direction_type);
+            if(direction_reference(row))mate_type->setCurrentIndex(mate_type->findData(direction_type));
+        }
         mate_type->setEnabled(populated);
         mate_type_combos_[index] = mate_type;
         placement_table_->setCellWidget(static_cast<int>(index), 3, mate_type);
@@ -694,14 +709,19 @@ void ComponentPropertiesDialog::refresh_placement_table() {
             [this, index, mate_type] {
                 if (index >= placement_references_.size()) return;
                 auto& row = placement_references_[index];
-                const auto next = static_cast<zima::assembly::MateKind>(
-                    mate_type->currentData().toInt());
+                const bool direction=mate_type->currentData().toInt()==direction_type;
+                const bool was_direction=direction_reference(row);
+                const auto next = direction?zima::assembly::MateKind::PlaneAngle:
+                    static_cast<zima::assembly::MateKind>(mate_type->currentData().toInt());
                 if (mate_type_is_angular(row.mate_type) !=
                     mate_type_is_angular(next)) {
                     row.lower_limit.reset();
                     row.upper_limit.reset();
                 }
                 row.mate_type = next;
+                if(direction) {
+                    row.offset=0.;row.offset_locked=true;row.lower_limit.reset();row.upper_limit.reset();
+                } else if(was_direction)row.offset_locked=false;
                 if(next==zima::assembly::MateKind::Tangent) {
                     row.offset=0;row.offset_locked=true;row.lower_limit.reset();row.upper_limit.reset();
                 }
@@ -728,10 +748,11 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         if(target_item->is_missing())inspected_reference_cells_.erase({index,false});
         const bool complete=populated && !missing && !row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty();
         const bool tangent=row.mate_type==zima::assembly::MateKind::Tangent;
+        const bool direction=direction_reference(row);
         const bool coincidence=row.mate_type==zima::assembly::MateKind::AxisCoincident || row.mate_type==zima::assembly::MateKind::PointCoincident || tangent;
-        offset->setEnabled(!missing && (!complete || !coincidence));
+        offset->setEnabled(!missing && !direction && (!complete || !coincidence));
         offset->setReadOnly(!complete);
-        zima::ui::bind_numeric_value_lock(offset,"placement:reference_offset:"+std::to_string(index),complete?row.offset_locked:capture_reference_value_[index],[this,index,complete](bool locked){if(complete)placement_references_[index].offset_locked=locked;else capture_reference_value_[index]=locked;notify_preview();},complete&&!tangent);
+        zima::ui::bind_numeric_value_lock(offset,"placement:reference_offset:"+std::to_string(index),complete?row.offset_locked:capture_reference_value_[index],[this,index,complete](bool locked){if(complete)placement_references_[index].offset_locked=locked;else capture_reference_value_[index]=locked;notify_preview();},complete&&!tangent&&!direction);
         offset_fields_[index] = offset;
         placement_table_->setCellWidget(static_cast<int>(index), 4, offset);
         connect(offset, &QDoubleSpinBox::valueChanged, this,
@@ -776,7 +797,7 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         limit_button->setAutoRaise(true);
         limit_button->setProperty("limitsEnabled",
             row.lower_limit.has_value() || row.upper_limit.has_value());
-        limit_button->setEnabled(populated&&!tangent);
+        limit_button->setEnabled(populated&&!tangent&&!direction);
         limit_buttons_[index] = limit_button;
         placement_table_->setCellWidget(static_cast<int>(index), 6,
             zima::ui::centered_cell_widget(limit_button));

@@ -254,7 +254,7 @@ inline void capture_descendant_reference_counts(std::vector<DescendantAnnotation
             return item.document_id==node.document_id&&item.source.shares_with(node.source);
         });
         if(packet!=packets.end())node.reference_counts=node.separated_existing&&packet->material_reference_counts
-            ?*packet->material_reference_counts:annotation_reference_counts(packet->geometry);
+            ?*packet->material_reference_counts:annotation_reference_counts(packet->references());
         capture_descendant_reference_counts(node.children,packets);
     }
 }
@@ -272,9 +272,9 @@ inline void update_descendant_reference_packets(const workspace::Workspace& live
         auto delta=descendant_annotation_delta(live,node.children,source,file);
         document::append_component_mesh(delta,source.construction_viewer_mesh());
         delta.original_references=assembly::scene_reference_geometry(source,std::move(delta.original_references));
-        truncate_annotation_references(packet->geometry,*node.reference_counts);
-        kernel::ViewerMesh complete;complete.original_references=std::move(packet->geometry);
-        document::append_component_mesh(complete,delta);packet->geometry=std::move(complete.original_references);
+        truncate_annotation_references(packet->writable_references(),*node.reference_counts);
+        kernel::ViewerMesh complete;complete.original_references=std::move(packet->writable_references());
+        document::append_component_mesh(complete,delta);packet->writable_references()=std::move(complete.original_references);
         packet->source=item.calculated_source;
         update_descendant_reference_packets(live,node.children,source,file,packets,initialize);
     }

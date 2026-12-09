@@ -22,6 +22,9 @@ public:
         browser_->component_selection_changed=[this](const QString& path){
             buttons()->button(QDialogButtonBox::Ok)->setEnabled(!path.isEmpty());
         };
+        browser_->component_file_activated=[this](const QString& path){
+            if(!path.isEmpty()&&path==selected_file())buttons()->button(QDialogButtonBox::Ok)->click();
+        };
     }
     FileManagerTab* browser() const{return browser_;}
     QString selected_file() const{return browser_->selected_component_file();}

@@ -216,6 +216,17 @@ bool assign_sketch(sketcher::Sketch& sketch,const FamilyColumn& binding,double v
     return true;
 }
 template<class Doc> bool assign_dimension(Doc& doc,const FamilyColumn& binding,double value) {
+    if constexpr(requires {doc.flexibility;}) {
+        for(auto& definition:doc.flexibility)if(definition.id==binding.owner_id) {
+            const bool lower=binding.semantic_key=="parameter:flexibility_lower";
+            if(!lower&&binding.semantic_key!="parameter:flexibility_upper")return false;
+            auto& limit=lower?definition.lower:definition.upper;
+            if(!limit)return false;
+            if(!std::isfinite(value)||(lower?value>0:value<0))
+                throw std::invalid_argument("Invalid flexibility definition or nominal range");
+            limit=value;return true;
+        }
+    }
     if(binding.semantic_key.starts_with("parameter:pattern:")) {
         const auto key=binding.semantic_key.substr(10);
         if constexpr(requires {doc.body_history;}) {
@@ -375,6 +386,11 @@ template<class Doc> std::map<std::string,RelationDimension> dimension_inputs(con
     if constexpr(requires {doc.history;})for(const auto& f:doc.history)
         loft_placement_values(doc,f,[&](const auto& owner,const auto&,const auto& key,double value,bool angular,bool writable){add(owner,key,value,angular,writable);});
     for(const auto& s:doc.sketches)sketch(s);
+    if constexpr(requires {doc.flexibility;})for(const auto& definition:doc.flexibility) {
+        const bool angular=definition.kind==mechanisms::FlexibilityKind::LeafSpring;
+        if(definition.lower)add(definition.id,"parameter:flexibility_lower",*definition.lower,angular,true);
+        if(definition.upper)add(definition.id,"parameter:flexibility_upper",*definition.upper,angular,true);
+    }
     if constexpr(requires{doc.body_history;}) {
         for(const auto& body:doc.body_history.bodies())if(body.derived_copy)pattern(body.scope.id,*body.derived_copy);
     } else for(const auto& c:doc.components)if(c.derived_copy)pattern(c.occurrence_id,*c.derived_copy);
@@ -418,6 +434,12 @@ std::vector<FamilyReference> family_references(const Workspace& live,const std::
             document::visit_feature_sketches(f,[&](const auto& serialized,std::size_t){add_sketch_references(out,doc,sketcher::Sketch::from_serialized(serialized));});
         }
         for(const auto& sketch:doc.sketches)add_sketch_references(out,doc,sketch);
+        for(const auto& definition:doc.flexibility)for(bool lower:{true,false}) {
+            const auto& value=lower?definition.lower:definition.upper;if(!value)continue;
+            const std::string key=lower?"parameter:flexibility_lower":"parameter:flexibility_upper";
+            const auto name=doc.dimension_identifiers.identifier(definition.id,key);
+            if(!name.empty())out.push_back({{"dimension",definition.id,key},name,definition.name,number(*value)});
+        }
         dimension_units(out,doc);
     } else if(const auto* state=live.open_assembly(id)) {
         const auto& doc=state->session.document();
@@ -510,10 +532,11 @@ template<class Doc> Doc merge_member(const Doc& base,const Doc& before,Doc next)
 }
 std::vector<kernel::BodyResult> evaluated_part(document::PartDocument& next,
     const std::vector<kernel::BodyResult>& previous,const kernel::OcctKernel& kernel,
-    const std::vector<kernel::BodyResult>* shared=nullptr,bool reject_errors=true) {
+    const std::vector<kernel::BodyResult>* shared=nullptr,bool reject_errors=true,bool* reused=nullptr) {
     const auto operations=group_solid_state_cached_operations(next,&previous);
     bool exact=previous.size()==operations.size();
     for(std::size_t i=0;exact&&i<previous.size();++i)exact=previous[i].source_fingerprint==kernel::history_fingerprint(operations,i+1);
+    if(reused)*reused=exact;
     if(exact){refresh_flexibility_definitions(next,previous);return previous;}
     auto input=previous;
     if(shared&&!shared->empty()) {
@@ -610,7 +633,8 @@ bool commit_family_part(Workspace& live,const std::string& id,document::PartDocu
         }
     },state);
     const kernel::OcctKernel kernel;
-    auto base_calculated=evaluated_part(base,owner==id?calculated:parent->session.calculated_boundaries(),kernel);
+    bool base_reused=false;
+    auto base_calculated=evaluated_part(base,owner==id?calculated:parent->session.calculated_boundaries(),kernel,nullptr,true,&base_reused);
     phase("base");
     auto rows=evaluated_rows(parent->session.document().family);if(owner!=id)rows.insert(source->session.document().family.row_id);
     base.family={};
@@ -629,15 +653,23 @@ bool commit_family_part(Workspace& live,const std::string& id,document::PartDocu
         else if(existing)next.flexibility=existing->session.document().flexibility;
         else if(previous_document)next.flexibility=previous_document->flexibility;
         phase("previous member");
-        auto result=evaluated_part(next,previous,kernel,&base_calculated);
+        bool member_reused=false;
+        auto result=evaluated_part(next,previous,kernel,&base_calculated,true,&member_reused);
         phase("member calculation");
         auto session=existing?existing->session:document::DocumentSession(next,result);
-        if(existing)session.commit(std::move(next),std::move(result));
+        if(existing) {
+            if(member_reused)session.commit_metadata(std::move(next));
+            else session.commit(std::move(next),std::move(result));
+        }
         base.family.evaluated[row.id]=std::make_shared<const nlohmann::json>(session.document().serialized(session.calculated_boundaries()));
         phase("member storage");
         members.emplace(session.document().document_id,std::move(session));
     }
-    auto prepared=parent->session;prepared.commit(std::move(base),std::move(base_calculated));
+    auto prepared=parent->session;
+    // Exact input fingerprints prove the existing calculated packet is still
+    // current. Metadata-only Family edits retain its allocation and Undo data.
+    if(base_reused&&owner!=id)prepared.commit_metadata(std::move(base));
+    else prepared.commit(std::move(base),std::move(base_calculated));
     phase("base transaction");
     // Prepared session copies retain monotonic revisions/generations for viewers and commands.
     // Rebind routing immediately after publication for callers retaining a state pointer.

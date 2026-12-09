@@ -65,6 +65,7 @@
         check(picked&&settings()->pending.render->source_ids==std::vector{component},"Assembly Render View selection failed");
         settings()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
         check(!settings()&&window.active_render_body()&&window.active_render_id()==render,"Assembly Render did not activate after OK");
+        for(const auto& object:workspace::render_definition(window.workspace_,id,render)->objects)verify_marker_size(object);
         check(std::ranges::all_of(view->mesh().triangle_references,[&](const auto& face){return face.instance_path.starts_with(component_path);})&&
             view->mesh().triangles.size()==workspace::assembly_render_mesh(window.workspace_,id,*workspace::render_definition(window.workspace_,id,render)).triangles.size(),"Assembly Render View ignored selected sources");
         window.show_render_body_properties(render);flush();settings()->findChild<QComboBox*>("renderSourceMode")->setCurrentIndex(0);

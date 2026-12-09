@@ -99,6 +99,9 @@ inline std::vector<float> shaded_triangle_vertices(const kernel::ViewerMesh& mes
     if(std::ranges::any_of(mesh.triangle_references,[](const auto& face){return face.valid();}))
         shared_normals.resize(group_counts.size());
     constexpr float smooth_crease_cosine = 0.75F;
+    const auto same_face=[](const kernel::FaceReference& a,const kernel::FaceReference& b) {
+        return &a==&b||a==b;
+    };
     for (std::size_t triangle = 0; triangle < triangle_count; ++triangle) {
         const std::size_t offset = triangle * 3;
         const auto a = mesh.triangles[offset];
@@ -114,7 +117,7 @@ inline std::vector<float> shaded_triangle_vertices(const kernel::ViewerMesh& mes
                     mesh.triangle_references[triangle].valid();
                 if(referenced) {
                     const auto& shared=shared_normals[point_groups[index]];
-                    if(shared.face&&*shared.face==mesh.triangle_references[triangle]) {
+                    if(shared.face&&same_face(*shared.face,mesh.triangle_references[triangle])) {
                         vertex_data.insert(vertex_data.end(), {
                             static_cast<float>(point.x), static_cast<float>(point.y),
                             static_cast<float>(point.z), shared.normal.x(), shared.normal.y(), shared.normal.z()});
@@ -122,15 +125,16 @@ inline std::vector<float> shaded_triangle_vertices(const kernel::ViewerMesh& mes
                     }
                 }
                 auto orientation_normal=face_normal;
+                bool shared_orientation=false;
                 if(referenced) {
                     // Use one hemisphere for this whole same-face vertex fan.
                     // A triangle-local angular cutoff gives shared vertices
                     // different normals on coarsely triangulated small radii.
                     for(const auto& [adjacent_triangle,angle]:adjacent_triangles) {
                         if(adjacent_triangle<mesh.triangle_references.size()&&
-                           mesh.triangle_references[triangle]==mesh.triangle_references[adjacent_triangle]&&
+                           same_face(mesh.triangle_references[triangle],mesh.triangle_references[adjacent_triangle])&&
                            triangle_normals[adjacent_triangle].lengthSquared()>1.0e-12F) {
-                            orientation_normal=triangle_normals[adjacent_triangle];break;
+                            orientation_normal=triangle_normals[adjacent_triangle];shared_orientation=true;break;
                         }
                     }
                 }
@@ -145,7 +149,7 @@ inline std::vector<float> shaded_triangle_vertices(const kernel::ViewerMesh& mes
                             mesh.triangle_references[adjacent_triangle].valid();
                         if (referenced != adjacent_referenced) continue;
                         if (referenced) {
-                            if (!(mesh.triangle_references[triangle] ==
+                            if (!same_face(mesh.triangle_references[triangle],
                                   mesh.triangle_references[adjacent_triangle])) continue;
                         } else {
                             const auto adjacent_offset = adjacent_triangle * 3;
@@ -167,7 +171,10 @@ inline std::vector<float> shaded_triangle_vertices(const kernel::ViewerMesh& mes
                 }
                 if (normal.lengthSquared() > 1.0e-12F) {
                     normal.normalize();
-                    if(referenced)shared_normals[point_groups[index]]={&mesh.triangle_references[triangle],normal};
+                    // A fan of tiny triangles can exceed the sum threshold
+                    // while each individual triangle still uses its own
+                    // fallback hemisphere. Such normals are not shareable.
+                    if(referenced&&shared_orientation)shared_normals[point_groups[index]]={&mesh.triangle_references[triangle],normal};
                 }
                 else normal = face_normal;
                 vertex_data.insert(vertex_data.end(), {

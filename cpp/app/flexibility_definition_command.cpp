@@ -87,7 +87,10 @@ void AssemblyWorkspaceWindow::show_flexibility_properties(const std::string& id)
         const bool active=dialog->active_input()!=FlexibilityDefinitionDialog::Input::None;
         const bool region=dialog->active_input()==FlexibilityDefinitionDialog::Input::Region;
         viewer_->clear_selection();viewer_->set_visible_reference_selection(active&&!region,active&&!region);
-        viewer_->set_selection_contract(region?std::vector{viewer::CandidateKind::Container,viewer::CandidateKind::Face}:
+        // View entry selects the actual final face, including a trimmed face.
+        // Whole-feature entry remains available explicitly through the Tree.
+        viewer_->set_result_face_selection(region);
+        viewer_->set_selection_contract(region?std::vector{viewer::CandidateKind::Face}:
             std::vector{viewer::CandidateKind::Vertex,viewer::CandidateKind::Plane,viewer::CandidateKind::Face});
         viewer_->set_candidate_filter([current,local,dialog,active](const auto& candidate){
             if(!active||!current())return false;const auto c=local(candidate);return c&&dialog->accepts(*c);
@@ -108,6 +111,7 @@ void AssemblyWorkspaceWindow::show_flexibility_properties(const std::string& id)
     connect(dialog,&QDialog::finished,this,[this] {
         properties_dialog_=nullptr;properties_dialog_instance_path_.clear();feature_reference_pick_={};feature_reference_end_={};
         viewer_->set_transient_edges({});viewer_->set_constraint_reference_highlights({},{});viewer_->set_visible_reference_selection(false,false);
+        viewer_->set_result_face_selection(false);
         viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();tree_->setProperty("commandSelectionActive",false);
         preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
     });

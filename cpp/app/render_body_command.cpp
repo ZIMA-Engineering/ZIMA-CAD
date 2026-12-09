@@ -165,6 +165,7 @@ kernel::ViewerMesh AssemblyWorkspaceWindow::render_object_wire(const document::R
     const auto stroke=[&](std::vector<Vec3> points) {
         kernel::ViewerEdge edge;edge.reference={object.id,"render:marker:"+std::to_string(mesh.edges.size()),{}};
         edge.display_owner_id=object.id;
+        edge.overlay=true;
         edge.color=!p.reference_valid?"#FF5E52":"#F5CD50";
         for(const auto point:points)edge.points.push_back(vector(matrix.map(vector(point))));mesh.edges.push_back(std::move(edge));
     };

@@ -15,7 +15,12 @@ struct AssemblyReferenceSnapshot {
     struct Nested {
         std::string document_id;
         kernel::BodySnapshot source;
-        kernel::ViewerReferenceGeometry geometry;
+        std::shared_ptr<kernel::ViewerReferenceGeometry> geometry_storage=std::make_shared<kernel::ViewerReferenceGeometry>();
+        const kernel::ViewerReferenceGeometry& references() const {return *geometry_storage;}
+        kernel::ViewerReferenceGeometry& writable_references() {
+            if(geometry_storage.use_count()!=1)geometry_storage=std::make_shared<kernel::ViewerReferenceGeometry>(*geometry_storage);
+            return *geometry_storage;
+        }
         std::vector<assembly::OccurrenceSnapshot> surface_frames;
         // Established while separating the native annotation suffix. Retained
         // with this immutable packet, so republishing an unchanged source does
@@ -129,7 +134,9 @@ inline const kernel::ViewerReferenceGeometry& prepared_assembly_reference_geomet
             const auto* opened=live.open_assembly(component.source_document_id);
             const auto* document=opened?&opened->session.document():live.cached_assembly_source_document(file,component.source_document_id);
             if(!document)continue;
-            nested->push_back({component.source_document_id,component.calculated_source,{},document->occurrence_snapshot()});
+            nested->emplace_back();auto& packet=nested->back();
+            packet.document_id=component.source_document_id;packet.source=component.calculated_source;
+            packet.surface_frames=document->occurrence_snapshot();
             nested_documents.push_back(document);
             self(self,*document,file);
         }
@@ -151,15 +158,20 @@ inline const kernel::ViewerReferenceGeometry& prepared_assembly_reference_geomet
         prepared->nested=reuse->prepared->nested;
         view.setProperty("assemblyNestedReferenceReuseCount",view.property("assemblyNestedReferenceReuseCount").toULongLong()+1);
     } else for(std::size_t i=0;i<nested->size();++i) {
-            auto& item=(*nested)[i];
-            item.geometry=assembly::scene_reference_geometry(*nested_documents[i],item.source->mesh.original_references);
-            // A later reference-only source edit appends a small native tail.
-            // Allocate that tail while loading, rather than relocating the
-            // complete nested packet during the first Sketch confirmation.
-            auto& r=item.geometry;
-            r.vertices.reserve(r.vertices.size()+256);r.triangles.reserve(r.triangles.size()+768);
-            r.triangle_references.reserve(r.triangle_references.size()+256);
-            r.edges.reserve(r.edges.size()+256);r.points.reserve(r.points.size()+256);r.axes.reserve(r.axes.size()+128);
+        auto& item=(*nested)[i];
+        if(reuse&&reuse->source_identity==source->runtime_identity&&reuse->document_id==id&&reuse->prepared->nested) {
+            const auto prior=std::ranges::find_if(*reuse->prepared->nested,[&](const auto& candidate) {
+                return candidate.document_id==item.document_id&&candidate.source.shares_with(item.source)&&
+                    candidate.surface_frames==item.surface_frames;
+            });
+            if(prior!=reuse->prepared->nested->end()) {
+                item=*prior;
+                view.setProperty("assemblyNestedReusedPacketCount",view.property("assemblyNestedReusedPacketCount").toULongLong()+1);
+                continue;
+            }
+        }
+        item.writable_references()=assembly::scene_reference_geometry(*nested_documents[i],item.source->mesh.original_references);
+        view.setProperty("assemblyNestedPreparedPacketCount",view.property("assemblyNestedPreparedPacketCount").toULongLong()+1);
     }
     phase(same_nested?"nested frames reused":"nested frames prepared");
     view.setProperty("preparedAssemblyReferences",QVariant::fromValue(Snapshot{next}));
@@ -209,7 +221,7 @@ inline const kernel::ViewerReferenceGeometry* prepared_active_assembly_reference
             const auto found=std::ranges::find_if(*cached->prepared->nested,[&](const auto& item) {
                 return item.document_id==id&&item.source.shares_with(component->calculated_source);
             });
-            return found==cached->prepared->nested->end()?nullptr:&found->geometry;
+            return found==cached->prepared->nested->end()?nullptr:&found->references();
         }
         auto file=component->source_path;
         if(file.is_relative())file=parent_file.parent_path()/file;

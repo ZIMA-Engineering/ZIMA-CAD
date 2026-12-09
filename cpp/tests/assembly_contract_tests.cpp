@@ -51,6 +51,7 @@ zima::assembly::AssemblyDocument::SourceResolver fixture_sources(const zima::ass
 #include "assembly_surface_frame_tests.inc"
 #include "assembly_sketch_input_tests.inc"
 #include "assembly_deferred_scene_tests.inc"
+#include "assembly_scene_reuse_tests.inc"
 #include "reference_instance_index_tests.inc"
 #include "assembly_mate_input_tests.inc"
 #include "assembly_native_read_tests.inc"
@@ -115,6 +116,7 @@ int main(int argc,char** argv) {
         verify_repeated_assembly_surface_frames(fixture_body);
         verify_assembly_sketch_inputs(fixture_body);
         verify_assembly_deferred_scene(fixture_body);
+        verify_assembly_scene_reuse(fixture_body);
         verify_reference_instance_index(fixture_body);
         verify_assembly_mate_input_preparation(fixture_body);
         {

@@ -1,5 +1,6 @@
 #include <zima/ui/decimal_spin_box.hpp>
 #include "appearance_dialog.hpp"
+#include "appearance_color_picker.hpp"
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QGroupBox>
@@ -13,6 +14,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QPainter>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -27,9 +29,11 @@
 #include <zima/ui/reference_cell.hpp>
 namespace zima::app {
 namespace {
-QString palette_name(const kernel::NamedStyle& value) {
+QString palette_name(const kernel::NamedStyle& value,bool builtin) {
+  if(value.id=="plastic-clear")return QObject::tr("Čirý");
+  if(value.id=="plastic-smoked")return QObject::tr("Kouřový");
   if(value.category=="Textury"&&value.id.starts_with("texture-"))return QObject::tr(value.name.c_str());
-  return value.id=="skeleton"?QObject::tr("Skeleton"):QString::fromStdString(value.name);
+  return builtin?QObject::tr(value.name.c_str()):QString::fromStdString(value.name);
 }
 QString swatch(const kernel::SurfaceStyle &s) {
   return "background:" + QString::fromStdString(s.color) +
@@ -110,11 +114,12 @@ AppearanceDialog::AppearanceDialog(
                        const std::vector<kernel::NamedStyle> &)>
         commit,
     std::function<void(const std::vector<std::string> &)> inspect,
-    QWidget *parent)
+    QWidget *parent,bool whole_parts,std::size_t builtin_count)
     : PropertiesSubWindow(tr("Barvy a vzhled"), parent),
       value_(std::move(value)), initial_(value_), body_id_(std::move(body_id)),
       palette_(std::move(palette)), preview_(std::move(preview)),
-      commit_(std::move(commit)), inspect_(std::move(inspect)) {
+      commit_(std::move(commit)), inspect_(std::move(inspect)),whole_parts_(whole_parts) {
+  builtin_count_=std::min(builtin_count,palette_.size());
   setObjectName("bodyColorPropertiesDialog");
   set_initial_size({600, 760});
   setMinimumSize(480, 500);
@@ -159,7 +164,22 @@ AppearanceDialog::AppearanceDialog(
   metal_->setObjectName("appearanceMetallic");
   metal_->setRange(0, 100);
   editor->addRow(tr("Název vzhledu"), name_);
-  editor->addRow(tr("Barva (#RRGGBB)"), color_);
+  auto* color_row=new QHBoxLayout;
+  color_row->addWidget(color_);
+  auto* choose_color=new QPushButton(tr("Vybrat barvu…"),this);
+  choose_color->setObjectName("appearanceChooseColor");
+  color_row->addWidget(choose_color);
+  editor->addRow(tr("Barva (#RRGGBB)"), color_row);
+  connect(choose_color,&QPushButton::clicked,this,[this] {
+    auto* picker=new AppearanceColorPicker(QColor(color_->text()),[this](QColor color) {
+      color_->setText(color.name(QColor::HexRgb));editor_changed();
+    },parentWidget());
+    picker->setAttribute(Qt::WA_DeleteOnClose);
+    setEnabled(false);
+    connect(picker,&QDialog::finished,this,[this]{setEnabled(true);raise();});
+    connect(this,&QObject::destroyed,picker,&QWidget::close);
+    picker->show();
+  });
   auto* transparency_row=new QHBoxLayout;
   transparency_=new QSlider(Qt::Horizontal,this);
   transparency_->setObjectName("appearanceTransparency");
@@ -200,6 +220,7 @@ AppearanceDialog::AppearanceDialog(
   texture_form->addRow(remove_texture);content_layout()->addWidget(texture_editor_);
   auto *save_row = new QHBoxLayout;
   save_category_ = new QComboBox(this);
+  save_category_->setObjectName("appearanceSaveCategory");
   save_category_->setEditable(true);
   for (int i = 0; i < categories_->count(); ++i)
     save_category_->addItem(categories_->itemText(i), categories_->itemData(i));
@@ -209,49 +230,58 @@ AppearanceDialog::AppearanceDialog(
   save->setObjectName("appearanceAddColor");
   save_row->addWidget(save);
   content_layout()->addLayout(save_row);
-  body_button_ = new QPushButton(tr("Těleso — základní vzhled"), this);
+  auto* palette_actions=new QHBoxLayout;
+  update_color_=new QPushButton(tr("Uložit změny barvy"),this);
+  update_color_->setObjectName("appearanceUpdateColor");
+  update_color_->setToolTip(tr("Upravit vybranou vlastní barvu v paletě. Uložené díly se nezmění."));
+  remove_color_=new QPushButton(tr("Smazat z palety"),this);
+  remove_color_->setObjectName("appearanceRemoveColor");
+  remove_color_->setToolTip(tr("Odebrat pouze vzorek z palety. Barvy uložené v dílech zůstanou zachovány."));
+  palette_actions->addWidget(update_color_);palette_actions->addWidget(remove_color_);
+  content_layout()->addLayout(palette_actions);
+  body_button_ = new QPushButton(whole_parts_?tr("Vybrané díly — společný vzhled"):tr("Těleso — základní vzhled"), this);
   body_button_->setObjectName("appearanceBody");
-  content_layout()->addWidget(body_button_);
+  auto* defaults=new QPushButton(tr("Obnovit vzhled tělesa"),this);
+  defaults->setObjectName("appearanceDefaults");
+  defaults->setToolTip(tr("Obnovit základní vzhled tělesa a odstranit jeho skupiny ploch. Paleta se nezmění."));
+  auto* body_row=new QHBoxLayout;body_row->addWidget(body_button_,1);body_row->addWidget(defaults);
+  content_layout()->addLayout(body_row);
   auto *header = new QHBoxLayout;
   header->addWidget(new QLabel(tr("Skupiny ploch"), this));
   header->addStretch();
-  auto *add = new QPushButton(tr("+ Skupina"), this);
-  add->setObjectName("appearanceAddGroup");
-  header->addWidget(add);
   content_layout()->addLayout(header);
   groups_ = new QTableWidget(this);
   groups_->setObjectName("appearanceGroups");
-  groups_->setColumnCount(5);
-  groups_->setHorizontalHeaderLabels({tr("Název"), tr("Vzhled"),
-                                      tr("Plochy — kliknutím vybírat"),
-                                      tr("Oko"), tr("Smazat")});
+  groups_->setColumnCount(6);
+  groups_->setHorizontalHeaderLabels({tr("Č."),QString{},tr("Název"),tr("Vzhled"),
+                                      tr("Plochy — kliknutím vybírat"),tr("Oko")});
   groups_->setSelectionMode(QAbstractItemView::NoSelection);
-  groups_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
-  groups_->setColumnWidth(0, 125);
-  groups_->setColumnWidth(1, 60);
-  groups_->setColumnWidth(3, 42);
-  groups_->setColumnWidth(4, 48);
-  for(const int column:{1,3,4})
+  groups_->setEditTriggers(QAbstractItemView::CurrentChanged|QAbstractItemView::SelectedClicked|QAbstractItemView::EditKeyPressed);
+  groups_->verticalHeader()->hide();
+  groups_->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
+  groups_->setColumnWidth(0,35);groups_->setColumnWidth(1,42);
+  groups_->setColumnWidth(2,125);groups_->setColumnWidth(3,60);groups_->setColumnWidth(5,42);
+  for(const int column:{0,1,3,5})groups_->horizontalHeader()->setSectionResizeMode(column,QHeaderView::Fixed);
+  for(const int column:{0,3,5})
     groups_->setColumnWidth(column,std::max(groups_->columnWidth(column),
         groups_->fontMetrics().horizontalAdvance(groups_->horizontalHeaderItem(column)->text())+18));
   groups_->setMinimumHeight(120);
   ui::install_reference_cell_delegate(groups_);
   content_layout()->addWidget(groups_);
-  auto *reset_row = new QHBoxLayout;
-  auto *clear = new QPushButton(tr("Vyčistit plochy"), this);
-  clear->setObjectName("appearanceClearFaces");
-  auto *defaults = new QPushButton(tr("Výchozí nastavení"), this);
-  defaults->setObjectName("appearanceDefaults");
-  reset_row->addWidget(clear);
-  reset_row->addWidget(defaults);
-  content_layout()->addLayout(reset_row);
+  if(whole_parts_) {
+    for(int i=0;i<header->count();++i)if(auto* widget=header->itemAt(i)->widget())widget->hide();
+    groups_->hide();defaults->hide();defaults->setEnabled(false);
+  }
   connect(categories_, &QComboBox::currentTextChanged, this,
           [this] { refresh_palette(); });
   connect(palette_list_, &QListWidget::itemClicked, this,
           [this](QListWidgetItem *item) {
             const auto index = item->data(Qt::UserRole).toInt();
+            palette_selection_=palette_.at(index).id;
             target_style() = palette_.at(index).style;
-            name_->setText(palette_name(palette_[index]));
+            name_->setText(palette_name(palette_[index],index<builtin_count_));
+            save_category_->setCurrentIndex(save_category_->findData(QString::fromStdString(palette_[index].category)));
+            update_palette_controls();
             load_editor();
             publish();
             refresh_groups();
@@ -268,84 +298,64 @@ AppearanceDialog::AppearanceDialog(
     load_editor();
     refresh_groups();
   });
-  connect(save, &QPushButton::clicked, this, [this] {
-    if (name_->text().trimmed().isEmpty() ||
-        save_category_->currentText().trimmed().isEmpty() ||
-        !QColor(color_->text()).isValid())
-      return;
-    const auto label = save_category_->currentText().trimmed();
-    const auto index = save_category_->findText(label);
-    const auto category = index >= 0 ? save_category_->itemData(index).toString() : label;
-    palette_.push_back(
-        {QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString(),
-         name_->text().trimmed().toStdString(), category.toStdString(),
-         target_style()});
-    if (categories_->findData(category) < 0)
-      categories_->addItem(label, category);
-    categories_->setCurrentIndex(categories_->findData(category));
-    refresh_palette();
+  connect(save, &QPushButton::clicked, this, [this] { store_palette_color(false); });
+  connect(update_color_, &QPushButton::clicked, this, [this] { store_palette_color(true); });
+  connect(remove_color_, &QPushButton::clicked, this, [this] { remove_palette_color(); });
+  palette_list_->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(palette_list_,&QListWidget::customContextMenuRequested,this,[this](QPoint at) {
+    auto* item=palette_list_->itemAt(at);if(!item)return;
+    const auto index=item->data(Qt::UserRole).toUInt();
+    const auto id=palette_.at(index).id;
+    QMenu menu(this);auto* remove=menu.addAction(tr("Smazat z palety"));
+    remove->setObjectName("appearanceRemoveColorAction");remove->setEnabled(index>=builtin_count_);
+    if(menu.exec(palette_list_->viewport()->mapToGlobal(at))==remove) {
+      palette_selection_=id;remove_palette_color();
+    }
   });
-  connect(add, &QPushButton::clicked, this, [this] {
-    kernel::SurfaceGroup group;
-    group.id = QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
-    group.name = tr("Skupina %1").arg(value_.groups.size() + 1).toStdString();
-    group.body_id = body_id_;
-    group.style = target_style();
-    target_ = group.id;
-    value_.groups.push_back(std::move(group));
-    armed_ = true;
-    refresh_groups();
-    load_editor();
-  });
-  connect(clear, &QPushButton::clicked, this, [this] {
-    for (auto &g : value_.groups)
-      if (g.body_id == body_id_)
-        g.faces.clear();
-    end_entry();
-    refresh_groups();
-    publish();
-  });
-  connect(defaults, &QPushButton::clicked, this, [this] {
-    std::erase_if(value_.groups,
-                  [this](const auto &g) { return g.body_id == body_id_; });
+  connect(defaults,&QPushButton::clicked,this,[this] {
+    std::erase_if(value_.groups,[this](const auto& g){return g.body_id==body_id_;});
     target_.clear();
-    if (body_id_.empty())
-      value_.body = {};
-    else
-      value_.bodies.erase(body_id_);
-    end_entry();
-    load_editor();
-    refresh_groups();
-    publish();
+    if(body_id_.empty())value_.body={};else value_.bodies.erase(body_id_);
+    reset_draft_group();end_entry();load_editor();refresh_groups();publish();
   });
   connect(groups_, &QTableWidget::itemChanged, this,
           [this](QTableWidgetItem *item) {
-            if (refreshing_ || item->column() != 0)
+            if (refreshing_ || item->column() != 2)
               return;
             const auto id = item->data(Qt::UserRole).toString().toStdString();
+            if(id==draft_group_.id&&!item->text().trimmed().isEmpty())draft_group_.name=item->text().trimmed().toStdString();
             for (auto &g : value_.groups)
               if (g.id == id && !item->text().trimmed().isEmpty())
                 g.name = item->text().trimmed().toStdString();
           });
   connect(groups_, &QTableWidget::cellClicked, this, [this](int row, int col) {
-    if (col != 2)
+    if (col != 4)
       return;
     target_ =
-        groups_->item(row, 0)->data(Qt::UserRole).toString().toStdString();
+        groups_->item(row, 2)->data(Qt::UserRole).toString().toStdString();
     armed_ = true;
     refresh_groups();
     load_editor();
+  });
+  groups_->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(groups_,&QTableWidget::customContextMenuRequested,this,[this](QPoint at) {
+    const int row=groups_->rowAt(at.y());if(row<0)return;
+    const auto id=groups_->item(row,2)->data(Qt::UserRole).toString().toStdString();
+    if(id==draft_group_.id)return;
+    QMenu menu(this);auto* remove=menu.addAction(tr("Smazat skupinu"));
+    if(menu.exec(groups_->viewport()->mapToGlobal(at))==remove)remove_group(id);
   });
   connect(this, &QDialog::rejected, this, [this] {
     end_entry();
     if (preview_)
       preview_(initial_);
   });
-  refresh_palette();
+  reset_draft_group();refresh_palette();
   load_editor();
   refresh_groups();
 }
 kernel::SurfaceStyle &AppearanceDialog::target_style() {
+  if(!target_.empty()&&target_==draft_group_.id)return draft_group_.style;
   if (!target_.empty())
     for (auto &g : value_.groups)
       if (g.id == target_)
@@ -424,27 +434,66 @@ void AppearanceDialog::refresh_palette() {
     if (QString::fromStdString(p.category) != categories_->currentData().toString())
       continue;
     auto *item = new QListWidgetItem(
-        style_icon(p.style), palette_name(p), palette_list_);
+        style_icon(p.style), palette_name(p,i<builtin_count_), palette_list_);
     item->setData(Qt::UserRole, static_cast<int>(i));
-    auto tooltip=palette_name(p);
+    auto tooltip=palette_name(p,i<builtin_count_);
+    tooltip+='\n'+(i<builtin_count_?tr("Výchozí barva — lze ji použít nebo přidat vlastní kopii."):tr("Vlastní barva — lze ji upravit nebo smazat z palety."));
     if(p.category=="RAL") {
       tooltip+='\n'+tr("Approximate screen color. Use a physical RAL sample for paint matching.");
       if(p.id=="ral-3024")tooltip+='\n'+tr("Fluorescent appearance is not simulated.");
     }
     item->setToolTip(tooltip);
+    if(p.id==palette_selection_)palette_list_->setCurrentItem(item);
   }
+  if(!palette_list_->currentItem())palette_selection_.clear();
+  update_palette_controls();
+}
+void AppearanceDialog::update_palette_controls() {
+  const auto found=std::ranges::find(palette_,palette_selection_,&kernel::NamedStyle::id);
+  const bool custom=found!=palette_.end()&&std::size_t(found-palette_.begin())>=builtin_count_;
+  update_color_->setEnabled(custom);remove_color_->setEnabled(custom);
+}
+void AppearanceDialog::store_palette_color(bool replace) {
+  if(name_->text().trimmed().isEmpty()||save_category_->currentText().trimmed().isEmpty()||!QColor(color_->text()).isValid())return;
+  const auto found=std::ranges::find(palette_,palette_selection_,&kernel::NamedStyle::id);
+  if(replace&&(found==palette_.end()||std::size_t(found-palette_.begin())<builtin_count_))return;
+  const auto label=save_category_->currentText().trimmed();
+  const auto index=save_category_->findText(label);
+  const auto category=index>=0?save_category_->itemData(index).toString():label;
+  kernel::NamedStyle color{replace?found->id:QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString(),
+      name_->text().trimmed().toStdString(),category.toStdString(),target_style()};
+  const auto id=color.id;
+  if(replace)*found=std::move(color);else palette_.push_back(std::move(color));
+  if(categories_->findData(category)<0)categories_->addItem(label,category);
+  if(save_category_->findData(category)<0)save_category_->addItem(label,category);
+  categories_->setCurrentIndex(categories_->findData(category));
+  palette_selection_=id;refresh_palette();
+}
+void AppearanceDialog::remove_palette_color() {
+  const auto found=std::ranges::find(palette_,palette_selection_,&kernel::NamedStyle::id);
+  if(found==palette_.end()||std::size_t(found-palette_.begin())<builtin_count_)return;
+  palette_.erase(found);palette_selection_.clear();refresh_palette();
 }
 void AppearanceDialog::refresh_groups() {
   refreshing_ = true;
   groups_->setRowCount(0);
-  for (const auto &g : value_.groups) {
+  for (std::size_t index=0;index<=value_.groups.size();++index) {
+    const auto& g=index==value_.groups.size()?draft_group_:value_.groups[index];
     if (g.body_id != body_id_)
       continue;
     const int row = groups_->rowCount();
     groups_->insertRow(row);
+    auto* number=new QTableWidgetItem(QString::number(row+1));number->setFlags(Qt::ItemIsEnabled);groups_->setItem(row,0,number);
+    auto* indicator=ui::build_reference_row_indicator([this,id=g.id]{remove_group(id);});
+    indicator->setObjectName("appearanceGroupIndicator");
+    indicator->setToolTip(g.faces.empty()?tr("Plochy — kliknutím vybírat"):tr("Smazat skupinu včetně přiřazení ploch."));
+    if(auto* remove=indicator->findChild<QPushButton*>())remove->setToolTip(tr("Smazat skupinu včetně přiřazení ploch."));
+    ui::set_reference_row_populated(indicator,!g.faces.empty());
+    groups_->setCellWidget(row,1,ui::centered_cell_widget(indicator));
+    groups_->setRowHeight(row,40);
     auto *label = new QTableWidgetItem(QString::fromStdString(g.name));
     label->setData(Qt::UserRole, QString::fromStdString(g.id));
-    groups_->setItem(row, 0, label);
+    groups_->setItem(row, 2, label);
     auto *color = new QPushButton(groups_);
     color->setStyleSheet(swatch(g.style));
     if(g.style.texture)color->setIcon(style_icon(g.style));
@@ -454,13 +503,14 @@ void AppearanceDialog::refresh_groups() {
       load_editor();
       refresh_groups();
     });
-    groups_->setCellWidget(row, 1, color);
+    groups_->setCellWidget(row, 3, color);
     auto *references =
         new ui::ReferenceCellItem(tr("%1 ploch · vybrat…").arg(g.faces.size()));
-    references->set_reference(QString::fromStdString(g.id));
+    references->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+    if(!g.faces.empty())references->set_reference(QString::fromStdString(g.id));
     references->set_active_input(armed_ && target_ == g.id);
     references->set_inspected(inspected_.contains(g.id));
-    groups_->setItem(row, 2, references);
+    groups_->setItem(row, 4, references);
     auto *eye = ui::build_reference_inspection_button(
         !g.faces.empty(), inspected_.contains(g.id),
         [this, id = g.id](bool on) {
@@ -471,29 +521,28 @@ void AppearanceDialog::refresh_groups() {
           inspect_groups();
           refresh_groups();
         });
-    groups_->setCellWidget(row, 3, ui::centered_cell_widget(eye));
-    auto *remove = new QPushButton("×", groups_);
-    connect(remove, &QPushButton::clicked, this, [this, id = g.id] {
-      std::erase_if(value_.groups, [&](const auto &x) { return x.id == id; });
-      inspected_.erase(id);
-      if (target_ == id) {
-        target_.clear();
-        armed_ = false;
-      }
-      refresh_groups();
-      inspect_groups();
-      load_editor();
-      publish();
-    });
-    groups_->setCellWidget(row, 4, remove);
+    groups_->setCellWidget(row, 5, ui::centered_cell_widget(eye));
   }
   refreshing_ = false;
 }
+void AppearanceDialog::reset_draft_group() {
+  draft_group_={};draft_group_.id=QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
+  const auto count=std::ranges::count(value_.groups,body_id_,&kernel::SurfaceGroup::body_id);
+  draft_group_.name=tr("Skupina %1").arg(count+1).toStdString();draft_group_.body_id=body_id_;
+  const auto body=value_.bodies.find(body_id_);draft_group_.style=body==value_.bodies.end()?value_.body:body->second;
+}
+void AppearanceDialog::remove_group(const std::string& id) {
+  if(id==draft_group_.id)return;
+  std::erase_if(value_.groups,[&](const auto& g){return g.id==id;});inspected_.erase(id);
+  if(target_==id){target_.clear();armed_=false;}
+  refresh_groups();inspect_groups();load_editor();publish();
+}
 void AppearanceDialog::select_face(const viewer::ViewerCandidate &face) {
-  if (!armed_ || target_.empty() || face.kind != viewer::CandidateKind::Face ||
+  if (whole_parts_ || !armed_ || target_.empty() || face.kind != viewer::CandidateKind::Face ||
       face.geometry != viewer::CandidateGeometry::Display)
     return;
   const auto key = face.owner_id + "::" + face.semantic_key;
+  if(target_==draft_group_.id){value_.groups.push_back(draft_group_);reset_draft_group();}
   for (auto &g : value_.groups)
     std::erase(g.faces, key);
   for (auto &g : value_.groups)

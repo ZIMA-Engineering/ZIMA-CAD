@@ -124,6 +124,35 @@ void AssemblyWorkspaceWindow::show_parameter_dimensions(
     if (owner_id.empty()) return;
     const auto* active_part=workspace_.open_part(
         workspace_.active_document_id());
+    if(active_part) {
+        const auto& part=active_part->session.document();
+        const auto definition=std::ranges::find(part.flexibility,owner_id,&document::BodyFlexibilityDefinition::id);
+        if(definition!=part.flexibility.end()) {
+            const auto path=workspace_.active_occurrence_path();
+            const bool angular=definition->kind==mechanisms::FlexibilityKind::LeafSpring;
+            std::vector<kernel::ViewerDimension> dimensions;
+            for(bool lower:{true,false}) {
+                const auto& value=lower?definition->lower:definition->upper;if(!value)continue;
+                kernel::ViewerDimension d;
+                d.reference={owner_id,lower?"parameter:flexibility_lower":"parameter:flexibility_upper",path};
+                d.value=*value;d.label_only=true;
+                d.kind=angular?kernel::ViewerDimensionKind::Angular:kernel::ViewerDimensionKind::Linear;
+                d.unit_suffix=angular?"°":"mm";
+                d.label_prefix=(angular?std::string("φ "):std::string("ΔL "))+(lower?"min = ":"max = ");
+                const auto position=definition->last_frame.point({definition->nominal_length,
+                    definition->nominal_length*(lower?.15:.35),0});
+                d.witness_first=d.witness_second=d.line_first=d.line_second=position;d.label_position=position;
+                dimensions.push_back(std::move(d));
+            }
+            viewer_->set_transient_point_transform(path.empty()?std::function<kernel::Vec3(const kernel::Vec3&)>{}:
+                std::function<kernel::Vec3(const kernel::Vec3&)>{[this,id=workspace_.displayed_document_id(),occurrence=assembly::InstancePath::decode(path)](const auto& p) {
+                    return workspace_.occurrence_point_to_scene(id,occurrence,p);
+                }});
+            viewer_->set_transient_dimensions(std::move(dimensions));
+            viewer_->set_dimension_layout_editable(false);
+            return;
+        }
+    }
     const auto* active_feature=active_part?
         active_part->session.document().find_container(owner_id):nullptr;
     if(active_feature&&!active_feature->mechanics_binding().parent_id.empty()){

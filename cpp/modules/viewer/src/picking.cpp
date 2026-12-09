@@ -1384,6 +1384,9 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
             // parent from an invisible position in otherwise empty space.
             if(edge_visible&&edge.edge<source.edges.size()&&!edge_visible(source.edges[edge.edge]))continue;
             if(geometry==CandidateGeometry::OriginalReference&&obsolete_state_reference(edge.reference))continue;
+            // Screen-sized render symbols are picked by MeshView against the
+            // same projected strokes it paints, never their world-sized wire.
+            if(edge.reference.semantic_key.starts_with("render:marker:"))continue;
             if (edge.edge < source.edges.size() &&
                 source.edges[edge.edge].parameter_seam) continue;
             // Hidden sketch construction remains persisted for existing links,

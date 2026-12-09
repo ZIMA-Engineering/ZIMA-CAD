@@ -3,6 +3,7 @@
 #include <zima/kernel/edge_midpoint_reference.hpp>
 #include <zima/kernel/feature_side_identity.hpp>
 #include <zima/kernel/transition_edge_display.hpp>
+#include <zima/document/helical_geometry.hpp>
 #include <algorithm>
 #include <map>
 #include <set>
@@ -21,6 +22,55 @@ double dot(Vec a,Vec b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 double norm(Vec a){return std::hypot(a.x,a.y,a.z);}
 Vec cross(Vec a,Vec b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 Vec unit(Vec a,const std::string& id){const double n=norm(a);if(!std::isfinite(n)||n<1e-10)fail(FlexibilityPreparationIssue::InvalidFrame,id);return scale(a,1/n);}
+std::optional<mechanisms::CoilSectionField> coil_section_field(const PartDocument& doc,
+        const BodyFlexibilityDefinition& authored,const mechanisms::FlexibilityDefinition& definition) {
+    if(authored.kind!=mechanisms::FlexibilityKind::HelicalSpring||!authored.lower||!authored.upper||
+            std::getenv("ZIMA_DISABLE_COIL_SECTION_PRESERVATION"))return {};
+    const auto* body=doc.body_history.find(authored.body_id);
+    if(!body||body->scale||body->derived_copy||body->link)return {};
+    const HistoryContainer* coil{};
+    for(const auto& region:authored.regions)if(region.role==Role::Deforming) {
+        auto source=region.feature_id;
+        if(region.face) {
+            auto semantic=region.face->semantic_key;source=region.face->owner_id;
+            while(const auto parent=kernel::boolean_face_parent(semantic)){source=parent->first;semantic=parent->second;}
+        }
+        const auto* feature=doc.find_container(source);
+        if(!feature||feature->feature_kind!=FeatureKind::HelicalSweep||(coil&&coil!=feature))return {};
+        coil=feature;
+    }
+    if(!coil)return {};
+    auto feature=*coil;
+    PartDocument::reframe_helical_sketches(feature);
+    const auto guide=sketcher::Sketch::from_serialized(feature.helical.sketches[1]).evaluated_profile_sketch();
+    if(std::ranges::count_if(guide.segments,[](const auto& line){return !line.construction;})!=1||
+        std::ranges::any_of(guide.arcs,[](const auto& curve){return !curve.construction;})||
+        std::ranges::any_of(guide.bsplines,[](const auto& curve){return !curve.construction;})||
+        std::ranges::any_of(guide.elliptical_arcs,[](const auto& curve){return !curve.construction;}))return {};
+    const auto path=helical_geometry::path(feature);
+    if(path.contour||path.curves.size()!=1||std::abs(path.curves[0].start[0])>1e-10||
+        std::abs(path.curves[0].end[0])>1e-10||path.curves[0].end[1]<=0)return {};
+    const kernel::RigidTransform placement{kernel::inertia_frame(body->scope.rotation_degrees()),body->scope.translation()};
+    const auto axis=definition.frame.inverse_direction(placement.direction(path.axis));
+    if(norm(sub(axis,{1,0,0}))>1e-10)return {};
+    const auto origin=definition.frame.inverse_point(placement.point(path.origin));
+    const auto radial=definition.frame.inverse_direction(placement.direction(path.radial));
+    return mechanisms::CoilSectionField{origin.x,path.curves[0].end[1],path.radius,
+        path.left?-path.pitch:path.pitch,std::atan2(radial.z,radial.y),origin.y,origin.z,definition.length};
+}
+std::vector<mechanisms::CoilSectionWeight> coil_section_weights(
+        const std::optional<mechanisms::CoilSectionField>& field,const mechanisms::FlexibilityDefinition& definition,
+        const std::vector<mechanisms::FlexibilitySample>& samples) {
+    if(!field)return {};
+    std::vector<mechanisms::CoilSectionWeight> weights;weights.reserve(samples.size());
+    for(const auto& sample:samples) {
+        if(sample.role!=Role::Deforming){weights.emplace_back();continue;}
+        const auto bound=field->bind(definition.frame.inverse_point(sample.point));
+        if(!bound)return {};
+        weights.push_back(*bound);
+    }
+    return weights;
+}
 bool derived_face(const kernel::FaceReference& candidate,const FlexibilityRegion& region) {
     auto owner=candidate.owner_id,semantic=candidate.semantic_key;
     for(unsigned depth=0;depth<64;++depth) {
@@ -29,7 +79,13 @@ bool derived_face(const kernel::FaceReference& candidate,const FlexibilityRegion
     }
     fail(FlexibilityPreparationIssue::AmbiguousRegion,candidate.owner_id);
 }
-bool generated_closure(const HistoryContainer* feature) {
+bool generated_closure(const HistoryContainer* feature,const kernel::FaceReference& face) {
+    // The native helical sweep's terminal disks close its selected side face.
+    // Treat only the authored caps as closure patches, never an arbitrary
+    // unselected face or an entire feature. Explicit face roles still win.
+    if(feature&&feature->feature_kind==FeatureKind::HelicalSweep&&
+        (face.semantic_key.starts_with("start:from:")||face.semantic_key.starts_with("end:from:")||
+         face.semantic_key.starts_with("sweep:cap:")))return true;
     return feature&&(feature->combine_mode==CombineMode::Subtract||feature->feature_kind==FeatureKind::Fillet||
         feature->feature_kind==FeatureKind::Chamfer||feature->feature_kind==FeatureKind::Hole||feature->feature_kind==FeatureKind::Holes||
         feature->feature_kind==FeatureKind::DrillPoint||feature->feature_kind==FeatureKind::SurfaceTrim);
@@ -188,7 +244,7 @@ PreparedBodyFlexibility::PreparedBodyFlexibility(const DocumentSession& session,
             if(region.face&&!explicit_face){face.role.reset();explicit_face=true;}
             if(face.role&&*face.role!=region.role)fail(FlexibilityPreparationIssue::AmbiguousRegion,ref.owner_id);face.role=region.role;
         }
-        if(!face.role&&!generated_closure(doc.find_container(ref.owner_id)))face.role=Role::Fixed;
+        if(!face.role&&!generated_closure(doc.find_container(ref.owner_id),ref))face.role=Role::Fixed;
         faces.push_back(std::move(face));
     }
     for(std::size_t i=0;i<used.size();++i)if(!used[i])fail(FlexibilityPreparationIssue::MissingReference,authored.regions[i].feature_id);
@@ -218,11 +274,28 @@ PreparedBodyFlexibility::PreparedBodyFlexibility(const DocumentSession& session,
             reference.owner_id=parent->first;reference.semantic_key=parent->second;
         }
     }
+    const auto section_field=coil_section_field(doc,authored,definition);
+    std::string oblique_interface;
     const auto interface=[&](Role a,Role b,Vec p,const std::string& id) {
         if(a==b)return;
         if(a!=Role::Deforming&&b!=Role::Deforming)fail(FlexibilityPreparationIssue::IncompatibleInterface,id);
         const auto rigid=a==Role::Deforming?b:a;const double station=definition.frame.inverse_point(p).x;
-        if(std::abs(station-(rigid==Role::Fixed?0:length))>1e-8)fail(FlexibilityPreparationIssue::IncompatibleInterface,id);
+        if(std::abs(station-(rigid==Role::Fixed?0:length))<=1e-8)return;
+        // A continued wire joins at the helix's oblique terminal profile.
+        // Certify its authored plane; display facets never define this plane.
+        // The entire rational boundary lies in it when all exact poles do.
+        if(section_field) {
+            const auto& f=*section_field;const double q=rigid==Role::Fixed?0:f.height;
+            const double x=f.start+q,angle=f.phase+2*std::numbers::pi*q/f.pitch;
+            const Vec center{x,f.center_y+f.radius*std::cos(angle),f.center_z+f.radius*std::sin(angle)};
+            const Vec tangent=unit({1,-f.radius*2*std::numbers::pi/f.pitch*std::sin(angle),
+                f.radius*2*std::numbers::pi/f.pitch*std::cos(angle)},id);
+            if(std::abs(x-(rigid==Role::Fixed?0:length))<=1e-8&&
+                    std::abs(dot(sub(definition.frame.inverse_point(p),center),tangent))<=1e-8) {
+                oblique_interface=id;return;
+            }
+        }
+        fail(FlexibilityPreparationIssue::IncompatibleInterface,id);
     };
     std::vector<std::optional<Role>> vertex_roles(mesh.vertices.size());
     for(std::size_t i=0;i<triangles.size();++i) {
@@ -256,10 +329,43 @@ PreparedBodyFlexibility::PreparedBodyFlexibility(const DocumentSession& session,
     for(const auto& p:mesh.points) {
         std::set<Role> roles;
         if(const auto found=endpoint_roles.find(key(p.reference));found!=endpoint_roles.end())roles=found->second;
+        // A closed circular rim has one native seam vertex, so the ordinary
+        // two-distinct-endpoints packet does not contain it. Its authored
+        // source-curve identity nevertheless identifies the incident swept
+        // face exactly, including Boolean descendants in support_roles.
+        if(roles.empty())if(const auto* feature=doc.find_container(p.reference.owner_id);
+                feature&&feature->feature_kind==FeatureKind::HelicalSweep) {
+            for(const std::string_view prefix:{"seam:start:generated:","seam:end:generated:"})
+                if(p.reference.semantic_key.starts_with(prefix)) {
+                    const Key support{p.reference.owner_id,"generated:"+p.reference.semantic_key.substr(prefix.size()),p.reference.instance_path};
+                    if(const auto found=support_roles.find(support);found!=support_roles.end())roles=found->second;
+                }
+            if(p.reference.semantic_key.starts_with("helical:axis-point:")||p.reference.semantic_key.starts_with("sweep:path-point:")) {
+                // Authored axis/path handles belong to the helical definition,
+                // not to a material rim. Follow its deforming side selection.
+                for(const auto& region:authored.regions)if(region.feature_id==feature->id&&region.role==Role::Deforming)
+                    roles.insert(Role::Deforming);
+            }
+        }
         for(const auto& support:vertex_supports(p.reference.semantic_key)) {
             const auto found=support_roles.find(support);
-            if(found==support_roles.end())fail(FlexibilityPreparationIssue::AmbiguousRegion,p.reference.owner_id);
-            roles.insert(found->second.begin(),found->second.end());
+            if(found!=support_roles.end())roles.insert(found->second.begin(),found->second.end());
+            else {
+                // Joining successive wire sweeps consumes their internal cap.
+                // A surviving native vertex still records that exact support.
+                // Its explicit authored region remains authoritative even when
+                // the cap no longer contributes any displayed triangle.
+                const kernel::FaceReference reference{std::get<0>(support),std::get<1>(support),std::get<2>(support)};
+                std::optional<Role> role;bool explicit_face=false;
+                for(const auto& region:authored.regions)if(derived_face(reference,region)) {
+                    if(explicit_face&&!region.face)continue;
+                    if(region.face&&!explicit_face){role.reset();explicit_face=true;}
+                    if(role&&*role!=region.role)fail(FlexibilityPreparationIssue::AmbiguousRegion,p.reference.owner_id);
+                    role=region.role;
+                }
+                if(!role)fail(FlexibilityPreparationIssue::AmbiguousRegion,p.reference.owner_id);
+                roles.insert(*role);
+            }
         }
         if(roles.empty())for(const auto& r:authored.regions)if(!r.face&&p.reference.owner_id==r.feature_id)roles.insert(r.role);
         for(auto a:roles)for(auto b:roles)interface(a,b,p.position,p.reference.owner_id);
@@ -269,7 +375,10 @@ PreparedBodyFlexibility::PreparedBodyFlexibility(const DocumentSession& session,
     }
     // Validate the actual authored interval before allocating derived display
     // subdivisions. In particular, a folding leaf cannot request a huge mesh.
-    motion_=std::make_unique<mechanisms::PreparedFlexibility>(definition,std::move(samples));display_=mesh;
+    auto sections=coil_section_weights(section_field,definition,samples);
+    motion_=std::make_unique<mechanisms::PreparedFlexibility>(definition,std::move(samples),std::move(sections));display_=mesh;
+    if(!oblique_interface.empty()&&!motion_->preserves_coil_sections())
+        fail(FlexibilityPreparationIssue::IncompatibleInterface,oblique_interface);
     if(authored.kind==mechanisms::FlexibilityKind::LeafSpring) {
         double transverse=0;
         for(std::size_t i=0;i<mesh.vertices.size();++i)if(vertex_roles[i]==Role::Deforming)
@@ -362,6 +471,10 @@ PreparedBodyFlexibility::PreparedBodyFlexibility(const DocumentSession& session,
     }
     display_.edges=std::move(visible_edges);edge_offsets_=std::move(visible_offsets);
     for(auto& face:display_.triangle_references){face.surface.reset();face.exact_surface.reset();face.contour_surface.reset();}
+    // Leaf refinement repeats the complete same face record at every triangle.
+    // Share those immutable records once, preserving all semantic metadata;
+    // pointer frames change coordinates only and never need expanded tags.
+    display_.triangle_references.compact();
     for(auto& edge:display_.edges){edge.exact_spline.reset();edge.measured_length.reset();edge.edge_treatment_side_directions.clear();}
 }
 bool PreparedBodyFlexibility::source_current() const {return document_==&session_->document()&&generation_==session_->data_generation();}

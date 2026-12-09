@@ -64,6 +64,7 @@ static int verify_component_reference_flow(QApplication& application,AssemblyWor
         };
         const auto calls=kernel::body_calculation_count.load();
         const auto before=window.execute_console_command("documents").data;
+        #include "component_placement_controls_ui_verification.inc"
         arm(0,1);
         auto* origin=dialog->findChild<QPushButton*>("containerOriginSelectionButton");check(origin,"Component Origin button missing");
         origin->click();flush();active(-1,-1);

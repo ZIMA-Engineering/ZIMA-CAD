@@ -441,6 +441,9 @@ void AssemblyWorkspaceWindow::undo() {
     try {
         if (workspace::step_document_history(workspace_, workspace_.active_document_id(),
                 workspace::HistoryDirection::Undo)) {
+            const auto inspected_sketch=sketch_inspection_in_overlay_&&workspace_.open_assembly(workspace_.active_document_id())
+                ?construction_dimension_object_id_:std::string{};
+            if(!inspected_sketch.empty())static_cast<void>(finish_parameter_dimensions(false));
             if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
                 "Workspace Undo history/dependencies: %.3f ms\n",timer.nsecsElapsed()/1e6);
             timer.restart();
@@ -453,6 +456,7 @@ void AssemblyWorkspaceWindow::undo() {
                 if(workspace_.open_assembly(workspace_.displayed_document_id()))preserve_view_on_refresh_=true;
                 refresh_scene({},true,retain_drag?restore_component_drag_history_scene(false):std::function<bool()>{});
             }
+            if(!inspected_sketch.empty())show_parameter_dimensions(inspected_sketch);
             if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
                 "Workspace Undo scene: %.3f ms\n",timer.nsecsElapsed()/1e6);
         }
@@ -478,6 +482,9 @@ void AssemblyWorkspaceWindow::redo() {
     try {
         if (workspace::step_document_history(workspace_, workspace_.active_document_id(),
                 workspace::HistoryDirection::Redo)) {
+            const auto inspected_sketch=sketch_inspection_in_overlay_&&workspace_.open_assembly(workspace_.active_document_id())
+                ?construction_dimension_object_id_:std::string{};
+            if(!inspected_sketch.empty())static_cast<void>(finish_parameter_dimensions(false));
             if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
                 "Workspace Redo history/dependencies: %.3f ms\n",timer.nsecsElapsed()/1e6);
             timer.restart();
@@ -490,6 +497,7 @@ void AssemblyWorkspaceWindow::redo() {
                 if(workspace_.open_assembly(workspace_.displayed_document_id()))preserve_view_on_refresh_=true;
                 refresh_scene({},true,retain_drag?restore_component_drag_history_scene(true):std::function<bool()>{});
             }
+            if(!inspected_sketch.empty())show_parameter_dimensions(inspected_sketch);
             if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
                 "Workspace Redo scene: %.3f ms\n",timer.nsecsElapsed()/1e6);
         }

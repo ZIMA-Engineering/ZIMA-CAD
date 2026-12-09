@@ -1,4 +1,5 @@
 #include "appearance_dialog.hpp"
+#include <QTableWidget>
 #include <zima/document/component_source.hpp>
 #include <QApplication>
 #include <QComboBox>
@@ -268,12 +269,31 @@ int main(int argc, char **argv) {
           preview = p;
           saved = colors;
         },
-        [](const auto &) {}, &owner);
+        [](const auto &) {}, &owner,false,palette.size());
     dialog.show();
     render();
     auto* categories=dialog.findChild<QComboBox*>("appearanceCategory");
     auto* swatches=dialog.findChild<QListWidget*>("appearancePalette");
     require(categories&&swatches,"Missing appearance category controls");
+    categories->setCurrentIndex(categories->findData(QString::fromUtf8("Plasty")));render();
+    for(const auto& [id,alpha,rgb]:{std::tuple{"plastic-clear",51,0xffffffu},std::tuple{"plastic-smoked",128,0u}}) {
+      const auto item=std::ranges::find(palette,id,&kernel::NamedStyle::id);
+      require(item!=palette.end(),"Transparent plastic preset missing");
+      auto* row=swatches->findItems(QString::fromStdString(item->name),Qt::MatchExactly).value(0);
+      require(row,"Transparent plastic preset is not shown in Plastics");
+      const auto pixel=swatches->visualItemRect(row).center();
+      for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+        QMouseEvent event(type,pixel,swatches->viewport()->mapToGlobal(pixel),Qt::LeftButton,
+          type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(swatches->viewport(),&event);
+      }
+      const auto style=preview.bodies.at("body");const QColor color(QString::fromStdString(style.color));
+      require(color.alpha()==alpha&&(color.rgb()&0xffffffu)==rgb&&style.metallic==0&&commits==0,
+        "Transparent plastic did not preview its tint and opacity");
+      auto native=document::PartDocument::create_default();native.appearance=preview;
+      require(document::PartDocument::from_serialized(native.serialized()).appearance==preview,
+        "Native document lost transparent plastic appearance");
+    }
     categories->setCurrentIndex(categories->findData("RAL"));render();
     require(swatches->count()==23,"RAL category does not filter its swatches");
     auto* ral=swatches->item(0);const auto local=swatches->visualItemRect(ral).center();
@@ -289,14 +309,24 @@ int main(int argc, char **argv) {
       require(b, "Missing control");
       b->click();
     };
-    click("appearanceAddGroup");
+    auto* groups=dialog.findChild<QTableWidget*>("appearanceGroups");
+    const auto arm_new_group=[&] {
+      auto* cell=groups->item(groups->rowCount()-1,4);groups->scrollToItem(cell);render();
+      const auto at=groups->visualItemRect(cell).center();
+      for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+        QMouseEvent event(type,at,groups->viewport()->mapToGlobal(at),Qt::LeftButton,type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(groups->viewport(),&event);
+      }
+    };
+    arm_new_group();require(dialog.pending().groups.empty(),"Empty reference entry created a group");
     viewer::ViewerCandidate face{
         viewer::CandidateKind::Face,       0, 0, "result", "cap", {},
         viewer::CandidateGeometry::Display};
     dialog.select_face(face);
+    require(dialog.pending().groups.size()==1,"Reference field did not arm new group entry");
     require(dialog.pending().groups.at(0).faces.size() == 1,
             "Result face assignment");
-    click("appearanceAddGroup");
+    arm_new_group();
     dialog.select_face(face);
     require(dialog.pending().groups.at(0).faces.empty() &&
                 dialog.pending().groups.at(1).faces.size() == 1,
@@ -306,10 +336,8 @@ int main(int argc, char **argv) {
     dialog.select_face(face);
     require(dialog.pending().groups.at(1).faces.size() == 1,
             "Disarmed entry accepted a face");
-    click("appearanceClearFaces");
-    require(dialog.pending().groups.size() == 2 &&
-                dialog.pending().groups.at(1).faces.empty(),
-            "Clear should keep groups");
+    auto* group_remove=groups->cellWidget(1,1)->findChild<QPushButton*>();require(group_remove,"Group indicator has no clear action");
+    group_remove->click();require(dialog.pending().groups.size()==1,"Leading cross did not delete the whole group");
     click("appearanceDefaults");
     require(dialog.pending().groups.empty(), "Reset should remove groups");
     dialog.findChild<QLineEdit *>("appearanceName")->setText("My bronze");
@@ -320,6 +348,15 @@ int main(int argc, char **argv) {
     require(transparency && percent,"Missing transparency controls");
     percent->setValue(70);
     require(transparency->value()==70 && QColor(QString::fromStdString(preview.bodies.at("body").color)).alpha()==77,"Transparency preview or slider synchronization");
+    click("appearanceAddColor");
+    auto* update_color=dialog.findChild<QPushButton*>("appearanceUpdateColor");
+    auto* remove_color=dialog.findChild<QPushButton*>("appearanceRemoveColor");
+    require(update_color->isEnabled()&&remove_color->isEnabled(),"New custom colour is not editable");
+    dialog.findChild<QLineEdit*>("appearanceName")->setText("My bronze revised");
+    click("appearanceUpdateColor");
+    require(swatches->currentItem()&&swatches->currentItem()->text()=="My bronze revised","Custom colour update was not retained");
+    const auto kept=dialog.pending();click("appearanceRemoveColor");
+    require(dialog.pending()==kept&&!remove_color->isEnabled(),"Palette deletion changed the assigned appearance");
     click("appearanceAddColor");
     require(commits == 0, "Palette committed before OK");
     render();
@@ -422,7 +459,7 @@ int main(int argc, char **argv) {
     app::AppearanceDialog cancel(
         a, "body", palette, [&](const auto &p) { preview = p; },
         [&](const auto &, const auto &) { ++commits; }, [](const auto &) {},
-        &owner);
+        &owner,false,palette.size());
     cancel.show();
     cancel.findChild<QSlider *>("appearanceGloss")->setValue(50);
     cancel.findChild<QSpinBox*>("appearanceTransparencyValue")->setValue(100);

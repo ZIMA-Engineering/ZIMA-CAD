@@ -7,6 +7,7 @@ void verify_component_file_dialog(QApplication& application) {
         QFile file(directory.filePath(name));check(file.open(QIODevice::WriteOnly),"Cannot write picker fixture");file.write(bytes);
     };
     QDir().mkpath(directory.filePath("0000-index"));
+    QDir().mkpath(directory.filePath("Child folder"));
     write("chosen.prtz","synthetic part");write("other.asmz","synthetic assembly");
     write("layout_skeleton.prtz","synthetic skeleton");write("drawing.drwz","synthetic drawing");
     write("0000-index/index.html","<html><body><a id='choose' href='../chosen.prtz'>Choose component</a></body></html>");
@@ -70,6 +71,26 @@ void verify_component_file_dialog(QApplication& application) {
             bool accepted=false;QObject::connect(&picker,&QDialog::accepted,[&]{accepted=true;});
             if(skeleton){picker.buttons()->button(QDialogButtonBox::Cancel)->click();check(!accepted,"Picker Cancel accepted a file");}
             else {ok->click();check(accepted,"Picker OK did not return selected native file");}
+            // Both native kinds and the Skeleton-only path use the same
+            // confirmation as OK. Directory double-click only navigates.
+            for(const auto& name:skeleton?QStringList{"layout_skeleton.prtz"}:QStringList{"chosen.prtz","other.asmz"}) {
+                ComponentFileDialog direct(settings,directory.path(),skeleton,&owner);direct.show();flush();
+                auto* files=direct.findChild<QTreeWidget*>("fileManagerFiles");int confirmations=0;
+                QObject::connect(&direct,&QDialog::accepted,[&]{++confirmations;});
+                const auto find=[&](const QString& wanted){for(int i=0;i<files->topLevelItemCount();++i)
+                    if(files->topLevelItem(i)->text(0)==wanted)return files->topLevelItem(i);return static_cast<QTreeWidgetItem*>(nullptr);};
+                auto* folder=find("Child folder");check(folder,"Picker folder missing");files->scrollToItem(folder);flush();
+                auto at=files->visualItemRect(folder).center();
+                QTest::mouseClick(files->viewport(),Qt::LeftButton,Qt::NoModifier,at);
+                QTest::mouseDClick(files->viewport(),Qt::LeftButton,Qt::NoModifier,at);flush();
+                check(confirmations==0&&direct.isVisible()&&direct.browser()->current_directory()==directory.filePath("Child folder"),"Folder double-click accepted a component");
+                direct.browser()->navigate(directory.path());flush();auto* file=find(name);check(file,"Double-click file missing");
+                files->scrollToItem(file);flush();at=files->visualItemRect(file).center();
+                QTest::mouseClick(files->viewport(),Qt::LeftButton,Qt::NoModifier,at);flush();
+                check(confirmations==0&&direct.buttons()->button(QDialogButtonBox::Ok)->isEnabled(),"Single component click confirmed insertion");
+                QTest::mouseDClick(files->viewport(),Qt::LeftButton,Qt::NoModifier,at);flush();
+                check(confirmations==1&&direct.selected_file()==directory.filePath(name)&&!direct.isVisible(),"Component double-click did not confirm exactly once");
+            }
         }
     }
     check(!QFileInfo::exists(directory.filePath("0000-index/metadata.ini")),"Picker wrote directory metadata while browsing");

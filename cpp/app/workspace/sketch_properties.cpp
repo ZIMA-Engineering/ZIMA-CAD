@@ -579,7 +579,10 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
             const auto& document = assembly->session.document();
             auto datums=document.origin_viewer_mesh().original_references;
             append_reference_geometry(datums,document.construction_viewer_mesh().original_references);
-            const auto* published=!edit_mode?prepared_active_assembly_references(workspace_,*viewer_,owner_id):nullptr;
+            // Existing Assembly Sketch Properties consumes the same native
+            // source references as creation. A matching published generation
+            // already contains that complete, occurrence-local input.
+            const auto* published=prepared_active_assembly_references(workspace_,*viewer_,owner_id);
             if (published) {
                 const auto& prepared=*published;
                 // Reserve the small datum suffix before copying the large

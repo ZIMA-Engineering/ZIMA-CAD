@@ -1851,14 +1851,18 @@ void AssemblyWorkspaceWindow::start_component_placement_reference_selection(
         return visible_reference_pick_priority(candidate,viewer_->selection_filter());
     });
     viewer_->set_candidate_filter([this](const auto& candidate) {
-        // A visible rotation grip manipulates the existing private placement;
-        // it does not fill or replace the currently armed reference cell.
-        if(candidate.kind==viewer::CandidateKind::Dimension&&component_placement_dialog_&&
-           candidate.owner_id==component_placement_assembly_document_id_&&
-           candidate.instance_path==workspace_.active_occurrence_path()&&
-           candidate.semantic_key.starts_with("placement-reference:"+component_placement_dialog_->occurrence_id()+":")&&
-           candidate.geometry_index<viewer_->mesh().dimensions.size())
-            return viewer_->mesh().dimensions[candidate.geometry_index].rotation_handle;
+        // Placement dimensions edit the private draft, independently of the
+        // armed reference cell. Use the shared source lookup for base and
+        // transient dimensions alike; their indices occupy different arrays.
+        if(candidate.kind==viewer::CandidateKind::Dimension&&component_placement_dialog_) {
+            const bool coordinate=candidate.owner_id==component_placement_dialog_->occurrence_id()&&
+                candidate.instance_path==properties_dialog_instance_path_&&
+                candidate.semantic_key.starts_with("parameter:placement:");
+            const bool reference=candidate.owner_id==component_placement_assembly_document_id_&&
+                candidate.instance_path==workspace_.active_occurrence_path()&&
+                candidate.semantic_key.starts_with("placement-reference:"+component_placement_dialog_->occurrence_id()+":");
+            if(coordinate||reference)return viewer_->dimension_source(candidate).has_value();
+        }
         return component_placement_reference_candidate_allowed(candidate);
     });
     state_->setText(component_side

@@ -304,12 +304,20 @@ void AssemblyWorkspaceWindow::update_section_ui(){
         render_group->setIcon(0,resource_icon("render"));
         root->insertChild(root->indexOfChild(group)+1,render_group);
         render_group->setExpanded(true); // Ordinary Tree expansion restoration owns later refreshes.
-        auto* flexibility=new QTreeWidgetItem(QStringList{tr("Flexibility")});
-        flexibility->setData(0,Qt::UserRole+3,"part-flexibility-group");flexibility->setData(0,Qt::UserRole+2,QString::fromStdString(id));
-        flexibility->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);flexibility->setIcon(0,resource_tree_icon("mech"));
-        root->insertChild(root->indexOfChild(render_group)+1,flexibility);flexibility->setExpanded(true);
+        int flexibility_position=root->indexOfChild(render_group)+1;
+        if(part->session.document().flexibility.empty()) {
+            auto* flexibility=new QTreeWidgetItem(QStringList{tr("Flexibility")});
+            flexibility->setData(0,Qt::UserRole+3,"part-flexibility-group");flexibility->setData(0,Qt::UserRole+2,QString::fromStdString(id));
+            flexibility->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);flexibility->setIcon(0,resource_tree_icon("mech"));
+            root->insertChild(flexibility_position++,flexibility);
+        }
         for(const auto& definition:part->session.document().flexibility) {
-            auto* row=new QTreeWidgetItem(flexibility,{QString::fromStdString(definition.name)});
+            auto label=QString::fromStdString(definition.name);
+            const auto* body=part->session.document().body_history.find(definition.body_id);
+            if(body&&part->session.document().flexibility.size()>1)label+=QStringLiteral(" — ")+QString::fromStdString(body->name);
+            auto* row=new QTreeWidgetItem(QStringList{label});
+            root->insertChild(flexibility_position++,row);
+            if(body)row->setToolTip(0,QString::fromStdString(body->name));
             row->setData(0,Qt::UserRole,QString::fromStdString(definition.id));row->setData(0,Qt::UserRole+2,QString::fromStdString(id));
             row->setData(0,Qt::UserRole+3,"part-flexibility-definition");row->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);row->setIcon(0,resource_tree_icon("mech"));
             if(const auto error=part->session.document().reference_errors.find(definition.id);error!=part->session.document().reference_errors.end()) {

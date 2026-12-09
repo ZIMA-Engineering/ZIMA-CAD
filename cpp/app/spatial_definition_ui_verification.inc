@@ -13,7 +13,9 @@ assembly::ComponentPlacementReference stroke{assembly::MateKind::PlaneCoincident
 stroke.offset=17;stroke.lower_limit=5;stroke.upper_limit=25;spatial_doc.components[3].placement_references={stroke};spatial_doc.synchronize_history();
 const auto spatial_file=motion_directory/(std::string("author-spatial-")+language+".asmz");spatial_doc.save(spatial_file);
 check(window.open_document_path(QString::fromStdWString(spatial_file.wstring())),"Spatial authoring fixture did not open");flush();
-window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();tree->clearSelection();dialog=launch();
+window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();tree->clearSelection();dialog=launch();
 dialog->findChild<QComboBox*>("mechanismKinematics")->setCurrentIndex(1);flush();
 std::vector<std::string> spatial_paths;
 for(std::size_t i=0;i<5;++i) {
@@ -52,9 +54,16 @@ const auto nominal_tool=spatial_motion.definition().bodies[2].construction.inver
 const auto moved_tool=spatial_motion.body_poses()[2].inverse()*spatial_motion.body_poses()[4];
 test::motion_fixture::near(moved_tool.translation,nominal_tool.translation,"GUI-authored rigid tool detached");
 spatial_session.document().save(spatial_file);check(assembly::AssemblyDocument::load(spatial_file).mechanisms==std::vector{spatial_definition},"Spatial GUI definition lost native fields on reopen");
-window.findChild<QAction*>("prepareMechanismAction")->trigger();flush();check(view->rigid_motion_active()&&view->motion_control_handle_position(),"Spatial GUI definition did not install its View control");
+window.findChild<QAction*>("prepareMechanismAction")->trigger();flush();
+check(view->rigid_motion_active()&&!view->motion_node_positions().empty(),"Spatial GUI definition did not install its View controls");
+auto* spatial_joint=row("mechanism-joint",{});check(spatial_joint,"Spatial joint Tree row missing");
+tree_pick(spatial_joint);check(!view->motion_control_handle_position(),"Single spatial joint selection exposed its lever");
+click(tree->viewport(),tree->visualItemRect(spatial_joint).center(),true);
+check(view->motion_control_handle_position().has_value(),"Spatial joint double-click did not expose its lever");
 window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Assembly);flush();check(!view->rigid_motion_active()&&view->transient_edges().empty(),"Spatial helpers remained outside Mechanisms");
 window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();
 dialog=launch(spatial_definition.id);coupling_table=dialog->findChild<QTableWidget*>("mechanismCouplings");
 button(coupling_table,1,5);check(dialog->pending.couplings.size()==1,"Coupling deletion did not remove one row");dialog->reject();flush();
 check(spatial_session.document().mechanisms==std::vector{spatial_definition},"Coupling Cancel changed its saved definition");

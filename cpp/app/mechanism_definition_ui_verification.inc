@@ -5,13 +5,15 @@
     const auto file=motion_directory/(std::string("author-")+language+".asmz");author.save(file);
     check(window.open_document_path(QString::fromStdWString(file.wstring())),"Mechanism authoring fixture did not open");flush();
     window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();
     for(const char* action_name:{"prepareMechanismAction","resetMechanismAction"}) {
         auto* action=window.findChild<QAction*>(action_name);auto* widget=window.tools_toolbar_->widgetForAction(action);
         check(widget&&widget->grab().save(QString::fromStdWString((directory/(std::string(action_name)+"-"+language+".png")).wstring())),"Mechanism native command capture failed");
     }
     auto* session=&window.workspace_.open_assembly(author.document_id)->session;
-    const auto native_before=session->document().serialized();const auto calls_before=kernel::body_calculation_count.load();
-    const auto revision_before=session->revision();auto* view=window.viewer_;
+    auto native_before=session->document().serialized();const auto calls_before=kernel::body_calculation_count.load();
+    auto revision_before=session->revision();auto* view=window.viewer_;
     const auto click=[&](QWidget* widget,QPointF point,bool twice=false) {
         for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
             QMouseEvent event(type,point,widget->mapToGlobal(point.toPoint()),Qt::LeftButton,type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
@@ -24,7 +26,7 @@
         auto* widget=table->cellWidget(r,col);check(widget,"Reference control missing");
         auto* control=qobject_cast<QAbstractButton*>(widget);if(!control)control=widget->findChild<QAbstractButton*>();check(control,"Reference button missing");control->click();flush();
     };
-    const auto tree_pick=[&](QTreeWidgetItem* item){check(item,"Mechanism Tree input missing");for(auto* p=item->parent();p;p=p->parent())p->setExpanded(true);tree->scrollToItem(item);flush();click(tree->viewport(),tree->visualItemRect(item).center());};
+    const auto tree_pick=[&](QTreeWidgetItem* item){item=settled_item(item);click(tree->viewport(),tree->visualItemRect(item).intersected(tree->viewport()->rect()).center());};
     const auto origin_row=[&](const std::string& path,const char* key)->QTreeWidgetItem* {
         for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="origin-reference"&&
             (*it)->data(0,Qt::UserRole+1).toString().toStdString()==path&&(*it)->data(0,Qt::UserRole+5)==key)return *it;
@@ -34,24 +36,34 @@
         auto* action=window.findChild<QAction*>("defineMechanismAction");check(action&&action->isEnabled(),"Mechanism editor command unavailable");
         check(action->text()==settings.qt_translations.value("Define mechanism")&&!action->icon().pixmap(24,24).isNull(),"Mechanism action is not localized or has no icon");
         if(id.empty()) {
-            auto* group=row("assembly-mechanisms-group",window.workspace_.active_occurrence_path());check(group,"Mechanisms group missing");
-            tree->scrollToItem(group);flush();bool invoked=false;
+            auto* group=settled_item(row("assembly-mechanisms-group",window.workspace_.active_occurrence_path()));bool invoked=false;
             QTimer::singleShot(0,[&] {
                 auto* menu=window.findChild<QMenu*>("assemblyGroupMenu");check(menu,"Mechanisms context menu missing");
                 auto* create=menu->findChild<QAction*>("createMechanismFromGroupAction");
-                check(create&&create->text()==settings.qt_translations.value("New mechanism")&&!create->icon().isNull(),"New mechanism action is unavailable or untranslated");
+                check(create&&create->text()==settings.qt_translations.value("Create mechanism")&&!create->icon().isNull(),"New mechanism action is unavailable or untranslated");
                 invoked=true;menu->setActiveAction(create);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);
             });
-            tree->customContextMenuRequested(tree->visualItemRect(group).center());flush();check(invoked,"Context creation was not invoked");
+            tree->customContextMenuRequested(tree->visualItemRect(group).intersected(tree->viewport()->rect()).center());flush();check(invoked,"Context creation was not invoked");
+            const auto* owner=window.workspace_.open_assembly(window.workspace_.active_document_id());
+            check(owner&&!owner->session.document().mechanisms.empty(),"New mechanism did not create an explicit definition");
+            id=owner->session.document().mechanisms.back().id;
+            check(window.selected_mechanism_id()==id&&!window.properties_dialog_,"New mechanism was not explicitly activated");
+            if(owner->session.document().document_id==author.document_id) {
+                check(owner->session.revision()==revision_before+1,"New mechanism did not commit exactly one definition");
+                native_before=session->document().serialized();revision_before=session->revision();
+            }
+            action->setData(QString::fromStdString(id));action->trigger();flush();
         }else {action->setData(QString::fromStdString(id));action->trigger();flush();}
         auto* dialog=dynamic_cast<MechanismDefinitionDialog*>(window.properties_dialog_);check(dialog,"Mechanism editor did not open");
         check(dialog->parentWidget()==&window&&(dialog->windowFlags()&Qt::WindowType_Mask)==Qt::SubWindow&&window.rect().contains(dialog->geometry()),"Mechanism editor bypassed internal presentation");
         check(dialog->windowTitle()==settings.qt_translations.value("Mechanism properties"),"Mechanism title is not localized");return dialog;
     };
     tree->clearSelection();flush();auto* dialog=launch();
+    dialog->findChild<QComboBox*>("mechanismKinematics")->setCurrentIndex(0);flush();
     dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
     check(window.properties_dialog_==dialog&&session->revision()==revision_before,"Incomplete mechanism committed");
     auto* members=dialog->findChild<QTableWidget*>("mechanismMembers");
+    field(members,0,2); // Changing kinematics deliberately ends reference entry.
     const auto path0=assembly::InstancePath{}.child(author.components[0].occurrence_id).encoded();
     const auto path1=assembly::InstancePath{}.child(author.components[1].occurrence_id).encoded();
     tree_pick(row("part-occurrence",path0));check(dialog->pending.components.size()==1&&dialog->pending.components[0].grounded,"Fixed member Tree input failed");
@@ -101,6 +113,10 @@
     std::cout<<"Mechanism editor language="<<language<<" confirm_ms="<<confirm_timer.nsecsElapsed()/1e6<<'\n';
     auto expected=author;expected.mechanisms={authored};
     check(session->document().serialized()==expected.serialized(),"Mechanism policies changed construction components");
+    session->document().save(file);
+    check(authored.kinematics==assembly::MechanismKinematics::Planar,"Authored mechanism retained Spatial kinematics after choosing Planar");
+    check(std::ranges::any_of(authored.components,[](const auto& member){return member.grounded;}),"Authored mechanism lost its fixed member");
+    check(std::ranges::any_of(authored.joints,[](const auto& joint){return joint.kind!=assembly::MechanismJointKind::Fixed;}),"Authored mechanism has no movable joint");
     assembly::PreparedPlanarMotion motion(*session,authored.id);
     check(motion.move_to(*session,-.9).valid(),"GUI-authored mechanism failed native preparation/movement");
     test::motion_fixture::near(motion.poses()[1].point({20*std::cos(.7),20*std::sin(.7),0}),{20*std::cos(.9),20*std::sin(.9),0},"GUI-authored rotation violates exact pivot/radius");
@@ -117,6 +133,8 @@
     check(view->rigid_motion_active()&&view->motion_control_handle_position(),"GUI-authored definition did not prepare manual View control");
     window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Assembly);flush();
     window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();
     check(kernel::body_calculation_count.load()==calls_before,"Mechanism authoring performed an OCCT body calculation");
     auto* definition_row=row("mechanism-definition",{});check(definition_row,"Definition Tree row missing after creation");
     tree_pick(definition_row);
@@ -133,9 +151,13 @@
     auto sliding_document=slider_fixture.document;sliding_document.document_id=kernel::make_stable_id();sliding_document.mechanisms.clear();
     sliding_document.components[1].grounded=true;const auto sliding_file=motion_directory/(std::string("author-slider-")+language+".asmz");sliding_document.save(sliding_file);
     check(window.open_document_path(QString::fromStdWString(sliding_file.wstring())),"Slider authoring fixture did not open");flush();
-    window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();tree->clearSelection();dialog=launch();
+    window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();tree->clearSelection();dialog=launch();
     const auto fixed_path=assembly::InstancePath{}.child(sliding_document.components[0].occurrence_id).encoded();
     const auto sliding_path=assembly::InstancePath{}.child(sliding_document.components[1].occurrence_id).encoded();
+    dialog->findChild<QComboBox*>("mechanismKinematics")->setCurrentIndex(0);flush();
+    field(dialog->findChild<QTableWidget*>("mechanismMembers"),0,2);
     tree_pick(row("part-occurrence",fixed_path));members=dialog->findChild<QTableWidget*>("mechanismMembers");field(members,1,2);tree_pick(row("part-occurrence",sliding_path));
     button(members,1,4);button(members,1,5);
     check(!dialog->pending.components[1].grounded&&dialog->pending.components[1].release_grounding,"Source grounding was not explicitly released");
@@ -163,11 +185,16 @@
         const auto prefix=nested_edit?assembly::InstancePath{}.child(moving_group.occurrence_id).encoded():std::string{};
         if(nested_edit){check(window.activate_occurrence_for_test(prefix),"Mechanism nested owner failed to activate");flush();}
         window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();
         auto* owner=window.workspace_.open_assembly(motion_fixture.document.document_id);const auto baseline=owner->session.document().serialized();
         const auto top_baseline=window.workspace_.open_assembly(window.workspace_.displayed_document_id())->session.document().serialized();
         auto* entry=row("mechanism-definition",prefix);check(entry,"Authored mechanism Tree row is missing");tree_pick(entry);
         check(!window.properties_dialog_&&owner->session.document().serialized()==baseline,"Mechanism single click edited native data");
-        click(tree->viewport(),tree->visualItemRect(entry).center(),true);dialog=dynamic_cast<MechanismDefinitionDialog*>(window.properties_dialog_);check(dialog,"Mechanism Tree double click did not open shared editor");
+        click(tree->viewport(),tree->visualItemRect(entry).center(),true);
+        check(!window.properties_dialog_&&window.selected_mechanism_id()==motion_fixture.document.mechanisms[0].id,
+            "Mechanism Tree double click did not activate its explicit definition");
+        dialog=launch(motion_fixture.document.mechanisms[0].id);
         auto* joint=dialog->findChild<QComboBox*>("mechanismJoint");joint->setCurrentIndex(1);flush();
         const auto joints=dialog->pending.joints;dialog->findChild<QPushButton*>("removeMechanismJoint")->click();flush();
         check(dialog->pending.joints==joints&&dialog->pending.branches==motion_fixture.document.mechanisms[0].branches,"Branch-protected joint removal altered the solution");

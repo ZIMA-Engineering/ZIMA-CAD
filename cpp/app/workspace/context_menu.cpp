@@ -182,6 +182,12 @@ void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
         // These commands publish their rollback scene and dimensions below.
         // A full-result scene immediately before that is never consumed.
         bool command_preview_follows=false;
+        if((kind=="assembly-sketch-container"||kind=="assembly-sketch")&&!properties_dialog_&&active_sketch_id_.empty())
+            if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id()))
+                command_preview_follows=std::ranges::any_of(assembly->session.document().sketches,[&](const auto& sketch) {
+                    return (sketch.id==id||sketch.owner_container_id==id)&&
+                        assembly->session.document().find_sketch_container(sketch.owner_container_id);
+                });
         if(kind==QStringLiteral("part-container")&&!properties_dialog_&&active_sketch_id_.empty())
             if(const auto* part=workspace_.open_part(workspace_.active_document_id()))
                 if(const auto* feature=part->session.document().find_container(id))

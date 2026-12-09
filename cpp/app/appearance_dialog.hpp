@@ -25,7 +25,7 @@ public:
                          const std::vector<kernel::NamedStyle> &)>
           commit,
       std::function<void(const std::vector<std::string> &)> inspect,
-      QWidget *parent);
+      QWidget *parent,bool whole_parts=false,std::size_t builtin_count=0);
   void select_face(const viewer::ViewerCandidate &face);
   void end_entry();
   const kernel::Appearance &pending() const { return value_; }
@@ -35,9 +35,12 @@ protected:
 
 private:
   kernel::Appearance value_, initial_;
+  kernel::SurfaceGroup draft_group_;
   std::string body_id_, target_;
-  bool armed_{}, refreshing_{};
+  bool armed_{}, refreshing_{}, whole_parts_{};
   std::vector<kernel::NamedStyle> palette_;
+  std::size_t builtin_count_{};
+  std::string palette_selection_;
   Preview preview_;
   std::function<void(const kernel::Appearance &,
                      const std::vector<kernel::NamedStyle> &)>
@@ -53,7 +56,7 @@ private:
   QDoubleSpinBox *texture_width_{}, *texture_height_{}, *texture_rotation_{}, *texture_u_{}, *texture_v_{};
   QComboBox *texture_plane_{};
   QTableWidget *groups_{};
-  QPushButton *body_button_{};
+  QPushButton *body_button_{}, *update_color_{}, *remove_color_{};
   viewer::MeshView *sphere_{};
   kernel::SurfaceStyle &target_style();
   void load_editor();
@@ -61,7 +64,12 @@ private:
   void texture_changed(QObject* control);
   void preview_style();
   void refresh_palette();
+  void update_palette_controls();
+  void store_palette_color(bool replace);
+  void remove_palette_color();
   void refresh_groups();
+  void reset_draft_group();
+  void remove_group(const std::string& id);
   void publish();
   void inspect_groups();
 };

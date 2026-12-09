@@ -2,10 +2,12 @@
 #include "profile_command_fixture.hpp"
 #include "broken_reference_fixture.hpp"
 #include "profile_solid_fixture.hpp"
+#include "sweep_test_support.hpp"
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/sketch_reference_operations.hpp>
 #include <zima/workspace/reference_sources.hpp>
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/sketcher/curve_geometry.hpp>
 #include <cmath>
 #include <limits>
@@ -1242,7 +1244,10 @@ void verify(const kernel::OcctKernel& kernel,fs::path directory) {
         "Assembly lost repeated edge or endpoint reference occurrences");
 }
 }
+#include "helical_endpoint_reference_tests.inc"
 int main(){try{kernel::OcctKernel kernel;
+verify_helical_endpoint_references(kernel);
+if(std::getenv("ZIMA_VERIFY_HELICAL_ENDPOINT_ONLY"))return 0;
 if(const auto* file=std::getenv("ZIMA_FORM_SOURCE_MOTION_DOCUMENT")) {
     std::vector<kernel::BodyResult> bodies;auto part=document::PartDocument::load(file,&bodies);
     workspace::Workspace live;live.add_part(part,bodies,fs::path(file));auto* state=live.open_part(part.document_id);

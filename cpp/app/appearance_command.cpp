@@ -29,37 +29,32 @@ void AssemblyWorkspaceWindow::show_body_color_dialog() {
   auto *part = workspace_.open_part(active);
   std::string path, owner_id, occurrence_id, body_id;
   Appearance initial;
+  std::optional<workspace::SourceAppearanceEdit> source_edit;
+  std::set<std::string> preview_sources;
   if (part) {
     initial = part_appearance(part->session.document());
     body_id = part->session.document().body_history.active_body_id();
     path = displayed == active ? std::string{} : workspace_.active_occurrence_path();
   } else {
-    const auto selected = selected_occurrence_path();
-    if (!selected)
-      return;
-    path = *selected;
-    const auto address = workspace_.resolve_occurrence(
-        displayed, assembly::InstancePath::decode(path));
-    if (!address || address->owner_assembly_document_id != active) {
-      QMessageBox::information(
-          this, tr("Barvy a vzhled"),
-          tr("Aktivujte Part nebo jeho bezprostřední sestavu."));
-      return;
+    std::vector<assembly::InstancePath> selected;
+    for(auto* item:tree_->selectedItems()) {
+      const auto encoded=item->data(0,Qt::UserRole+1).toString().toStdString();if(encoded.empty())continue;
+      const auto candidate=assembly::InstancePath::decode(encoded);
+      const auto address=workspace_.resolve_occurrence(displayed,candidate);
+      if(address&&address->owner_assembly_document_id==active&&address->source_kind==assembly::ComponentSourceKind::Part)
+        selected.push_back(candidate);
     }
-    owner_id = address->owner_assembly_document_id;
-    occurrence_id = address->occurrence_id;
-    const auto *occurrence =
-        workspace_.open_assembly(owner_id)->session.document().find_occurrence(
-            occurrence_id);
-    if (occurrence->source_kind != assembly::ComponentSourceKind::Part) {
-      QMessageBox::information(this, tr("Barvy a vzhled"),
-          tr("Vyberte konkrétní Part v podsestavě a aktivujte jeho vlastnící sestavu."));
-      return;
-    }
-    initial = workspace::occurrence_appearance(workspace_, *occurrence);
+    if(selected.empty())if(const auto one=selected_occurrence_path())selected.push_back(assembly::InstancePath::decode(*one));
+    if(selected.empty())return;
+    try {source_edit=workspace::prepare_source_appearance_edit(workspace_,displayed,selected);}
+    catch(const std::exception& e){QMessageBox::information(this,tr("Barvy a vzhled"),tr(e.what()));return;}
+    if(source_edit->sources.empty())return;
+    initial.body=source_edit->sources.front().initial.body;
+    for(const auto& source:source_edit->sources)preview_sources.insert(source.document_id);
   }
-  const auto edit = workspace::prepare_appearance_edit(workspace_, active, occurrence_id, body_id);
-  initial = edit.initial;
+  const auto edit = source_edit?workspace::AppearanceEdit{}:workspace::prepare_appearance_edit(workspace_, active, occurrence_id, body_id);
+  if(!source_edit)initial = edit.initial;
+  const auto style_edited=std::make_shared<bool>(false);
   const auto palette_path = QFileInfo(application_settings_.config_path)
                                 .absoluteDir()
                                 .filePath("appearances.json");
@@ -119,11 +114,12 @@ void AssemblyWorkspaceWindow::show_body_color_dialog() {
   };
   auto *dialog = new AppearanceDialog(
       initial, body_id, std::move(palette),
-      [this, path](const Appearance &a) {
-        update_viewer_body_colors(&a, path);
+      [this, path,preview_sources,style_edited](const Appearance &a) {
+        *style_edited=true;
+        update_viewer_body_colors(&a, path,nullptr,preview_sources.empty()?nullptr:&preview_sources);
       },
       [this, edit, palette_path, builtin_count, initial_custom,retain_scene,generations,
-       expected_generations,geometry_allocations,original_geometry](const Appearance &a, const auto &palette) {
+       expected_generations,geometry_allocations,original_geometry,source_edit,style_edited](const Appearance &a, const auto &palette) {
         std::vector<kernel::NamedStyle> custom(palette.begin() + builtin_count,
                                                palette.end());
         const auto serialized = document::serialize_palette(custom);
@@ -140,7 +136,8 @@ void AssemblyWorkspaceWindow::show_body_color_dialog() {
         const bool same_input=retain_scene();
         const auto* part=workspace_.open_part(edit.document_id);
         const auto before=part?part->session.revision():0;
-        const bool changed=workspace::commit_appearance(workspace_, edit, a);
+        const bool changed=source_edit?(*style_edited&&workspace::commit_source_appearance(workspace_,*source_edit,a.body)):
+            workspace::commit_appearance(workspace_, edit, a);
         // Only this appearance transaction may advance the retained scene's
         // generation proof. A Family transaction that replaces calculated
         // inputs, or any unrelated change, keeps the full refresh path.
@@ -165,14 +162,15 @@ void AssemblyWorkspaceWindow::show_body_color_dialog() {
         }
         viewer_->set_inspected_faces(std::move(faces));
       },
-      this);
+      this,source_edit.has_value(),builtin_count);
   properties_dialog_ = dialog;
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   viewer_->clear_selection();
-  viewer_->set_result_face_selection(true);
-  viewer_->set_selection_contract({viewer::CandidateKind::Face});
+  viewer_->set_result_face_selection(!source_edit);
+  viewer_->set_selection_contract(source_edit?std::vector<viewer::CandidateKind>{}:std::vector<viewer::CandidateKind>{viewer::CandidateKind::Face});
   const auto owners = initial.owner_bodies;
-  viewer_->set_candidate_filter([path, body_id, owners](const auto &c) {
+  viewer_->set_candidate_filter([path, body_id, owners,whole_parts=source_edit.has_value()](const auto &c) {
+    if(whole_parts)return false;
     if (c.kind != viewer::CandidateKind::Face || c.instance_path != path ||
         c.geometry != viewer::CandidateGeometry::Display ||
         c.owner_id.empty() || c.semantic_key.empty())
@@ -210,14 +208,17 @@ void AssemblyWorkspaceWindow::show_body_color_dialog() {
   dialog->show();
 }
 void AssemblyWorkspaceWindow::update_body_color_actions() {
-  if (custom_body_color_action_)
-    custom_body_color_action_->setEnabled(
-        workspace_.open_part(workspace_.active_document_id()) ||
-        selected_occurrence_path().has_value());
+  bool enabled=workspace_.open_part(workspace_.active_document_id())!=nullptr;
+  if(!enabled&&tree_)for(auto* item:tree_->selectedItems()) {
+    const auto path=item->data(0,Qt::UserRole+1).toString().toStdString();if(path.empty())continue;
+    const auto address=workspace_.resolve_occurrence(workspace_.displayed_document_id(),assembly::InstancePath::decode(path));
+    if(address&&address->owner_assembly_document_id==workspace_.active_document_id()&&address->source_kind==assembly::ComponentSourceKind::Part){enabled=true;break;}
+  }
+  if(custom_body_color_action_)custom_body_color_action_->setEnabled(enabled);
 }
 void AssemblyWorkspaceWindow::update_viewer_body_colors(
     const Appearance *preview, const std::string &preview_path,
-    std::optional<zima::kernel::ViewerMesh>* assembled_scene) {
+    std::optional<zima::kernel::ViewerMesh>* assembled_scene,const std::set<std::string>* preview_sources) {
   const bool profile_appearance=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
   QElapsedTimer appearance_timer;if(profile_appearance)appearance_timer.start();
   const auto appearance_phase=[&](const char* name) {
@@ -328,6 +329,8 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
       appearance_phase("occurrence path inventory");
     }
     for (const auto &path : appearance_preview_paths_->paths) {
+      if(preview&&preview_sources)if(const auto address=workspace_.resolve_occurrence(displayed,assembly::InstancePath::decode(path));
+          address&&preview_sources->contains(address->source_document_id)) {add(*preview,path);continue;}
       if (const auto a = workspace_.occurrence_appearance(
               displayed, assembly::InstancePath::decode(path)))
         add(*a, path);
@@ -338,7 +341,7 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
       add(part_appearance(active->session.document()), workspace_.active_occurrence_path());
     appearance_phase("source styles");
   }
-  if (preview)
+  if (preview&&!preview_sources)
     add(*preview, preview_path);
   apply_cam_surface_styles(base,instances,owners,faces);
   viewer_->set_body_surface_styles(base, std::move(instances),

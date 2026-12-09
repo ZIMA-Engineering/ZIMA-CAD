@@ -1,4 +1,5 @@
 #include <zima/mechanisms/flexibility.hpp>
+#include <zima/mechanisms/coil_section_field.hpp>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -91,7 +92,9 @@ void verify(FlexibilityKind kind,bool tilted) {
     }
 }
 }
+#include "coil_section_field_tests.inc"
 int main(){try{
+    verify_coil_section_field();
     for(auto kind:{FlexibilityKind::HelicalSpring,FlexibilityKind::LeafSpring})for(bool tilted:{false,true})verify(kind,tilted);
     {
         FlexibilityDefinition d;d.length=10;d.lower=-5;d.upper=5;

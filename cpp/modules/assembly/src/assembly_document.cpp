@@ -49,8 +49,25 @@
 #include <unordered_set>
 #include <unordered_map>
 #include <utility>
+#include <mutex>
 
 namespace zima::assembly {
+struct AssemblyDocument::SceneCache {
+    struct Occurrence {
+        std::string source_document_id;
+        ComponentSourceKind kind{};
+        ComponentPlacement placement;
+        kernel::BodySnapshot source;
+        std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope> frames;
+        std::vector<std::shared_ptr<const kernel::ViewerMesh>> inputs,packets;
+        std::shared_ptr<const kernel::ViewerMesh> origin;
+    };
+    std::mutex mutex;
+    std::map<std::string,std::shared_ptr<const Occurrence>> occurrences;
+};
+std::shared_ptr<AssemblyDocument::SceneCache> AssemblyDocument::make_scene_cache() {
+    return std::make_shared<SceneCache>();
+}
 namespace {
 void map_component_paths(nlohmann::json& packet, const std::filesystem::path& source_file,
                          const std::filesystem::path& destination_file = {}) {
@@ -227,6 +244,27 @@ void prefix_viewer_mesh_instance(zima::kernel::ViewerMesh& mesh,
         frames.emplace(decltype(mesh.annotation_frames)::key_type{identity.first,
             instance_path + identity.second}, std::move(frame));
     mesh.annotation_frames = std::move(frames);
+}
+
+// Flatten immutable prepared packets into the already reserved destination.
+// Unlike the owning append above, never replace an empty reserved vector with
+// a small leaf's storage: thousands of exact-size regrowths would be quadratic.
+void append_prepared_mesh(kernel::ViewerMesh& target,const kernel::ViewerMesh& source) {
+    const auto append=[](auto& destination,const auto& incoming) {
+        if constexpr(requires{destination.reserve_indexed(0);})
+            destination.append_transformed(incoming,[](auto&){});
+        else destination.insert(destination.end(),incoming.begin(),incoming.end());
+    };
+    const auto geometry=[&](auto& destination,const auto& incoming) {
+        const auto offset=static_cast<std::uint32_t>(destination.vertices.size());
+        append(destination.vertices,incoming.vertices);
+        for(const auto index:incoming.triangles)destination.triangles.push_back(offset+index);
+        append(destination.triangle_references,incoming.triangle_references);
+        append(destination.edges,incoming.edges);append(destination.points,incoming.points);append(destination.axes,incoming.axes);
+    };
+    geometry(target,source);geometry(target.original_references,source.original_references);
+    append(target.images,source.images);append(target.dimensions,source.dimensions);append(target.constraint_markers,source.constraint_markers);
+    for(const auto& [key,frame]:source.annotation_frames)target.annotation_frames.try_emplace(key,frame);
 }
 
 std::string make_id() {
@@ -2169,8 +2207,21 @@ AssemblyDocument::effectively_suppressed_occurrences() const {
     return result;
 }
 
+static void append_occurrence_frames(kernel::ViewerMesh& scene,const kernel::ViewerMesh& source_mesh,
+        const PartOccurrence& component) {
+    const std::string path=InstancePath{}.child(component.occurrence_id).encoded();
+    kernel::ReferencePathPrefix reference_paths(path);
+    const ComponentTransform transform(component.placement);
+    for(auto [key,frame]:kernel::object_envelopes(source_mesh)) {
+        frame.origin=transform.point(frame.origin);
+        for(auto& axis:frame.axes)axis=transform.direction(axis);
+        kernel::EdgeReference reference{key.first,"frame",key.second};assign_instance(reference,reference_paths);
+        scene.annotation_frames[{key.first,reference.instance_path}]=frame;
+        if(key.first.empty()&&key.second.empty()){scene.annotation_frames[{component.occurrence_id,path}]=frame;scene.annotation_frames[{component.source_document_id,path}]=frame;}
+    }
+}
 void append_occurrence_mesh(kernel::ViewerMesh& scene,const kernel::ViewerMesh& source_mesh,
-        const PartOccurrence& component,double* frame_milliseconds) {
+        const PartOccurrence& component,double* frame_milliseconds,bool prepare_frames) {
     const auto now=[frame_milliseconds]{return frame_milliseconds?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};};
     const auto milliseconds=[&](auto begin){return std::chrono::duration<double,std::milli>(now()-begin).count();};
     const std::string path=InstancePath{}.child(component.occurrence_id).encoded();
@@ -2183,14 +2234,7 @@ void append_occurrence_mesh(kernel::ViewerMesh& scene,const kernel::ViewerMesh& 
         scene.images.push_back(std::move(image));
     }
     const auto frames_started=now();
-    auto source_frames=zima::kernel::object_envelopes(source_mesh);
-    for(auto [key,frame]:source_frames){
-        frame.origin=transform.point(frame.origin);
-        for(auto& axis:frame.axes)axis=transform.direction(axis);
-        zima::kernel::EdgeReference reference{key.first,"frame",key.second};assign_instance(reference,reference_paths);
-        scene.annotation_frames[{key.first,reference.instance_path}]=frame;
-        if(key.first.empty()&&key.second.empty()){scene.annotation_frames[{component.occurrence_id,path}]=frame;scene.annotation_frames[{component.source_document_id,path}]=frame;}
-    }
+    if(prepare_frames)append_occurrence_frames(scene,source_mesh,component);
     if(frame_milliseconds)*frame_milliseconds+=milliseconds(frames_started);
 
     const std::uint32_t vertex_offset =
@@ -2339,23 +2383,76 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
     reserve_components([](auto& mesh)->auto&{return mesh.original_references.points;});
     reserve_components([](auto& mesh)->auto&{return mesh.original_references.axes;});
     const auto components_started=now();
+    const bool incremental=std::getenv("ZIMA_DISABLE_ASSEMBLY_SCENE_REUSE")==nullptr;
+    decltype(scene_cache_->occurrences) previous,next;
+    if(incremental){std::lock_guard lock(scene_cache_->mutex);previous=scene_cache_->occurrences;}
+    std::vector<std::shared_ptr<const kernel::ViewerMesh>> packets;
+    std::size_t reused_packets{},built_packets{},reused_triangles{},built_triangles{};
     for (const auto& component : components) {
         detail::validate_scene_occurrence(component, occurrence_ids);
         if (effectively_suppressed.contains(component.occurrence_id) ||
             !component.visible) continue;
-        const auto append_component_mesh = [&](const zima::kernel::ViewerMesh& source_mesh) {
-            append_occurrence_mesh(scene,source_mesh,component,profile?&component_frames_ms:nullptr);
-        };
-        append_component_mesh(component.calculated_source->mesh);
+        // Keep the original whole-source path as an independent verification
+        // oracle, including its transform order and frame preparation.
+        if(!incremental) {
+            append_occurrence_mesh(scene,component.calculated_source->mesh,component,&component_frames_ms);
+            if(component.source_kind==ComponentSourceKind::Part) {
+                document::PartDocument origin;origin.document_id=component.source_document_id;
+                append_occurrence_mesh(scene,origin.origin_viewer_mesh(),component,&component_frames_ms);
+            }
+            continue;
+        }
+        const auto found=previous.find(component.occurrence_id);
+        const auto old=found==previous.end()?nullptr:found->second;
+        const bool same_frame=old&&old->placement==component.placement&&
+            old->source_document_id==component.source_document_id&&old->kind==component.source_kind;
+        const bool same_source=same_frame&&old->source.shares_with(component.calculated_source);
+        const auto& source=component.calculated_source->mesh;
+        auto prepared=std::make_shared<SceneCache::Occurrence>();
+        prepared->source_document_id=component.source_document_id;prepared->kind=component.source_kind;
+        prepared->placement=component.placement;prepared->source=component.calculated_source;
+        if(component.calculated_source.composed_scene_local_references())prepared->inputs=source.assembly_packets;
+        if(same_source) {
+            prepared->frames=old->frames;prepared->packets=old->packets;
+            for(const auto& packet:prepared->packets){++reused_packets;reused_triangles+=packet->triangles.size()/3;}
+        } else {
+            const auto frames_started=now();
+            kernel::ViewerMesh frames;append_occurrence_frames(frames,source,component);
+            prepared->frames=std::move(frames.annotation_frames);
+            component_frames_ms+=milliseconds(frames_started);
+            const auto prepare=[&](const kernel::ViewerMesh& input,std::shared_ptr<const kernel::ViewerMesh> identity) {
+                if(same_frame&&identity)for(std::size_t i=0;i<old->inputs.size();++i)if(old->inputs[i]==identity) {
+                    prepared->packets.push_back(old->packets[i]);++reused_packets;
+                    reused_triangles+=old->packets[i]->triangles.size()/3;return;
+                }
+                auto packet=std::make_shared<kernel::ViewerMesh>();
+                append_occurrence_mesh(*packet,input,component,nullptr,false);
+                ++built_packets;built_triangles+=packet->triangles.size()/3;
+                prepared->packets.push_back(std::move(packet));
+            };
+            if(prepared->inputs.empty())prepare(source,{});
+            else for(const auto& input:prepared->inputs)prepare(*input,input);
+        }
+        for(const auto& [key,frame]:prepared->frames)scene.annotation_frames[key]=frame;
+        for(const auto& packet:prepared->packets){append_prepared_mesh(scene,*packet);packets.push_back(packet);}
         if (component.source_kind == ComponentSourceKind::Part) {
             // A Part's built-in Origin is defined by its persisted document
             // identity and occurrence placement, just like this Assembly's
             // own Origin. It is independent of the calculated solid cache.
-            zima::document::PartDocument origin;
-            origin.document_id = component.source_document_id;
-            append_component_mesh(origin.origin_viewer_mesh());
+            if(same_frame&&old->origin)prepared->origin=old->origin;
+            else {
+                document::PartDocument origin;origin.document_id=component.source_document_id;
+                auto packet=std::make_shared<kernel::ViewerMesh>();
+                append_occurrence_mesh(*packet,origin.origin_viewer_mesh(),component);
+                prepared->origin=std::move(packet);
+            }
+            for(const auto& [key,frame]:prepared->origin->annotation_frames)scene.annotation_frames[key]=frame;
+            append_prepared_mesh(scene,*prepared->origin);packets.push_back(prepared->origin);
         }
+        next.emplace(component.occurrence_id,std::move(prepared));
     }
+    if(incremental){std::lock_guard lock(scene_cache_->mutex);scene_cache_->occurrences=std::move(next);}
+    const auto component_dimension_count=scene.dimensions.size();
     const auto components_ms=milliseconds(components_started);
     const auto datums_started=now();
     // A mate can reference the owning Assembly's datums, not just components.
@@ -2517,6 +2614,16 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
     detail::validate_scene_alignment(scene.triangles.size(), scene.triangle_references.size(), false);
     detail::validate_scene_alignment(scene.original_references.triangles.size(),
         scene.original_references.triangle_references.size(), true);
+    // Keep ordered immutable leaves for a parent Assembly. Only native
+    // composed snapshots certify these packets as their current geometry.
+    std::vector<std::shared_ptr<const kernel::ViewerMesh>> composition;
+    composition.push_back(std::make_shared<const kernel::ViewerMesh>(datums));
+    composition.insert(composition.end(),packets.begin(),packets.end());
+    if(scene.dimensions.size()>component_dimension_count) {
+        auto dimensions=std::make_shared<kernel::ViewerMesh>();
+        dimensions->dimensions.assign(scene.dimensions.begin()+component_dimension_count,scene.dimensions.end());
+        composition.push_back(std::move(dimensions));
+    }
     zima::kernel::ViewerMesh result = std::move(datums);
     // The intermediate scene is complete and no longer read. Transfer its
     // owned vectors instead of copying every occurrence packet twice.
@@ -2526,6 +2633,10 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
     const auto datums_ms=milliseconds(datums_started);
     const auto envelopes_started=now();
     result.annotation_frames=zima::document::part_annotation_envelopes(frame_source,result);
+    if(incremental)result.assembly_packets=std::move(composition);
+    if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+        "Assembly occurrence preparation document=%s reused_packets=%zu built_packets=%zu reused_triangles=%zu built_triangles=%zu\n",
+        document_id.c_str(),reused_packets,built_packets,reused_triangles,built_triangles);
     if(profile)std::fprintf(stderr,
         "Native IO Assembly scene total=%.3f ms components=%.3f ms component_frames=%.3f ms datums=%.3f ms final_envelopes=%.3f ms occurrences=%zu triangles=%zu\n",
         milliseconds(started),components_ms,component_frames_ms,datums_ms,milliseconds(envelopes_started),components.size(),result.triangles.size()/3);

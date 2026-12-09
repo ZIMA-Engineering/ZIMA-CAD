@@ -55,6 +55,18 @@ struct AssemblyState {
         std::uint64_t generation{},dimension_allocations{};
     };
     std::optional<NativeSourceCheckpoint> native_source_checkpoint;
+    // Runtime coordination for one source-Part appearance edit issued from
+    // this Assembly. All authored appearance remains in ordinary native Parts.
+    struct SourceAppearanceHistory {
+        struct Source {
+            std::string id;
+            std::shared_ptr<const int> identity;
+            std::uint64_t before{},after{};
+        };
+        std::uint64_t before{},after{};
+        std::vector<Source> sources;
+    };
+    std::vector<SourceAppearanceHistory> source_appearance_history;
 };
 
 class DrawingState {

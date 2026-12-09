@@ -1,0 +1,117 @@
+{
+  "cs": {
+    "title": "Pružiny: pohyb a tuhé konce",
+    "intro": "Tři upravitelné příklady s nastavenou Pružností. Slouží pro názorný pohyb v sestavě a výuku; nejde o výpočet síly, napětí ani životnosti.",
+    "items": [
+      [
+        "Tlačná pružina — dva rovné ořezy",
+        "Průměr osy závitů 20 mm, drát 2 mm, výchozí vzdálenost dosedacích ploch 40 mm. Oba ořezy jsou navázány na koncové body osy. Rozsah změny délky −15 až 0 mm."
+      ],
+      [
+        "Tažná pružina — vystředěná drátěná očka",
+        "Průměr osy závitů 8 mm, drát 1 mm, výška závitů 36 mm. Prostorové přechody spojují závity s očky, jejichž vrchol leží nad osou pružiny. Rozsah změny délky 0 až +15 mm."
+      ],
+      [
+        "Listová pružina — tuhé koncové části",
+        "Pružný list 100 × 20 × 2 mm se dvěma tuhými konci. Úhel ohybu −30° až +30° vůči výchozí poloze."
+      ]
+    ],
+    "instructions": [
+      "Otevřete model a v kontextovém menu Pružnosti spusťte náhled. Táhněte za koncový bod; Escape vrátí výchozí polohu. Ve Vlastnostech pružnosti prohlédněte uchycení, oblasti a meze.",
+      "Pevná část zůstává na místě. Pohyblivá tuhá část následuje konec bez změny vlastního tvaru. Mezi nimi se deformuje pružná část. Záporná změna délky stlačuje, kladná natahuje; nula označuje nakreslenou výchozí polohu, která může být předepjatá.",
+      "Při výběru parametrů do Family Table klikněte na Pružnost a ve View vyberte zobrazenou dolní nebo horní mez. Jedna definice Pružnosti zůstává společná; tabulka mění její hodnoty. Pro vlastní úpravy použijte Uložit jako."
+    ]
+  },
+  "en": {
+    "title": "Springs: motion and rigid ends",
+    "intro": "Three editable examples with configured Flexibility. They demonstrate Assembly motion and support teaching; they do not calculate force, stress or fatigue life.",
+    "items": [
+      [
+        "Compression spring — two flat trims",
+        "Coil centreline diameter 20 mm, wire diameter 2 mm, nominal seating-plane separation 40 mm. Both trims reference the axis endpoints. Length-change range −15 to 0 mm."
+      ],
+      [
+        "Extension spring — centred wire eyes",
+        "Coil centreline diameter 8 mm, wire diameter 1 mm, coil height 36 mm. Spatial transitions connect the coils to eyes whose apex lies over the spring axis. Length-change range 0 to +15 mm."
+      ],
+      [
+        "Leaf spring — rigid end regions",
+        "Flexible leaf 100 × 20 × 2 mm with two rigid ends. Bend angle −30° to +30° relative to the nominal position."
+      ]
+    ],
+    "instructions": [
+      "Open a model and start Preview from the Flexibility context menu. Drag its endpoint; Escape restores the nominal position. Inspect attachments, regions and limits in Flexibility properties.",
+      "The fixed region stays in place. The moving rigid region follows the end without changing its own shape. The flexible region between them deforms. A negative length change compresses and a positive change extends; zero is the authored nominal position, which may be preloaded.",
+      "When selecting Family Table parameters, click Flexibility and pick the displayed lower or upper limit in the View. A single Flexibility definition remains shared; the table controls its values. Use Save As for your own experiments."
+    ]
+  },
+  "de": {
+    "title": "Federn: Bewegung und starre Enden",
+    "intro": "Drei bearbeitbare Beispiele mit eingestellter Flexibilität für anschauliche Baugruppenbewegung und Unterricht. Sie berechnen keine Kräfte, Spannungen oder Lebensdauer.",
+    "items": [
+      [
+        "Druckfeder — zwei ebene Beschnitte",
+        "Mittlerer Windungsdurchmesser 20 mm, Drahtdurchmesser 2 mm, Ausgangsabstand der Auflageflächen 40 mm. Beide Beschnitte sind an die Achsendpunkte gebunden. Längenänderung −15 bis 0 mm."
+      ],
+      [
+        "Zugfeder — zentrierte Drahtösen",
+        "Mittlerer Windungsdurchmesser 8 mm, Drahtdurchmesser 1 mm, Windungshöhe 36 mm. Räumliche Übergänge verbinden die Windungen mit Ösen, deren Scheitel über der Federachse liegen. Längenänderung 0 bis +15 mm."
+      ],
+      [
+        "Blattfeder — starre Endbereiche",
+        "Flexibles Blatt 100 × 20 × 2 mm mit zwei starren Enden. Biegewinkel −30° bis +30° gegenüber der Ausgangslage."
+      ]
+    ],
+    "instructions": [
+      "Öffnen Sie ein Modell und starten Sie die Vorschau im Kontextmenü der Flexibilität. Ziehen Sie den Endpunkt; Escape stellt die Ausgangslage wieder her. Prüfen Sie Befestigungen, Bereiche und Grenzen in den Flexibilitätseigenschaften.",
+      "Der feste Bereich bleibt an seinem Ort. Der bewegliche starre Bereich folgt dem Ende ohne eigene Formänderung. Dazwischen verformt sich der flexible Bereich. Negative Längenänderung staucht, positive dehnt; Null bezeichnet die gezeichnete Ausgangslage, die vorgespannt sein kann.",
+      "Klicken Sie bei der Parameterauswahl für die Family Table auf Flexibilität und wählen Sie in der Ansicht die untere oder obere Grenze. Eine gemeinsame Definition bleibt bestehen; die Tabelle steuert ihre Werte. Verwenden Sie für eigene Versuche Speichern unter."
+    ]
+  },
+  "fr": {
+    "title": "Ressorts : mouvement et extrémités rigides",
+    "intro": "Trois exemples modifiables avec flexibilité configurée, destinés à illustrer le mouvement dans un assemblage et à l’enseignement. Ils ne calculent ni force, ni contrainte, ni durée de vie.",
+    "items": [
+      [
+        "Ressort de compression — deux coupes planes",
+        "Diamètre moyen des spires 20 mm, diamètre du fil 2 mm, distance initiale entre les plans d’appui 40 mm. Les deux coupes référencent les extrémités de l’axe. Variation de longueur de −15 à 0 mm."
+      ],
+      [
+        "Ressort de traction — boucles de fil centrées",
+        "Diamètre moyen des spires 8 mm, diamètre du fil 1 mm, hauteur des spires 36 mm. Des transitions spatiales relient les spires aux boucles dont le sommet se trouve au-dessus de l’axe du ressort. Variation de longueur de 0 à +15 mm."
+      ],
+      [
+        "Ressort à lame — extrémités rigides",
+        "Lame flexible de 100 × 20 × 2 mm avec deux extrémités rigides. Angle de flexion de −30° à +30° par rapport à la position initiale."
+      ]
+    ],
+    "instructions": [
+      "Ouvrez un modèle et lancez l’aperçu depuis le menu contextuel de Flexibilité. Faites glisser l’extrémité ; Échap rétablit la position initiale. Consultez les attaches, zones et limites dans les propriétés de flexibilité.",
+      "La zone fixe reste en place. La zone rigide mobile suit l’extrémité sans changer de forme. La zone flexible intermédiaire se déforme. Une variation négative comprime, une variation positive allonge ; zéro désigne la position dessinée, qui peut être préchargée.",
+      "Lors du choix des paramètres de Family Table, cliquez sur Flexibilité puis sélectionnez la limite inférieure ou supérieure dans la vue. Une définition unique reste partagée ; le tableau commande ses valeurs. Utilisez Enregistrer sous pour vos essais."
+    ]
+  },
+  "ru": {
+    "title": "Пружины: движение и жёсткие концы",
+    "intro": "Три редактируемых примера с настроенной гибкостью для наглядного движения в сборке и обучения. Они не рассчитывают усилия, напряжения или усталостную долговечность.",
+    "items": [
+      [
+        "Пружина сжатия — два плоских среза",
+        "Средний диаметр витков 20 мм, диаметр проволоки 2 мм, исходное расстояние между опорными плоскостями 40 мм. Оба среза привязаны к концам оси. Изменение длины от −15 до 0 мм."
+      ],
+      [
+        "Пружина растяжения — центрированные проволочные петли",
+        "Средний диаметр витков 8 мм, диаметр проволоки 1 мм, высота витков 36 мм. Пространственные переходы соединяют витки с петлями, вершины которых расположены над осью пружины. Изменение длины от 0 до +15 мм."
+      ],
+      [
+        "Листовая пружина — жёсткие концы",
+        "Гибкий лист 100 × 20 × 2 мм с двумя жёсткими концами. Угол изгиба от −30° до +30° относительно исходного положения."
+      ]
+    ],
+    "instructions": [
+      "Откройте модель и запустите предварительный просмотр из контекстного меню гибкости. Перетаскивайте конечную точку; Escape восстанавливает исходное положение. Проверьте крепления, области и пределы в свойствах гибкости.",
+      "Неподвижная область остаётся на месте. Подвижная жёсткая область следует за концом, сохраняя собственную форму. Между ними деформируется гибкая область. Отрицательное изменение длины сжимает, положительное растягивает; ноль соответствует нарисованному исходному положению, которое может быть предварительно нагруженным.",
+      "При выборе параметров Family Table нажмите на гибкость, затем выберите нижний или верхний предел в окне модели. Определение гибкости остаётся единым; таблица управляет его значениями. Для собственных опытов используйте «Сохранить как»."
+    ]
+  }
+}

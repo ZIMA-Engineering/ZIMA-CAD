@@ -3,6 +3,8 @@ auto& session=window.workspace_.open_assembly(window.workspace_.active_document_
 check(session.document().components.size()==7,"Automatic mechanism requires the full real GP10");
 const auto source=session.document().serialized();const auto calculations=kernel::body_calculation_count.load();
 window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();
 auto* point_action=window.findChild<QAction*>("createManipulationPointAction");check(point_action&&point_action->isEnabled(),"Attached-point authoring command unavailable");
 point_action->trigger();flush();
 auto* dialog=dynamic_cast<ConstructionPropertiesDialog*>(window.properties_dialog_);check(dialog,"Attached-point command did not reuse native Point Properties");

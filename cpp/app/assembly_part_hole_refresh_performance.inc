@@ -1,5 +1,5 @@
 template<class RenderFrame> void verify_assembly_part_hole_refresh(QApplication& application,
-        AssemblyWorkspaceWindow& window,viewer::MeshView& view,const RenderFrame& render_frame) {
+        AssemblyWorkspaceWindow& window,viewer::MeshView& view,const workspace::Workspace& live,const RenderFrame& render_frame) {
     const auto check=[](bool ok,const char* text){if(!ok)throw std::runtime_error(text);};
     const auto run=[&](const char* command,commands::Json arguments=commands::Json::object()) {
         const auto result=window.execute_console_command(QString::fromStdString(
@@ -10,6 +10,7 @@ template<class RenderFrame> void verify_assembly_part_hole_refresh(QApplication&
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);};
     auto* tabs=window.findChild<QTabBar*>("documentTabs");check(tabs,"Hole refresh tabs missing");
     const auto top=tabs->tabData(tabs->currentIndex());
+    const auto before_references=view.mesh().triangle_references;
     const auto before_vertices=view.mesh().vertices;const auto before_triangles=view.mesh().triangles;
     std::map<std::string,std::size_t> paths;
     for(const auto& face:view.mesh().triangle_references)if(!face.instance_path.empty())++paths[face.instance_path];
@@ -68,6 +69,10 @@ template<class RenderFrame> void verify_assembly_part_hole_refresh(QApplication&
     for(const auto& face:view.mesh().triangle_references)if(face.owner_id==hole)changed_paths.insert(face.instance_path.get());
     check(changed_paths==expected_paths,"Assembly did not display the Hole in every exact source occurrence");
     check(kernel::body_calculation_count.load()==calculations,"Assembly tab recalculated material after the Part Hole");
+    verify_assembly_reference_packets(live,view);
+    const auto changed_vertices=view.mesh().vertices,changed_refs_vertices=view.mesh().original_references.vertices;
+    const auto changed_triangles=view.mesh().triangles;
+    const auto changed_references=view.mesh().triangle_references;
     const auto save_copy=qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_SAVE_AFTER_HOLE");
     const auto save=[&](const char* label) {
         const auto directory=QFileInfo(save_copy).canonicalFilePath();
@@ -90,6 +95,19 @@ template<class RenderFrame> void verify_assembly_part_hole_refresh(QApplication&
     check(view.mesh().vertices==before_vertices&&view.mesh().triangles==before_triangles,
         "Part Hole Undo did not restore the Assembly geometry exactly");
     check(kernel::body_calculation_count.load()==calculations,"Part Hole Undo or Assembly return recalculated material");
+    check(view.mesh().triangle_references==before_references,"Part Hole Undo changed stable face identities");
+    verify_assembly_reference_packets(live,view);
     if(!save_copy.isEmpty())save("restored-source save");
+    check(window.open_component_source(path),"Cannot return to source for Redo");flush();run("redo");flush();timer.restart();
+    for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==top){tabs->setCurrentIndex(i);break;}
+    flush();render_frame();
+    std::cout<<"Assembly return after Part Hole Redo ready ms="<<timer.nsecsElapsed()/1e6<<std::endl;
+    check(view.mesh().vertices==changed_vertices&&view.mesh().triangles==changed_triangles&&
+        view.mesh().triangle_references==changed_references&&view.mesh().original_references.vertices==changed_refs_vertices,
+        "Part Hole Redo did not restore exact geometry and reference identities");
+    check(kernel::body_calculation_count.load()==calculations,"Part Hole Redo recalculated material");
+    verify_assembly_reference_packets(live,view);
+    std::cout<<"Root and all nested exact references, supports, side identities and Undo/Redo passed\n";
+
     std::cout<<"Unsaved Part Hole and Undo reflected in nested Assembly without regeneration passed\n";
 }

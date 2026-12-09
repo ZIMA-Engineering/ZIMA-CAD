@@ -1,12 +1,14 @@
 #include <zima/document/body_flexibility.hpp>
 #include <zima/assembly/flexibility_motion_input.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/boolean_face_ancestry.hpp>
 #include "profile_solid_fixture.hpp"
 #include "sweep_test_support.hpp"
 #include <chrono>
 #include <iostream>
 #include <numbers>
 #include <set>
+#include <cstdlib>
 
 using namespace zima;
 namespace {
@@ -58,7 +60,7 @@ kernel::VertexReference point(document::PartDocument& part,kernel::Vec3 at) {
     for(const auto& v:refs.points)if(v.reference.owner_id==p.container_origin.id){near(v.position,at,"Authored control point moved");return v.reference;}
     throw std::runtime_error("Authored point reference missing");
 }
-void fixture(const kernel::OcctKernel& engine,bool coil,int cuts) {
+void fixture(const kernel::OcctKernel& engine,bool coil,int cuts,bool face_selection=false) {
     auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Flexible body");
     auto feature=coil?test_support::sweep_fixture(document::FeatureKind::HelicalSweep):test::rectangular_feature(part,{100,2,4});
     const auto flexible=feature.id;add(part,feature);
@@ -85,6 +87,17 @@ void fixture(const kernel::OcctKernel& engine,bool coil,int cuts) {
     part.resolve_constructions();part.flexibility={def};
     auto calculated=engine.evaluate_history(part.kernel_operations());
     check(!calculated.empty()&&calculated.back().calculation_errors.empty(),"Native flexible fixture calculation failed");
+    if(face_selection) {
+        def.regions.clear();std::set<std::pair<std::string,std::string>> seen;
+        for(const auto& ref:calculated.back().body_outputs.at(body)->mesh.triangle_references) {
+            auto owner=ref.owner_id,semantic=ref.semantic_key;
+            while(const auto parent=kernel::boolean_face_parent(semantic)){owner=parent->first;semantic=parent->second;}
+            if(owner!=flexible||!semantic.starts_with("generated:")||!seen.emplace(ref.owner_id,ref.semantic_key).second)continue;
+            std::cout<<"Selected coil face "<<semantic<<std::endl;
+            def.regions.push_back({ref.owner_id,ref,mechanisms::FlexibilityRole::Deforming});
+        }
+        check(!def.regions.empty(),"Native spring side-face fixture is empty");part.flexibility={def};
+    }
     document::DocumentSession session(part,std::move(calculated));
     const auto before=session.document().serialized();const auto revision=session.revision();
     const auto nominal=session.calculated_boundaries().back().body_outputs.at(body);
@@ -171,7 +184,7 @@ void fixture(const kernel::OcctKernel& engine,bool coil,int cuts) {
     check(session.undo()&&session.document().serialized()==before,"Flexibility metadata Undo lost source definition");
     document::PreparedBodyFlexibility restored(session,def);check(restored.move_to(.1).valid,"Undo did not allow re-preparation");
     const auto folder=std::filesystem::current_path()/"build/verification/body-flexibility-1208";
-    std::filesystem::create_directories(folder);const auto path=folder/((coil?std::string("coil-"):std::string("leaf-"))+std::to_string(cuts)+".prtz");
+    std::filesystem::create_directories(folder);const auto path=folder/((coil?std::string("coil-"):std::string("leaf-"))+(face_selection?"faces-":"")+std::to_string(cuts)+".prtz");
     session.document().save(path,session.calculated_boundaries());
     std::vector<kernel::BodyResult> loaded;auto reopened=document::PartDocument::load(path,&loaded);
     check(reopened.flexibility==part.flexibility,"Reopen lost native flexibility bindings");
@@ -265,9 +278,14 @@ void helical_axis_matrix(const kernel::OcctKernel& engine) {
         for(double value:{-4.,7.,-1.,2.,0.}) {
             check(motion.move_to(value).valid,"Axial coil motion failed");
             for(std::size_t i=0;i<nominal.size();++i) {
-                const double change=dot(sub(nominal[i],start->position),axis)*value/span;
-                near(motion.mesh().vertices[i],{nominal[i].x+axis.x*change,nominal[i].y+axis.y*change,nominal[i].z+axis.z*change},
+                const auto displacement=sub(motion.mesh().vertices[i],nominal[i]);
+                const double change=dot(displacement,axis);
+                near(displacement,{axis.x*change,axis.y*change,axis.z*change},
                     "Coil changed coordinates in its base-circle plane");
+                if(reverse)check(std::abs(change-dot(sub(nominal[i],start->position),axis)*value/span)<1e-8,
+                    "Unsupported reversed section frame lost its affine fallback");
+                else check(change>=std::min(0.,value)-1e-8&&change<=std::max(0.,value)+1e-8,
+                    "Preserved coil section moved beyond its fixed/moving ends");
             }
             near(motion.moving_attachment().translation,{end->position.x+axis.x*value,end->position.y+axis.y*value,end->position.z+axis.z*value},
                 "Axial coil grip left its actual wire endpoint");
@@ -293,8 +311,16 @@ int main(int argc,char** argv){try {kernel::OcctKernel engine;
         std::cout<<"Saved spring preparation, bounds and reset passed\n";return 0;
     }
     helical_axis_matrix(engine);
+    // Keep the original affine equation oracle for the supported fallback,
+    // separately from the section-preserving core and native spring examples.
+#ifdef _WIN32
+    _putenv_s("ZIMA_DISABLE_COIL_SECTION_PRESERVATION","1");
+#else
+    setenv("ZIMA_DISABLE_COIL_SECTION_PRESERVATION","1",1);
+#endif
     for(bool coil:{false,true})for(int cuts=0;cuts<3;++cuts)fixture(engine,coil,cuts);
+    for(int cuts=0;cuts<3;++cuts)fixture(engine,true,cuts,true);
     for(bool axial:{false,true})composite(engine,axial);
-    std::cout<<"Native final Body flexibility: both kinds, 0/1/2 end cuts, independent occurrences, unrelated Body, limits, exact reset, source loss, Undo and reopen passed\n";return 0;
+    std::cout<<"Native final Body affine fallback: both kinds, 0/1/2 end cuts, independent occurrences, unrelated Body, limits, exact reset, source loss, Undo and reopen passed\n";return 0;
 }catch(const document::FlexibilityPreparationError& e){std::cerr<<e.what()<<" issue="<<int(e.issue)<<" identity="<<e.identity<<'\n';return 1;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

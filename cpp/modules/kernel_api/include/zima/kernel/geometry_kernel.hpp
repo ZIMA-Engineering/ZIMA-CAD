@@ -574,6 +574,10 @@ struct ViewerMesh {
     std::vector<ViewerImage> images;
     // Presentation-independent, oriented geometric envelopes from resolved source data.
     std::map<ObjectEnvelopeKey,ModelEnvelope> annotation_frames;
+    // Disposable native Assembly composition evidence. Only a composed_scene
+    // BodySnapshot may expose these immutable ordered packets to composition.
+    // Ordinary/mutated meshes and persistence never use this as geometry.
+    std::vector<std::shared_ptr<const ViewerMesh>> assembly_packets;
 };
 
 

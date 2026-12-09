@@ -1,3 +1,4 @@
+#include "assembly_reference_packet_verification.hpp"
 #include "assembly_navigation_ui_verification.hpp"
 #include "assembly_workspace_window.hpp"
 #include "primitive_properties_dialog.hpp"
@@ -47,6 +48,7 @@
 #include <QVariantAnimation>
 #include <QScopeGuard>
 #include <QAction>
+#include <QShortcutEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -234,6 +236,54 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
         QElapsedTimer timer;timer.start();
         check(window.open_document_path(qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE")),"Cannot open Assembly navigation fixture");
         flush();
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SAVE_ACTIVITY_ONLY")) {
+            const auto directory=QFileInfo(qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE")).absolutePath();
+            check(QDir::fromNativeSeparators(directory).contains("/build/verification/",Qt::CaseInsensitive),"Save activity requires private files");
+            struct PaintProbe final:QObject {
+                int paints{},shows{};
+                bool eventFilter(QObject*,QEvent* event) override {
+                    if(event->type()==QEvent::Paint)++paints;
+                    if(event->type()==QEvent::Show)++shows;
+                    return false;
+                }
+            } probe;
+            auto* activity=ui::OperationActivity::find(&window);check(activity,"Save activity controller missing");
+            auto* overlay=activity->overlay();overlay->installEventFilter(&probe);
+            for(int kind:{0,1,2}) {
+                const bool is_part=kind==0,is_drawing=kind==2;
+                const auto path=QDir(directory).filePath(QString::fromStdString(kernel::make_stable_id())+(is_part?".prtz":is_drawing?".drwz":".asmz"));
+                const auto native=std::filesystem::path(path.toStdWString());
+                if(is_part)document::PartDocument::create_default().save(native);
+                else if(is_drawing)drawing::DrawingDocument::create_default().save(native);
+                else assembly::AssemblyDocument::create_default().save(native);
+                check(window.open_document_path(path),"Save activity fixture did not open");flush();
+                auto* save=window.findChild<QAction*>("saveDocumentAction");
+                check(save&&save->shortcuts().contains(QKeySequence::Save),"Ctrl+S does not use Save action");
+                for(int invocation=0;invocation<3;++invocation) {
+                    const auto id=window.workspace_.active_document_id();
+                    if(invocation<2) {
+                        if(is_part) {auto& session=window.workspace_.open_part(id)->session;auto value=session.document();value.name+=" saved";session.commit_metadata(std::move(value));}
+                        else if(is_drawing){auto* state=window.workspace_.open_drawing(id);auto value=state->document();value.name+=" saved";state->commit(std::move(value));}
+                        else {auto& session=window.workspace_.open_assembly(id)->session;auto value=session.document();value.name+=" saved";session.commit(std::move(value));}
+                    }
+                    const auto current_revision=[&]{return is_part?window.workspace_.open_part(id)->session.revision():is_drawing?window.workspace_.open_drawing(id)->revision():window.workspace_.open_assembly(id)->session.revision();};
+                    const auto revision=current_revision();
+                    const auto calculations=kernel::body_calculation_count.load();probe.paints=probe.shows=0;
+                    if(invocation==1) {QShortcutEvent shortcut(QKeySequence::Save,0);QApplication::sendEvent(save,&shortcut);}
+                    else save->trigger();
+                    flush();
+                    check(probe.shows>0&&probe.paints>0,"Save did not display and paint the shared progress window");
+                    check(!activity->active()&&!overlay->isVisible(),"Save left the progress window active");
+                    check(current_revision()==revision&&
+                        kernel::body_calculation_count.load()==calculations,"Save created an undo transaction or calculated geometry");
+                    const auto name=is_part?document::PartDocument::load(native).name:is_drawing?drawing::DrawingDocument::load(native).name:assembly::AssemblyDocument::load(native).name;
+                    check(name==(is_part?window.workspace_.open_part(id)->session.document().name:is_drawing?window.workspace_.open_drawing(id)->document().name:window.workspace_.open_assembly(id)->session.document().name),"Save progress finished before native data was saved");
+                }
+            }
+            overlay->removeEventFilter(&probe);
+            std::cout<<"Save activity: Part/Assembly/Drawing action, registered Ctrl+S shortcut and unchanged Save painted immediate progress and preserved revision\n";
+            return 0;
+        }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_REMOVAL_ONLY")) {
             modal_errors.stop();return verify_component_removal_ui(application,window,*view,window.workspace_);
         }
@@ -731,14 +781,14 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 collect(collect,root->session.document(),root->path);
                 for(const auto& item:*cached->prepared->nested) {
                     check(sources.contains(item.document_id),"Drag oracle omitted a nested reference source");
-                    equivalent(item.geometry,assembly::scene_reference_geometry(*sources.at(item.document_id),item.source->mesh.original_references));
+                    equivalent(item.references(),assembly::scene_reference_geometry(*sources.at(item.document_id),item.source->mesh.original_references));
                 }
                 std::cout<<"Drag analytic reference-frame oracle passed\n";
             }
             return 0;
         }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_PART_HOLE_REFRESH")) {
-            verify_assembly_part_hole_refresh(application,window,*view,render_frame);return 0;
+            verify_assembly_part_hole_refresh(application,window,*view,window.workspace_,render_frame);return 0;
         }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_SKETCH_LIFECYCLE")) {
             verify_assembly_sketch_lifecycle(application,window,*view,render_frame);

@@ -597,7 +597,7 @@ void AssemblyWorkspaceWindow::create_layout() {
             sketch_fix_point_action_->setEnabled(true);
             state_->setText(tr("Vybrán fixovaný bod skici."));
         } else if (candidate.kind == zima::viewer::CandidateKind::Occurrence) {
-            select_occurrence(candidate.instance_path);
+            select_occurrence(candidate.instance_path,QApplication::keyboardModifiers().testFlag(Qt::ControlModifier));
         } else if (candidate.kind == zima::viewer::CandidateKind::Container ||
                 (!properties_dialog_&&active_sketch_id_.empty()&&
                  candidate.instance_path==workspace_.active_occurrence_path()&&
@@ -2126,6 +2126,12 @@ void AssemblyWorkspaceWindow::create_layout() {
             if (item == nullptr || !selected_items.contains(item)) {
                 item = selected_items.front();
             }
+            if(item->data(0,Qt::UserRole+3)=="part-flexibility-definition"&&dynamic_cast<FamilyTableDialog*>(properties_dialog_)) {
+                viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Container;
+                candidate.owner_id=item->data(0,Qt::UserRole).toString().toStdString();
+                candidate.instance_path=item->data(0,Qt::UserRole+1).toString().toStdString();
+                accept_family_reference(candidate);return;
+            }
             if(item->data(0,Qt::UserRole+3)=="assembly-model-group"||
                item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"||
                item->data(0,Qt::UserRole+3)=="mechanism-definition"||
@@ -2632,6 +2638,21 @@ void AssemblyWorkspaceWindow::create_layout() {
                 const auto path=item->data(0, Qt::UserRole + 1).toString().toStdString();
                 if(!properties_dialog_&&!refreshing_scene_){assembly_dimension_path_.clear();update_assembly_dimension_visibility();}
                 viewer_->confirm_occurrence(path);
+                if(!properties_dialog_&&active_sketch_id_.empty()&&selected_items.size()>1) {
+                    std::set<std::string> paths;
+                    for(auto* row:selected_items) {
+                        const auto value=row->data(0,Qt::UserRole+1).toString().toStdString();
+                        if(value.empty())continue;
+                        const auto address=workspace_.resolve_occurrence(workspace_.displayed_document_id(),assembly::InstancePath::decode(value));
+                        if(address&&address->owner_assembly_document_id==workspace_.active_document_id())paths.insert(value);
+                    }
+                    std::set<viewer::EdgeKey> edges;
+                    for(const auto& edge:viewer_->mesh().edges)if(!edge.construction&&!edge.parameter_seam)
+                        for(const auto& selected:paths)if(edge.reference.instance_path.starts_with(selected)) {
+                            edges.insert({edge.reference.owner_id,edge.reference.semantic_key,edge.reference.instance_path});break;
+                        }
+                    viewer_->set_feature_selected_edges(std::move(edges));
+                }
                 set_selected_component_origin(path);
                 inspect_mechanism_selection(path);
             }
@@ -2728,7 +2749,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                     item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
                 const auto id=item->data(0,role=="mechanism-definition"?Qt::UserRole:Qt::UserRole+4);
                 const auto joint=role=="mechanism-joint"?item->data(0,Qt::UserRole).toString():QString{};
-                set_active_application(ApplicationMode::Mechanisms);
+                activate_mechanism(id.toString().toStdString());
+                if(role=="mechanism-definition")return;
                 const auto* prepared_motion=MechanismMotionController::find(this);
                 if(role=="mechanism-definition"||item->data(0,Qt::UserRole+5).toBool()||
                     (role=="mechanism-joint"&&prepared_motion&&prepared_motion->active())) {
@@ -2839,12 +2861,19 @@ void AssemblyWorkspaceWindow::create_layout() {
                 const auto id=item->data(0,(joint||anchor)?Qt::UserRole+4:Qt::UserRole).toString();
                 const auto joint_id=joint?item->data(0,Qt::UserRole).toString():QString{};
                 const bool inferred=item->data(0,Qt::UserRole+5).toBool();
-                QMenu menu(this);auto* properties=menu.addAction(resource_icon("properties"),(inferred||(!joint&&!anchor))?tr("Evaluate constraints"):tr("Vlastnosti…"));
+                QMenu menu(this);menu.setObjectName("mechanismDefinitionMenu");
+                auto* activate=(!joint&&!anchor)?menu.addAction(tr("Aktivní")):nullptr;
+                if(activate) {
+                    activate->setObjectName("activateMechanismAction");
+                    if(active_application_==ApplicationMode::Mechanisms&&selected_mechanism_id()==id.toStdString())activate->setIcon(resource_icon("active-check"));
+                }
+                auto* properties=menu.addAction(resource_icon("properties"),(inferred||(!joint&&!anchor))?tr("Evaluate constraints"):tr("Vlastnosti…"));
                 properties->setObjectName("editMechanismDefinitionAction");
                 auto* remove=(joint||anchor)?nullptr:menu.addAction(resource_icon("delete"),tr("Odstranit"));if(remove)remove->setObjectName("removeMechanismDefinitionAction");
                 const auto* selected=exec_tree_menu(menu,item,position);
-                if(selected==properties) {
-                    set_active_application(ApplicationMode::Mechanisms);
+                if(activate&&selected==activate)activate_mechanism(id.toStdString());
+                else if(selected==properties) {
+                    activate_mechanism(id.toStdString());
                     if(inferred||(!joint&&!anchor)) {
                         if(auto* action=findChild<QAction*>("prepareMechanismAction")){action->setData(id);action->trigger();}
                         if(auto* motion=MechanismMotionController::find(this);motion&&inferred)motion->inspect_joint(joint_id.toStdString(),true);
@@ -2868,23 +2897,20 @@ void AssemblyWorkspaceWindow::create_layout() {
                     item->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path()&&
                     active_application_==(mechanisms?ApplicationMode::Mechanisms:ApplicationMode::Assembly);
                 QMenu menu(this);menu.setObjectName("assemblyGroupMenu");
-                auto* activate=menu.addAction(active?tr("Aktivní"):tr("Aktivovat"));
-                if(active)activate->setIcon(resource_icon("active-check"));
-                activate->setObjectName("activateAssemblyGroupAction");
-                auto* create=mechanisms?menu.addAction(resource_icon("new"),tr("New mechanism")):nullptr;
+                auto* activate=mechanisms?nullptr:menu.addAction(active?tr("Aktivní"):tr("Aktivovat"));
+                if(activate) {
+                    if(active)activate->setIcon(resource_icon("active-check"));
+                    activate->setObjectName("activateAssemblyGroupAction");
+                }
+                auto* create=mechanisms?menu.addAction(resource_icon("new"),tr("Create mechanism")):nullptr;
                 if(create)create->setObjectName("createMechanismFromGroupAction");
                 const auto* selected=exec_tree_menu(menu,item,position);
-                if(selected==activate)activate_assembly_group(item);
+                if(activate&&selected==activate)activate_assembly_group(item);
                 else if(create&&selected==create) {
                     // Enter this exact owning Assembly before opening its usual
                     // definition editor. A parent never authors nested joints.
                     activate_assembly_group(item);
-                    if(auto* owner=workspace_.open_assembly(workspace_.active_document_id())) {
-                        auto next=owner->session.document();assembly::PlanarMechanismDefinition definition;
-                        definition.name=tr("Mechanism %1").arg(next.mechanisms.size()+1).toStdString();definition.kinematics=assembly::MechanismKinematics::Spatial;
-                        next.mechanisms.push_back(std::move(definition));owner->session.commit(std::move(next));
-                        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
-                    }
+                    if(auto* action=findChild<QAction*>("createMechanismAction"))action->trigger();
                 }
                 return;
             }
@@ -2893,7 +2919,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 const bool definition=item->data(0,Qt::UserRole+3)=="part-flexibility-definition";
                 const auto id=definition?item->data(0,Qt::UserRole).toString().toStdString():std::string{};
                 QMenu menu(this);menu.setObjectName("flexibilityGroupMenu");
-                auto* edit=menu.addAction(resource_icon(definition?"properties":"new"),definition?tr("Vlastnosti…"):tr("Define flexibility"));
+                auto* edit=menu.addAction(resource_icon("properties"),tr("Flexibility properties"));
                 edit->setObjectName("defineFlexibilityAction");
                 auto* preview=definition?menu.addAction(resource_icon("mech"),tr("Preview flexibility")):nullptr;
                 if(preview){preview->setObjectName("previewFlexibilityAction");preview->setEnabled(workspace_.active_document_id()==workspace_.displayed_document_id());}
@@ -2960,7 +2986,10 @@ void AssemblyWorkspaceWindow::create_layout() {
                 add_assembly_show_all_action(menu,workspace_,workspace_.displayed_document_id(),{},[this] {
                     preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
                 });
-                activate->setEnabled(!workspace_.active_occurrence_path().empty()&&active_sketch_id_.empty());
+                const bool active=workspace_.active_occurrence_path().empty()&&
+                    workspace_.active_document_id()==workspace_.displayed_document_id()&&active_application_==ApplicationMode::Assembly;
+                activate->setText(active?tr("Aktivní"):tr("Aktivovat"));
+                if(active)activate->setIcon(resource_icon("active-check"));
                 auto* insert = menu.addAction(resource_icon("skeleton"), tr("Vložit Skeleton…"));
                 insert->setObjectName("insertSkeletonAction");
                 const auto* owner = workspace_.open_assembly(workspace_.active_document_id());
@@ -2971,7 +3000,10 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* family = menu.addAction(resource_icon("family-table"), family_table_action_->text());
                 family->setObjectName("treeFamilyTableAction");
                 const auto* selected = exec_tree_menu(menu,item,position);
-                if (selected == activate) deactivate_active_occurrence_for_test();
+                if (selected == activate) {
+                    if(!workspace_.active_occurrence_path().empty())deactivate_active_occurrence_for_test();
+                    set_active_application(ApplicationMode::Assembly);
+                }
                 else if (selected == insert) insert_component_from_file(true);
                 else if (selected == parameters) edit_parameters_for_document(workspace_.displayed_document_id());
                 else if (selected == family) edit_family_table_for_document(workspace_.displayed_document_id());
@@ -3105,6 +3137,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* edit = menu.addAction(resource_icon("properties"),tr("Vlastnosti"));
                 const auto* body=part->session.document().body_history.find(id);
                 edit->setEnabled((!active_fem_body()&&!active_render_body()&&!active_cam_body())||(body&&(body->fem||body->render||body->cam)));
+                auto* flexibility=body&&body->kind()==document::BodyKind::Material&&!body->suppressed
+                    ?menu.addAction(resource_tree_icon("mech"),tr("Flexibility properties")):nullptr;
+                if(flexibility)flexibility->setObjectName("bodyFlexibilityPropertiesAction");
                 auto* dimensions=body && !body->fem && !body->render && !body->cam && !body->derived_copy && !body->scale && !active_fem_body() && !active_render_body() && !active_cam_body() ? menu.addAction(tr("Edit")) : nullptr;
                 if(dimensions)dimensions->setObjectName("editBodyDimensionsAction");
                 auto* source_properties=body&&body->derived_copy ? menu.addAction(resource_icon("properties"),tr("Vlastnosti zdroje")) : nullptr;
@@ -3131,6 +3166,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
                 }
                 else if (selected == edit) show_tree_item_properties(item);
+                else if(flexibility&&selected==flexibility) {activate_body(id);show_flexibility_properties({});}
                 else if(dimensions&&selected==dimensions)show_parameter_dimensions(id);
                 else if(visibility&&selected==visibility) {
                     const auto* current=workspace_.open_part(workspace_.active_document_id());

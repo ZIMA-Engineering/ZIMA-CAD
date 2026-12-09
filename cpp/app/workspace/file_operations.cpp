@@ -234,16 +234,16 @@ void AssemblyWorkspaceWindow::save_active_assembly() {
         path = QString::fromStdString(zima::document::path_to_utf8(normalized));
     }
     const auto id = assembly->session.document().document_id;
+    begin_status_operation(tr("Ukládám sestavu %1…").arg(QFileInfo(path).fileName()),true);
     std::optional<workspace::DocumentSave> pending;
     try {pending=workspace::prepare_document_save_if_needed(
         workspace_,id,std::filesystem::u8path(path.toStdString()));}
     catch(const std::exception& error) {
+        finish_status_operation(tr("Uložení sestavy selhalo"),false);
         report_operation_error(application_settings_.text("message.save_failed",
             tr("Uložení se nezdařilo")),QObject::tr(error.what()));return;
     }
-    if(!pending){save_model_thumbnail(path);return;}
-    begin_status_operation(tr("Ukládám sestavu %1…").arg(
-        QFileInfo(path).fileName()));
+    if(!pending){save_model_thumbnail(path);finish_status_operation(tr("Sestava uložena: %1").arg(QFileInfo(path).fileName()));return;}
     try {
         update_status_operation(
             tr("Zapisuji komponenty, vazby a uloženou geometrii…"), -1, 0);
@@ -284,16 +284,16 @@ void AssemblyWorkspaceWindow::save_active_document() {
             path = QString::fromStdString(zima::document::path_to_utf8(normalized));
         }
         const auto id = drawing->document().document_id;
+        begin_status_operation(tr("Ukládám výkres %1…").arg(QFileInfo(path).fileName()),true);
         std::optional<workspace::DocumentSave> pending;
         try {pending=workspace::prepare_document_save_if_needed(
             workspace_,id,std::filesystem::u8path(path.toStdString()));}
         catch(const std::exception& error) {
+            finish_status_operation(tr("Uložení výkresu selhalo"),false);
             report_operation_error(application_settings_.text("message.save_failed",
                 tr("Uložení se nezdařilo")),QObject::tr(error.what()));return;
         }
-        if(!pending)return;
-        begin_status_operation(tr("Ukládám výkres %1…").arg(
-            QFileInfo(path).fileName()));
+        if(!pending){finish_status_operation(tr("Výkres uložen: %1").arg(QFileInfo(path).fileName()));return;}
         try {
             update_status_operation(
                 tr("Zapisuji listy, pohledy a popisové pole…"), -1, 0);
@@ -335,16 +335,16 @@ void AssemblyWorkspaceWindow::save_active_document() {
         path = QString::fromStdString(zima::document::path_to_utf8(normalized));
     }
     const auto id = part->session.document().document_id;
+    begin_status_operation(tr("Ukládám Part %1…").arg(QFileInfo(path).fileName()),true);
     std::optional<workspace::DocumentSave> pending;
     try {pending=workspace::prepare_document_save_if_needed(
         workspace_,id,std::filesystem::u8path(path.toStdString()));}
     catch(const std::exception& error) {
+        finish_status_operation(tr("Uložení Partu selhalo"),false);
         report_operation_error(application_settings_.text("message.save_failed",
             tr("Uložení se nezdařilo")),QObject::tr(error.what()));return;
     }
-    if(!pending){save_model_thumbnail(path);return;}
-    begin_status_operation(tr("Ukládám Part %1…").arg(
-        QFileInfo(path).fileName()));
+    if(!pending){save_model_thumbnail(path);finish_status_operation(tr("Part uložen: %1").arg(QFileInfo(path).fileName()));return;}
     try {
         update_status_operation(
             tr("Připravuji neměnný snímek dokumentu…"));

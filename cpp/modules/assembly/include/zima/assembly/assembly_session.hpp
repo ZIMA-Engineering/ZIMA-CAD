@@ -31,6 +31,10 @@ public:
     [[nodiscard]] bool is_dirty() const;
     [[nodiscard]] bool can_undo() const;
     [[nodiscard]] bool can_redo() const;
+    [[nodiscard]] std::optional<std::uint64_t> history_revision(bool redo) const noexcept {
+        const auto& stack=redo?redo_:undo_;
+        return stack.empty()?std::nullopt:std::optional<std::uint64_t>{stack.back()->revision};
+    }
     std::function<bool(AssemblyDocument&)> commit_interceptor;
     void update_family_evaluated(zima::document::FamilyDocument);
     void replace(AssemblyDocument document);

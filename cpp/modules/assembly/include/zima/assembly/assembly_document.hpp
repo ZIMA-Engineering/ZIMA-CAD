@@ -369,6 +369,11 @@ struct CylinderResolution {
 };
 
 class AssemblyDocument {
+    struct SceneCache;
+    static std::shared_ptr<SceneCache> make_scene_cache();
+    // Runtime-only and shared by immutable document snapshots. Every entry
+    // validates its complete occurrence inputs; no authored state lives here.
+    std::shared_ptr<SceneCache> scene_cache_{make_scene_cache()};
 public:
     enum class HistoryKind { Component, Sketch, Cut, Construction };
     struct HistoryEntry {

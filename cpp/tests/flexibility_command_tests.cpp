@@ -44,6 +44,42 @@ void source_snapshots(workspace::Workspace& live,const std::string& id) {
     check(kernel::body_calculation_count.load()==calculations,"Source snapshot preparation calculated material");
 }
 void flexible_family(workspace::Workspace& live,const kernel::OcctKernel& engine,const std::string& generic) {
+    // Both visible limits use ordinary stable Family dimension bindings.
+    // Exercise independent variants without modifying this fixture's generic.
+    for(bool angular:{false,true}) {
+        auto source=live.open_part(generic)->session.document();
+        source.flexibility.front().kind=angular?mechanisms::FlexibilityKind::LeafSpring:mechanisms::FlexibilityKind::HelicalSpring;
+        workspace::Workspace isolated;isolated.add_part(source,live.open_part(generic)->session.calculated_boundaries());
+        const auto definition=isolated.open_part(generic)->session.document().flexibility.front();
+        const auto refs=workspace::family_references(isolated,generic);
+        document::FamilyTable limits;limits.columns={"Minimum","Maximum"};
+        for(bool lower:{true,false}) {
+            const auto key=lower?"parameter:flexibility_lower":"parameter:flexibility_upper";
+            const auto found=std::ranges::find_if(refs,[&](const auto& r){return r.binding.owner_id==definition.id&&r.binding.semantic_key==key;});
+            check(found!=refs.end()&&found->binding.kind=="dimension"&&!found->name.empty(),"Flexible limit missing from Family references");
+            limits.bindings[lower?"Minimum":"Maximum"]=found->binding;
+        }
+        limits.instances={{"Working",{{"Minimum","-12"},{"Maximum","18"}}},{"Alternate",{{"Minimum","-6"},{"Maximum","24"}}}};
+        static_cast<void>(workspace::set_family_table(isolated,generic,limits));
+        const auto first=workspace::open_family_instance(isolated,engine,generic,"Working",false);
+        const auto second=workspace::open_family_instance(isolated,engine,generic,"Alternate",false);
+        for(const auto& [id,lower,upper]:std::vector<std::tuple<std::string,double,double>>{{first,-12,18},{second,-6,24}}) {
+            const auto& session=isolated.open_part(id)->session;const auto& d=session.document().flexibility.front();
+            check(session.document().flexibility.size()==1&&d.id==definition.id&&d.lower==lower&&d.upper==upper,
+                "Family limit binding duplicated or lost the single definition");
+            document::PreparedBodyFlexibility motion(session,d);
+            check(motion.move_to(lower).valid&&motion.move_to(upper).valid,"Family limit motion failed");
+        }
+        check(isolated.open_part(generic)->session.document().flexibility.front()==definition,"Family limits changed the generic");
+        auto invalid=limits;invalid.instances.front().values["Minimum"]="2";
+        bool rejected=false;try{workspace::apply_family_variant(source,invalid,invalid.instances.front());}catch(const std::invalid_argument&){rejected=true;}
+        check(rejected,"Family accepted a positive lower bound");
+        const auto folder=std::filesystem::path("build/verification/flexibility-family-limits-1209");std::filesystem::create_directories(folder);
+        const auto file=folder/(angular?"leaf.prtz":"coil.prtz");
+        const auto& owner=isolated.open_part(generic)->session;owner.document().save(file,owner.calculated_boundaries());
+        const auto loaded=document::PartDocument::load(file);
+        check(document::parse_family_table(loaded.family_table).bindings==limits.bindings,"Native reopen lost flexible dimension bindings");
+    }
     const auto original=live.open_part(generic)->session.document().flexibility.front();
     document::FamilyTable table;table.columns={"Spring"};table.bindings["Spring"]={"body",original.body_id,{}};
     table.instances={{"With spring",{{"Spring","yes"}}},{"Without spring",{{"Spring","no"}}}};
@@ -128,7 +164,11 @@ void fixture(bool edit) {
     session.document().save(path,session.calculated_boundaries());
     const auto reopened=document::PartDocument::load(path);
     check(reopened.flexibility==session.document().flexibility&&reopened.reference_errors==session.document().reference_errors,"Unresolved native reopen lost identity/frame/error");
-    check(session.undo()&&session.document().serialized()==before,"Unresolved flexibility Undo failed");
+    auto expected_undo=document::PartDocument::from_serialized(before);
+    expected_undo.dimension_identifiers.retain(session.document().dimension_identifiers);
+    // Ordinary dimension identifiers remain reserved across Undo, so another
+    // definition cannot acquire this spring's Family column numbers.
+    check(session.undo()&&session.document().serialized()==expected_undo.serialized(),"Unresolved flexibility Undo failed");
     check(session.redo()&&session.document().flexibility.front()==unresolved,"Unresolved flexibility Redo failed");
     static_cast<void>(workspace::regenerate_part(live,engine,part.document_id));
     check(session.document().reference_errors.contains(value.id)&&session.document().flexibility.front().last_frame==frame,"Regeneration lost unresolved state/frame");

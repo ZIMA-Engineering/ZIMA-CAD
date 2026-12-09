@@ -1,8 +1,13 @@
+#include "appearance_dialog.hpp"
 #include "assembly_workspace_window.hpp"
 #include "render_body_dialog.hpp"
 #include "render_object_dialog.hpp"
 #include "../tests/profile_solid_fixture.hpp"
 #include <zima/workspace/render_operations.hpp>
+#include <zima/workspace/appearance_operations.hpp>
+#include <zima/workspace/document_operations.hpp>
+#include <zima/document/component_source.hpp>
+#include <QTableWidget>
 #include <zima/document/placement_orientation.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/document/appearance.hpp>
@@ -11,6 +16,7 @@
 #include <zima/kernel/stable_id.hpp>
 #include <zima/kernel/surface_texture.hpp>
 #include <zima/viewer/mesh_view.hpp>
+#include <zima/ui/reference_cell.hpp>
 #include <QApplication>
 #include <QAction>
 #include <QDialogButtonBox>
@@ -25,6 +31,10 @@
 #include <QMenu>
 #include <QProgressBar>
 #include <QListWidget>
+#include <QLineEdit>
+#include <QComboBox>
+#include <QFile>
+#include <QScopeGuard>
 #include <QTabBar>
 #include <QStackedWidget>
 #include <QSplitter>
@@ -37,6 +47,12 @@
 #include <algorithm>
 #include <iostream>
 #include <iterator>
+
+// QtTest's QWindow key-event path, exported by QtGui. Drive the real modifier
+// state in this private GUI test without touching the user's input desktop.
+QT_BEGIN_NAMESPACE
+Q_GUI_EXPORT void qt_handleKeyEvent(QWindow*,QEvent::Type,int,Qt::KeyboardModifiers,const QString&,bool,ushort);
+QT_END_NAMESPACE
 
 namespace zima::app {
 int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window,const std::filesystem::path& directory) {
@@ -83,6 +99,8 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             }
         };
         const auto tree_click=[&](const std::string& id){auto* item=row(id);check(item,"Render Tree row missing");for(auto* p=item->parent();p;p=p->parent())p->setExpanded(true);tree->scrollToItem(item);flush();click(tree->viewport(),tree->visualItemRect(item).center());};
+        #include "appearance_palette_ui_verification.inc"
+        #include "source_appearance_ui_verification.inc"
         const auto view_hit=[&](const std::string& id) {
             for(int y=12;y<view->height()-12;y+=4)for(int x=12;x<view->width()-12;x+=4) {
                 const auto candidates=view->selection_candidates_at({double(x),double(y)});
@@ -151,7 +169,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         const auto definition=[&]()->const document::RenderDefinition&{return *session.document().body_history.find(render_id)->render;};
         check(definition().objects.size()==2&&workspace::read_render_sources(session,render_id).size()==3,"Render did not initialize camera/light/all visible sources");
         for(const auto& marker:definition().objects) {
-            check(std::ranges::any_of(view->mesh().edges,[&](const auto& edge){return edge.display_owner_id==marker.id&&!edge.overlay;}),"Render marker is absent from ordinary display");
+            check(std::ranges::any_of(view->mesh().edges,[&](const auto& edge){return edge.display_owner_id==marker.id&&edge.reference.semantic_key.starts_with("render:marker:");}),"Render marker is absent from ordinary display");
             for(const auto& edge:view->mesh().edges)if(edge.display_owner_id==marker.id)
                 check(edge.color=="#F5CD50","Camera/light marker does not use dimension yellow");
         }
@@ -173,6 +191,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         check(dialog->inspected_sources().contains(sources[0])&&!dialog->active_input(),"Render inspection implicitly armed input");
         dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(workspace::read_render_sources(session,render_id).size()==2,"Explicit Render source set did not commit");
         window.undo_action_->trigger();flush();check(definition().visible_bodies,"Render source Undo failed");window.redo_action_->trigger();flush();check(!definition().visible_bodies,"Render source Redo failed");window.undo_action_->trigger();flush();
+        #include "render_marker_ui_verification.inc"
         const auto before_objects=session.revision();
         for(auto kind:{document::RenderObjectKind::Camera,document::RenderObjectKind::PointLight,document::RenderObjectKind::Sun,document::RenderObjectKind::SpotLight}) {
             window.show_render_object_properties(kind);flush();auto* entry=object();check(entry&&entry->windowType()==Qt::SubWindow&&!entry->buttons()->button(QDialogButtonBox::Apply),"Render object bypasses shared Properties");
@@ -187,6 +206,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             check(document::placement_references_use_whole_origin(entry->pending_value().placement.references),"Render whole-Origin placement failed");
             const auto id=entry->pending_value().id;entry->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             check(!object()&&window.active_render_object(id)&&document::placement_references_use_whole_origin(window.active_render_object(id)->placement.references),"Render object placement was not persisted");
+            verify_marker_size(*window.active_render_object(id));
             const auto saved=*window.active_render_object(id);const auto object_revision=session.revision();window.show_render_object_properties(kind,id);flush();object()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             check(session.revision()==object_revision,"Unchanged Render object OK created Undo");
             if(kind==document::RenderObjectKind::SpotLight)check(saved.cone_angle_degrees==58.5&&saved.edge_softness==.65,"Spotlight parameters were not committed");
@@ -417,6 +437,17 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             const bool capture_language=!guide_directory.isEmpty()&&guide_language==QString::fromUtf8(language);
             QTemporaryDir temporary;QSettings ini(temporary.filePath("config.ini"),QSettings::IniFormat);ini.setValue("Application/Language",language);ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));ini.sync();
             const auto localized=ApplicationSettings::load(temporary.path());apply_application_translations(application,localized);window.refresh_scene();flush();
+            {
+                AppearanceDialog plastics({},"body",document::default_surface_palette(),[](const auto&){},
+                    [](const auto&,const auto&){},[](const auto&){},&window);
+                plastics.show();flush();
+                auto* category=plastics.findChild<QComboBox*>("appearanceCategory");
+                category->setCurrentIndex(category->findData(QString::fromUtf8("Plasty")));flush();
+                const auto* palette=plastics.findChild<QListWidget*>("appearancePalette");
+                for(const auto* key:{"Čirý","Kouřový"})check(palette->findItems(localized.qt_translations.value(QString::fromUtf8(key)),Qt::MatchExactly).size()==1,
+                    "Transparent plastic preset is not translated in the actual palette");
+                plastics.hide();
+            }
             check(render_group()&&render_group()->text(0)==localized.qt_translations.value("Renders"),"Render group did not translate");
             window.activate_body({});flush();
             check(create->text()==localized.qt_translations.value("Create Render")&&

@@ -385,6 +385,77 @@ template<class RenderFrame> void verify_assembly_sketch_lifecycle(QApplication& 
         if(current!=row)std::cerr<<"Inspection tab document difference: "<<commands::Json::diff(row,current)<<'\n';
         check(current==row,"Inspection tab transition changed document content or revision");
     }
+    // Exercise the user's existing-feature path separately from creation and
+    // Sketcher. Inspecting a dimension must write back to its owning Assembly.
+    if(!instance_path.empty()) {
+        check(window.activate_occurrence_for_test(instance_path),"Cannot restore inline dimension context");flush();
+    }
+    const auto existing_properties=[&] {
+        QTreeWidgetItem* row{};
+        for(QTreeWidgetItemIterator it(tree);*it;++it)
+            if((*it)->data(0,Qt::UserRole).toString().toStdString()==pending.owner_container_id&&
+                    (*it)->data(0,Qt::UserRole+1).toString().toStdString()==instance_path){row=*it;break;}
+        check(row,"Existing Sketch Tree row missing");
+        window.show_tree_item_properties(row);
+    };
+    const auto visible_properties=[&] {
+        SketchPropertiesDialog* result{};
+        for(auto* candidate:window.findChildren<QDialog*>())if(candidate->isVisible())
+            if(auto* sketch=dynamic_cast<SketchPropertiesDialog*>(candidate))result=sketch;
+        check(result,"Existing Sketch Properties did not open");return result;
+    };
+    const auto dimension_candidate=[&] {
+        viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Dimension;
+        candidate.owner_id=pending.id;candidate.semantic_key="dimension:"+dimension_id;candidate.instance_path=instance_path;
+        for(std::size_t i=0;i<view.mesh().dimensions.size()+100;++i) {
+            candidate.geometry_index=i;const auto dimension=view.dimension_source(candidate);
+            if(dimension&&dimension->reference.owner_id==pending.id&&dimension->reference.semantic_key==candidate.semantic_key&&
+                    dimension->reference.instance_path==instance_path)return candidate;
+        }
+        throw std::runtime_error("Existing Sketch inspection dimension disappeared");
+    };
+    for(const double factor:{1.2,.8}) {
+        measure("inspect-existing-sketch",[&]{window.show_parameter_dimensions(pending.owner_container_id);});
+        const auto candidate=dimension_candidate();const auto previous=*view.dimension_source(candidate);
+        const auto pixel=view.candidate_dimension_label_position(candidate);check(pixel.has_value(),"Existing dimension label missing");
+        measure("open-existing-inline-dimension",[&] {
+            gesture(*pixel,QEvent::MouseMove,Qt::NoButton,Qt::NoButton);
+            gesture(*pixel,QEvent::MouseButtonDblClick,Qt::LeftButton,Qt::LeftButton);
+            gesture(*pixel,QEvent::MouseButtonRelease,Qt::LeftButton,Qt::NoButton);
+        });
+        auto* editor=view.findChild<QLineEdit*>("inlineDimensionValueEdit");check(editor&&editor->isVisible(),"Existing dimension editor missing");
+        const auto value=original_length*factor;
+        measure("confirm-existing-inline-dimension",[&] {
+            editor->setText(QString::number(value,'g',17));
+            QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(editor,&enter);
+        });
+        const auto assert_value=[&](double expected) {
+            window.show_parameter_dimensions(pending.owner_container_id);flush();
+            const auto dimension=view.dimension_source(dimension_candidate());
+            check(dimension&&std::abs(dimension->value-expected)<1e-7*std::max(1.,expected),"Inline dimension label retained the old value");
+            check(std::abs(distance(dimension->witness_first,dimension->witness_second)-expected)<1e-7*std::max(1.,expected),
+                "Inline dimension witness equation failed");
+            const auto edge=std::ranges::find_if(view.mesh().edges,[&](const auto& item) {
+                return item.reference.owner_id==pending.id&&item.reference.semantic_key=="segment:"+pending.segments.front().id&&
+                    item.reference.instance_path==instance_path;
+            });
+            check(edge!=view.mesh().edges.end()&&edge->points.size()>=2&&
+                std::abs(distance(edge->points.front(),edge->points.back())-expected)<1e-7*std::max(1.,expected),
+                "Inline dimension did not update the actual native segment");
+        };
+        assert_value(value);
+        measure("undo-existing-inline-dimension",[&]{action("undoAction");});assert_value(previous.value);
+        measure("redo-existing-inline-dimension",[&]{action("redoAction");});assert_value(value);
+        const auto unchanged=window.execute_console_command("documents").data;
+        measure("open-existing-properties",existing_properties);
+        auto* existing=visible_properties();const auto draft=existing->pending_value().first;
+        check(draft.id==pending.id&&draft.segments==pending.segments,"Inline edit changed native Sketch/segment identity");
+        measure("cancel-existing-properties",[&]{existing->reject();});
+        check(window.execute_console_command("documents").data==unchanged,"Existing Properties Cancel changed document revision");
+        measure("reopen-existing-properties",existing_properties);existing=visible_properties();
+        measure("unchanged-existing-properties-ok",[&]{existing->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();});
+        check(window.execute_console_command("documents").data==unchanged,"Unchanged existing Properties OK created a transaction");
+    }
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_SKETCH_PREEXISTING_BASELINE")) {
         check(context=="part"||context=="assembly","Preexisting Sketch baseline requires an active occurrence fixture");
         check(window.activate_occurrence_for_test(instance_path),"Cannot prepare the preexisting Sketch fixture");flush();
@@ -427,6 +498,35 @@ template<class RenderFrame> void verify_assembly_sketch_lifecycle(QApplication& 
         check(segments.size()==pending.segments.size()&&std::ranges::all_of(segments,[](const auto& entry){return entry.second==1;}),
             "Activating a preexisting Sketch duplicated or dropped its native strokes");
         std::cout<<"Preexisting Sketch: one display stroke per native segment, unchanged datum/reference counts after actual activation passed"<<std::endl;
+    }
+    if(context.empty()||context=="assembly") {
+        const auto definition=[&] {
+            const auto result=window.execute_console_command(QString::fromStdString(commands::Json{
+                {"command","sketch.entities"},{"arguments",{{"sketch",pending.id}}}}.dump()));
+            return result;
+        };
+        const auto before_delete=definition();check(before_delete.ok,"Sketch missing before deletion");
+        const auto present=[&] {
+            return std::ranges::any_of(view.mesh().edges,[&](const auto& edge) {
+                return edge.reference.owner_id==pending.id&&edge.reference.instance_path==instance_path;
+            });
+        };
+        check(present(),"Deletion fixture has no visible native Sketch wire");
+        measure("delete-existing-sketch",[&] {
+            QTimer::singleShot(0,&window,[] {
+                if(auto* confirm=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                    if(auto* yes=confirm->button(QMessageBox::Yes))yes->click();
+            });
+            window.delete_part_object_for_test(pending.owner_container_id,"assembly-sketch-container");
+        });
+        check(!definition().ok&&!present(),"Deleted Sketch still exists in document or View");
+        check(view.mesh().vertices==material_vertices&&view.mesh().triangles==material_triangles,"Sketch deletion changed component material");
+        measure("undo-delete-existing-sketch",[&]{action("undoAction");});
+        check(definition().ok&&definition().data==before_delete.data&&present(),"Sketch deletion Undo lost native identities or display");
+        measure("redo-delete-existing-sketch",[&]{action("redoAction");});
+        check(!definition().ok&&!present(),"Sketch deletion Redo failed");
+        measure("restore-deleted-sketch",[&]{action("undoAction");});
+        check(definition().ok&&definition().data==before_delete.data&&present(),"Final Sketch restoration failed");
     }
     std::cout<<"Assembly Sketch: unreferenced four-segment draft, native rectangle equations and OK passed; private fixture not saved"<<std::endl;
 }

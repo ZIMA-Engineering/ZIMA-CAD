@@ -58,13 +58,19 @@ inline void separate_descendant_reference_packets(const workspace::Workspace& li
             const auto packet=std::ranges::find_if(packets,[&](const auto& candidate) {
                 return candidate.document_id==node.document_id&&candidate.source.shares_with(node.source);
             });
-            if(packet==packets.end())continue;
+            // Unchanged native sources retain their already separated packet.
+            // Splitting it again copies and scans all material references and
+            // then appends the identical annotation suffix a second time.
+            if(packet==packets.end()||packet->material_reference_counts)continue;
             const auto file=annotation_source_file(item,parent_file);
             const auto& source=*annotation_assembly_source(live,item,file);
             auto annotations=descendant_annotation_delta(live,node.children,source,file);
             document::append_component_mesh(annotations,source.construction_viewer_mesh());
-            remove_assembly_annotations(packet->geometry,annotations);
-            packet->material_reference_counts=annotation_reference_counts(packet->geometry);
+            remove_assembly_annotations(packet->writable_references(),annotations);
+            packet->material_reference_counts=annotation_reference_counts(packet->references());
+            annotations.original_references=assembly::scene_reference_geometry(source,std::move(annotations.original_references));
+            kernel::ViewerMesh complete;complete.original_references=std::move(packet->writable_references());
+            document::append_component_mesh(complete,annotations);packet->writable_references()=std::move(complete.original_references);
             self(self,node.children,source,file);
         }
     };

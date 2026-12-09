@@ -28,8 +28,8 @@ kernel::RigidTransform end_frame(const FlexibilityDefinition& d,double value) {
     return d.frame*local;
 }
 }
-PreparedFlexibility::PreparedFlexibility(FlexibilityDefinition definition,std::vector<FlexibilitySample> samples)
-    :definition_(std::move(definition)),source_(std::move(samples)),local_(source_),output_(source_),trial_(source_) {
+PreparedFlexibility::PreparedFlexibility(FlexibilityDefinition definition,std::vector<FlexibilitySample> samples,std::vector<CoilSectionWeight> sections)
+    :definition_(std::move(definition)),source_(std::move(samples)),local_(source_),output_(source_),trial_(source_),coil_sections_(std::move(sections)) {
     const auto& d=definition_;
     if((d.kind!=FlexibilityKind::HelicalSpring&&d.kind!=FlexibilityKind::LeafSpring)||!d.frame.valid()||
         !std::isfinite(d.length)||d.length<=1e-9||source_.empty()||
@@ -53,6 +53,17 @@ PreparedFlexibility::PreparedFlexibility(FlexibilityDefinition definition,std::v
         }
     }
     if(!deforming)throw std::invalid_argument("Flexibility has no deforming region");
+    if(!coil_sections_.empty()) {
+        bool usable=d.kind==FlexibilityKind::HelicalSpring&&d.lower&&d.upper&&coil_sections_.size()==local_.size();
+        if(usable)for(std::size_t i=0;i<local_.size();++i)if(local_[i].role==FlexibilityRole::Deforming) {
+            const auto& w=coil_sections_[i];
+            usable=usable&&std::isfinite(w.weight)&&w.weight>=0&&w.weight<=1&&finite(w.gradient)&&
+                1+*d.lower*w.gradient.x>1e-10&&1+*d.upper*w.gradient.x>1e-10;
+        }
+        // The existing authored range remains supported even when it cannot
+        // accommodate the terminal transition of the section-preserving map.
+        if(!usable)coil_sections_.clear();
+    }
     // Authored endpoints must be admissible, not silently replaced by nearer
     // stops. Local folding is affine in the control, so endpoint checks cover
     // the complete finite authored interval for every prepared sample.
@@ -77,7 +88,13 @@ FlexibilityResult PreparedFlexibility::move_to(double requested) {
         Vec3 p=input.point,n=input.normal;
         if(d.kind==FlexibilityKind::HelicalSpring) {
             if(input.role==FlexibilityRole::Moving)p.x+=value;
-            else {p.x*=scale;n.x/=scale;}
+            else if(!coil_sections_.empty()) {
+                const auto& w=coil_sections_[i];const double jacobian=1+value*w.gradient.x;
+                if(!std::isfinite(jacobian)||jacobian<=1e-10)return {false,false,coordinate_};
+                p.x+=value*w.weight;
+                const double factor=value*n.x/jacobian;
+                n={n.x-factor*w.gradient.x,n.y-factor*w.gradient.y,n.z-factor*w.gradient.z};
+            }else {p.x*=scale;n.x/=scale;}
             p=d.frame.point(p);n=d.frame.direction(n);
         }else if(input.role==FlexibilityRole::Moving) {
             p=end.point({p.x-d.length,p.y,p.z});n=end.direction(n);

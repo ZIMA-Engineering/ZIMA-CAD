@@ -489,6 +489,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/section_operations.cpp
     modules/workspace/src/section_reference_operations.cpp
     modules/workspace/src/appearance_operations.cpp
+    modules/workspace/src/source_appearance_operations.cpp
     modules/workspace/src/hole_operations.cpp
     modules/workspace/src/opening_operations.cpp
     modules/workspace/src/holes_operations.cpp
@@ -2162,6 +2163,8 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_create_cam_library PRIVATE zima_command_host)
     add_executable(zima_create_fan_example tools/create_fan_example.cpp)
     add_executable(zima_create_command_examples tools/create_command_examples.cpp)
+    add_executable(zima_create_spring_examples tools/create_spring_examples.cpp)
+    target_link_libraries(zima_create_spring_examples PRIVATE zima_workspace TKTopAlgo)
     target_link_libraries(zima_create_command_examples PRIVATE zima_workspace zima_viewer TKTopAlgo)
     add_test(NAME zima_command_examples_native COMMAND zima_create_command_examples "${CMAKE_SOURCE_DIR}/../www/0300-documentation/work-examples/02-COMMANDS" --verify)
     add_test(NAME zima_fillet_example_native COMMAND zima_create_command_examples "${CMAKE_SOURCE_DIR}/../www/0300-documentation/command-fillet" --verify)

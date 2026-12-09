@@ -3154,12 +3154,31 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             active_assembly->session.document().document_id != document.document_id &&
             !workspace_.active_occurrence_path().empty()) {
             const auto path=zima::assembly::InstancePath::decode(workspace_.active_occurrence_path());
-            const bool ordinary=!properties_dialog_&&active_sketch_id_.empty()&&!assembly_cut_rollback_&&
-                !derived_copy_assembly_preview_&&!construction_parameter_preview_&&!primitive_origin_preview_mesh_&&
+            const bool sketch_properties_layer=dynamic_cast<SketchPropertiesDialog*>(properties_dialog_)&&
+                !sketch_properties_preview_id_.empty()&&current_assembly_annotation_material(workspace_,*viewer_);
+            const bool ordinary=(!properties_dialog_||sketch_properties_layer)&&active_sketch_id_.empty()&&!assembly_cut_rollback_&&
+                !derived_copy_assembly_preview_&&!construction_parameter_preview_&&(!primitive_origin_preview_mesh_||sketch_properties_layer)&&
                 construction_dimension_object_id_.empty()&&visible_local_origin_ids_.empty()&&
                 !section_dialog_&&!active_render_body()&&activation_uses_published_material(workspace_,path,true);
             auto annotations=ordinary?active_assembly_display(active_assembly->session.document(),true):kernel::ViewerMesh{};
-            if(ordinary&&place_occurrence_annotations(workspace_,annotations,path.encoded())) {
+            bool placed=ordinary&&place_occurrence_annotations(workspace_,annotations,path.encoded());
+            if(ordinary&&!placed&&sketch_properties_layer&&annotations.vertices.empty()&&annotations.annotation_frames.empty()) {
+                // Sketch Properties also carries exact Origin reference planes.
+                // Transform this small packet with the ordinary native occurrence
+                // path; the wire-only helper deliberately rejects reference faces.
+                const auto placements=workspace_.occurrence_placements(document.document_id,path);
+                for(std::size_t depth=placements.size();depth--;) {
+                    assembly::PartOccurrence occurrence;occurrence.occurrence_id=path.occurrence_ids[depth];
+                    const auto& p=placements[depth];
+                    occurrence.placement={p.translation.x,p.translation.y,p.translation.z,
+                        p.rotation_degrees.x,p.rotation_degrees.y,p.rotation_degrees.z};
+                    kernel::ViewerMesh transformed;
+                    assembly::append_occurrence_mesh(transformed,annotations,occurrence,nullptr,false);
+                    annotations=std::move(transformed);
+                }
+                placed=true;
+            }
+            if(placed) {
                 // Native source refresh already published this Assembly's
                 // current material in the root. Only its active Sketch wires
                 // are app-owned; rebuilding each ancestor duplicates that
@@ -3301,9 +3320,14 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 }
             }
         } else {
+            // Existing root Sketch Properties replaces only its native wire,
+            // Origin and dimensions. Reuse the same proven material base and
+            // annotation generator as ordinary reference-only Sketch edits.
+            const bool sketch_properties_layer=dynamic_cast<SketchPropertiesDialog*>(properties_dialog_)&&
+                !sketch_properties_preview_id_.empty()&&current_assembly_annotation_material(workspace_,*viewer_);
             const bool layered=workspace_.active_document_id()==document.document_id&&workspace_.active_occurrence_path().empty()&&
-                !properties_dialog_&&active_sketch_id_.empty()&&!derived_copy_assembly_preview_&&
-                !construction_parameter_preview_&&!primitive_origin_preview_mesh_&&
+                (!properties_dialog_||sketch_properties_layer)&&active_sketch_id_.empty()&&!derived_copy_assembly_preview_&&
+                !construction_parameter_preview_&&(!primitive_origin_preview_mesh_||sketch_properties_layer)&&
                 construction_dimension_object_id_.empty()&&visible_local_origin_ids_.empty()&&
                 !section_dialog_&&!active_render_body()&&supports_assembly_sketch_layer(document);
             bool published=false;
@@ -3341,6 +3365,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                     remove_assembly_annotations(base,descendant_annotations);
                     publish_mesh(std::move(base),fit_assembly_view);
                     mark_assembly_annotation_material(workspace_,*viewer_,std::move(descendants));
+                    phase("Assembly annotation material reference split");
                     append_mesh(annotations,std::move(descendant_annotations));
                 }
                 if(viewer_->set_scene_annotation_mesh(std::move(annotations))) {

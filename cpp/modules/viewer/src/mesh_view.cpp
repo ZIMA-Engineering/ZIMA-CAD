@@ -1,3 +1,4 @@
+#include "render_marker_presentation.hpp"
 #include <zima/kernel/placement_route.hpp>
 #include <span>
 #include <zima/kernel/edge_midpoint_reference.hpp>
@@ -753,13 +754,15 @@ struct MeshView::Impl {
     }
     std::function<bool(const EdgeKey&)> origin_visibility_filter;
     bool origin_visible(const EdgeKey& key) const {
+        // The selected component's manipulation point is a command control,
+        // independent of the global datum visibility switch.
+        if(component_origin_handle && key==*component_origin_handle)return true;
         // Component placement must respect the user's Origins switch even
         // while reference entry or the purple drag handle requests datums.
         if (component_origin_handle && !show_origins &&
             (key.semantic_key == "origin" || key.semantic_key.starts_with("origin:"))) return false;
         // The explicitly selected component's drag handle is independently
         // offered; this does not reveal its axes or planes.
-        if(component_origin_handle && key==*component_origin_handle)return true;
         return (key.semantic_key != "origin" && !key.semantic_key.starts_with("origin:")) ||
             !origin_visibility_filter || origin_visibility_filter(key);
     }
@@ -865,7 +868,7 @@ struct MeshView::Impl {
     // Camera/selection changes still evaluate visibility and colour below.
     std::vector<std::pair<std::size_t,bool>> presentation_curve_edges;
     std::vector<std::size_t> presentation_plane_edges,presentation_annotation_edges,presentation_sketch_edges;
-    std::vector<std::size_t> presentation_text_edges,presentation_result_wires,presentation_section_edges;
+    std::vector<std::size_t> presentation_text_edges,presentation_result_wires,presentation_section_edges,presentation_render_markers;
     std::vector<std::size_t> presentation_origin_points,presentation_external_points;
     bool has_point_containers{},has_always_visible_points{};
     bool has_curve3d_edges{};
@@ -916,7 +919,7 @@ struct MeshView::Impl {
             profile_centroid_text_axes,marker_parents,center,radius,dimension_bounds,object_bounds,
             source_dimensions,presentation_curve_edges,presentation_plane_edges,
             presentation_annotation_edges,presentation_sketch_edges,presentation_text_edges,
-            presentation_result_wires,presentation_section_edges,presentation_origin_points,
+            presentation_result_wires,presentation_section_edges,presentation_render_markers,presentation_origin_points,
             presentation_external_points,has_point_containers,has_always_visible_points,
             has_curve3d_edges,gpu_dirty,surface_batches,surface_batches_dirty);
     }
@@ -938,7 +941,7 @@ struct MeshView::Impl {
     auto presentation_fields() {
         return std::tie(presentation_curve_edges,has_curve3d_edges,presentation_plane_edges,
             presentation_annotation_edges,presentation_sketch_edges,presentation_text_edges,
-            presentation_result_wires,presentation_section_edges,curve3d_point_owners,
+            presentation_result_wires,presentation_section_edges,presentation_render_markers,curve3d_point_owners,
             profile_text_owners,presentation_origin_points,presentation_external_points,
             has_point_containers,has_always_visible_points,profile_centroid_text_axes,marker_parents);
     }
@@ -947,7 +950,7 @@ struct MeshView::Impl {
     if(begin==0) {
     presentation_curve_edges.clear();has_curve3d_edges=false;
     presentation_plane_edges.clear();presentation_annotation_edges.clear();presentation_sketch_edges.clear();
-    presentation_text_edges.clear();presentation_result_wires.clear();presentation_section_edges.clear();
+    presentation_text_edges.clear();presentation_result_wires.clear();presentation_section_edges.clear();presentation_render_markers.clear();
     }
     for(std::size_t index=begin;index<mesh.edges.size();++index) {
         const auto& edge=mesh.edges[index];
@@ -958,6 +961,7 @@ struct MeshView::Impl {
         if(edge.filled_text)presentation_text_edges.push_back(index);
         if(is_projection_wire_edge(edge)||is_fem_wire_edge(edge))presentation_result_wires.push_back(index);
         if(edge.overlay&&key=="section:sketch")presentation_section_edges.push_back(index);
+        if(key.starts_with("render:marker:"))presentation_render_markers.push_back(index);
         std::string source_storage;
         const bool centerline=kernel::construction_source_key(edge.reference.semantic_key,source_storage).starts_with("centerline:from:");
         const bool curve3d=is_curve3d_edge(edge.reference.semantic_key);
@@ -1599,6 +1603,10 @@ void MeshView::park_retained_scene() {
         pending_scene_->offer_original_containers=impl_->offer_original_containers;
         auto current=impl_->scene_fields();auto parked=pending_scene_->scene_fields();
         current.swap(parked);
+        // Parking transfers geometry into a fresh record. Keep the current
+        // navigation frame as well: a replacement with fit_view=false must
+        // not inherit the fresh record's zero center/default radius.
+        impl_->center=pending_scene_->center;impl_->radius=pending_scene_->radius;
         pending_scene_->surface_batches_dirty=batches_dirty;
         retained_scene_=std::move(pending_scene_);
         retained_scene_key_=pending_scene_key_;
@@ -2776,6 +2784,17 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
             impl_->reference_picking_index?&*impl_->reference_picking_index:nullptr,
             [this](const auto& edge){return !is_sketch_wire_edge(edge)||impl_->sketch_wire_visible(edge);},
             impl_->picking_metadata?&*impl_->picking_metadata:nullptr,nullptr,reference_query?&*reference_query:nullptr);
+    if(!sketch_only&&!reference_query)for(const auto index:impl_->presentation_render_markers) {
+        const auto& edge=impl_->mesh.edges[index];
+        const auto polygon=render_marker_polygon(impl_->mesh,edge,impl_->view(),impl_->projection(width(),height()),width(),height());
+        if(!render_marker_hit(polygon,position))continue;
+        if(std::ranges::any_of(candidates,[&](const auto& item) {
+            return item.kind==CandidateKind::Container&&item.owner_id==edge.display_owner_id&&
+                item.instance_path==edge.reference.instance_path;
+        }))continue;
+        candidates.insert(candidates.begin(),{CandidateKind::Container,0.,index,edge.display_owner_id,{},
+            edge.reference.instance_path,CandidateGeometry::Display});
+    }
     pick_phase("base-candidates",candidates.size());
     if(!sketch_only&&impl_->sketch_reference_edge_begin) {
         const auto hits=ordered_edge_candidates(impl_->sketch_reference_curves,ray_origin,ray_direction,world_tolerance);
@@ -6092,7 +6111,7 @@ if (impl_->show_origins) {
                 impl_->program.setUniformValue("unlit",1);
                 impl_->program.setUniformValue("deformationOffset",-1.F);
                 impl_->program.setUniformValue("color",QVector4D(.7F,.76F,.82F,.18F));
-                glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
+                glEnable(GL_BLEND);glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
                 glDrawArrays(GL_TRIANGLES,0,static_cast<GLsizei>(result_range.triangle_count*3));
                 glDepthMask(GL_TRUE);glDisable(GL_BLEND);
             }
@@ -6212,7 +6231,11 @@ if (impl_->show_origins) {
                     indices.push_back(triangle.triangle*3+corner);
                 impl_->transparent_triangles.bind();
                 impl_->transparent_triangles.allocate(indices.data(),static_cast<int>(indices.size()*sizeof(std::uint32_t)));
-                glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
+                // The framebuffer contains an opaque background. Source-over
+                // alpha must keep it opaque: multiplying source alpha by itself
+                // makes Qt unpremultiply already-composited RGB, overflowing
+                // bright channels when this QOpenGLWidget is composited/read.
+                glEnable(GL_BLEND);glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
                 for(std::size_t first=0;first<sorted.size();) {
                     std::size_t end=first+1;
                     while(end<sorted.size()&&sorted[end].batch==sorted[first].batch)++end;
@@ -6688,6 +6711,7 @@ if (impl_->show_origins) {
             const bool display_helper = !edge.reference.valid() &&
                 !edge.color.empty();
             const bool render_marker = semantic.starts_with("render:marker:");
+            if(render_marker)continue;
             QVector4D color(0.62F, 0.62F, 0.62F, 1.0F);
             if (display_helper || render_marker) {
                 const QColor source(QString::fromStdString(edge.color));
@@ -6999,7 +7023,7 @@ if (impl_->show_origins) {
         });
     const bool dimensions_visible = !impl_->mesh.dimensions.empty() ||
         !impl_->transient_dimensions.empty();
-    const bool overlay_edges_visible=!impl_->presentation_section_edges.empty()||
+    const bool overlay_edges_visible=!impl_->presentation_section_edges.empty()||!impl_->presentation_render_markers.empty()||
         std::ranges::any_of(impl_->transient_context_mesh.edges,[](const auto& edge){return edge.reference.semantic_key.starts_with("render:marker:");});
     if (!impl_->mesh.images.empty() || !impl_->transient_context_mesh.images.empty() ||
         impl_->command_snap_points_visible || overlay_edges_visible || axes_visible || points_visible || planes_visible ||
@@ -7571,6 +7595,7 @@ if (impl_->show_origins) {
         // their existing samples in logical pixels, just like native Sketches.
         // Selection uses the same cached source/result preview as Properties.
         const auto paint_result_wire=[&](const auto& edge,const QColor& color) {
+            if(edge.reference.semantic_key.starts_with("render:marker:"))return;
             if((!is_projection_wire_edge(edge)&&!is_fem_wire_edge(edge))||edge.points.empty())return;
             painter.setPen(QPen(color,interaction::curve_wire_width,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
             QPainterPath path(project(edge.points.front()));
@@ -7589,13 +7614,21 @@ if (impl_->show_origins) {
         // Render Properties publish their visual-only draft in this channel.
         // It must remain visible without hover and above material occlusion,
         // just like the other editing previews, without adding pick geometry.
-        for(const auto& edge:impl_->transient_context_mesh.edges) {
-            if(!edge.reference.semantic_key.starts_with("render:marker:")||edge.points.empty())continue;
-            painter.setPen(QPen(interaction::selected,interaction::curve_wire_width,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
-            QPainterPath path(project(edge.points.front()));
-            for(std::size_t i=1;i<edge.points.size();++i)path.lineTo(project(edge.points[i]));
-            painter.drawPath(path);
+        const auto paint_render_marker=[&](const auto& source,const auto& edge,const QColor& color) {
+            const auto polygon=render_marker_polygon(source,edge,view,impl_->projection(width(),height()),width(),height());
+            painter.setPen(QPen(color,interaction::curve_wire_width,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+            painter.drawPolyline(polygon);
+        };
+        for(const auto index:impl_->presentation_render_markers) {
+            const auto& edge=impl_->mesh.edges[index];
+            const auto color=highlighted&&candidate_recolors_wire_edge(*highlighted,edge)
+                ? (impl_->confirmed_candidate?interaction::selected:interaction::hover)
+                : QColor(QString::fromStdString(edge.color));
+            paint_render_marker(impl_->mesh,edge,color);
         }
+        for(const auto& edge:impl_->transient_context_mesh.edges)
+            if(edge.reference.semantic_key.starts_with("render:marker:"))
+                paint_render_marker(impl_->transient_context_mesh,edge,interaction::selected);
         if(source_wire_visible)for(const auto& edge:impl_->selected_source_wire)
             paint_result_wire(edge,interaction::selected);
         if (curve3d_geometry_visible || axes_visible) {

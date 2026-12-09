@@ -7,6 +7,8 @@ for(int variant=0;variant<3;++variant) {
     const auto motion_prefix=nested_motion?assembly::InstancePath{{moving_group.occurrence_id}}:assembly::InstancePath{};
     if(nested_motion){check(window.activate_occurrence_for_test(motion_prefix.encoded()),"Manual nested owner did not activate");flush();}
     window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();
     auto* view=window.viewer_;
     view->set_view_direction({0,0,1},0,false,0);
     const auto first=nested_motion?window.workspace_.occurrence_point_to_scene(window.workspace_.displayed_document_id(),motion_prefix,{-20,-30,-5}):kernel::Vec3{-20,-30,-5};
@@ -23,16 +25,45 @@ for(int variant=0;variant<3;++variant) {
     };
     const auto launch=[&] {
         auto* action=window.findChild<QAction*>("prepareMechanismAction");check(action&&action->isEnabled(),"Prepare toolbar command is unavailable");
-        check(window.tools_toolbar_->actions().indexOf(action)==window.tools_toolbar_->actions().indexOf(window.selection_action_)+1,"Prepare is not directly below Selection");
+        check(window.tools_toolbar_->actions().indexOf(action)==window.tools_toolbar_->actions().indexOf(window.findChild<QAction*>("createMechanismAction"))+1,"Prepare is not directly below Create mechanism");
         QElapsedTimer timer;timer.start();action->trigger();flush();view->grabFramebuffer();
         prepare_ms.push_back(timer.nsecsElapsed()/1e6);
         auto* controller=MechanismMotionController::find(&window);
         check(controller&&controller->active()&&!window.properties_dialog_,"Direct motion unexpectedly opened a dialog or failed preparation");
         check(view->rigid_motion_active()&&view->motion_control_handle_position(),"Direct command did not prepare real View controls");
-        check(controller->status()==settings.qt_translations.value("Ready. Drag the purple control in View."),"Ready text is not localized");
+        check(controller->status()==settings.qt_translations.value("Ready. Drag an azure point on the green skeleton."),"Ready text is not localized");
         return controller;
     };
     auto* controller=launch();
+    const auto reset_without_fit=[&] {
+        const auto camera=view->camera_state();const auto anchor=view->camera_viewport_anchor();
+        const std::array points{QPointF{0,0},QPointF{100,70},QPointF{double(view->width()),double(view->height())}};
+        const auto normal=view->ray_at(view->rect().center())->second;
+        const auto intersections=[&] {
+            std::array<kernel::Vec3,3> result;
+            for(std::size_t i=0;i<points.size();++i) {
+                const auto ray=view->ray_at(points[i]);check(ray.has_value(),"Construction camera witness ray is missing");
+                const auto& [p,d]=*ray;
+                const double t=-(p.x*normal.x+p.y*normal.y+p.z*normal.z)/(d.x*normal.x+d.y*normal.y+d.z*normal.z);
+                result[i]={p.x+t*d.x,p.y+t*d.y,p.z+t*d.z};
+            }
+            return result;
+        };
+        const auto projected=intersections();
+        auto* action=window.findChild<QAction*>("resetMechanismAction");
+        auto* button=qobject_cast<QToolButton*>(window.tools_toolbar_->widgetForAction(action));
+        check(button&&button->isVisible()&&button->isEnabled(),"Construction position button is unavailable");
+        button->click();flush();view->grabFramebuffer();
+        check(view->camera_state()==camera&&view->camera_viewport_anchor()==anchor,"Construction position changed camera zoom, pan, orientation or datum scale");
+        const auto actual=intersections();
+        for(std::size_t i=0;i<points.size();++i) {
+            const auto a=actual[i],b=projected[i];
+            check(std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)<view->world_tolerance_for_pixels(.002),
+                "Construction position moved a fixed world point on screen");
+        }
+        check(window.execute_console_command("documents").data==native_before&&kernel::body_calculation_count.load()==calculations,
+            "Construction position modified native history or recalculated material");
+    };
     window.selection_action_->trigger();flush();
     check(window.selection_action_->isChecked()&&view->rigid_motion_active(),"Selection command disabled direct control");
     auto* mechanism_row=row("mechanism-definition",motion_prefix.encoded());
@@ -64,12 +95,12 @@ for(int variant=0;variant<3;++variant) {
         const auto q=start+QPointF(250,0);mouse(QEvent::MouseButtonPress,start,Qt::LeftButton,Qt::LeftButton);
         mouse(QEvent::MouseMove,q,Qt::NoButton,Qt::LeftButton);mouse(QEvent::MouseButtonRelease,q,Qt::LeftButton,Qt::NoButton);
         check(controller->status()==settings.qt_translations.value("The drive limit has been reached."),"Slider limit feedback missing");
-        window.findChild<QAction*>("resetMechanismAction")->trigger();flush();
+        reset_without_fit();
     }
     const auto drag=[&] {
         const auto p=*view->motion_control_handle_position(),q=p+QPointF(32,-22);
         mouse(QEvent::MouseButtonPress,p,Qt::LeftButton,Qt::LeftButton);
-        check(view->transient_edges().empty()&&view->motion_control_handle_position(),"Dragging did not hide joint symbols while retaining movement controls");
+        check(std::ranges::any_of(view->transient_edges(),[](const auto& edge){return edge.reference.semantic_key.starts_with("mechanism-joint:");})&&view->motion_control_handle_position(),"Dragging lost joint symbols or movement controls");
         QElapsedTimer timer;timer.start();mouse(QEvent::MouseMove,q,Qt::NoButton,Qt::LeftButton);view->grabFramebuffer();
         pointer_ms.push_back(timer.nsecsElapsed()/1e6);
         check(QLineF(start,*view->motion_control_handle_position()).length()>2,"Workspace drag did not move its control");
@@ -86,7 +117,15 @@ for(int variant=0;variant<3;++variant) {
             check(window.grab().save(QString::fromStdWString((directory/"manual-motion-cs-dark.png").wstring())),"Dark manual capture failed");
     }
     check(window.grab().save(QString::fromStdWString((directory/(std::string("manual-motion-")+language+(nested_motion?"-nested.png":variant==2?"-slider.png":"-root.png"))).wstring())),"Manual workspace capture failed");
-    window.findChild<QAction*>("resetMechanismAction")->trigger();flush();
+    // Reset must retain a user's navigated camera, in both projection modes.
+    const auto original_camera=view->camera_state();const auto original_anchor=view->camera_viewport_anchor();
+    for(const auto projection:{viewer::ProjectionMode::Orthographic,viewer::ProjectionMode::Perspective}) {
+        view->set_projection_mode(projection);
+        view->navigate_camera({17,-9},QQuaternion::fromAxisAndAngle(0,1,0,11),-.25,view->rect().center());flush();
+        reset_without_fit();reset_without_fit();
+    }
+    view->set_projection_mode(viewer::ProjectionMode::Orthographic);view->set_camera_state(original_camera);
+    view->set_camera_viewport_anchor(original_anchor);flush();
     check(QLineF(start,*view->motion_control_handle_position()).length()<1e-7,"Construction reset changed its starting pose");
     // Measure real workspace event dispatch, solve, status/guide update and
     // synchronous frame readback together; this does not measure OS presentation.
@@ -101,7 +140,7 @@ for(int variant=0;variant<3;++variant) {
         pointer_ms.push_back(timer.nsecsElapsed()/1e6);
     }
     mouse(QEvent::MouseButtonRelease,measured_end,Qt::LeftButton,Qt::NoButton);
-    window.findChild<QAction*>("resetMechanismAction")->trigger();flush();
+    reset_without_fit();
     release=drag();
     QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(view,&escape);flush();
     check(!window.properties_dialog_&&QLineF(start,*view->motion_control_handle_position()).length()<1e-7,"Escape failed to cancel only the active gesture");
@@ -115,6 +154,8 @@ for(int variant=0;variant<3;++variant) {
     window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Assembly);flush();
     check(!MechanismMotionController::find(&window)&&!view->rigid_motion_active()&&!view->motion_control_handle_position()&&view->transient_edges().empty(),"Leaving Mechanisms retained transient state");
     window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();
     check(!view->rigid_motion_active(),"Activation implicitly prepared motion");
     controller=launch();release=drag();
     view->set_mesh(view->mesh(),false);flush();
@@ -139,6 +180,8 @@ for(int variant=0;variant<3;++variant) {
 {
     check(window.open_document_path(QString::fromStdWString((motion_directory/"moving-drive.asmz").wstring())),"Unsupported manual fixture did not open");flush();
     window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();
     const auto baseline=window.execute_console_command("documents").data;
     window.findChild<QAction*>("prepareMechanismAction")->trigger();flush();
     auto* controller=MechanismMotionController::find(&window);check(controller&&!window.properties_dialog_,"Rejected preparation opened a dialog");
@@ -165,8 +208,9 @@ for(int variant=0;variant<3;++variant) {
         QMouseEvent event(type,at,tree->viewport()->mapToGlobal(at),Qt::LeftButton,type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
         QApplication::sendEvent(tree->viewport(),&event);flush();
     }
-    action->trigger();flush();auto* controller=MechanismMotionController::find(&window);
-    check(controller&&controller->active()&&controller->mechanism_id()==second.id,"Preparation ignored the selected joint's owning mechanism");
+    check(!action->isEnabled(),"Inspection implicitly activated a mechanism");
+    window.activate_mechanism(second.id);flush();action->trigger();flush();auto* controller=MechanismMotionController::find(&window);
+    check(controller&&controller->active()&&controller->mechanism_id()==second.id,"Preparation ignored the explicitly activated mechanism");
     const auto baseline=window.execute_console_command("documents").data;
     QMouseEvent edit(QEvent::MouseButtonDblClick,at,tree->viewport()->mapToGlobal(at),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
     QApplication::sendEvent(tree->viewport(),&edit);flush();

@@ -265,6 +265,8 @@ std::vector<kernel::NamedStyle> default_surface_palette() {
   add("purple", "Purpurová", "Základní barvy", "#8E24AA", .55, 0);
   add("plastic-matte", "Matný plast", "Plasty", "#D7DBE0", .8, 0);
   add("plastic-gloss", "Lesklý plast", "Plasty", "#34495E", .17, 0);
+  add("plastic-clear", "Čirý", "Plasty", "#33FFFFFF", .12, 0);
+  add("plastic-smoked", "Kouřový", "Plasty", "#80000000", .17, 0);
   add("paint-blue", "Modrý lak", "Laky", "#225FC2", .18, 0);
   add("paint-red", "Červený lak", "Laky", "#B62520", .2, 0);
   add("steel", "Ocel", "Kovy", "#9BA1A6", .35, 1);

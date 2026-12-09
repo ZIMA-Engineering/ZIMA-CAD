@@ -241,6 +241,10 @@ std::vector<DimensionParameter> PartDocument::dimension_parameters() const {
     }
     for (const auto& feature : history) append_dimension_parameters(result, feature);
     for (const auto& object : constructions) append_dimension_parameters(result, object);
+    for(const auto& definition:flexibility) {
+        result.push_back({definition.id,"parameter:flexibility_lower",definition.name});
+        result.push_back({definition.id,"parameter:flexibility_upper",definition.name});
+    }
     for(const auto& body:body_history.bodies())if(body.derived_copy)
         append_pattern_dimension_parameters(result,body.scope.id,body.name,*body.derived_copy);
     // An owned sketch can also be present in its feature's persisted input.

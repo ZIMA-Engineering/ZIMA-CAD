@@ -107,6 +107,7 @@ public:
     [[nodiscard]] controller::InputService* controller_input_for_test()const{return controller_input_;}
     void show_tree_item_properties(QTreeWidgetItem* item);
     void refresh_mechanism_motion_tree();
+    void activate_mechanism(const std::string& id);
     void show_reference_repair(bool report_empty = true);
     void export_sheet_dxf();
     void show_sheet_from_body(const std::string& container_id={});
@@ -1463,6 +1464,8 @@ private:
     void end_placement_reference_drag();
     void set_selected_component_origin(const std::string& instance_path);
     std::string selected_mechanism_id() const;
+    std::string active_mechanism_id_,active_mechanism_document_,active_mechanism_top_,active_mechanism_path_;
+    std::shared_ptr<const int> active_mechanism_identity_,active_mechanism_top_identity_;
     MechanismMotionController* mechanism_controller(const std::string& id);
     [[nodiscard]] QString mechanism_reference_hover_label(const viewer::ViewerCandidate&) const;
     void inspect_mechanism_selection(const std::string& instance_path = {}, bool partners = false);
@@ -1567,7 +1570,8 @@ private:
     std::optional<AssemblyAppearanceStamp> applied_assembly_appearance_;
     void update_viewer_body_colors(const zima::kernel::Appearance* preview = nullptr,
         const std::string& preview_path = {},
-        std::optional<zima::kernel::ViewerMesh>* assembled_scene = nullptr);
+        std::optional<zima::kernel::ViewerMesh>* assembled_scene = nullptr,
+        const std::set<std::string>* preview_sources = nullptr);
     [[nodiscard]] std::optional<std::string> selected_occurrence_path() const;
 
     void update_document_kind_button();
@@ -1597,7 +1601,7 @@ private:
         const std::string& owner_assembly_document_id,
         const zima::assembly::InstancePath& parent_path,
         bool ancestor_suppressed = false);
-    void select_occurrence(const std::string& instance_path);
+    void select_occurrence(const std::string& instance_path,bool additive=false);
     void select_container(const std::string& container_id);
     void show_component_properties(
         const std::string& instance_path, bool start_reference_entry = false,

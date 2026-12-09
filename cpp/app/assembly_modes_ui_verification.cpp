@@ -26,6 +26,7 @@
 #include <QLineEdit>
 #include <QLabel>
 #include <QLineF>
+#include <QQuaternion>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSettings>
@@ -116,10 +117,30 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
                     if((*it)->data(0,Qt::UserRole+3)==role&&(*it)->data(0,Qt::UserRole+1).toString().toStdString()==path)return *it;
                 return nullptr;
             };
+            const auto settled_item=[&](QTreeWidgetItem* offered) {
+                check(offered,"Tree interaction target is missing");
+                std::array<QVariant,6> identity;
+                for(int i=0;i<6;++i)identity[i]=offered->data(0,Qt::UserRole+i);
+                const auto find=[&]()->QTreeWidgetItem* {
+                    for(QTreeWidgetItemIterator it(tree);*it;++it) {
+                        bool same=true;for(int i=0;i<6;++i)same&=(*it)->data(0,Qt::UserRole+i)==identity[i];
+                        if(same)return *it;
+                    }
+                    return nullptr;
+                };
+                QElapsedTimer wait;wait.start();
+                do {
+                    auto* item=find();check(item,"Tree interaction target disappeared");
+                    for(auto* p=item->parent();p;p=p->parent())p->setExpanded(true);
+                    tree->doItemsLayout();tree->scrollToItem(item,QAbstractItemView::PositionAtCenter);flush();
+                    auto* current=find();if(current!=item)continue;
+                    const auto rect=tree->visualItemRect(current).intersected(tree->viewport()->rect());
+                    if(!rect.isEmpty()&&tree->itemAt(rect.center())==current)return current;
+                }while(wait.elapsed()<1000);
+                throw std::runtime_error("Tree interaction target did not settle in the viewport");
+            };
             const auto activate_group=[&](const char* role,const std::string& path) {
-                auto* item=row(role,path);check(item,"Assembly group missing");
-                for(auto* p=item->parent();p;p=p->parent())p->setExpanded(true);
-                tree->scrollToItem(item);flush();const auto point=tree->visualItemRect(item).center();
+                auto* item=settled_item(row(role,path));const auto point=tree->visualItemRect(item).intersected(tree->viewport()->rect()).center();
                 for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease,QEvent::MouseButtonDblClick,QEvent::MouseButtonRelease}) {
                     QMouseEvent event(type,QPointF(point),QPointF(tree->viewport()->mapToGlobal(point)),Qt::LeftButton,
                         type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
@@ -127,15 +148,19 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
                 }
             };
             const auto group_menu=[&](const char* role,const std::string& path,bool expected_active,bool choose=false) {
-                auto* item=row(role,path);check(item,"Assembly context group missing");
-                for(auto* p=item->parent();p;p=p->parent())p->setExpanded(true);
-                tree->scrollToItem(item);flush();bool found=false,correct=false;
+                auto* item=settled_item(row(role,path));bool found=false,correct=false;
                 const auto before=window.execute_console_command("documents").data;
                 const auto calculations=kernel::body_calculation_count.load();
                 const auto owner=window.workspace_.active_document_id(),occurrence=window.workspace_.active_occurrence_path();
                 const auto mode=window.active_application_;
                 QTimer::singleShot(0,[&] {
                     if(auto* menu=window.findChild<QMenu*>("assemblyGroupMenu")) {
+                        if(std::string_view(role)=="assembly-mechanisms-group") {
+                            found=true;correct=!menu->findChild<QAction*>("activateAssemblyGroupAction")&&
+                                menu->findChild<QAction*>("createMechanismFromGroupAction")&&
+                                item->background(0).color()!=QColor("#4DD811");
+                            menu->close();return;
+                        }
                         if(auto* action=menu->findChild<QAction*>("activateAssemblyGroupAction")) {
                             found=true;correct=action->icon().isNull()!=expected_active&&
                                 action->text()==settings.qt_translations.value(expected_active?"Aktivní":"Aktivovat");
@@ -144,14 +169,29 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
                         menu->close();
                     }
                 });
-                tree->customContextMenuRequested(tree->visualItemRect(item).center());flush();
-                check(found&&correct,"Assembly context checkmark/label disagrees with exact active mode and occurrence");
+                tree->customContextMenuRequested(tree->visualItemRect(item).intersected(tree->viewport()->rect()).center());flush();
+                if(!found||!correct)throw std::runtime_error(std::string("Assembly context checkmark/label disagrees: ")+role+" path="+path+" expected="+std::to_string(expected_active));
                 check(window.execute_console_command("documents").data==before&&kernel::body_calculation_count.load()==calculations,
                     "Assembly context menu modified native data or calculated geometry");
                 if(!choose)check(window.workspace_.active_document_id()==owner&&window.workspace_.active_occurrence_path()==occurrence&&
                     window.active_application_==mode,"Opening an activation menu activated its group");
             };
             auto* root=tree->topLevelItem(0);
+            const auto activate_top=[&] {
+                auto* item=settled_item(tree->topLevelItem(0));bool invoked=false;
+                const auto camera=window.viewer_->camera_state();const auto calculations=kernel::body_calculation_count.load();
+                QTimer::singleShot(0,[&] {
+                    auto* action=window.findChild<QAction*>("activateTopAssemblyAction");
+                    auto* menu=action?qobject_cast<QMenu*>(action->parent()):nullptr;
+                    check(menu&&action->isEnabled(),"Top Assembly activation is unavailable");
+                    invoked=true;menu->setActiveAction(action);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);
+                });
+                tree->customContextMenuRequested(tree->visualItemRect(item).center());flush();
+                check(invoked&&window.workspace_.active_document_id()==window.workspace_.displayed_document_id()&&
+                    window.workspace_.active_occurrence_path().empty()&&assembly_action->isChecked(),"Top Assembly activation did not restore root modeling ownership");
+                check(window.viewer_->camera_state()==camera&&kernel::body_calculation_count.load()==calculations,
+                    "Top Assembly activation changed camera/datum scale or calculated geometry");
+            };
             check(root&&root->childCount()>=4&&root->child(0)->data(0,Qt::UserRole+3)=="document-sections"&&
                 root->child(1)->data(0,Qt::UserRole+3)=="document-renders"&&
                 root->child(2)->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"&&
@@ -189,16 +229,18 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
                 toolbar->actions().contains(prepare_action)&&!window.findChild<QAction*>("manualMechanismAction")&&
                 !toolbar->actions().contains(window.findChild<QAction*>("insertComponentAction"))&&
                 !toolbar->actions().contains(window.findChild<QAction*>("defineMechanismAction"))&&
-                window.command_insert_menu_->actions()==QList<QAction*>{prepare_action,reset_action,
+                window.command_insert_menu_->actions()==QList<QAction*>{window.findChild<QAction*>("createMechanismAction"),prepare_action,window.findChild<QAction*>("createManipulationPointAction"),reset_action,
                     window.findChild<QAction*>("groundMechanismComponentAction"),window.findChild<QAction*>("fixMechanismComponentsAction"),
                     window.findChild<QAction*>("addMechanismRevoluteAction"),window.findChild<QAction*>("addMechanismPrismaticAction")},"Mechanisms command scope is incorrect");
-            check(prepare_action->text()==settings.qt_translations.value("Prepare motion")&&reset_action->text()==settings.qt_translations.value("Construction position"),"Direct motion actions are not localized");
+            check(prepare_action->text()==settings.qt_translations.value("Evaluate constraints")&&reset_action->text()==settings.qt_translations.value("Construction position"),"Direct motion actions are not localized");
             prepare_action->trigger();flush();
             check(!window.properties_dialog_&&!window.viewer_->rigid_motion_active(),"Empty Assembly offered invalid preparation");
             check(window.viewer_->mesh().triangles.data()==triangles,"Empty mode switch republished geometry");
+            activate_top();
+            window.mechanisms_mode_button_->click();flush();
             activate_group("assembly-model-group",{});check(assembly_action->isChecked(),"Assembly Tree activation failed");
-            group_menu("assembly-mechanisms-group",{},false,true);check(mechanisms_action->isChecked(),"Context activation failed");
-            group_menu("assembly-mechanisms-group",{},true);group_menu("assembly-model-group",{},false,true);
+            group_menu("assembly-mechanisms-group",{},false);check(assembly_action->isChecked(),"Mechanisms folder activated an implicit mechanism");
+            group_menu("assembly-mechanisms-group",{},false);group_menu("assembly-model-group",{},true,true);
             activate_group("assembly-mechanisms-group",{});check(mechanisms_action->isChecked(),"Mechanisms Tree activation failed");
             check(window.execute_console_command("documents").data==baseline&&kernel::body_calculation_count.load()==calls,"Mode switching modified the document or calculated material");
             for(const auto* theme:{"light","dark","light"}) {
@@ -211,11 +253,26 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
             // Nested editing remains owned by the immediate Assembly. The
             // top-level context and independent per-document mode stay intact.
             bool owner_action_found=false;
-            auto* section_owner=row("document-sections",outer_path);
-            for(auto* p=section_owner->parent();p;p=p->parent())p->setExpanded(true);
-            tree->doItemsLayout();
-            tree->scrollToItem(section_owner,QAbstractItemView::PositionAtCenter);flush();
-            const auto section_target=tree->visualItemRect(section_owner).intersected(tree->viewport()->rect());
+            QTreeWidgetItem* section_owner{};
+            QRect section_target;QElapsedTimer layout_wait;layout_wait.start();
+            do {
+                // Theme/layout delivery can rebuild the Tree. Reacquire by
+                // stable occurrence identity rather than use a retired item.
+                section_owner=row("document-sections",outer_path);check(section_owner,"Passive Sections row is missing");
+                for(auto* p=section_owner->parent();p;p=p->parent())p->setExpanded(true);
+                tree->doItemsLayout();tree->scrollToItem(section_owner,QAbstractItemView::PositionAtCenter);flush();
+                section_owner=row("document-sections",outer_path);check(section_owner,"Passive Sections row disappeared after layout");
+                section_target=tree->visualItemRect(section_owner).intersected(tree->viewport()->rect());
+                if(!section_target.isEmpty()&&tree->itemAt(section_target.center())==section_owner)break;
+                application.processEvents(QEventLoop::AllEvents,20);
+            }while(layout_wait.elapsed()<1000);
+            if(section_target.isEmpty()||tree->itemAt(section_target.center())!=section_owner) {
+                static_cast<void>(window.grab().save(QString::fromStdWString((directory/"section-target-failed.png").wstring())));
+                const auto rect=tree->visualItemRect(section_owner);const auto viewport=tree->viewport()->rect();
+                std::cerr<<"Section target="<<rect.x()<<','<<rect.y()<<','<<rect.width()<<','<<rect.height()
+                    <<" viewport="<<viewport.width()<<','<<viewport.height()<<" hidden="<<section_owner->isHidden()<<std::endl;
+                for(auto* p=section_owner;p;p=p->parent())std::cerr<<"Ancestor "<<p->text(0).toStdString()<<" expanded="<<p->isExpanded()<<" hidden="<<p->isHidden()<<std::endl;
+            }
             check(!section_target.isEmpty()&&tree->itemAt(section_target.center())==section_owner,"Passive Section context target is outside the visible Tree");
             QTimer::singleShot(0,[&] {
                 auto* action=window.findChild<QAction*>("activateSectionOwnerAction");
@@ -235,14 +292,34 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
             check(window.activate_occurrence_for_test(inner_path),"Nested Part activation failed");flush();
             check(window.workspace_.active_document_id()==part.document_id&&window.workspace_.displayed_document_id()==top.document_id&&
                 !mechanisms_action->isEnabled()&&!window.mechanisms_mode_button_->isVisible()&&window.modeling_mode_button_->isVisible(),"Part inherited Assembly Mechanisms mode");
-            activate_group("assembly-model-group",{});flush();
+            activate_top();flush();
             check(window.workspace_.active_document_id()==top.document_id&&assembly_action->isChecked(),"Top Assembly group did not restore ownership");
             check(window.activate_occurrence_for_test(outer_path),"Nested Assembly reactivation failed");flush();
             check(mechanisms_action->isChecked(),"Nested Assembly did not retain its own mode");
             group_menu("assembly-mechanisms-group",outer_path,true);group_menu("assembly-model-group",outer_path,false);
             group_menu("assembly-mechanisms-group",repeated_path,false);group_menu("assembly-mechanisms-group",{},false);
-            window.deactivate_active_occurrence_for_test();flush();
+            activate_top();flush();
             check(assembly_action->isChecked()&&kernel::body_calculation_count.load()==calls,"Context activation recalculated material or lost top mode");
+            for(bool from_mechanisms:{false,true}) {
+                if(from_mechanisms){window.mechanisms_mode_button_->click();flush();}
+                auto* create=window.findChild<QAction*>("createMechanismAction");
+                auto* control=qobject_cast<QToolButton*>(toolbar->widgetForAction(create));
+                check(create&&control&&control->isVisible()&&create->isEnabled()&&
+                    create->text()==settings.qt_translations.value("Create mechanism"),"Create mechanism sidebar command is unavailable or untranslated");
+                auto* owner=window.workspace_.open_assembly(top.document_id);const auto before=owner->session.document().serialized();
+                const auto revision=owner->session.revision();const auto camera=window.viewer_->camera_state();
+                control->click();flush();
+                std::cout<<"Sidebar creation from_mechanisms="<<from_mechanisms<<" revision="<<revision<<" -> "<<owner->session.revision()
+                    <<" count="<<owner->session.document().mechanisms.size()<<" checked="<<mechanisms_action->isChecked()
+                    <<" selected="<<window.selected_mechanism_id()<<std::endl;
+                check(owner->session.revision()>revision&&owner->session.history_revision(false)==revision&&owner->session.document().mechanisms.size()==1&&mechanisms_action->isChecked()&&
+                    window.selected_mechanism_id()==owner->session.document().mechanisms.front().id,"Sidebar creation did not activate one explicit mechanism");
+                check(window.viewer_->camera_state()==camera&&kernel::body_calculation_count.load()==calls,
+                    "Mechanism creation changed camera/datum scale or calculated material");
+                window.undo_action_->trigger();flush();check(owner->session.document().serialized()==before,"New mechanism Undo changed Assembly contents");
+                window.redo_action_->trigger();flush();check(owner->session.document().mechanisms.size()==1,"New mechanism Redo failed");
+                window.undo_action_->trigger();flush();activate_top();
+            }
             window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
             const auto saved=assembly::AssemblyDocument::load(top_path);
             check(saved.components.size()==2&&saved.components.front().occurrence_id==outer.occurrence_id&&saved.complete_history_order()==top.complete_history_order(),"Presentation groups changed native Assembly history");

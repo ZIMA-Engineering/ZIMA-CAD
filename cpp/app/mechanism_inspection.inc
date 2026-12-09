@@ -72,16 +72,25 @@ void AssemblyWorkspaceWindow::refresh_mechanism_motion_tree() {
 std::string AssemblyWorkspaceWindow::selected_mechanism_id() const {
     const auto id=workspace_.active_document_id(),path=workspace_.active_occurrence_path();
     const auto* owner=workspace_.open_assembly(id);if(!owner)return {};
+    const auto* top=workspace_.open_assembly(workspace_.displayed_document_id());
+    if(!top||id!=active_mechanism_document_||path!=active_mechanism_path_||
+        workspace_.displayed_document_id()!=active_mechanism_top_||owner->runtime_identity!=active_mechanism_identity_||
+        top->runtime_identity!=active_mechanism_top_identity_)return {};
     const auto& definitions=owner->session.document().mechanisms;
-    for(auto* row=tree_->currentItem();row;row=row->parent()) {
-        if(row->data(0,Qt::UserRole+3)!="mechanism-definition")continue;
-        if(row->data(0,Qt::UserRole+2).toString().toStdString()!=id||row->data(0,Qt::UserRole+1).toString().toStdString()!=path)return {};
-        const auto selected=row->data(0,Qt::UserRole).toString().toStdString();
-        if(std::ranges::any_of(definitions,[&](const auto& value){return value.id==selected;}))return selected;
-        return {};
-    }
-    if(auto* motion=MechanismMotionController::find(const_cast<AssemblyWorkspaceWindow*>(this));motion&&motion->current())return motion->mechanism_id();
-    return definitions.size()==1?definitions.front().id:std::string{};
+    return std::ranges::any_of(definitions,[&](const auto& value){return value.id==active_mechanism_id_;})?active_mechanism_id_:std::string{};
+}
+
+void AssemblyWorkspaceWindow::activate_mechanism(const std::string& id) {
+    if(properties_dialog_||!active_sketch_id_.empty())return;
+    const auto* owner=workspace_.open_assembly(workspace_.active_document_id());
+    const auto* top=workspace_.open_assembly(workspace_.displayed_document_id());
+    if(!owner||!top||std::ranges::none_of(owner->session.document().mechanisms,[&](const auto& value){return value.id==id;}))return;
+    if(selected_mechanism_id()!=id)delete MechanismMotionController::find(this);
+    active_mechanism_id_=id;active_mechanism_document_=workspace_.active_document_id();
+    active_mechanism_top_=workspace_.displayed_document_id();active_mechanism_path_=workspace_.active_occurrence_path();
+    active_mechanism_identity_=owner->runtime_identity;active_mechanism_top_identity_=top->runtime_identity;
+    set_active_application(ApplicationMode::Mechanisms);
+    rebuild_application_toolbar();update_assembly_group_states();
 }
 
 MechanismMotionController* AssemblyWorkspaceWindow::mechanism_controller(const std::string& mechanism) {

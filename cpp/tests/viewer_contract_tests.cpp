@@ -5,6 +5,7 @@
 #include <zima/viewer/infinite_line.hpp>
 #include <zima/viewer/shading.hpp>
 #include <zima/viewer/shading_prefix.hpp>
+#include <zima/document/body_flexibility.hpp>
 #include "shading_reference.hpp"
 #include "inspected_face_reference.hpp"
 #include <zima/viewer/silhouette.hpp>
@@ -486,6 +487,10 @@ static void verify_shading_group_reuse() {
         const auto now=zima::viewer::shaded_triangle_vertices(mesh);
         require(old.size()==now.size()&&(old.empty()||std::memcmp(old.data(),now.data(),old.size()*sizeof(float))==0),
             "Shading group reuse changed exact vertex/normal bytes");
+        auto indexed=mesh;indexed.triangle_references.compact();
+        const auto indexed_shading=zima::viewer::shaded_triangle_vertices(indexed);
+        require(indexed_shading.size()==old.size()&&(old.empty()||std::memcmp(old.data(),indexed_shading.data(),old.size()*sizeof(float))==0),
+            "Indexed face sharing changed exact vertex/normal bytes");
         const auto smooth=zima::viewer::smooth_silhouette_triangles(mesh,now);
         if(!invalid&&!smooth.empty()) {
             auto extended=mesh;
@@ -515,6 +520,17 @@ static void verify_shading_group_reuse() {
         ++cases;
     }
     const zima::kernel::ViewerMesh empty;
+    for(double size:{.0001,.0005,.001}) {
+        zima::kernel::ViewerMesh mesh;
+        mesh.vertices={{0,0,0},{size,0,0},{0,size,0},{0,0,size}};
+        for(int i=0;i<80;++i)mesh.triangles.insert(mesh.triangles.end(),{0,1,2,0,3,1,0,2,3,0,2,1});
+        mesh.triangle_references.assign(mesh.triangles.size()/3,{"tiny-face","same-face","occ"});
+        mesh.triangle_references.compact();
+        const auto old=zima::test::reference_shaded_triangle_vertices(mesh);
+        const auto now=zima::viewer::shaded_triangle_vertices(mesh);
+        require(old.size()==now.size()&&std::memcmp(old.data(),now.data(),old.size()*sizeof(float))==0,
+            "Tiny triangle fallback hemispheres changed exact shading bytes");++cases;
+    }
     require(zima::viewer::shaded_triangle_vertices(empty).empty(),"Empty shading emitted vertices");
     std::cout<<"Shading group reuse: "<<cases<<" byte-exact matrix cases passed\n";
     std::cout<<"Shading prefix curved matrix: "<<prefix_cases<<" byte-exact cases passed\n";
@@ -588,6 +604,35 @@ static void verify_shading_prefix() {
 }
 
 int main() {
+    if(const auto* file=std::getenv("ZIMA_VERIFY_FLEXIBLE_SHADING_FILE")) {
+        try {
+            using namespace zima;
+            std::vector<kernel::BodyResult> boundaries;
+            auto part=document::PartDocument::load(std::filesystem::u8path(file),&boundaries);
+            require(!boundaries.empty()&&!part.flexibility.empty(),"Flexible shading fixture lacks native geometry or definition");
+            document::DocumentSession session(std::move(part),std::move(boundaries));
+            document::PreparedBodyFlexibility motion(session,session.document().flexibility.front());
+            for(double value:{-25.,-12.,0.,9.,25.,0.}) {
+                require(motion.move_to(value).valid,"Flexible shading fixture rejected its legal coordinate");
+                const auto& mesh=motion.mesh();const auto begin=std::chrono::steady_clock::now();
+                const auto old=test::reference_shaded_triangle_vertices(mesh);
+                const auto middle=std::chrono::steady_clock::now();
+                const auto current=viewer::shaded_triangle_vertices(mesh);
+                const auto end=std::chrono::steady_clock::now();
+                for(std::size_t i=0;i<std::min(old.size(),current.size());++i)if(std::memcmp(&old[i],&current[i],sizeof(float))) {
+                    std::cerr<<"Shading first difference float="<<i<<" corner="<<i/6<<" component="<<i%6<<" old="<<old[i]<<" new="<<current[i]<<std::endl;break;
+                }
+                require(old.size()==current.size()&&std::memcmp(old.data(),current.data(),old.size()*sizeof(float))==0,
+                    "Deformed shading changed exact GPU vertex/normal bytes");
+                std::cout<<"Flexible shading coordinate="<<value<<" vertices="<<mesh.vertices.size()
+                    <<" triangles="<<mesh.triangle_references.size()<<" records="<<mesh.triangle_references.record_count()
+                    <<" first_key_bytes="<<mesh.triangle_references.front().semantic_key.size()
+                    <<" reference_ms="<<std::chrono::duration<double,std::milli>(middle-begin).count()
+                    <<" candidate_ms="<<std::chrono::duration<double,std::milli>(end-middle).count()<<std::endl;
+            }
+            verify_shading_group_reuse();return 0;
+        }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
+    }
     if(std::getenv("ZIMA_VERIFY_VISIBLE_REFERENCE_PICKING")) {
         try {verify_visible_reference_picking();return 0;}
         catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}

@@ -7,7 +7,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CONTENT = json.loads((ROOT / "doc/guides/work-examples.json").read_text(encoding="utf-8"))
 COMMANDS = json.loads((ROOT / "doc/guides/command-examples.json").read_text(encoding="utf-8"))
+SPRINGS = json.loads((ROOT / "doc/guides/spring-examples.json").read_text(encoding="utf-8"))
+SPRING_FILES = ("SPRING-COMPRESSION-FLAT", "SPRING-EXTENSION-EYES", "SPRING-LEAF-RIGID-ENDS")
 assert set(CONTENT) == {"cs", "en", "de", "fr", "ru"}
+assert set(SPRINGS) == set(CONTENT)
 DEST = ROOT / "www/0300-documentation/work-examples"
 
 
@@ -41,6 +44,7 @@ def build_pages():
     fan = metadata(outputs, Path("01-FAN"), "title", "f607677e-eb0d-40bc-bd36-4da90e1b5b3e")
     commands = metadata(outputs, Path("02-COMMANDS"), "title", "6b56c02c-b929-4aeb-bb01-88e1084cf316",
                         {lang: COMMANDS[lang] for lang in CONTENT})
+    springs = metadata(outputs, Path("03-SPRING"), "title", "efed55f2-4c54-4b9c-9c2c-c4465de442ac", SPRINGS)
     for lang, data in CONTENT.items():
         assert len(data["steps"]) == 5 and all(data.values())
         esc = lambda key: html.escape(data[key])
@@ -52,7 +56,15 @@ def build_pages():
         command = COMMANDS[lang]
         command_title = html.escape(command["title"])
         root_body += f'<h2><a href="../02-COMMANDS/0000-index/index_{lang}.html">{command_title}</a></h2><a href="../02-COMMANDS/0000-index/index_{lang}.html"><img src="../02-COMMANDS/07-curved-sweep.png" alt="{command_title}"></a><p>{html.escape(command["intro"])}</p>'
+        spring = SPRINGS[lang]
+        root_body += f'<h2><a href="../03-SPRING/0000-index/index_{lang}.html">{html.escape(spring["title"])}</a></h2><p>{html.escape(spring["intro"])}</p>'
         outputs[(root / f"index_{lang}.html").as_posix()] = page(esc("root"), root_body)
+        assert len(spring["items"]) == len(SPRING_FILES)
+        spring_body = f'<p>{html.escape(spring["intro"])}</p>'
+        for stem, (title, description) in zip(SPRING_FILES, spring["items"]):
+            spring_body += f'<section><h2><a href="../{stem}.prtz">{html.escape(title)}</a></h2><p>{html.escape(description)}</p></section>'
+        spring_body += ''.join(f'<p>{html.escape(paragraph)}</p>' for paragraph in spring["instructions"])
+        outputs[(springs / f"index_{lang}.html").as_posix()] = page(html.escape(spring["title"]), spring_body)
         steps = "".join(f"<li>{html.escape(step)}</li>" for step in data["steps"])
         body = f'<p>{esc("overview")}</p><figure><img src="../02-fan.png" alt="{esc("fan")}"></figure><figure><img src="../02-fan-oblique.png" alt="{esc("fan")}"></figure><div class="models"><a href="../01-blade.prtz">{esc("blade")}</a><a href="../02-fan.prtz">{esc("fan")}</a></div><ol>{steps}</ol><p>{esc("geometry")}</p><aside>{esc("note")}</aside><h2>{esc("sources")}</h2><ul><li><a href="https://www.rolls-royce.com/products-and-services/civil-aerospace/widebody/trent-xwb.aspx">Rolls-Royce · Trent XWB</a></li><li><a href="https://www.amrc.co.uk/files/document/303/1558436550_AlanPartridge-Rolls-Royce-AMRCLight-weightingMay2019FINAL.pdf">Rolls-Royce / AMRC · Lightweight materials and fan blade development</a></li></ul>'
         outputs[(fan / f"index_{lang}.html").as_posix()] = page(esc("title"), body)
@@ -70,4 +82,4 @@ if __name__ == "__main__":
         target = DEST / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
-    print("Built 15 localized example pages and three directory metadata definitions.")
+    print("Built 20 localized example pages and four directory metadata definitions.")

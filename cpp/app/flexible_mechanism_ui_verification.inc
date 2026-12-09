@@ -20,6 +20,8 @@ mechanism.driven_joint_id=mechanism.joints[0].id;assembly.mechanisms={mechanism}
 const auto assembly_file=directory/(std::string("flexible-mechanism-")+language+".asmz");assembly.save(assembly_file);
 check(window.open_document_path(QString::fromStdWString(assembly_file.wstring())),"Flexible mechanism Assembly did not open");flush();
 window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();
 const auto open_definition=[&] {
     auto* action=window.findChild<QAction*>("defineMechanismAction");check(action&&action->isEnabled(),"Mechanism Properties command unavailable");
     action->setData(QString::fromStdString(mechanism.id));action->trigger();flush();
@@ -126,6 +128,8 @@ if(std::string_view(language)=="cs") {
     auto hidden=assembly_session.document();hidden.components[1].visible=false;assembly_session.commit(hidden);
     window.refresh_scene();flush();const auto hidden_scene=view->mesh().vertices;
     window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();
     window.findChild<QAction*>("prepareMechanismAction")->trigger();flush();controller=MechanismMotionController::find(&window);
     check(controller&&controller->active()&&view->deformation_active(),"Hidden flexible member blocked the visible mechanism");
     view->set_camera_frame({0,0,500},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,32,45);flush();
@@ -153,6 +157,8 @@ if(std::string_view(language)=="cs") {
     // calculated source still contains this material and must still deform it.
     check(std::ranges::any_of(view->mesh().triangle_references,[&](const auto& face){return face.owner_id==feature.id;}),"Part editing visibility changed the Assembly's material source");
     window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();
     window.findChild<QAction*>("prepareMechanismAction")->trigger();flush();controller=MechanismMotionController::find(&window);
     check(controller&&controller->active()&&view->deformation_active(),"Part editing visibility blocked the Assembly's flexible material");
     view->set_camera_frame({0,0,500},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,32,45);flush();

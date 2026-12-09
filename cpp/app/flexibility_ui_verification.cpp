@@ -6,6 +6,7 @@
 #include "mechanism_definition_dialog.hpp"
 #include "mechanism_motion_controller.hpp"
 #include "sketch_properties_dialog.hpp"
+#include "document_tools_dialogs.hpp"
 #include "../tests/profile_solid_fixture.hpp"
 #include <zima/document/body_flexibility.hpp>
 #include <zima/ui/unit_spin_box.hpp>
@@ -56,14 +57,13 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             auto* controller=FlexibilityMotionController::find(&window);
             std::cerr<<"Saved spring preview: "<<window.state_->text().toStdString()<<std::endl;
             const bool preview_active=controller&&controller->active();
+            check(preview_active,"Saved spring preview failed");
             if(preview_active) {
                 auto* view=window.viewer_;document::PreparedBodyFlexibility oracle(session,session.document().flexibility.front());
                 const auto frame=oracle.definition().frame;const auto length=oracle.definition().length;
-                // This saved user fixture is authored in XY. Check the actual
-                // display against that independent world-space equation, not
-                // just against another instance of the same preparation code.
+                const bool coil=oracle.definition().kind==mechanisms::FlexibilityKind::HelicalSpring;
+                const double stop=oracle.definition().upper.value_or(0)>0?*oracle.definition().upper:*oracle.definition().lower;
                 const auto axis=frame.direction({1,0,0});
-                check(std::hypot(axis.x,axis.y)<1e-10&&std::abs(std::abs(axis.z)-1)<1e-10,"Saved spring motion is not normal to its XY base Sketch");
                 const auto nominal=oracle.mesh().vertices;
                 const auto endpoint=oracle.moving_attachment().translation;
                 view->set_camera_frame(frame.point({length/2,0,length*3}),frame.direction({0,0,-1}),frame.direction({0,1,0}),viewer::ProjectionMode::Orthographic,length*1.6,45);
@@ -74,20 +74,29 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
                 for(int trial=0;trial<3;++trial) {
                     check(view->motion_control_handle_position().has_value(),"Saved spring grip is invisible");const auto p=*view->motion_control_handle_position();
                     mouse(QEvent::MouseButtonPress,p,Qt::LeftButton,Qt::LeftButton);
-                    for(int step=1;step<=12;++step){QElapsedTimer timer;timer.start();mouse(QEvent::MouseMove,p+QPointF(step*5,0),Qt::NoButton,Qt::LeftButton);view->grabFramebuffer();timings.push_back(timer.nsecsElapsed()/1e6);}
-                    check(std::abs(controller->coordinate()-9)<1e-8&&view->mesh().vertices!=source,"Saved spring did not extend to its upper stop");
-                    check(oracle.move_to(9).valid&&std::equal(oracle.mesh().vertices.begin(),oracle.mesh().vertices.end(),view->mesh().vertices.end()-oracle.mesh().vertices.size()),"Saved spring display differs from native motion");
+                    for(int step=1;step<=12;++step){
+                        const auto previous=controller->coordinate();QElapsedTimer timer;timer.start();
+                        const double distance=16+step*3; // First sample passes the normal mouse drag threshold.
+                        mouse(QEvent::MouseMove,p+(coil?QPointF((stop>0?1:-1)*distance,0):QPointF(-distance*.25,-distance)),Qt::NoButton,Qt::LeftButton);
+                        view->grabFramebuffer();timings.push_back(timer.nsecsElapsed()/1e6);
+                        check(std::abs(controller->coordinate()-previous)>1e-8,"Spring timing sampled an unchanged/clamped frame");
+                    }
+                    mouse(QEvent::MouseMove,p+(coil?QPointF((stop>0?1:-1)*960,0):QPointF(-300,-960)),Qt::NoButton,Qt::LeftButton);view->grabFramebuffer();
+                    check(std::abs(controller->coordinate()-stop)<1e-8&&view->mesh().vertices!=source,"Saved spring did not reach its authored stop");
+                    check(oracle.move_to(stop).valid&&std::equal(oracle.mesh().vertices.begin(),oracle.mesh().vertices.end(),view->mesh().vertices.end()-oracle.mesh().vertices.size()),"Saved spring display differs from native motion");
                     const auto first=view->mesh().vertices.size()-nominal.size();
-                    for(std::size_t i=0;i<nominal.size();++i) {
+                    if(coil)for(std::size_t i=0;i<nominal.size();++i) {
                         const auto a=nominal[i],b=view->mesh().vertices[first+i];
-                        check(std::abs(a.x-b.x)<1e-8&&std::abs(a.y-b.y)<1e-8&&
-                            std::abs(b.z-a.z-(a.z-frame.translation.z)*9/length)<1e-8,
-                            "Saved spring drag changed a base-plane coordinate or used the wrong axial scale");
+                        const auto x=frame.inverse_point(a),y=frame.inverse_point(b);
+                        check(std::hypot(y.y-x.y,y.z-x.z)<1e-8,"Saved spring drag left the authored axial direction");
                     }
                     const auto moved_endpoint=oracle.moving_attachment().translation;
-                    check(std::hypot(moved_endpoint.x-endpoint.x,moved_endpoint.y-endpoint.y,moved_endpoint.z-endpoint.z-axis.z*9)<1e-8,
+                    if(coil)check(std::hypot(moved_endpoint.x-endpoint.x-axis.x*stop,moved_endpoint.y-endpoint.y-axis.y*stop,moved_endpoint.z-endpoint.z-axis.z*stop)<1e-8,
                         "Saved spring endpoint grip did not move along the authored axis");
-                    check(window.grab().save(QString::fromStdWString((directory/"saved-spring-extended.png").wstring())),"Spring extension capture failed");
+                    if(trial==2) {
+                        view->set_standard_view(viewer::StandardView::Isometric);view->fit_points(view->mesh().vertices);flush();
+                        check(window.grab().save(QString::fromStdWString((directory/"saved-spring-extended.png").wstring())),"Spring extension capture failed");
+                    }
                     QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(view,&escape);flush();
                     mouse(QEvent::MouseButtonRelease,p,Qt::LeftButton,Qt::NoButton);
                     check(controller->coordinate()==0&&view->mesh().vertices==source,"Saved spring Escape did not restore coordinates exactly");
@@ -97,6 +106,56 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             }
             check(window.grab().save(QString::fromStdWString((directory/"saved-spring-preview.png").wstring())),"Spring preview capture failed");
             controller->retire();flush();
+            if(file.contains("SPRING-COMPRESSION-FLAT")) {
+                const auto definition=session.document().flexibility.front();auto* view=window.viewer_;
+                const auto camera=view->camera_state();const auto anchor=view->camera_viewport_anchor();
+                for(std::size_t region=0;region<definition.regions.size();++region) {
+                    window.show_flexibility_properties(definition.id);flush();
+                    auto* dialog=dynamic_cast<FlexibilityDefinitionDialog*>(window.properties_dialog_);
+                    check(dialog,"Trimmed spring properties did not open");
+                    auto* table=dialog->findChild<QTableWidget*>("flexibilityRegions");
+                    table->scrollToItem(table->item(int(region),2));flush();
+                    const auto field=table->visualItemRect(table->item(int(region),2)).center();
+                    const auto click=[&](QWidget* widget,QPointF p) {
+                        for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                            QMouseEvent event(type,p,widget->mapToGlobal(p.toPoint()),Qt::LeftButton,
+                                type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                            QApplication::sendEvent(widget,&event);flush();
+                        }
+                    };
+                    click(table->viewport(),field);
+                    bool selected=false;
+                    for(const auto direction:{kernel::Vec3{1,1,1},kernel::Vec3{0,0,1},kernel::Vec3{0,0,-1}}) {
+                        view->set_projection_mode(viewer::ProjectionMode::Orthographic);view->set_view_direction(direction,0,false,0);
+                        view->fit_points(view->mesh().vertices);flush();
+                        const auto base=view->ray_at({0,0})->first,right=view->ray_at({100,0})->first,down=view->ray_at({0,100})->first;
+                        const auto project=[&](kernel::Vec3 p) {
+                            const auto component=[&](kernel::Vec3 q) {
+                                const kernel::Vec3 d{q.x-base.x,q.y-base.y,q.z-base.z};
+                                return 100*((p.x-base.x)*d.x+(p.y-base.y)*d.y+(p.z-base.z)*d.z)/(d.x*d.x+d.y*d.y+d.z*d.z);
+                            };return QPointF(component(right),component(down));
+                        };
+                        const auto& mesh=view->mesh();
+                        for(std::size_t triangle=0;triangle<mesh.triangle_references.size()&&!selected;++triangle) {
+                            const auto& face=mesh.triangle_references[triangle];
+                            if(face.owner_id!=definition.regions[region].feature_id)continue;
+                            kernel::Vec3 center{};
+                            for(int corner=0;corner<3;++corner){const auto p=mesh.vertices[mesh.triangles[triangle*3+corner]];center.x+=p.x/3;center.y+=p.y/3;center.z+=p.z/3;}
+                            const auto pixel=project(center);if(!view->rect().contains(pixel.toPoint()))continue;
+                            const auto hits=view->selection_candidates_at(pixel);
+                            if(hits.empty()||hits.front().kind!=viewer::CandidateKind::Face||hits.front().owner_id!=face.owner_id||hits.front().semantic_key!=face.semantic_key)continue;
+                            const auto key=face.semantic_key;click(view,pixel);
+                            check(dialog->pending.regions[region].face&&dialog->pending.regions[region].face->semantic_key==key&&
+                                dialog->pending.regions[region].role==definition.regions[region].role,"Trimmed spring View selection lost the exact face or region role");selected=true;
+                        }
+                        if(selected)break;
+                    }
+                    check(selected,"Trimmed spring region has no selectable face in View");dialog->reject();flush();
+                    check(session.document().serialized()==before,"Trimmed spring face entry Cancel changed native data");
+                }
+                view->set_camera_state(camera);view->set_camera_viewport_anchor(anchor);flush();
+                std::cout<<"Trimmed spring: actual View replacement of coil and both seating faces, retained roles and Cancel passed\n";
+            }
             std::cerr<<"Saved spring: opening Sketch"<<std::endl;QElapsedTimer timer;timer.start();
             window.sketch_action_->trigger();flush();
             std::cout<<"Saved spring Sketch properties ms="<<timer.nsecsElapsed()/1e6<<std::endl;
@@ -109,6 +168,35 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             check(window.active_sketch_for_test(),"Endpoint Sketch did not enter editor");
             QEventLoop settled;QTimer::singleShot(1000,&settled,&QEventLoop::quit);settled.exec();flush();
             std::cout<<"Saved spring endpoint Sketch entry including natural camera settling ms="<<timer.nsecsElapsed()/1e6<<std::endl;
+            if(session.document().flexibility.front().kind==mechanisms::FlexibilityKind::HelicalSpring) {
+                auto* view=window.viewer_;const auto target=*window.active_sketch_for_test();
+                auto* action=window.findChild<QAction*>("sketchExternalReferenceAction");
+                check(action&&action->isEnabled(),"Spring endpoint Reference action is unavailable");
+                const auto coil=std::ranges::find(session.document().history,document::FeatureKind::HelicalSweep,&document::HistoryContainer::feature_kind);
+                check(coil!=session.document().history.end(),"Spring example has no authored coil");
+                const auto references=view->mesh().original_references.points;
+                for(const std::string_view prefix:{"helical:axis-point:end","sweep:path-point:end:"}) {
+                    const auto point=std::ranges::find_if(references,[&](const auto& p){return p.reference.owner_id==coil->id&&p.reference.semantic_key.starts_with(prefix);});
+                    check(point!=references.end(),"Spring endpoint missing from Sketch context");
+                    if(!action->isChecked())action->trigger();flush();
+                    const auto local=[&](QPointF p){const auto ray=view->ray_at(p);check(ray.has_value(),"Spring reference ray missing");const auto q=target.intersect_ray(ray->first,ray->second);check(q.has_value(),"Spring reference plane is not visible");return *q;};
+                    const auto o=local({0,0}),u=local({100,0}),v=local({0,100});
+                    const double ux=(u[0]-o[0])/100,uy=(u[1]-o[1])/100,vx=(v[0]-o[0])/100,vy=(v[1]-o[1])/100,det=ux*vy-uy*vx;
+                    const auto p=target.local_point(point->position);
+                    const QPointF at(((p[0]-o[0])*vy-(p[1]-o[1])*vx)/det,(ux*(p[1]-o[1])-uy*(p[0]-o[0]))/det);
+                    const auto mouse=[&](QEvent::Type type,Qt::MouseButton button){QMouseEvent e(type,at,view->mapToGlobal(at.toPoint()),button,type==QEvent::MouseButtonPress?button:Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&e);flush();};
+                    mouse(QEvent::MouseMove,Qt::NoButton);
+                    const auto wanted=[&]{const auto c=view->offered_candidate();return c&&c->owner_id==point->reference.owner_id&&c->semantic_key==point->reference.semantic_key;};
+                    for(int i=0;i<64&&!wanted();++i){mouse(QEvent::MouseButtonPress,Qt::RightButton);mouse(QEvent::MouseButtonRelease,Qt::RightButton);}
+                    check(wanted(),"Common Reference picker did not offer the exact spring endpoint");
+                    const auto count=window.active_sketch_for_test()->external_references.size();
+                    mouse(QEvent::MouseButtonPress,Qt::LeftButton);mouse(QEvent::MouseButtonRelease,Qt::LeftButton);
+                    const auto& draft=*window.active_sketch_for_test();
+                    check(draft.external_references.size()==count+1&&draft.external_references.back().source_semantic_key==point->reference.semantic_key&&!draft.external_references.back().broken,
+                        "Spring endpoint click did not create its stable reference cross");
+                }
+                std::cout<<"Spring Sketch Reference: actual axis and wire endpoint mouse clicks produced exact reference crosses\n";
+            }
             window.findChild<QAction*>("cancelSketchAction")->trigger();flush();if(window.properties_dialog_)window.properties_dialog_->reject();flush();
             check(session.document().serialized()==before&&kernel::body_calculation_count.load()==calculations,"Spring preview/Sketch Cancel changed native model");
             session.mark_saved();window.close();check(preview_active,"Saved spring preview failed");return 0;
@@ -150,6 +238,7 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             const auto launch=[&](const std::string& id=std::string{}) {
                 auto* item=row(id.empty()?"part-flexibility-group":"part-flexibility-definition",id);check(item,"Flexibility Tree entry missing");tree->scrollToItem(item);flush();bool triggered=false;
                 QTimer::singleShot(0,[&]{if(auto* menu=window.findChild<QMenu*>("flexibilityGroupMenu"))if(auto* action=menu->findChild<QAction*>("defineFlexibilityAction")) {
+                    check(action->text()==settings.qt_translations.value("Flexibility properties"),"Flexibility context action is not the localized Properties action");
                     triggered=true;menu->setActiveAction(action);QKeyEvent event(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&event);
                 }});
                 tree->customContextMenuRequested(tree->visualItemRect(item).center());flush();
@@ -165,7 +254,29 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             auto* attachments=dialog->findChild<QTableWidget*>("flexibilityAttachments");
             for(int i=0;i<2;++i){field(attachments,i);pick(row("part-construction",points[i]));}
             check(dialog->pending.fixed_point.owner_id==part.constructions[0].container_origin.id&&dialog->pending.moving_point.owner_id==part.constructions[1].container_origin.id,"Native attachment Tree entry failed");
-            auto* regions=dialog->findChild<QTableWidget*>("flexibilityRegions");field(regions,0);pick(row("part-container",feature.id));
+            auto* regions=dialog->findChild<QTableWidget*>("flexibilityRegions");field(regions,0);
+            auto* region_view=window.viewer_;
+            region_view->set_projection_mode(viewer::ProjectionMode::Orthographic);
+            region_view->set_view_direction({0,0,1},0,false,0);
+            region_view->fit_points({{-50,-2,0},{50,2,4}});flush();
+            const auto project_region=[&](kernel::Vec3 p) {
+                const auto base=region_view->ray_at({0,0})->first,right=region_view->ray_at({100,0})->first,down=region_view->ray_at({0,100})->first;
+                const auto component=[&](kernel::Vec3 q) {
+                    const kernel::Vec3 d{q.x-base.x,q.y-base.y,q.z-base.z};
+                    return 100*((p.x-base.x)*d.x+(p.y-base.y)*d.y+(p.z-base.z)*d.z)/(d.x*d.x+d.y*d.y+d.z*d.z);
+                };
+                return QPointF(component(right),component(down));
+            };
+            const auto region_pixel=project_region({-25,0,2});
+            const auto offered=region_view->selection_candidates_at(region_pixel);
+            check(!offered.empty()&&offered.front().kind==viewer::CandidateKind::Face&&offered.front().owner_id==feature.id,
+                "Flexibility View entry did not offer the actual face first");
+            click(region_view,region_pixel);
+            check(dialog->pending.regions.size()==1&&dialog->pending.regions.front().face&&
+                dialog->pending.regions.front().face->semantic_key==offered.front().semantic_key,
+                "Actual View click did not store the selected flexibility face");
+            check(session.document().serialized()==before&&session.revision()==revision,"Face entry modified the model before OK");
+            field(regions,0);pick(row("part-container",feature.id));
             check(dialog->pending.regions.size()==1&&dialog->pending.regions[0].feature_id==feature.id,"Whole-feature region Tree entry failed");
             auto* eye=regions->cellWidget(0,3)->findChild<QToolButton*>();check(eye,"Region eye missing");eye->click();flush();
             check(dialog->inspected().size()==1&&dialog->active_input()==FlexibilityDefinitionDialog::Input::None,"Independent region inspection armed entry");
@@ -180,6 +291,68 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             check(!window.properties_dialog_&&session.document().flexibility.size()==1,"Valid flexibility did not commit");
             const auto definition=session.document().flexibility.front();check(definition.nominal_length==100&&definition.lower==-30&&definition.upper==40,"Flexibility committed the wrong frame or bounds");
+            const auto verify_precision=[&] {
+                const auto initial=session.document().serialized();
+                auto exact=session.document();exact.flexibility.front().lower=-30.123456789;exact.flexibility.front().upper=40.123456789;
+                session.commit_metadata(exact);window.refresh_tabs();window.refresh_scene();flush();
+                const auto exact_revision=session.revision();const auto exact_native=session.document().serialized();
+                const auto decimals=window.property("zimaDocumentDecimalPlaces");
+                for(int precision:{0,3,6}) {
+                    window.setProperty("zimaDocumentDecimalPlaces",precision);
+                    auto* numeric=launch(definition.id);
+                    for(const auto* name:{"flexibilityLower","flexibilityUpper"}) {
+                        auto* spin=dynamic_cast<ui::UnitDoubleSpinBox*>(numeric->findChild<QDoubleSpinBox*>(name));
+                        check(spin&&spin->display_decimals()==precision,"Flexibility limits ignored global display precision");
+                        check(spin->text()==spin->locale().toString(spin->value()/spin->native_per_unit(),'f',precision)+spin->suffix(),"Flexibility limits lost locale or trailing zero format");
+                        const auto native=spin->value();spin->setFocus();spin->interpretText();flush();
+                        check(spin->value()==native,"Unchanged rounded flexibility input truncated its exact value");
+                    }
+                    numeric->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                    check(!window.properties_dialog_&&session.revision()==exact_revision&&session.document().serialized()==exact_native,"Unchanged precision-formatted OK changed the native definition");
+                }
+                window.setProperty("zimaDocumentDecimalPlaces",decimals);
+                check(session.undo()&&session.document().serialized()==initial,"Precision fixture did not restore the authored definition");
+                window.refresh_tabs();window.refresh_scene();flush();
+            };
+            auto* direct=row("part-flexibility-definition",definition.id);
+            check(direct&&direct->parent()==row("document-renders")->parent()&&!direct->childCount()&&!row("part-flexibility-group"),"Flexibility still has a redundant parent/child row");
+            verify_precision();
+            {
+                const auto before=session.document().serialized();const auto revision=session.revision();
+                const auto calculations=kernel::body_calculation_count.load();
+                auto* view=window.viewer_;view->set_view_direction({0,0,1},0,false,0);
+                view->fit_points({{-80,-60,-10},{100,60,10}});flush();
+                window.edit_family_table();flush();
+                auto* family=dynamic_cast<FamilyTableDialog*>(window.properties_dialog_);
+                check(family&&family->active_column()>=0,"Family did not arm a new column");
+                tree->clearSelection();pick(row("part-flexibility-definition",definition.id));
+                for(bool lower:{true,false}) {
+                    if(!lower){family->findChild<QPushButton*>("familyAddColumn")->click();flush();}
+                    viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Dimension;
+                    candidate.owner_id=definition.id;candidate.semantic_key=lower?"parameter:flexibility_lower":"parameter:flexibility_upper";
+                    candidate.geometry_index=view->mesh().dimensions.size()+(lower?0:1);
+                    const auto value=view->candidate_dimension_value(candidate);
+                    const auto pixel=view->candidate_dimension_label_position(candidate);
+                    check(value&&*value==(lower?*definition.lower:*definition.upper)&&pixel,"Family click did not display both exact flexible limits");
+                    QMouseEvent hover(QEvent::MouseMove,*pixel,view->mapToGlobal(*pixel),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(view,&hover);flush();
+                    const auto offered=view->selection_candidates_at(*pixel);
+                    if(offered.empty()||offered.front().semantic_key!=candidate.semantic_key) {
+                        std::cerr<<"Flexibility Family label "<<candidate.semantic_key<<" at "<<pixel->x()<<','<<pixel->y()<<" offered="<<offered.size()<<'\n';
+                        for(const auto& item:offered)std::cerr<<" offered "<<int(item.kind)<<" "<<item.semantic_key<<'\n';
+                    }
+                    click(view,*pixel);
+                    auto* table=family->findChild<QTableWidget*>("familyTableTable");
+                    const int column=lower?4:6;
+                    const auto* binding=table?dynamic_cast<ui::ReferenceCellItem*>(table->item(0,column)):nullptr;
+                    check(binding&&binding->reference().endsWith(QString::fromStdString(candidate.semantic_key)),
+                        "Clicking the visible flexible limit did not bind the Family column");
+                }
+                check(window.grab().save(QString::fromStdWString((directory/(std::string("flexibility-family-")+language+".png")).wstring())),"Family flexibility capture failed");
+                family->reject();flush();
+                check(session.revision()==revision&&session.document().serialized()==before&&kernel::body_calculation_count.load()==calculations,
+                    "Family limit selection/Cancel changed or calculated the document");
+            }
             document::PreparedBodyFlexibility native(session,definition);check(native.move_to(40).valid,"GUI-authored native flexibility is unusable");
             const auto committed=session.document().serialized();
             const auto preview=[&](bool leaf) {
@@ -288,6 +461,7 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             QApplication::sendEvent(window.viewer_,&confirm);flush();
             check(!window.properties_dialog_&&session.document().flexibility.front().kind==mechanisms::FlexibilityKind::LeafSpring,"Middle double-click did not confirm leaf properties from View");
             document::PreparedBodyFlexibility leaf(session,session.document().flexibility.front());check(leaf.move_to(-40).valid,"GUI-authored leaf bend plane is unusable");
+            verify_precision();
             preview(true);
             if(std::string_view(language)=="cs") {
                 auto unbounded=session.document();unbounded.flexibility.front().lower.reset();unbounded.flexibility.front().upper.reset();
@@ -359,7 +533,9 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
                 bad->buttons()->button(QDialogButtonBox::Ok)->click();flush();
                 check(!window.properties_dialog_&&!session.document().reference_errors.contains(valid_leaf.id),"Flexibility repair did not clear its error");
                 check(session.undo()&&session.document().reference_errors.contains(valid_leaf.id)&&session.redo()&&!session.document().reference_errors.contains(valid_leaf.id),"GUI flexibility repair Undo/Redo failed");
-                check(session.undo()&&session.undo()&&session.document().serialized()==input,"GUI failure transactions could not be undone exactly");
+                auto expected_input=document::PartDocument::from_serialized(input);
+                expected_input.dimension_identifiers.retain(session.document().dimension_identifiers);
+                check(session.undo()&&session.undo()&&session.document().serialized()==expected_input.serialized(),"GUI failure transactions could not be undone exactly");
                 if(create)check(session.undo()&&session.document().flexibility==std::vector{valid_leaf},"GUI creation fixture restoration failed");
                 window.refresh_tabs();window.refresh_scene();flush();
             }

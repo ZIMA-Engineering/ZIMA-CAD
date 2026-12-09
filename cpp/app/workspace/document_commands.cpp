@@ -812,6 +812,9 @@ void AssemblyWorkspaceWindow::edit_family_table_for_document(std::string documen
     tree_->setProperty("commandSelectionActive",true);
     connect(dialog,&QDialog::finished,this,[this,dialog,previous_dimensions,previous_visibility]{
         dialog->entry_changed={};properties_dialog_=nullptr;
+        if(dialog->property("flexibilityDimensionsShown").toBool()) {
+            viewer_->set_transient_dimensions({});viewer_->set_transient_point_transform({});
+        }
         construction_dimension_object_id_=previous_dimensions;
         viewer_->set_reference_visibility(viewer::ReferenceVisibility::Dimensions,previous_visibility);
         viewer_->set_original_container_selection(false);viewer_->set_candidate_priority({});viewer_->set_candidate_filter({});viewer_->set_selection_contract({});
@@ -839,7 +842,8 @@ void AssemblyWorkspaceWindow::update_family_selection() {
             owner=path.occurrence_ids.back();
         } else if(candidate.instance_path!=prefix)return false;
         return std::ranges::any_of(references,[&](const auto& r){return r.binding.owner_id==owner &&
-            (candidate.kind==viewer::CandidateKind::Dimension ? r.binding.kind=="dimension"&&r.binding.semantic_key==candidate.semantic_key : r.binding.kind!="dimension");});
+            (candidate.kind==viewer::CandidateKind::Dimension ? r.binding.kind=="dimension"&&r.binding.semantic_key==candidate.semantic_key :
+                r.binding.kind!="dimension"||r.binding.semantic_key.starts_with("parameter:flexibility_"));});
     },false);
     viewer_->set_candidate_priority([](const auto& c){return c.kind==viewer::CandidateKind::Dimension?0:1;});
     viewer_->set_dimension_layout_editable(false);
@@ -865,6 +869,12 @@ bool AssemblyWorkspaceWindow::accept_family_reference(const viewer::ViewerCandid
     if(const auto filter=viewer_->candidate_filter();filter&&!filter(candidate))return true;
     auto owner=candidate.owner_id;
     if(candidate.kind==viewer::CandidateKind::Occurrence)owner=assembly::InstancePath::decode(candidate.instance_path).occurrence_ids.back();
+    if(candidate.kind==viewer::CandidateKind::Container)if(const auto* part=workspace_.open_part(workspace_.active_document_id()))
+        if(std::ranges::any_of(part->session.document().flexibility,[&](const auto& definition){return definition.id==owner;})) {
+            viewer_->set_reference_visibility(viewer::ReferenceVisibility::Dimensions,true);
+            dialog->setProperty("flexibilityDimensionsShown",true);
+            show_parameter_dimensions(owner);update_family_selection();return true;
+        }
     if(dimensions&&candidate.kind==viewer::CandidateKind::Container) {
         viewer_->set_reference_visibility(viewer::ReferenceVisibility::Dimensions,true);show_parameter_dimensions(owner);update_family_selection();return true;
     }

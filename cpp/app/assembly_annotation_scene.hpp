@@ -75,7 +75,6 @@ inline void mark_assembly_annotation_material(const workspace::Workspace& live,v
                     std::make_shared<std::vector<AssemblyReferenceSnapshot::Nested>>(*prepared->nested);
                 separate_descendant_reference_packets(live,next->descendants,source->session.document(),source->path,*nested);
                 capture_descendant_reference_counts(next->descendants,*nested);
-                update_descendant_reference_packets(live,next->descendants,source->session.document(),source->path,*nested,true);
                 prepared->nested=std::move(nested);snapshot->prepared=std::move(prepared);
                 view.setProperty("preparedAssemblyReferences",QVariant::fromValue(Snapshot{std::move(snapshot)}));
             }
@@ -133,12 +132,16 @@ inline bool prepare_assembly_annotation_references(const workspace::Workspace& l
     auto& next=prepared->geometry;
     next.vertices.resize(counts[0]);next.triangles.resize(counts[1]);next.triangle_references.resize(counts[2]);
     next.edges.resize(counts[3]);next.points.resize(counts[4]);next.axes.resize(counts[5]);
-    // Reserve a small tail while first preparing the loaded scene. Repeated
-    // local edits retain that storage; larger models still grow normally.
-    next.vertices.reserve(counts[0]+256);next.triangles.reserve(counts[1]+768);
-    next.triangle_references.reserve(counts[2]+256);next.edges.reserve(counts[3]+256);
-    next.points.reserve(counts[4]+256);next.axes.reserve(counts[5]+128);
     const auto& displayed=view.mesh().original_references;
+    // Reserve only buffers that actually receive an annotation suffix. Empty
+    // tails after a Part change must not copy millions of material references
+    // merely to leave room for a Sketch that has not been authored.
+    if(displayed.vertices.size()>counts[0])next.vertices.reserve(counts[0]+256);
+    if(displayed.triangles.size()>counts[1])next.triangles.reserve(counts[1]+768);
+    if(displayed.triangle_references.size()>counts[2])next.triangle_references.reserve(counts[2]+256);
+    if(displayed.edges.size()>counts[3])next.edges.reserve(counts[3]+256);
+    if(displayed.points.size()>counts[4])next.points.reserve(counts[4]+256);
+    if(displayed.axes.size()>counts[5])next.axes.reserve(counts[5]+128);
     kernel::ViewerMesh suffix;
     auto& r=suffix.original_references;
     r.vertices.assign(displayed.vertices.begin()+counts[0],displayed.vertices.end());

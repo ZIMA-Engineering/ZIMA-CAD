@@ -1,4 +1,5 @@
 #include "flexibility_definition_dialog.hpp"
+#include "flexibility_diagram.hpp"
 #include "resource_icon.hpp"
 #include <zima/ui/reference_cell.hpp>
 #include <zima/ui/unit_spin_box.hpp>
@@ -29,6 +30,9 @@ FlexibilityDefinitionDialog::FlexibilityDefinitionDialog(document::PartDocument 
     :PropertiesSubWindow(tr("Flexibility properties"),owner),pending(std::move(value)),source_(std::move(source)),commit_(std::move(commit)) {
     setObjectName("flexibilityDefinitionDialog");setAttribute(Qt::WA_DeleteOnClose);
     auto* form=new QFormLayout;content_layout()->addLayout(form);
+    auto* variant=new QLabel(source_.family.row_id.empty()?tr("Výchozí model"):QString::fromStdString(source_.name),this);
+    variant->setObjectName("flexibilityVariant");variant->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    form->addRow(tr("Varianta"),variant);
     auto* name=new QLineEdit(QString::fromStdString(pending.name),this);name->setObjectName("flexibilityName");form->addRow(tr("Název"),name);
     connect(name,&QLineEdit::textChanged,this,[this](const auto& text){pending.name=text.toStdString();show_submission_error({});});
     body_=new QComboBox(this);body_->setObjectName("flexibilityBody");body_->addItem(tr("Vyberte…"),QString{});
@@ -43,6 +47,7 @@ FlexibilityDefinitionDialog::FlexibilityDefinitionDialog(document::PartDocument 
     });
     kind_=new QComboBox(this);kind_->setObjectName("flexibilityKind");kind_->addItems({tr("Helical spring"),tr("Leaf spring")});
     kind_->setCurrentIndex(pending.kind==mechanisms::FlexibilityKind::LeafSpring?1:0);form->addRow(tr("Flexibility type"),kind_);
+    content_layout()->addWidget(new FlexibilityDiagram(this));
     connect(kind_,&QComboBox::currentIndexChanged,this,[this](int kind){
         pending.kind=kind?mechanisms::FlexibilityKind::LeafSpring:mechanisms::FlexibilityKind::HelicalSpring;
         if(!kind){pending.bend_plane.reset();inspected_attachments_.erase(2);}
@@ -58,9 +63,10 @@ FlexibilityDefinitionDialog::FlexibilityDefinitionDialog(document::PartDocument 
     lower_enabled_->setObjectName("flexibilityLowerEnabled");upper_enabled_->setObjectName("flexibilityUpperEnabled");
     lower_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);upper_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);
     lower_->setObjectName("flexibilityLower");upper_->setObjectName("flexibilityUpper");
-    for(auto* spin:{lower_,upper_}){spin->set_display_decimals(6);spin->setRange(-1e9,1e9);}
+    for(auto* spin:{lower_,upper_})spin->setRange(-1e9,1e9);
     limits->addWidget(lower_enabled_);limits->addWidget(lower_);limits->addWidget(upper_enabled_);limits->addWidget(upper_);
     auto* limit_hint=new QLabel(tr("Limits are changes from the original shape. For a helical spring: negative compresses, positive extends. Zero at both limits prevents movement."),this);
+    limit_hint->setObjectName("flexibilityLimitHint");
     limit_hint->setWordWrap(true);content_layout()->addWidget(limit_hint);
     const auto update_limits=[this]{
         show_submission_error({});
@@ -73,7 +79,7 @@ FlexibilityDefinitionDialog::FlexibilityDefinitionDialog(document::PartDocument 
     auto* hint=new QLabel(tr("Select features in this Body. Assign fixed, deforming and moving regions."),this);hint->setWordWrap(true);content_layout()->addWidget(hint);
     regions_=reference_table(this,"flexibilityRegions",5);regions_->setColumnWidth(4,170);regions_->setMinimumHeight(140);content_layout()->addWidget(regions_,1);
     connect(regions_,&QTableWidget::cellClicked,this,[this](int row,int col){if(col==2)arm(Input::Region,row);});
-    refresh();set_initial_size({660,620});
+    refresh();set_initial_size({700,778});
 }
 QString FlexibilityDefinitionDialog::reference_label(const std::string& owner,const std::string& semantic) const {
     if(owner.empty())return tr("Vyberte…");
@@ -130,6 +136,12 @@ std::vector<viewer::ViewerCandidate> FlexibilityDefinitionDialog::inspected() co
 }
 void FlexibilityDefinitionDialog::refresh() {
     const bool leaf=pending.kind==mechanisms::FlexibilityKind::LeafSpring;
+    static_cast<FlexibilityDiagram*>(findChild<QWidget*>("flexibilityDiagram"))->set_leaf(leaf);
+    lower_enabled_->setText(leaf?tr("Minimum angle φ"):tr("Minimum change ΔL"));
+    upper_enabled_->setText(leaf?tr("Maximum angle φ"):tr("Maximum change ΔL"));
+    findChild<QLabel*>("flexibilityLimitHint")->setText(leaf?
+        tr("φ = 0° is the original shape. Positive and negative angles bend to opposite sides of the selected plane. The diagram shows positive bending."):
+        tr("ΔL = 0 is the original length L₀. Negative ΔL compresses; positive ΔL extends. For example, L₀ = 50 mm and ΔL = −10 mm gives a final length of 40 mm."));
     findChild<QLabel*>("flexibilityAxisHint")->setVisible(!leaf);
     const QSignalBlocker lo(lower_),hi(upper_),le(lower_enabled_),he(upper_enabled_);
     lower_->set_quantity(leaf?ui::InputQuantity::Angle:ui::InputQuantity::Length);upper_->set_quantity(leaf?ui::InputQuantity::Angle:ui::InputQuantity::Length);
@@ -166,7 +178,8 @@ void FlexibilityDefinitionDialog::refresh() {
         field->set_active_input(input_==Input::Region&&region_row_==row);field->set_inspected(inspected_regions_.contains(row));
         regions_->setCellWidget(row,3,ui::centered_cell_widget(ui::build_reference_inspection_button(filled,inspected_regions_.contains(row),[this,row](bool on){if(on)inspected_regions_.insert(row);else inspected_regions_.erase(row);refresh();notify();})));
         if(filled) {
-            auto* role=new QComboBox(regions_);role->addItems({tr("Fixed region"),tr("Deforming region"),tr("Moving region")});role->setCurrentIndex(static_cast<int>(pending.regions[row].role));
+            auto* role=new QComboBox(regions_);role->addItems({tr("Fixed region (rigid)"),tr("Deforming region"),tr("Moving region (rigid)")});role->setCurrentIndex(static_cast<int>(pending.regions[row].role));
+            role->setToolTip(tr("Fixed: stays at the fixed attachment. Deforming: changes shape. Moving: follows the moving attachment without changing shape."));
             connect(role,&QComboBox::currentIndexChanged,this,[this,row](int index){pending.regions[row].role=static_cast<mechanisms::FlexibilityRole>(index);notify();});regions_->setCellWidget(row,4,role);
         }
     }

@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/kernel/rigid_transform.hpp>
+#include <zima/mechanisms/coil_section_field.hpp>
 #include <optional>
 #include <vector>
 
@@ -34,16 +35,18 @@ struct FlexibilityResult {
 // No per-frame allocations, topology reconstruction or solid calculation.
 class PreparedFlexibility {
 public:
-    PreparedFlexibility(FlexibilityDefinition,std::vector<FlexibilitySample>);
+    PreparedFlexibility(FlexibilityDefinition,std::vector<FlexibilitySample>,std::vector<CoilSectionWeight> = {});
     [[nodiscard]] FlexibilityResult move_to(double coordinate);
     void reset();
     [[nodiscard]] double coordinate() const { return coordinate_; }
     [[nodiscard]] const auto& samples() const { return output_; }
     [[nodiscard]] kernel::RigidTransform moving_attachment() const { return attachment_; }
     [[nodiscard]] const auto& definition() const { return definition_; }
+    [[nodiscard]] bool preserves_coil_sections() const { return !coil_sections_.empty(); }
 private:
     FlexibilityDefinition definition_;
     std::vector<FlexibilitySample> source_,local_,output_,trial_;
+    std::vector<CoilSectionWeight> coil_sections_;
     kernel::RigidTransform attachment_;
     double coordinate_{};
 };

@@ -144,9 +144,14 @@ bool AssemblyWorkspaceWindow::begin_component_drag(
     component_drag_plane_normal_ = {ray_direction.x/ray_length,ray_direction.y/ray_length,ray_direction.z/ray_length};
     const zima::kernel::Vec3 delta{component_drag_plane_point_.x-ray_origin.x,
         component_drag_plane_point_.y-ray_origin.y,component_drag_plane_point_.z-ray_origin.z};
-    const double t = delta.x*component_drag_plane_normal_.x + delta.y*component_drag_plane_normal_.y + delta.z*component_drag_plane_normal_.z;
-    component_drag_start_hit_ = {ray_origin.x+t*component_drag_plane_normal_.x,
-        ray_origin.y+t*component_drag_plane_normal_.y,ray_origin.z+t*component_drag_plane_normal_.z};
+    // Use the identical ray/plane equation at press and at subsequent samples.
+    // A viewer ray is normalized in float; substituting the double-normalized
+    // plane normal here created a tiny nonzero move on returning to that ray.
+    const double denominator=ray_direction.x*component_drag_plane_normal_.x+
+        ray_direction.y*component_drag_plane_normal_.y+ray_direction.z*component_drag_plane_normal_.z;
+    const double t = (delta.x*component_drag_plane_normal_.x + delta.y*component_drag_plane_normal_.y + delta.z*component_drag_plane_normal_.z)/denominator;
+    component_drag_start_hit_ = {ray_origin.x+t*ray_direction.x,
+        ray_origin.y+t*ray_direction.y,ray_origin.z+t*ray_direction.z};
     discard_component_drag_history_scene();
     if(!component_placement_dialog_ && active_sketch_id_.empty() &&
             construction_dimension_object_id_.empty() &&
@@ -331,7 +336,11 @@ void AssemblyWorkspaceWindow::end_component_drag() {
             component_motion_context_=context;
             component_placement_dialog_->set_pending_placement(component_placement_dialog_->pending_value().placement);
             component_motion_context_.reset();
-        }else if(motion_preview)refresh_scene();
+        }else if(motion_preview) {
+            // Returning to the initial pose, cancellation and a rejected
+            // commit restore geometry without fitting the user's camera.
+            preserve_view_on_refresh_=true;refresh_scene();
+        }
     }
 }
 

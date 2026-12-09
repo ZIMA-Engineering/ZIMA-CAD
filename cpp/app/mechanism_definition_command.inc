@@ -103,11 +103,12 @@ if(!define) {
             for(const auto& r:dialog->inspected_references())references.emplace(r.owner_id,r.semantic_key,prefix+r.instance_path.encoded());
             viewer_->set_constraint_reference_highlights({},std::move(references));
         };
-        connect(dialog,&QDialog::finished,this,[this] {
+        connect(dialog,&QDialog::finished,this,[this,id=initial.id](int result) {
             properties_dialog_=nullptr;properties_dialog_instance_path_.clear();feature_reference_pick_={};feature_reference_end_={};
             viewer_->set_transient_edges({});viewer_->set_constraint_reference_highlights({},{});viewer_->set_visible_reference_selection(false,false);
             viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();tree_->setProperty("commandSelectionActive",false);
             preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+            if(result==QDialog::Accepted)activate_mechanism(id);
         });
         update_application_actions();rebuild_application_toolbar();dialog->show();dialog->changed();
     });
@@ -124,16 +125,9 @@ for(int command:{0,3,1,2}) {
         connect(action,&QAction::triggered,this,[this,define,command] {
             if(properties_dialog_||!active_sketch_id_.empty()||active_application_!=ApplicationMode::Mechanisms)return;
             const auto* owner=workspace_.open_assembly(workspace_.active_document_id());if(!owner)return;
-            const auto& definitions=owner->session.document().mechanisms;std::string selected;
-            for(auto* row=tree_->currentItem();row;row=row->parent()) {
-                if(row->data(0,Qt::UserRole+3)!="mechanism-definition")continue;
-                if(row->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&
-                   row->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path())
-                    selected=row->data(0,Qt::UserRole).toString().toStdString();
-                break;
-            }
-            if(selected.empty()&&definitions.size()==1)selected=definitions.front().id;
-            if(selected.empty()&&definitions.size()>1) {
+            const auto& definitions=owner->session.document().mechanisms;
+            const auto selected=selected_mechanism_id();
+            if(selected.empty()) {
                 const auto message=tr("Select a mechanism in the Tree.");state_->setText(message);command_guidance_->set_message(message,false);return;
             }
             const auto found=std::ranges::find(definitions,selected,&assembly::PlanarMechanismDefinition::id);
@@ -143,5 +137,5 @@ for(int command:{0,3,1,2}) {
             define->setData(QString::fromStdString(selected));define->setProperty("mechanismAuthoringCommand",command);define->trigger();
         });
     }
-    action->setText(label);action->setEnabled(define->isEnabled());add_command(action);
+    action->setText(label);action->setEnabled(define->isEnabled()&&!selected_mechanism_id().empty());add_command(action);
 }

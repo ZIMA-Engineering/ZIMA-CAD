@@ -565,6 +565,9 @@ def build(check=False):
         for extension in ("prtz", "png"):
             path = examples["model_path"](stem, extension).relative_to(WEB).as_posix()
             put(path, (WEB / path).read_bytes())
+    for stem in examples["SPRING_FILES"]:
+        path = "0300-documentation/work-examples/03-SPRING/" + stem + ".prtz"
+        put(path, (WEB / path).read_bytes())
     put("robots.txt", f'User-agent: *\nAllow: /\nSitemap: {canonical}/sitemap.xml\n')
     put("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + ''.join(f'<url><loc>{canonical}/{escape(path)}</loc></url>' for path in outputs if path.endswith('.html') and path not in ('index.html', '0500-support/index.html')) + '</urlset>')
     for source in ("0000-index/metadata.ini", "0300-documentation/0000-index/metadata.ini"):

@@ -224,11 +224,12 @@ void AssemblyWorkspaceWindow::update_assembly_group_states() {
     for(QTreeWidgetItemIterator it(tree_);*it;++it) {
         auto* item=*it;
         const auto role=item->data(0,Qt::UserRole+3).toString();
-        if(role!="assembly-model-group"&&role!="assembly-mechanisms-group")continue;
-        const bool mechanisms=role=="assembly-mechanisms-group";
+        if(role!="assembly-model-group"&&role!="assembly-mechanisms-group"&&role!="mechanism-definition")continue;
+        const bool mechanisms=role!="assembly-model-group";
         const bool active=item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&
             item->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path()&&
-            active_application_==(mechanisms?ApplicationMode::Mechanisms:ApplicationMode::Assembly);
+            active_application_==(mechanisms?ApplicationMode::Mechanisms:ApplicationMode::Assembly)&&
+            (!mechanisms||(role=="mechanism-definition"&&item->data(0,Qt::UserRole).toString().toStdString()==selected_mechanism_id()));
         item->setBackground(0,active?QBrush(QColor("#4DD811")):QBrush{});
         item->setForeground(0,active?QBrush(QColor("#102027")):QBrush{});
         auto font=item->font(0);font.setBold(active);item->setFont(0,font);
@@ -847,8 +848,30 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         add_symbol_group();
         return;
     }
+    const auto add_create_mechanism=[&] {
+        auto* create=findChild<QAction*>("createMechanismAction");
+        if(!create) {
+            create=new QAction(resource_icon("new"),tr("Create mechanism"),this);
+            create->setObjectName("createMechanismAction");
+            connect(create,&QAction::triggered,this,[this] {
+                if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
+                auto* owner=workspace_.open_assembly(workspace_.active_document_id());if(!owner)return;
+                auto next=owner->session.document();assembly::PlanarMechanismDefinition definition;
+                definition.name=tr("Mechanism %1").arg(next.mechanisms.size()+1).toStdString();
+                definition.kinematics=assembly::MechanismKinematics::Spatial;
+                const auto id=definition.id;next.mechanisms.push_back(std::move(definition));
+                owner->session.commit(std::move(next));
+                preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();activate_mechanism(id);
+            });
+        }
+        create->setText(tr("Create mechanism"));
+        create->setEnabled(workspace_.open_assembly(workspace_.active_document_id())&&
+            !properties_dialog_&&!tree_edit_dialog_&&!section_dialog_&&active_sketch_id_.empty());
+        add_command(create);
+    };
     if (active_application_ == ApplicationMode::Mechanisms) {
         add_command(selection_action_);
+        add_create_mechanism();
         auto* prepare=findChild<QAction*>("prepareMechanismAction");
         if(!prepare) {
             prepare=new QAction(resource_icon("regenerate"),tr("Evaluate constraints"),this);
@@ -857,6 +880,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                 if(properties_dialog_||!active_sketch_id_.empty()||active_application_!=ApplicationMode::Mechanisms)return;
                 auto* action=findChild<QAction*>("prepareMechanismAction");
                 const auto explicit_id=action->data().toString().toStdString();action->setData({});
+                if(!explicit_id.empty())activate_mechanism(explicit_id);
                 const auto mechanism=explicit_id.empty()?selected_mechanism_id():explicit_id;
                 auto* motion=mechanism_controller(mechanism);
                 if(!motion) {
@@ -879,18 +903,19 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         }
         const auto* owner=workspace_.open_assembly(workspace_.active_document_id());
         prepare->setText(tr("Evaluate constraints"));
-        prepare->setEnabled(!properties_dialog_&&active_sketch_id_.empty()&&owner&&!owner->session.document().mechanisms.empty());
+        prepare->setEnabled(!properties_dialog_&&active_sketch_id_.empty()&&owner&&!selected_mechanism_id().empty());
         add_command(prepare);
         auto* grip=findChild<QAction*>("createManipulationPointAction");
         if(!grip) {
             grip=new QAction(resource_icon("point"),tr("Manipulation point"),this);grip->setObjectName("createManipulationPointAction");
             connect(grip,&QAction::triggered,this,[this]{
+                if(selected_mechanism_id().empty())return;
                 if(auto* motion=MechanismMotionController::find(this))motion->retire();
                 show_construction_properties(document::ConstructionKind::Point);
             });
         }
         grip->setText(tr("Manipulation point"));grip->setToolTip(tr("Create a Point attached to one arm, then evaluate constraints to use it as a drag handle."));
-        grip->setEnabled(!properties_dialog_&&owner);add_command(grip);
+        grip->setEnabled(!properties_dialog_&&owner&&!selected_mechanism_id().empty());add_command(grip);
         auto* reset=findChild<QAction*>("resetMechanismAction");
         if(!reset) {
             reset=new QAction(resource_icon("undo"),tr("Construction position"),this);reset->setObjectName("resetMechanismAction");
@@ -904,6 +929,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     if (active_application_ == ApplicationMode::Assembly) {
         add_command(selection_action_);
         add_command(section_action_);
+        add_create_mechanism();
         if(!create_render_action_) {
             create_render_action_=new QAction(resource_icon("render"),tr("Create Render"),this);
             create_render_action_->setObjectName("createRenderAction");

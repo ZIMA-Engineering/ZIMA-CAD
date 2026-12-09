@@ -16,10 +16,72 @@ const auto check_point_tree=[&]{
 check_point_tree(); // Loaded document, before any motion preparation.
 const auto out=qEnvironmentVariable("ZIMA_VERIFY_AUTOMATIC_OUTPUT");check(!out.isEmpty(),"Pose verification output missing");QDir().mkpath(out+"/rotation-frames");
 window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
+    if(const auto* active=window.workspace_.open_assembly(window.workspace_.active_document_id());active&&!active->session.document().mechanisms.empty())
+        window.activate_mechanism(active->session.document().mechanisms.front().id);flush();
 const auto preview_planes=[&]{return std::ranges::count_if(view->transient_context_mesh().edges,[](const auto& edge){return edge.reference.semantic_key.starts_with("origin:plane:");});};
 auto* point_action=window.findChild<QAction*>("createManipulationPointAction");check(point_action&&point_action->isEnabled(),"Point authoring missing");
 point_action->trigger();flush();
 auto* dialog=dynamic_cast<ConstructionPropertiesDialog*>(window.properties_dialog_);check(dialog,"Point Properties missing");
+// Use actual reference-entry mouse events before exercising draft values.
+auto* references=dialog->findChild<QTableWidget*>("constructionReferenceTable");check(references,"Point reference table missing");
+const auto click_reference=[&](QWidget* target,QPointF at,Qt::MouseButton button=Qt::LeftButton) {
+    for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+        QMouseEvent event(type,at,target->mapToGlobal(at.toPoint()),button,
+            type==QEvent::MouseButtonPress?button:Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(target,&event);flush();
+    }
+};
+click_reference(references->viewport(),references->visualItemRect(references->item(0,1)).center());
+check(window.pending_construction_reference_index_==0,"Point reference click did not arm the first field");
+bool picked_point_support=false;
+std::vector<kernel::Vec3> support_samples;
+const auto& visible=view->mesh();
+for(std::size_t i=0;i<visible.triangle_references.size();++i) {
+    if(visible.triangle_references[i].instance_path!=point_before.references.front().instance_path)continue;
+    const auto a=visible.vertices[visible.triangles[3*i]],b=visible.vertices[visible.triangles[3*i+1]],c=visible.vertices[visible.triangles[3*i+2]];
+    support_samples.push_back({(a.x+b.x+c.x)/3,(a.y+b.y+c.y)/3,(a.z+b.z+c.z)/3});
+}
+check(!support_samples.empty(),"Point creation lost the moving occurrence's material");
+view->set_projection_mode(viewer::ProjectionMode::Orthographic);
+view->set_view_direction({1,-2,1},0,false,0);view->fit_points(support_samples);flush();
+const auto project_support=[&](kernel::Vec3 p) {
+    const auto base=view->ray_at({0,0})->first,right=view->ray_at({100,0})->first,down=view->ray_at({0,100})->first;
+    const auto component=[&](kernel::Vec3 q) {
+        const kernel::Vec3 d{q.x-base.x,q.y-base.y,q.z-base.z};
+        return 100*((p.x-base.x)*d.x+(p.y-base.y)*d.y+(p.z-base.z)*d.z)/(d.x*d.x+d.y*d.y+d.z*d.z);
+    };
+    return QPointF(component(right),component(down));
+};
+std::set<std::pair<int,int>> tested_pixels;
+for(const auto sample:support_samples) {
+    if(picked_point_support)break;
+    const auto projected=project_support(sample);
+    const auto pixel=projected.toPoint();
+    if(!view->rect().contains(pixel)||!tested_pixels.emplace(pixel.x()/4,pixel.y()/4).second)continue;
+    if(tested_pixels.size()>100)break;
+    const auto candidates=view->selection_candidates_at(projected);
+    if(tested_pixels.size()<=3) {
+        std::cerr<<"Point pick samples="<<support_samples.size()<<" candidates="<<candidates.size()<<" target="<<point_before.references.front().instance_path<<std::endl;
+        for(const auto& candidate:candidates)std::cerr<<" offered="<<int(candidate.kind)<<" "<<candidate.instance_path<<" / "<<candidate.owner_id<<" / "<<candidate.semantic_key<<std::endl;
+    }
+    const auto support=std::ranges::find_if(candidates,[&](const auto& candidate) {
+        return (candidate.kind==viewer::CandidateKind::Face||candidate.kind==viewer::CandidateKind::Vertex)&&
+            candidate.instance_path==point_before.references.front().instance_path;
+    });
+    if(support==candidates.end())continue;
+    const std::optional<viewer::ViewerCandidate> selected=*support;
+    QMouseEvent hover(QEvent::MouseMove,projected,view->mapToGlobal(pixel),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+    QApplication::sendEvent(view,&hover);flush();
+    for(std::size_t n=0;n<candidates.size()&&view->hovered_candidate()!=selected;++n)click_reference(view,projected,Qt::RightButton);
+    if(view->hovered_candidate()!=selected)continue;
+    click_reference(view,projected);
+    picked_point_support=std::ranges::any_of(dialog->pending_value().references,[&](const auto& reference) {
+        return !reference.owner_id.empty()&&reference.instance_path==point_before.references.front().instance_path;
+    });
+    if(!picked_point_support&&tested_pixels.size()<=3)std::cerr<<"Point pick rejected: "<<window.state_->text().toStdString()<<std::endl;
+}
+check(picked_point_support,"Mechanism Point could not pick a support from its moving occurrence");
+
 for(std::size_t row=0;row<point_before.references.size();++row)check(dialog->set_reference(row,point_before.references[row],QStringLiteral("Tool coordinate")),"Point creation reference rejected");
 flush();check(preview_planes()>=3&&view->transient_context_mesh().axes.size()>=3,"New Point has no container planes/axes");
 check(window.grab().save(out+"/point-creation-frame.png"),"Point preview capture failed");
@@ -53,6 +115,22 @@ const auto escape=[&]{QKeyEvent e(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier
 const auto distance=[](kernel::Vec3 a,kernel::Vec3 b){return std::hypot(a.x-b.x,a.y-b.y,a.z-b.z);};
 const auto dot=[](kernel::Vec3 a,kernel::Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;};
 const std::array<kernel::Vec3,3> axes{{{1,0,0},{0,1,0},{0,0,1}}};
+// A joint-centre grip cannot drive rotation about its own axis: the
+// independent position Jacobian is axis cross (grip - axis origin).
+const auto terminal=*controller->grip_frame(5);
+const auto terminal_handle=*controller->joint_handle(5);
+const kernel::Vec3 radial{terminal.translation.x-terminal_handle.center.x,terminal.translation.y-terminal_handle.center.y,terminal.translation.z-terminal_handle.center.z};
+const auto n=terminal_handle.normal;
+const kernel::Vec3 jacobian{n.y*radial.z-n.z*radial.y,n.z*radial.x-n.x*radial.z,n.x*radial.y-n.y*radial.x};
+check(std::hypot(jacobian.x,jacobian.y,jacobian.z)<1.e-8,"GP10 terminal centre is not on its last axis");
+const auto last_before=*controller->joint_coordinate(joints.back().id);
+const auto terminal_screen=*view->motion_node_positions()[5];
+mouse(QEvent::MouseButtonPress,terminal_screen,Qt::LeftButton,Qt::LeftButton);
+for(int step=1;step<=12;++step)mouse(QEvent::MouseMove,terminal_screen+QPointF(step,-step*.5),Qt::NoButton,Qt::LeftButton);
+check(std::abs(*controller->joint_coordinate(joints.back().id)-last_before)<1.e-8,
+    "Terminal position drag changed an unconstrained axial spin");
+escape();mouse(QEvent::MouseButtonRelease,terminal_screen,Qt::LeftButton,Qt::NoButton);
+std::cout<<"GP10 terminal centre has zero last-axis position Jacobian; independent rotation is verified below\n";
 std::vector<double> timings;
 std::vector<double> maximum_joint_changes(joints.size());
 const auto position_start=*view->motion_node_positions()[6];const auto position_target=position_start+QPointF(12,-8);
