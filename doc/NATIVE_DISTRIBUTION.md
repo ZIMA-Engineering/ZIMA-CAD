@@ -1,5 +1,14 @@
 # Native versioned distribution
 
+Signed Windows [2026120902](verification/20261209-windows-0902-public.md) was
+published at `2026-12-09T12:01:01Z` from immutable source `c0163956bf4a7885a26c1089621ee571d4f25aee`.
+It includes improved spring motion and three native examples, Assembly Direction
+and Distance, source-Part colors, palette controls, stable render-marker size,
+component-file double-click and camera-preserving component/mechanism actions.
+Mandatory native gates, twelve packaged GUI cases, 1,705 factory loads, three spring examples and
+candidate/signed/public acceptance passed. The normal root BAT uses the accepted
+binaries with personal settings preserved. Linux execution remains unverified.
+
 Signed Windows [2026120901](verification/20261209-windows-0901-public.md) was
 published at `2026-12-09T02:05:52Z` from immutable source
 `0a65c62d85a78bd437adfec2126f9d5427b8ac50`. This establishes the version 9 native-file compatibility baseline.

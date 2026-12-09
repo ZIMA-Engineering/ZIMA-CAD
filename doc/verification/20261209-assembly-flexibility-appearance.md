@@ -111,5 +111,6 @@ passed 952 pages, 27,452 local references and the exact 2,279-file inventory.
 `translations53-1209` passed the production catalog/source coverage and actual
 translated dialogs in all five languages (24.117 s).
 
-Remaining gates: committed-source Windows package acceptance/publication. No new Windows
-release is claimed by this record while those gates remain pending.
+Completed: committed-source Windows 2026120902 package acceptance, signed publication,
+anonymous download verification and local delivery. See the
+[public acceptance record](20261209-windows-0902-public.md) for evidence and coverage limits.
