@@ -54,6 +54,7 @@
 #include <zima/document/appearance.hpp>
 #include <zima/document/document_copy_json.hpp>
 #include <zima/document/part_document.hpp>
+#include <zima/document/part_format_conversion.hpp>
 #include <zima/document/edge_treatment_selection.hpp>
 #include <zima/document/feature_up_to.hpp>
 #include <zima/document/solid_state_calculation.hpp>
@@ -1064,12 +1065,10 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
     auto ini = read_ini(path);
     profile.phase("INI scan");
     const auto native_format=ini_value(ini, "Document", "format_version");
-    if (native_format != "59") {
-        throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
-    }
+    const int payload_version=PartFormatConversion::payload_version(native_format);
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 82},
+        {"format_version", payload_version},
         {"document_id", ini_required(ini, "Document", "document_id")},
         {"type", ini_value(ini, "Document", "type", "part")},
         {"name", ini_value(ini, "Document", "name", "Nový díl")},
@@ -1270,7 +1269,7 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "59"},
+        {"format_version", "60"},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
         {"type", "part"},
         {"document_id", root.at("document_id").get<std::string>()},
@@ -7210,6 +7209,9 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
     for (const auto& container : history) {
         if(container.feature_kind==FeatureKind::MechGear&&!excluded_features.contains(container.id))
             append_body_mesh(mesh,gear_pitch_centerline(container));
+        if(container.feature_kind==FeatureKind::MechVPulley&&!excluded_features.contains(container.id)&&
+                !reference_errors.contains(container.id))
+            append_body_mesh(mesh,v_pulley_pitch_centerlines(container));
         if(container.feature_kind==FeatureKind::Sweep3D&&container.sweep3d.path.reference_valid&&
                 !container.suppressed&&!excluded_features.contains(container.id)) {
             // Point reference entry keeps using the authored trajectory after
@@ -8794,6 +8796,7 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::extrusion_preview_edges(
 
 std::vector<zima::kernel::ViewerEdge> PartDocument::primitive_preview_edges(
         const HistoryContainer& container) const {
+    if(container.feature_kind==FeatureKind::MechVPulley)return mech_v_pulley_preview_edges(container);
     if(container.feature_kind==FeatureKind::MechGroove)return mech_groove_preview_edges(container);
     std::vector<zima::kernel::ViewerEdge> result;
     const zima::kernel::Vec3 rotation{container.placement.rotation_x,
@@ -12654,6 +12657,11 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             thread.cuts_before = std::move(before);
             thread.cuts_after = std::move(after);
             primitive = thread;
+        } else if (container.feature_kind == FeatureKind::MechVPulley) {
+            if(container.mech_v_pulley.section.empty())
+                throw std::invalid_argument("V-pulley requires a resolved section");
+            const auto section=sketcher::Sketch::from_serialized(container.mech_v_pulley.section);
+            primitive=revolution_request(section,section.id+":axis",360.);
         } else if (container.feature_kind == FeatureKind::MechGroove) {
             if(container.combine_mode!=CombineMode::Subtract||container.mech_groove.section.empty())
                 throw std::invalid_argument("Groove requires a resolved subtractive section");
@@ -14136,14 +14144,16 @@ PartDocument PartDocument::load(
 }
 PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     std::vector<zima::kernel::BodyResult>* calculated_boundaries) {
-    if (root.value("format","")!="zima-cad-cpp" || root.at("format_version")!=82 || root.value("type","")!="part")
+    if (root.value("format","")!="zima-cad-cpp" || root.value("type","")!="part")
         throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
+    const auto conversion=PartFormatConversion::plan(root);
     NativeIoProfile profile("Part reconstruction");
     const auto& calculated_cache=root.at("calculated_boundaries");
     if (!calculated_cache.empty() && root.at("calculation_definition_fingerprint") !=
             calculation_definition_fingerprint(root)) {
         throw std::runtime_error("Calculated history boundary does not match its parameters");
     }
+    conversion.validate_source(root);
     profile.phase("definition fingerprint");
     PartDocument document;
     std::set<std::string> failed_containers;
@@ -14213,7 +14223,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             type != "fillet" && type != "chamfer" &&
             type != "derived_copy" && type != "shell" && type != "twisted_sheet" && type != "sheet_transition" && type != "boundary_surface" && type != "surface_sewing" && type != "surface_thicken" && type != "surface_intersection" && type != "surface_trim" && type != "general_surface" && type != "unbend" && type != "bend_back" && type != "straighten" && type != "restore_shape" &&
             type != "flat" && type != "sheet_from_body" && type != "sheet_profile" && type != "bend" && type != "line_bend" && type != "holes" && type != "hole" && type != "thread" && type != "shaft_thread" &&
-            type != "drill_point" && type != "sheet_form" && type != "loft" && type != "mech_keyway" && type != "mech_groove" && type != "mech_spline" && type != "mech_gear") {
+            type != "drill_point" && type != "sheet_form" && type != "loft" && type != "mech_keyway" && type != "mech_groove" && type != "mech_spline" && type != "mech_gear" && type != "mech_v_pulley") {
             throw std::runtime_error("Unsupported history feature type");
         }
         HistoryContainer container;
@@ -14242,6 +14252,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             : type == "sheet_from_body" ? FeatureKind::SheetFromBody
             : type == "sheet_profile" ? FeatureKind::SheetProfile
             : type == "mech_keyway" ? FeatureKind::MechKeyway
+            : type == "mech_v_pulley" ? FeatureKind::MechVPulley
             : type == "mech_groove" ? FeatureKind::MechGroove
             : type == "mech_spline" ? FeatureKind::MechSpline
             : type == "mech_gear" ? FeatureKind::MechGear
@@ -14323,6 +14334,8 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
         }
         if(container.feature_kind==FeatureKind::MechKeyway)
             container.mech_keyway=load_mech_keyway(source.at("mech_keyway"));
+        if(container.feature_kind==FeatureKind::MechVPulley)
+            container.mech_v_pulley=load_mech_v_pulley(source.at("mech_v_pulley"));
         if(container.feature_kind==FeatureKind::MechGroove)
             container.mech_groove=load_mech_groove(source.at("mech_groove"));
         if(source.contains("mech_spline_binding")) {
@@ -14422,7 +14435,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
                container.sheet_from_body.thickness>1000000)
                 throw std::runtime_error(
                     "Invalid Sheet from Body definition");
-        } else if (is_mechanics_compound(container.feature_kind) || container.feature_kind == FeatureKind::MechGroove) {
+        } else if (is_mechanics_compound(container.feature_kind) || container.feature_kind == FeatureKind::MechGroove || container.feature_kind == FeatureKind::MechVPulley) {
             // The typed MECH codec above owns this compound definition.
         } else if (container.feature_kind == FeatureKind::SheetProfile) {
             const auto& definition = source.at("sheet_profile");
@@ -15371,6 +15384,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
         *calculated_boundaries = std::move(loaded_boundaries);
     }
     profile.phase("boundary validation");
+    conversion.initialize_extension(document);
     document.synchronize_dimension_identifiers();
     profile.phase("dimension identifiers");
     return document;
@@ -15783,6 +15797,8 @@ nlohmann::json PartDocument::serialized(
         } else if (container.feature_kind == FeatureKind::MechGear) {
             validate_mech_gear(container.mech_gear);
             validate_feature_parameters(container.feature);
+        } else if (container.feature_kind == FeatureKind::MechVPulley) {
+            validate_mech_v_pulley(container.mech_v_pulley);
         } else if (container.feature_kind == FeatureKind::MechGroove) {
             validate_mech_groove(container.mech_groove);
             if(container.combine_mode!=CombineMode::Subtract)
@@ -15820,6 +15836,7 @@ nlohmann::json PartDocument::serialized(
                 : container.feature_kind == FeatureKind::SheetFromBody ? "sheet_from_body"
                 : container.feature_kind == FeatureKind::SheetProfile ? "sheet_profile"
                 : container.feature_kind == FeatureKind::MechKeyway ? "mech_keyway"
+                : container.feature_kind == FeatureKind::MechVPulley ? "mech_v_pulley"
                 : container.feature_kind == FeatureKind::MechGroove ? "mech_groove"
                 : container.feature_kind == FeatureKind::MechSpline ? "mech_spline"
                 : container.feature_kind == FeatureKind::MechGear ? "mech_gear"
@@ -15955,6 +15972,8 @@ nlohmann::json PartDocument::serialized(
         } else if (container.feature_kind == FeatureKind::MechGear) {
             serialized["mech_gear"]=serialize_mech_gear(container.mech_gear);
             serialized["gear_widths"]=serialize_feature_parameters(container.feature);
+        } else if (container.feature_kind == FeatureKind::MechVPulley) {
+            serialized["mech_v_pulley"]=serialize_mech_v_pulley(container.mech_v_pulley);
         } else if (container.feature_kind == FeatureKind::MechGroove) {
             serialized["mech_groove"]=serialize_mech_groove(container.mech_groove);
         } else if (container.feature_kind == FeatureKind::DerivedCopy) {
@@ -16583,7 +16602,7 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 82},
+        {"format_version", 83},
         {"reference_errors", reference_errors},
         {"removed_reference_states",removed_reference_states},
         {"document_id", document_id},

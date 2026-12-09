@@ -1,8 +1,9 @@
 # V-pulley generator inputs
 
 Status: research and mathematical design; the factory reference pages and
-original dimension schematics are implemented. The native Part generator is
-not implemented by this note. Accessed 2026-12-09. End-user tables omit source
+original dimension schematics are implemented. Native generator implementation
+and acceptance are recorded in [the command record](20261209-v-pulley-command.md).
+Accessed 2026-12-09. End-user tables omit source
 attribution as requested; this development record retains verification provenance.
 
 ## Checked manufacturer material

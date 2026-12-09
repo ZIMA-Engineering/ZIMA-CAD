@@ -269,6 +269,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     feature->feature_kind==document::FeatureKind::LineBend||
                     feature->feature_kind==document::FeatureKind::SheetProfile||
                     feature->feature_kind==document::FeatureKind::MechKeyway||
+                    feature->feature_kind==document::FeatureKind::MechVPulley||
                     feature->feature_kind==document::FeatureKind::MechGroove||
                     feature->feature_kind==document::FeatureKind::MechSpline||
                     feature->feature_kind==document::FeatureKind::MechGear||

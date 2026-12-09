@@ -13,12 +13,14 @@
 #include <zima/workspace/hole_operations.hpp>
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include <zima/workspace/mech_groove_operations.hpp>
+#include <zima/workspace/mech_v_pulley_operations.hpp>
 #include <zima/workspace/mech_spline_operations.hpp>
 #include <zima/workspace/mech_gear_operations.hpp>
 #include "../mech_gear_parameter_panel.hpp"
 #include "../mech_spline_parameter_panel.hpp"
 #include "../mech_keyway_parameter_panel.hpp"
 #include "../mech_groove_parameter_panel.hpp"
+#include "../mech_v_pulley_parameter_panel.hpp"
 #include "../feature_naming.hpp"
 #include "workspace_internal.hpp"
 #include <zima/document/sketch_placement.hpp>
@@ -181,7 +183,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
     const bool retainable_profile_creation=feature_kind==document::FeatureKind::Feature||
         (!sheet_metal&&(feature_kind==document::FeatureKind::Extrusion||feature_kind==document::FeatureKind::Revolution||
             feature_kind==document::FeatureKind::Thread||feature_kind==document::FeatureKind::DrillPoint||
-            feature_kind==document::FeatureKind::MechKeyway||feature_kind==document::FeatureKind::MechGroove||
+            feature_kind==document::FeatureKind::MechVPulley||feature_kind==document::FeatureKind::MechKeyway||feature_kind==document::FeatureKind::MechGroove||
             feature_kind==document::FeatureKind::MechSpline||feature_kind==document::FeatureKind::MechGear));
     if(container_id.empty() && retainable_profile_creation && complete_input &&
             active_sketch_id_.empty() && visible_local_origin_ids_.empty() &&
@@ -329,6 +331,8 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         : edit_mode ? *edited
         : feature_kind == zima::document::FeatureKind::MechKeyway
             ? zima::workspace::create_mech_keyway()
+        : feature_kind == zima::document::FeatureKind::MechVPulley
+            ? zima::document::create_mech_v_pulley()
         : feature_kind == zima::document::FeatureKind::MechGroove
             ? zima::document::create_mech_groove()
         : feature_kind == zima::document::FeatureKind::MechSpline
@@ -652,6 +656,11 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                     pending_profile_feature_->id == committed_cut_id) {
                     pending_profile_feature_.reset();
                 }
+                return;
+            }
+            if (committed.feature_kind == zima::document::FeatureKind::MechVPulley) {
+                try {static_cast<void>(zima::workspace::commit_mech_v_pulley(workspace_,kernel_,owner_id,std::move(committed)));}
+                catch(const std::exception& error){throw std::runtime_error(tr(error.what()).toStdString());}
                 return;
             }
             if (committed.feature_kind == zima::document::FeatureKind::MechGroove) {
@@ -1566,6 +1575,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         // Opening edits (including View dimensions) keep the user's camera.
         const bool fit_new_basic_preview = !edit_mode &&
             feature_kind != zima::document::FeatureKind::MechKeyway &&
+            feature_kind != zima::document::FeatureKind::MechVPulley &&
             feature_kind != zima::document::FeatureKind::MechGroove &&
             feature_kind != zima::document::FeatureKind::MechSpline &&
             feature_kind != zima::document::FeatureKind::TwistedSheet &&
@@ -1803,6 +1813,14 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                     spline_exact->clear();
                     viewer_->set_transient_edges({});dialog->mech_spline_panel()->set_draft_error(error.what());
                 }
+            } else if (resolved_preview.feature_kind == zima::document::FeatureKind::MechVPulley) {
+                try {
+                    resolved_preview=document::resolve_mech_v_pulley_draft(resolved_preview,primitive_reference_geometry_);
+                    viewer_->set_transient_edges(document::mech_v_pulley_preview_edges(resolved_preview));
+                    dialog->mech_v_pulley_panel()->clear_draft_error();
+                }catch(const std::exception& error){
+                    viewer_->set_transient_edges({});dialog->mech_v_pulley_panel()->set_draft_error(error.what());
+                }
             } else if (resolved_preview.feature_kind == zima::document::FeatureKind::MechGroove) {
                 try {
                     resolved_preview=document::resolve_mech_groove_draft(resolved_preview,primitive_reference_geometry_);
@@ -1861,6 +1879,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             origin_preview.entity_id = resolved_preview.feature_id;
             origin_preview.container_origin = resolved_preview.container_origin;
             origin_preview.kind = (defer_profile_scene_refresh ||
+                resolved_preview.feature_kind == zima::document::FeatureKind::MechVPulley ||
                 resolved_preview.feature_kind == zima::document::FeatureKind::MechGroove ||
                 resolved_preview.feature_kind == zima::document::FeatureKind::MechSpline ||
                 resolved_preview.feature_kind == zima::document::FeatureKind::MechGear ||

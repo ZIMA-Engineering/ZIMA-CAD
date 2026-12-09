@@ -6,6 +6,7 @@
 #include <zima/document/mech_spline.hpp>
 #include <zima/document/mech_gear.hpp>
 #include <zima/document/mech_groove.hpp>
+#include <zima/document/mech_v_pulley.hpp>
 #include <zima/document/family_document.hpp>
 #include <zima/document/profile_parameters.hpp>
 #include <zima/document/feature_parameters.hpp>
@@ -56,7 +57,7 @@ enum class NativeCalculatedCacheReuse {
 };
 
 enum class CombineMode { Add, Subtract };
-enum class FeatureKind { Sketch, Extrusion, Revolution, Sweep3D, ImportedStep, Fillet, Chamfer, Shell, Hole, Thread, DrillPoint, ShaftThread, HelicalSweep, Sweep2D, Holes, Bend, LineBend, Flat, SheetFromBody, SheetProfile, TwistedSheet, Unbend, BendBack, DerivedCopy, SheetTransition, Feature, BoundarySurface, Straighten, RestoreShape, SurfaceSewing, GeneralSurface, SurfaceIntersection, SurfaceTrim, SurfaceThicken, SheetForm, Loft, MechKeyway, MechGroove, MechSpline, MechGear };
+enum class FeatureKind { Sketch, Extrusion, Revolution, Sweep3D, ImportedStep, Fillet, Chamfer, Shell, Hole, Thread, DrillPoint, ShaftThread, HelicalSweep, Sweep2D, Holes, Bend, LineBend, Flat, SheetFromBody, SheetProfile, TwistedSheet, Unbend, BendBack, DerivedCopy, SheetTransition, Feature, BoundarySurface, Straighten, RestoreShape, SurfaceSewing, GeneralSurface, SurfaceIntersection, SurfaceTrim, SurfaceThicken, SheetForm, Loft, MechKeyway, MechGroove, MechSpline, MechGear, MechVPulley };
 inline bool is_mechanics_compound(FeatureKind kind) {
     return kind==FeatureKind::MechKeyway||kind==FeatureKind::MechSpline||kind==FeatureKind::MechGear;
 }
@@ -1013,6 +1014,7 @@ struct HistoryContainer {
     SheetProfileBinding sheet_profile_binding;
     MechKeywayParameters mech_keyway;
     MechGrooveParameters mech_groove;
+    MechVPulleyParameters mech_v_pulley;
     MechSplineParameters mech_spline;
     MechGearParameters mech_gear;
     MechKeywayBinding mech_keyway_binding;

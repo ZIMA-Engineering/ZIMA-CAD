@@ -71,10 +71,38 @@ void verify_parameter_inspection(const fs::path& directory) {
         const fs::path path(relative);
         compare_path(path);
     }
+    for(const auto* name:{"START_PART_mm.prtz","HHB-ISO4014-M12x060.prtz"})
+        compare_path(fs::path("cpp/tests/fixtures/native-v9")/name);
+    {
+        const auto header_path=directory/"metadata-header.prtz";
+        for(const auto& [type,version,accepted]:std::vector<std::tuple<std::string,std::string,bool>>{
+                {"part","57",true},{"part","59",true},{"part","60",true},
+                {"assembly","39",true},{"assembly","42",true},
+                {"part","61",false},{"assembly","43",false},{"drawing","60",false},
+                {"part","garbage",false},{"part","",false},{"","60",false}}) {
+            std::ofstream output(header_path,std::ios::binary);
+            output<<"[Document]\nformat_version="<<version<<"\ntype="<<type
+                <<"\n[UserParameters]\nOrder=NAME\n[UserParameterValues]\nData="
+                <<Json({{"NAME",{{"","Verified"},{"cs","Ověřeno"}}}}).dump();output.close();
+            std::ifstream before_stream(header_path,std::ios::binary);
+            const std::string before((std::istreambuf_iterator<char>(before_stream)),{});before_stream.close();
+            bool loaded=false;
+            try {const auto values=document::read_native_user_parameters(header_path);
+                require(values.flat.at("NAME")=="Verified"&&values.values.at("NAME").at("cs")=="Ověřeno",
+                    "Header recognition changed native metadata");loaded=true;
+            }catch(const std::runtime_error& error){
+                require(std::string(error.what()).starts_with("Unsupported ZIMA-CAD"),"Unexpected metadata inspection error");
+            }
+            require(loaded==accepted,"Metadata inspection accepted an unknown format or rejected a supported header");
+            std::ifstream after_stream(header_path,std::ios::binary);
+            require(std::string((std::istreambuf_iterator<char>(after_stream)),{})==before,"Metadata inspection rewrote its source");
+        }
+        fs::remove(header_path);
+    }
     const auto path=directory/"metadata-buffer.prtz";
     {
         std::ofstream output(path,std::ios::binary);
-        output<<"[Cache]\r\ndata="<<std::string(16*1024*1024,'x')<<"\r\n[Document]\r\nformat_version=58\r\ntype=part\r\n[UserParameters]\r\nOrder=NAME,EMPTY\r\n[UserParameterLabels]\r\nNAME\\cs=Příliš žluťoučký\r\n[UserParameterValues]\r\nData=";
+        output<<"[Cache]\r\ndata="<<std::string(16*1024*1024,'x')<<"\r\n[Document]\r\nformat_version=60\r\ntype=part\r\n[UserParameters]\r\nOrder=NAME,EMPTY\r\n[UserParameterLabels]\r\nNAME\\cs=Příliš žluťoučký\r\n[UserParameterValues]\r\nData=";
         output<<Json({{"NAME",{{"",std::string(65536,'x')+"=,\\ř"},{"ru","Проверка"}}},{"EMPTY",{{"",""}}}}).dump();
     }
     const auto data=document::read_native_user_parameters(path);

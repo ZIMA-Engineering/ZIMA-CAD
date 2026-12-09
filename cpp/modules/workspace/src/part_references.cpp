@@ -310,7 +310,7 @@ bool refresh_sketch_external_references(
     // must not retire them and repeatedly re-enable invalid material children.
     std::map<std::string,std::string> compound_errors;
     for(const auto& feature:document.history)if(document::is_mechanics_compound(feature.feature_kind)||
-            feature.feature_kind==document::FeatureKind::MechGroove)
+            feature.feature_kind==document::FeatureKind::MechGroove||feature.feature_kind==document::FeatureKind::MechVPulley)
         if(const auto error=document.reference_errors.find(feature.id);error!=document.reference_errors.end()) {
             compound_errors.emplace(*error);
             for(const auto& child:document.history)if(child.mechanics_binding().parent_id==feature.id)

@@ -1,3 +1,4 @@
+#include <zima/document/v_pulley_parameters.hpp>
 #include "group_solid_state_calculation.hpp"
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/flexibility_operations.hpp>
@@ -143,7 +144,9 @@ template<class Doc> void add_feature_references(std::vector<FamilyReference>& ou
         const auto name=doc.dimension_identifiers.identifier(f.id,semantic);
         if(!name.empty())out.push_back({{"dimension",f.id,semantic},name,f.name,number(value)});
     };
-    if(f.feature_kind==FeatureKind::MechGear){
+    if(f.feature_kind==FeatureKind::MechVPulley){
+        for(const auto& p:document::v_pulley_parameter_values(f))if(p.writable)add(p.key,p.value);
+    }else if(f.feature_kind==FeatureKind::MechGear){
         for(const auto& p:document::gear_parameter_values(f))if(p.writable)add(p.key,p.value);
     }else if(primitive_definition(f.feature_kind))for(const auto& [key,value]:primitive_dimensions(f))add(key,value);
     else for(const auto& [key,value]:feature_slots(f))add(key,*value);
@@ -168,6 +171,7 @@ template<class Doc> void add_sketch_references(std::vector<FamilyReference>& out
 }
 void assign_feature(document::HistoryContainer& f,const std::string& key,double value) {
     if(!f.mech_gear_binding.parent_id.empty())throw std::invalid_argument("The family dimension is not editable.");
+    if(f.feature_kind==FeatureKind::MechVPulley){document::assign_v_pulley_parameter(f,key,value);return;}
     if(f.feature_kind==FeatureKind::MechGear){document::assign_gear_parameter(f,key,value);return;}
     if(f.feature_kind==FeatureKind::DerivedCopy&&document::assign_pattern_dimension(f.derived_copy,key,value))return;
     if(f.value_locks.contains(key))throw std::invalid_argument("The family dimension is locked.");
@@ -345,6 +349,12 @@ template<class Doc> std::map<std::string,RelationDimension> dimension_inputs(con
     const auto feature=[&](document::HistoryContainer f) {
         // Generated members are driven exclusively by their gear definition.
         if(!f.mech_gear_binding.parent_id.empty())return;
+        if(f.feature_kind==FeatureKind::MechVPulley){
+            for(const auto& p:document::v_pulley_parameter_values(f))add(f.id,"parameter:"+p.key,p.value,
+                p.quantity==document::DimensionQuantity::Angle,p.writable&&!f.value_locks.contains(p.key),
+                p.quantity==document::DimensionQuantity::Scalar);
+            return;
+        }
         if(f.feature_kind==FeatureKind::MechGear){
             for(const auto& p:document::gear_parameter_values(f))add(f.id,"parameter:"+p.key,p.value,
                 p.quantity==document::DimensionQuantity::Angle,p.writable&&!f.value_locks.contains(p.key),

@@ -3,6 +3,7 @@
 #include "resource_icon.hpp"
 #include "mech_keyway_parameter_panel.hpp"
 #include "mech_groove_parameter_panel.hpp"
+#include "mech_v_pulley_parameter_panel.hpp"
 #include "mech_spline_parameter_panel.hpp"
 #include "mech_gear_parameter_panel.hpp"
 #include <zima/document/container_origin_display.hpp>
@@ -56,6 +57,7 @@
 #include <QPalette>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QSpinBox>
 #include <QScopedValueRollback>
 #include <QSizePolicy>
 #include <QShortcut>
@@ -80,7 +82,7 @@ bool uses_container_placement(zima::document::FeatureKind kind) {
         kind == FeatureKind::ImportedStep || kind == FeatureKind::Hole ||
         kind == FeatureKind::Thread || kind == FeatureKind::SheetTransition || kind == FeatureKind::GeneralSurface ||
         kind == FeatureKind::SheetForm || kind == FeatureKind::Loft || kind == FeatureKind::MechKeyway ||
-        kind == FeatureKind::MechGroove || kind == FeatureKind::MechSpline || kind == FeatureKind::MechGear;
+        kind == FeatureKind::MechVPulley || kind == FeatureKind::MechGroove || kind == FeatureKind::MechSpline || kind == FeatureKind::MechGear;
 }
 
 namespace {
@@ -123,6 +125,7 @@ QString primitive_properties_title(zima::document::FeatureKind kind) {
         case FeatureKind::TwistedSheet: return QObject::tr("Vlastnosti krouceného plechu");
         case FeatureKind::SheetForm: return QObject::tr("Form Properties");
         case FeatureKind::MechKeyway: return QObject::tr("Keyway properties");
+        case FeatureKind::MechVPulley: return QObject::tr("V-belt pulley properties");
         case FeatureKind::MechGroove: return QObject::tr("Groove properties");
         case FeatureKind::MechSpline: return QObject::tr("Spline properties");
         case FeatureKind::MechGear: return QObject::tr("Gear properties");
@@ -1515,7 +1518,8 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         source->setWordWrap(true);
         form->addRow(tr("Zdrojový soubor"), source);
     } else if(initial.feature_kind!=zima::document::FeatureKind::MechKeyway &&
-              initial.feature_kind!=zima::document::FeatureKind::MechGroove) {
+              initial.feature_kind!=zima::document::FeatureKind::MechGroove &&
+              initial.feature_kind!=zima::document::FeatureKind::MechVPulley) {
         const bool fillet =
             initial.feature_kind == zima::document::FeatureKind::Fillet;
         auto* method_row=new QWidget(this);
@@ -1619,6 +1623,12 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         set_edge_groups(initial.edge_treatment.routes);
     }
 
+    if(initial.feature_kind==zima::document::FeatureKind::MechVPulley) {
+        setObjectName("mechVPulleyPropertiesDialog");
+        mech_v_pulley_panel_=new MechVPulleyParameterPanel(initial,this);
+        mech_v_pulley_panel_->changed=[this]{notify_preview();};
+        content_layout()->addWidget(mech_v_pulley_panel_);
+    }
     if(initial.feature_kind==zima::document::FeatureKind::MechGroove) {
         setObjectName("mechGroovePropertiesDialog");
         mech_groove_panel_=new MechGrooveParameterPanel(initial.mech_groove,this);
@@ -1853,6 +1863,7 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
     auto result = initial_;
     result.name = name.toStdString();
     if(mech_keyway_panel_)result.mech_keyway=mech_keyway_panel_->parameters();
+    if(mech_v_pulley_panel_)mech_v_pulley_panel_->apply(result);
     if(mech_groove_panel_)result.mech_groove=mech_groove_panel_->parameters();
     if(mech_spline_panel_)result.mech_spline=mech_spline_panel_->parameters();
     if(mech_gear_panel_)mech_gear_panel_->apply(result);
@@ -2039,6 +2050,7 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
         result.shell.selected_faces = shell_faces_;
         result.shell.thickness = shell_thickness_?shell_thickness_->value():0.;
     } else if (result.feature_kind != zima::document::FeatureKind::MechKeyway &&
+               result.feature_kind != zima::document::FeatureKind::MechVPulley &&
                result.feature_kind != zima::document::FeatureKind::MechGroove &&
                result.feature_kind != zima::document::FeatureKind::MechGear &&
                result.feature_kind != zima::document::FeatureKind::ImportedStep &&
@@ -3795,6 +3807,16 @@ bool PrimitivePropertiesDialog::set_inline_parameter_value(
         const char* name=key=="spline_minor"?"mechSplineMinor":key=="spline_major"?"mechSplineMajor":key=="spline_cutter"?"mechSplineCutter":key=="spline_offset"?"mechSplineOffset":nullptr;
         auto* field=name?mech_spline_panel_->findChild<QDoubleSpinBox*>(name):nullptr;
         if(!field||!std::isfinite(value)||value<field->minimum()||value>field->maximum())return false;
+        return set_field(field);
+    }
+    if(mech_v_pulley_panel_&&key.starts_with("pulley_")) {
+        if(key=="pulley_grooves") {
+            auto* field=mech_v_pulley_panel_->findChild<QSpinBox*>("pulley_grooves");
+            if(!field||!field->isEnabled()||!std::isfinite(value)||std::floor(value)!=value||value<1||value>1000)return false;
+            field->setValue(static_cast<int>(value));return true;
+        }
+        auto* field=mech_v_pulley_panel_->findChild<QDoubleSpinBox*>(QString::fromStdString(std::string(key)));
+        if(!field||!field->isEnabled()||!std::isfinite(value)||value<field->minimum()||value>field->maximum())return false;
         return set_field(field);
     }
     if(mech_groove_panel_&&key.starts_with("groove_")) {

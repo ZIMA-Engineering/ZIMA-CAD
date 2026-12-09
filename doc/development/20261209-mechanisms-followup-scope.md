@@ -14,7 +14,13 @@ existing native drive fields. Its [finite Windows verification](../verification/
 passed 50 motor cases and the existing Assembly/Mechanisms matrix. The engineering
 tables now contain Transmissions, relocated Gears and V/flat pulley reference
 pages; see their [finite verification](../verification/20261209-transmission-tables.md).
-The remaining transmission, trajectory, cam and Part-generator work is pending.
+The V-belt pulley generator is implemented and locally verified with its
+versioned Part reader, factory conversion and start-template GUI checks;
+see [its finite acceptance record](20261209-v-pulley-command.md).
+The remaining transmission, trajectory, cam, other gear generators and real
+thread work is pending. The next command uses exact pitch-circle references;
+its [integration plan](20261209-transmission-reference-command.md) is not yet
+an implemented authoring workflow.
 
 ## Requested behavior
 

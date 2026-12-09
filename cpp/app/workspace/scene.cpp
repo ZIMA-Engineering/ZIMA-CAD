@@ -1074,9 +1074,9 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 using zima::document::FeatureKind;
                 if (zima::document::has_primitive_parameter_dimensions(container->feature_kind)) {
                     auto display=zima::document::primitive_parameter_dimensions(*container);
-                    if (!parameter_dimension_preview_||container->feature_kind==FeatureKind::Loft||container->feature_kind==FeatureKind::MechGear) {
+                    if (!parameter_dimension_preview_||container->feature_kind==FeatureKind::Loft||container->feature_kind==FeatureKind::MechGear||container->feature_kind==FeatureKind::MechVPulley) {
                         const auto* body=document.body_owner_for_object(container->id);
-                        if(!body&&(container->feature_kind==FeatureKind::Loft||container->feature_kind==FeatureKind::MechGear))
+                        if(!body&&(container->feature_kind==FeatureKind::Loft||container->feature_kind==FeatureKind::MechGear||container->feature_kind==FeatureKind::MechVPulley))
                             body=document.body_history.find(document.body_history.active_body_id());
                         if(body)display=document.place_body_mesh(std::move(display),body->scope.id);
                     }
