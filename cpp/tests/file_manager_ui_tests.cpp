@@ -350,7 +350,7 @@ void verify_compact_action_row(zima::app::FileManagerTab& first,QApplication& ap
     first.resize(original_size);application.processEvents();
 }
 void verify_file_controls(QApplication& application){
-    QTemporaryDir fixture;check(fixture.isValid(),"Cannot create file controls fixture");const QString root=fixture.path(),child=fixture.filePath("child");QDir().mkpath(child+"/0000-index");QDir().mkpath(root+"/0000-index");
+    QTemporaryDir fixture;check(fixture.isValid(),"Cannot create file controls fixture");const QString root=fixture.filePath("home"),child=root+"/child";QDir().mkpath(child+"/0000-index");QDir().mkpath(root+"/0000-index");
     {
         zima::app::ApplicationSettings navigation;navigation.file_manager.default_view="files";
         navigation.file_manager.sources.push_back({"parent","Parent",root,root,true,false,false});
@@ -362,9 +362,31 @@ void verify_file_controls(QApplication& application){
         if(const auto capture=qEnvironmentVariable("ZIMA_VERIFY_FILE_CONTROLS_CAPTURE");!capture.isEmpty())
             check(manager.grab().save(capture),"Cannot capture File Manager navigation controls");
         up->click();application.processEvents();
-        check(manager.current_directory()==QDir::cleanPath(root)&&!up->isEnabled(),"Up did not enter the allowed parent or escaped its source boundary");
+        check(manager.current_directory()==QDir::cleanPath(root)&&up->isEnabled(),"Up did not enter the parent or still stops at the working directory");
         back->click();application.processEvents();check(manager.current_directory()==QDir::cleanPath(child),"Back lost the folder before Up");
         forward->click();application.processEvents();check(manager.current_directory()==QDir::cleanPath(root),"Forward lost the parent reached by Up");
+        QDir parent(root);check(parent.cdUp(),"Fixture has no parent");
+        up->click();application.processEvents();
+        check(manager.current_directory()==parent.absolutePath(),"Up cannot leave the configured sources");
+        check(manager.findChild<QLineEdit*>("fileManagerPath")->text()==QDir::toNativeSeparators(root),"Navigation changed the working directory");
+        check(!zima::app::file_manager_can_write(navigation,root,parent.absolutePath()),"Navigation expanded write permissions");
+        check(!manager.findChild<QPushButton*>("fileManagerNewDirectory")->isEnabled(),"External navigation enabled folder creation outside configured write roots");
+        const auto sources=manager.findChildren<QTreeView*>().size();
+        const auto sibling=fixture.filePath("sibling");QDir().mkpath(sibling);
+        manager.navigate(sibling);application.processEvents();
+        check(manager.current_directory()==sibling&&manager.findChildren<QTreeView*>().size()==sources,"Sibling navigation lost its folder or duplicated the volume tree");
+        manager.navigate(parent.absolutePath());application.processEvents();
+        manager.reload_settings(navigation);application.processEvents();
+        check(manager.current_directory()==parent.absolutePath(),"Settings reload lost the external folder");
+        manager.set_working_directory(child);application.processEvents();
+        check(manager.current_directory()==parent.absolutePath(),"Changing Home lost the external navigation folder");
+        auto* home=manager.findChild<QToolButton*>("fileManagerHome");home->click();application.processEvents();
+        check(manager.current_directory()==QDir::cleanPath(child),"Home did not follow a changed working directory");
+        manager.set_working_directory(root);home->click();application.processEvents();
+        check(manager.current_directory()==QDir::cleanPath(root),"Home lost its original working directory");
+        QDir volume(root);while(volume.cdUp()){}manager.navigate(volume.absolutePath());application.processEvents();
+        check(!up->isEnabled(),"Up remains enabled at the filesystem root");
+        manager.navigate(root);application.processEvents();check(up->isEnabled(),"Up did not recover after root navigation");
     }
     {QSettings legacy(root+"/0000-index/files.ini",QSettings::IniFormat);legacy.setValue("files/groups","zima-cad");legacy.setValue("group/zima-cad/patterns","*.prtz");legacy.setValue("group/zima-cad/disabledPatterns","*.prtz");legacy.setValue("custom/keep","authored");legacy.sync();QSettings parent(root+"/0000-index/filters.ini",QSettings::IniFormat);parent.setValue("Filters/Hide",QStringList{"*.matz"});parent.sync();QSettings local(child+"/0000-index/filters.ini",QSettings::IniFormat);local.setValue("Filters/Hide",QStringList{"*.asmz","*.txt"});local.setValue("custom/keep","local");local.sync();}
     for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt"})touch(QDir(child).filePath(name));

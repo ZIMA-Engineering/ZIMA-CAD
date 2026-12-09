@@ -281,7 +281,7 @@ bool path_belongs_to(const QString& path, const QString& root) {
     constexpr auto sensitivity = Qt::CaseSensitive;
 #endif
     return clean.compare(base, sensitivity) == 0 ||
-        clean.startsWith(base + QLatin1Char('/'), sensitivity);
+        clean.startsWith(base.endsWith(QLatin1Char('/'))?base:base+QLatin1Char('/'), sensitivity);
 }
 
 QString metadata_path(const QString& directory) {
@@ -1137,7 +1137,11 @@ void FileManagerTab::rebuild_sources(){
     while(source_stack_->count()){auto* page=source_stack_->widget(0);source_stack_->removeWidget(page);delete page;}source_list_->clear();sources_.clear();
     FileManagerSource working;working.id="working";working.name=tr("Pracovní adresář");working.path=working_directory_;working.resolved_path=working_directory_;working.enabled=true;working.read_only=false;working.factory=true;
     QVector<FileManagerSource> all{working};for(const auto& source:settings_.file_manager.sources)if(source.enabled)all.push_back(source);
-    for(auto source:all){
+    for(const auto& source:all)add_source_page(source);
+    refresh_source_labels();
+}
+
+void FileManagerTab::add_source_page(const FileManagerSource& source){
         auto* tree=new QTreeView(source_stack_);tree->setObjectName(QStringLiteral("fileManagerSourceTree_%1").arg(source.id));tree->setHeaderHidden(true);tree->setAnimated(false);tree->setIconSize({28,28});tree->setItemDelegate(new DirectoryTreeDelegate(tree));tree->setContextMenuPolicy(Qt::CustomContextMenu);
         auto* model=new QFileSystemModel(tree);QDir::Filters model_filters=QDir::Dirs|QDir::NoDotAndDotDot;
         if(settings_.file_manager.show_hidden)model_filters|=QDir::Hidden|QDir::System;
@@ -1147,8 +1151,6 @@ void FileManagerTab::rebuild_sources(){
         const int index=source_stack_->addWidget(tree);auto* item=new QListWidgetItem(source.name,source_list_);item->setData(Qt::UserRole,index);sources_.push_back({source,model,proxy,tree});
         connect(tree,&QTreeView::clicked,this,[this,model,proxy](const QModelIndex& selected){const QFileInfo info=model->fileInfo(proxy->mapToSource(selected));if(info.isDir())navigate(info.absoluteFilePath());});
         connect(tree,&QTreeView::customContextMenuRequested,this,[this,tree](const QPoint& point){show_tree_menu(tree,point);});
-    }
-    refresh_source_labels();
 }
 
 int FileManagerTab::source_index_for(const QString& path)const{
@@ -1176,14 +1178,26 @@ void FileManagerTab::refresh_source_labels(){
 
 void FileManagerTab::navigate(const QString& requested,bool track_history){
     const QString target=clean_path(requested);if(!QFileInfo(target).isDir()){if(QFileInfo(target).isFile()){open_entry(target);return;}QMessageBox::warning(this,tr("Správce souborů"),tr("Adresář neexistuje: %1").arg(target));return;}
-    const int source=source_index_for(target);if(source<0){QMessageBox::warning(this,tr("Správce souborů"),tr("Adresář nepatří do žádného zapnutého zdroje dat."));return;}
+    int source=source_index_for(target);
+    if(source<0){
+        // Configured sources are navigation shortcuts, not filesystem boundaries.
+        // A transient volume tree permits Up and sibling navigation without
+        // changing Home or the independent configured-source write policy.
+        QDir root(target);while(root.cdUp()){}
+        FileManagerSource volume;volume.id="filesystem:"+root.absolutePath();
+        volume.name=QDir::toNativeSeparators(root.absolutePath());
+        volume.path=root.absolutePath();volume.resolved_path=volume.path;
+        volume.enabled=true;volume.read_only=true;
+        add_source_page(volume);refresh_source_labels();source=source_index_for(target);
+        if(source<0)return;
+    }
     current_directory_=target;changing_source_=true;source_list_->setCurrentRow(source);source_stack_->setCurrentIndex(source);changing_source_=false;
     auto& page=sources_[source];const auto index=page.proxy->mapFromSource(page.model->index(target));page.tree->setCurrentIndex(index);page.tree->scrollTo(index);
     for(auto parent=index.parent();parent.isValid()&&parent!=page.tree->rootIndex();parent=parent.parent())page.tree->expand(parent);
     path_->setText(QDir::toNativeSeparators(working_directory_));path_->setToolTip(QDir::toNativeSeparators(working_directory_));
     if(track_history){while(history_.size()>history_index_+1)history_.removeLast();if(history_.isEmpty()||history_.last()!=target){history_.push_back(target);history_index_=history_.size()-1;}}
     back_->setEnabled(history_index_>0);forward_->setEnabled(history_index_+1<history_.size());
-    QDir parent(target);up_->setEnabled(parent.cdUp()&&source_index_for(parent.absolutePath())>=0);
+    QDir parent(target);up_->setEnabled(parent.cdUp());
     refresh_directory();
 }
 
@@ -1782,13 +1796,13 @@ void FileManagerTab::set_working_directory(const QString& path){
     // source, loaded HTML, scroll position and reading marker intact.
     const int selected=source_stack_->currentIndex();
     if(selected>=0&&selected<sources_.size()&&path_belongs_to(current_directory_,sources_[selected].source.resolved_path)){
-        up_->setEnabled(current_directory_!=clean_path(sources_[selected].source.resolved_path));
+        QDir parent(current_directory_);up_->setEnabled(parent.cdUp());
         return;
     }
-    const QString target=source_index_for(current_directory_)<0?working_directory_:current_directory_;
+    const QString target=QFileInfo(current_directory_).isDir()?current_directory_:working_directory_;
     history_.clear();history_index_=-1;navigate(target);
 }
 
-void FileManagerTab::reload_settings(const ApplicationSettings& settings){const QString current=current_directory_;settings_=settings;sync_overview_theme();rebuild_sources();history_.clear();history_index_=-1;navigate(source_index_for(current)>=0?current:working_directory_);}
+void FileManagerTab::reload_settings(const ApplicationSettings& settings){const QString current=current_directory_;settings_=settings;sync_overview_theme();rebuild_sources();history_.clear();history_index_=-1;navigate(QFileInfo(current).isDir()?current:working_directory_);}
 
 } // namespace zima::app

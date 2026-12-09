@@ -124,6 +124,7 @@ private:
 
     void build_ui();
     void rebuild_sources();
+    void add_source_page(const FileManagerSource& source);
     void refresh_source_labels();
     void refresh_directory();
     void refresh_overview_header();
