@@ -1,5 +1,21 @@
 # Native versioned distribution
 
+Signed Windows [2026120901](verification/20261209-windows-0901-public.md) was
+published at `2026-12-09T02:05:52Z` from immutable source
+`0a65c62d85a78bd437adfec2126f9d5427b8ac50`. This establishes the version 9 native-file compatibility baseline.
+It includes robot endpoint pose control, mechanism rings and Tree ownership,
+spring compression, occluded-face placement, active-Part reference scope and
+explicit Part/Skeleton Up-to limits. The saved POKUS Part activation improved
+from 9.409 to 0.222 s; drawn Sketch returns took 0.249–0.303 s across the tested
+viewport sizes. Full changed-geometry presentation remains about 9.23 s.
+All mandatory Sheet/FEM/toolbar/Spline/Gear gates, 12 additional packaged GUI
+cases and 1,705 native factory loads passed. Candidate/signed smoke, anonymous
+downloads, Ed25519 and trusted/current updater checks passed. Previous-version
+installation switching was not rerun. The normal root `zima-cad.bat` launches
+the accepted binaries with personal configuration preserved. Native Linux
+execution remains unverified. See the linked acceptance record for finite
+coverage, the verified extraction recovery and factory Git-export line endings.
+
 Signed Windows [2026120701](verification/20261207-windows-0701-public.md) was
 published at `2026-12-07T10:40:15Z` from immutable source
 `c49e1e139f0d06d0f155809969dd3e87e0a76316`. It includes shared current Part geometry in Assemblies,
