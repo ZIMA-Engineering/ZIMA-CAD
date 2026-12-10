@@ -7,17 +7,15 @@ original scope; they are not the current feature backlog.
 
 ## Current release boundary
 
-Signed Windows [2026121001](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026121001)
+Signed Windows [2026121002](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026121002)
 is the latest published stable build. It was published at
-`2026-12-10T10:28:51Z` from immutable source
-`7598ef38e0f67d515d4aabdce448afb53a81d9c5`. See its
-[release notes](releases/2026121001.md) and
-[public acceptance](verification/20261210-windows-1001-public.md).
+`2026-12-10T22:51:58Z` from immutable source `9bfdc1c3f72dd5f6338b3a3491438553f84b1ec8`.
+Active Part/Assembly reference entry, Sketch return and tab navigation are
+optimized, with measured complete-operation checks and preserved exact geometry.
+See [release notes](releases/2026121002.md),
+[public acceptance](verification/20261210-windows-1002-public.md) and
+[owned-Sketch measurements](verification/20261210-owned-sketch-return.md).
 
-The optimized 2026121002 source is integrated into `main` and its local Windows
-candidate is available. Public package acceptance is still in progress; this
-is not a publication claim. See the
-[owned-Sketch return measurements](verification/20261210-owned-sketch-return.md).
 `main` is the normal development and push branch. Release tags and portable
 packages retain the complete source of their exact immutable commit. Native
 Linux execution remains a separate host requirement.

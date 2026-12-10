@@ -1,5 +1,17 @@
 # Native versioned distribution
 
+Signed Windows [2026121002](verification/20261210-windows-1002-public.md) was
+published at `2026-12-10T22:51:58Z` from immutable source
+`9bfdc1c3f72dd5f6338b3a3491438553f84b1ec8`. It optimizes active Part/Assembly editing,
+owned-Sketch return and unchanged navigation, and includes Ctrl batch actions,
+two tread patterns and Rotate/Flip terminology. All 26 mandatory gates,
+15 additional native contracts, 18 packaged GUI cases and 1,705 factory document
+loads passed. Candidate/signed smoke, anonymous downloads, signature and current
+updater checks passed. Both local launch paths match the accepted binaries.
+`main` now contains the completed development and release histories and is the
+normal working/push branch. No new native format change is introduced; Linux
+execution and a complete upgrade from the older installation remain unverified.
+
 Signed Windows [2026121001](verification/20261210-windows-1001-public.md) was
 published at `2026-12-10T10:28:51Z` from immutable source
 `7598ef38e0f67d515d4aabdce448afb53a81d9c5`. It combines update library/configuration review,
