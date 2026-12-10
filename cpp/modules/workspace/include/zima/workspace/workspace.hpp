@@ -295,6 +295,8 @@ private:
         std::filesystem::file_time_type modified;
         std::optional<std::uint64_t> source_generation;
         zima::assembly::AssemblyDocument document;
+        std::optional<kernel::BodySnapshot> source_geometry;
+        std::vector<assembly::OccurrenceSnapshot> source_occurrences;
     };
     struct NativePartCache {
         std::filesystem::file_time_type modified;

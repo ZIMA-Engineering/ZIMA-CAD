@@ -926,11 +926,15 @@ void AssemblyWorkspaceWindow::create_layout() {
         }
     });
     viewer_->set_dimension_lock_query([this](const auto& reference){return parameter_value_locked(reference.owner_id,reference.semantic_key);});
-    viewer_->set_object_frame_provider([this](const zima::kernel::ViewerMesh& mesh){
+    viewer_->set_object_frame_provider([this](const zima::kernel::ViewerMesh& mesh,bool complete_native_frames){
+        const auto prepare=[&](bool reuse_native) {
         std::map<zima::kernel::ObjectEnvelopeKey,zima::kernel::ModelEnvelope> frames;
+        std::set<zima::kernel::ObjectEnvelopeKey> changed_frames;
+        bool completed=false;
         const auto id=workspace_.active_document_id();
         if(const auto* part=workspace_.open_part(id)) {
-            frames=workspace_.active_occurrence_path().empty()?zima::document::part_annotation_envelopes(part->session.document(),mesh):zima::document::part_annotation_frames(part->session.document());
+            completed=workspace_.active_occurrence_path().empty();
+            frames=completed?zima::document::part_annotation_envelopes(part->session.document(),mesh,&changed_frames):zima::document::part_annotation_frames(part->session.document());
         }
         if(!workspace_.active_occurrence_path().empty()) {
             const auto path=zima::assembly::InstancePath::decode(workspace_.active_occurrence_path());
@@ -938,13 +942,34 @@ void AssemblyWorkspaceWindow::create_layout() {
             for(const auto& [key,value]:frames){auto frame=value;const auto point=[&](auto p){return workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),path,p);};const auto origin=point(frame.origin);for(auto& axis:frame.axes)axis=zima::kernel::dimension_sub(point(zima::kernel::dimension_add(frame.origin,axis)),origin);frame.origin=origin;placed[{key.first,workspace_.active_occurrence_path()}]=frame;}frames=std::move(placed);
         }
         if(!workspace_.active_occurrence_path().empty())if(const auto* part=workspace_.open_part(id)){
-            frames=zima::kernel::object_envelopes(mesh,std::move(frames));
-            const auto alias=[&](const std::string& source,const std::string& owner){const auto found=frames.find({source,workspace_.active_occurrence_path()});if(found!=frames.end()&&found->second.valid)frames[{owner,workspace_.active_occurrence_path()}]=found->second;};
+            if(reuse_native) {
+                // The native publisher has just evaluated these exact samples.
+                // Passive native frames keep their completed bounds. Always
+                // reset authored active frames, even with identical axes: the
+                // native bounds may include a rotated source envelope or Body
+                // accumulation that this active-document path replaces.
+                auto native=mesh.annotation_frames;
+                std::set<kernel::ObjectEnvelopeKey> changed;
+                for(const auto& [key,frame]:frames) {
+                    native[key]=frame;changed.insert(key);
+                }
+                frames=zima::kernel::object_envelopes(mesh,std::move(native),&changed);
+            } else frames=zima::kernel::object_envelopes(mesh,std::move(frames));
+            completed=true;
+            const auto alias=[&](const std::string& source,const std::string& owner){const auto found=frames.find({source,workspace_.active_occurrence_path()});if(found!=frames.end()&&found->second.valid){frames[{owner,workspace_.active_occurrence_path()}]=found->second;changed_frames.insert({owner,workspace_.active_occurrence_path()});}};
             for(const auto& c:part->session.document().history)alias(c.feature_id,c.id);
             for(const auto& c:part->session.document().constructions)alias(c.entity_id,c.id);
         }
-        return frames;
-    });
+        return zima::kernel::object_envelopes(mesh,std::move(frames),completed?&changed_frames:nullptr);
+        };
+        const bool reuse=complete_native_frames&&!qEnvironmentVariableIsSet("ZIMA_DISABLE_NATIVE_FRAME_REUSE");
+        auto actual=prepare(reuse);
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_OBJECT_ENVELOPE_PUBLICATION")) {
+            const auto expected=zima::kernel::object_envelopes(mesh,prepare(false));
+            if(actual!=expected)throw std::runtime_error("Completed object envelopes differ from full repeated preparation");
+        }
+        return actual;
+    },true);
     for(QWidget* target:{static_cast<QWidget*>(tree_),static_cast<QWidget*>(viewer_)}) {
         auto* copy=new QShortcut(QKeySequence::Copy,target);
         copy->setObjectName("copyOpeningShortcut");copy->setContext(Qt::WidgetShortcut);

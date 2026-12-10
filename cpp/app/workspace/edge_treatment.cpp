@@ -99,7 +99,7 @@ void AssemblyWorkspaceWindow::start_edge_treatment(
     }
     edge_treatment_selection_ = kind;
     std::function<bool()> retain_creation_scene;
-    if(active_sketch_id_.empty()&&viewer_->mesh().dimensions.empty()&&!part_rollback_&&!assembly_cut_rollback_&&
+    if(active_sketch_id_.empty()&&construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_)&&!part_rollback_&&!assembly_cut_rollback_&&
             !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
             part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
             std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))
@@ -869,7 +869,7 @@ void AssemblyWorkspaceWindow::start_shell(bool surface_only) {
     }
 
     std::function<bool()> retain_creation_scene;
-    if(active_sketch_id_.empty()&&viewer_->mesh().dimensions.empty()&&!part_rollback_&&!assembly_cut_rollback_&&
+    if(active_sketch_id_.empty()&&construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_)&&!part_rollback_&&!assembly_cut_rollback_&&
             !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
             part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
             std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))

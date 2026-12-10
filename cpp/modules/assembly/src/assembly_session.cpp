@@ -76,7 +76,7 @@ AssemblySession::States AssemblySession::copy_states(const States& states) {
 AssemblySession::AssemblySession(const AssemblySession& other) : AssemblySession(other,true) {}
 AssemblySession AssemblySession::current_state_copy() const {return AssemblySession(*this,false);}
 AssemblySession::AssemblySession(const AssemblySession& other,bool include_history)
-    : data_generation_(other.data_generation_),appearance_refreshes_(other.appearance_refreshes_),current_(std::make_shared<State>(*other.current_)),
+    : data_generation_(other.data_generation_),appearance_refreshes_(other.appearance_refreshes_),source_refreshes_(other.source_refreshes_),current_(std::make_shared<State>(*other.current_)),
       undo_(include_history?copy_states(other.undo_):States{}),redo_(include_history?copy_states(other.redo_):States{}),next_revision_(other.next_revision_),
       saved_revision_(other.saved_revision_),saved_dimension_allocations_(other.saved_dimension_allocations_),
       saved_sketch_views_(other.saved_sketch_views_) {current_->externally_mutable=false;}
@@ -139,6 +139,7 @@ void AssemblySession::update_source_geometry(AssemblyDocument document, bool geo
     static_assert(std::is_nothrow_move_assignable_v<AssemblyDocument>);
     refresh_symbol_contacts(document);
     current_->document=std::move(document);++data_generation_;
+    ++source_refreshes_;
     if(geometry_unchanged)++appearance_refreshes_;
 }
 bool AssemblySession::step(States& from,States& to) {

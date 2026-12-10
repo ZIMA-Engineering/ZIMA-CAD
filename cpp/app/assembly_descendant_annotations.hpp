@@ -176,19 +176,26 @@ inline kernel::ViewerMesh part_sketch_annotation_delta(const document::PartDocum
     // Feature Sketch references are already present in its native calculated
     // packet. Consume those exact authored identities instead of generating a
     // second reference representation for the annotation layer.
-    auto mesh=calculated_sketch?source.get().mesh:document::component_source(doc,{}).mesh;
-    mesh.vertices.clear();mesh.triangles.clear();mesh.triangle_references.clear();
+    std::optional<kernel::BodyResult> authored;
+    if(!calculated_sketch)authored=document::component_source(doc,{});
+    const auto& input=calculated_sketch?source.get().mesh:authored->mesh;
+    kernel::ViewerMesh mesh;
     std::unordered_set<std::string> owners;
     for(const auto& sketch:doc.sketches) {
         owners.insert(sketch.id);owners.insert(sketch.owner_container_id);
         if(const auto* feature=doc.find_container(sketch.owner_container_id))owners.insert(feature->container_origin.id);
     }
-    const auto unrelated=[&](const auto& item){return !owners.contains(item.reference.owner_id);};
-    std::erase_if(mesh.edges,unrelated);std::erase_if(mesh.points,unrelated);std::erase_if(mesh.axes,unrelated);
-    std::erase_if(mesh.dimensions,unrelated);std::erase_if(mesh.images,unrelated);std::erase_if(mesh.constraint_markers,unrelated);
-    auto& refs=mesh.original_references;
-    std::erase_if(refs.edges,unrelated);std::erase_if(refs.points,unrelated);std::erase_if(refs.axes,unrelated);
+    // Read the calculated packet without copying its material or expanding its
+    // packed face records. Copy only authored Sketch objects, in source order.
+    const auto select=[&](auto& target,const auto& values) {
+        std::copy_if(values.begin(),values.end(),std::back_inserter(target),
+            [&](const auto& item){return owners.contains(item.reference.owner_id);});
+    };
+    select(mesh.edges,input.edges);select(mesh.points,input.points);select(mesh.axes,input.axes);
+    select(mesh.dimensions,input.dimensions);select(mesh.images,input.images);select(mesh.constraint_markers,input.constraint_markers);
+    const auto& refs=input.original_references;
     kernel::ViewerReferenceGeometry selected;
+    select(selected.edges,refs.edges);select(selected.points,refs.points);select(selected.axes,refs.axes);
     std::map<std::uint32_t,std::uint32_t> indices;
     for(std::size_t i=0;i<refs.triangle_references.size();++i)if(owners.contains(refs.triangle_references[i].owner_id)) {
         selected.triangle_references.push_back(refs.triangle_references[i]);
@@ -199,14 +206,35 @@ inline kernel::ViewerMesh part_sketch_annotation_delta(const document::PartDocum
             selected.triangles.push_back(entry->second);
         }
     }
-    refs.vertices=std::move(selected.vertices);refs.triangles=std::move(selected.triangles);
-    refs.triangle_references=std::move(selected.triangle_references);
-    std::erase_if(mesh.annotation_frames,[&](const auto& frame){return !owners.contains(frame.first.first);});
+    mesh.original_references=std::move(selected);
+    for(const auto& [key,frame]:input.annotation_frames)
+        if(owners.contains(key.first))mesh.annotation_frames.emplace(key,frame);
+    mesh.assembly_packets=input.assembly_packets;
     return mesh;
 }
+// Repeated occurrences consume the same native Part annotation packet. This
+// reuse lives only inside one synchronous publication: documents cannot change
+// between these reads, and a different calculated snapshot has a separate entry.
+struct DescendantAnnotationPass {
+    struct Part {
+        const document::PartDocument* document;
+        kernel::BodySnapshot source;
+        kernel::ViewerMesh annotations;
+    };
+    std::vector<Part> parts;
+    std::size_t reused{};
+    const kernel::ViewerMesh& part(const document::PartDocument& doc,const kernel::BodySnapshot& source) {
+        const auto found=std::ranges::find_if(parts,[&](const auto& entry) {
+            return entry.document==&doc&&entry.source.shares_with(source);
+        });
+        if(found!=parts.end()){++reused;return found->annotations;}
+        parts.push_back({&doc,source,part_sketch_annotation_delta(doc,source)});
+        return parts.back().annotations;
+    }
+};
 inline kernel::ViewerMesh descendant_annotation_delta(const workspace::Workspace& live,
         const std::vector<DescendantAnnotationSource>& cached,const assembly::AssemblyDocument& doc,
-        const std::filesystem::path& parent_file) {
+        const std::filesystem::path& parent_file,DescendantAnnotationPass& pass) {
     kernel::ViewerMesh result;
     const auto suppressed=doc.effectively_suppressed_occurrences();
     for(std::size_t i=0;i<cached.size();++i) {
@@ -218,10 +246,10 @@ inline kernel::ViewerMesh descendant_annotation_delta(const workspace::Workspace
         if(item.source_kind==assembly::ComponentSourceKind::Part) {
             const auto& part=*annotation_part_source(live,item,file);
             if(part.sketches.empty())continue;
-            local=part_sketch_annotation_delta(part,item.calculated_source);
+            local=pass.part(part,item.calculated_source);
         } else {
             const auto& source=*annotation_assembly_source(live,item,file);
-            local=descendant_annotation_delta(live,node.children,source,file);
+            local=descendant_annotation_delta(live,node.children,source,file,pass);
             if(!source.sketches.empty()||!source.constructions.empty()||!source.cuts.empty()) {
                 auto authored=source.construction_viewer_mesh();
                 document::append_component_mesh(local,authored);
@@ -237,6 +265,15 @@ inline kernel::ViewerMesh descendant_annotation_delta(const workspace::Workspace
     }
     return result;
 }
+inline kernel::ViewerMesh descendant_annotation_delta(const workspace::Workspace& live,
+        const std::vector<DescendantAnnotationSource>& cached,const assembly::AssemblyDocument& doc,
+        const std::filesystem::path& parent_file) {
+    DescendantAnnotationPass pass;
+    auto result=descendant_annotation_delta(live,cached,doc,parent_file,pass);
+    if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))
+        std::fprintf(stderr,"Assembly annotation Part extraction built=%zu reused=%zu\n",pass.parts.size(),pass.reused);
+    return result;
+}
 inline std::array<std::size_t,6> annotation_reference_counts(const kernel::ViewerReferenceGeometry& r) {
     return {r.vertices.size(),r.triangles.size(),r.triangle_references.size(),r.edges.size(),r.points.size(),r.axes.size()};
 }
@@ -244,7 +281,7 @@ inline void truncate_annotation_references(kernel::ViewerReferenceGeometry& r,co
     if(r.vertices.size()<c[0]||r.triangles.size()<c[1]||r.triangle_references.size()<c[2]||
             r.edges.size()<c[3]||r.points.size()<c[4]||r.axes.size()<c[5])
         throw std::logic_error("Annotation reference prefix is incomplete");
-    r.vertices.resize(c[0]);r.triangles.resize(c[1]);r.triangle_references.resize(c[2]);
+    r.vertices.resize(c[0]);r.triangles.resize(c[1]);r.triangle_references.truncate(c[2]);
     r.edges.resize(c[3]);r.points.resize(c[4]);r.axes.resize(c[5]);
 }
 inline void capture_descendant_reference_counts(std::vector<DescendantAnnotationSource>& nodes,

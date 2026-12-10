@@ -89,6 +89,11 @@ void AssemblyWorkspaceWindow::remember_document_camera(bool retain_scene) {
                 appearance_preview_paths_&&appearance_preview_paths_->source==assembly->runtime_identity&&
                     appearance_preview_paths_->generation==assembly->session.data_generation()
                     ?std::optional{appearance_preview_paths_->paths}:std::nullopt});
+            auto& saved=retained_assembly_scenes_.at(id);
+            saved.authored_generation=assembly->session.authored_generation();
+            saved.dimension_allocations=assembly->session.document().dimension_identifiers.allocation_count();
+            saved.occurrences=assembly->session.document().occurrence_snapshot();
+            for(const auto& component:assembly->session.document().components)saved.sources.push_back(component.calculated_source);
         }
 }
 void AssemblyWorkspaceWindow::restore_document_camera(const std::string& id) {

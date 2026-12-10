@@ -181,10 +181,11 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         : part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
             std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;});
     const bool retainable_profile_creation=feature_kind==document::FeatureKind::Feature||
-        (!sheet_metal&&(feature_kind==document::FeatureKind::Extrusion||feature_kind==document::FeatureKind::Revolution||
+        feature_kind==document::FeatureKind::SheetForm||feature_kind==document::FeatureKind::TwistedSheet||
+        (feature_kind==document::FeatureKind::Extrusion||feature_kind==document::FeatureKind::Revolution||
             feature_kind==document::FeatureKind::Thread||feature_kind==document::FeatureKind::DrillPoint||
             feature_kind==document::FeatureKind::MechVPulley||feature_kind==document::FeatureKind::MechKeyway||feature_kind==document::FeatureKind::MechGroove||
-            feature_kind==document::FeatureKind::MechSpline||feature_kind==document::FeatureKind::MechGear));
+            feature_kind==document::FeatureKind::MechSpline||feature_kind==document::FeatureKind::MechGear);
     // Native Assembly placement dimensions are part of the unchanged source
     // packet, including hidden rows from passive subassemblies. Their existing
     // visibility filter owns inspection; they do not make a new profile's input
@@ -1666,10 +1667,11 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                 primitive_origin_preview_mesh_.reset();
                 primitive_origin_preview_in_overlay_ = false;
                 viewer_->set_transient_context_mesh({});
+                viewer_->set_transient_dimensions({});
                 parameter_dimension_preview_.reset();
                 viewer_->set_feature_preview_owners({});
                 preserve_view_on_refresh_ = true;
-                refresh_scene();
+                refresh_scene({},true,retain_creation_scene);
                 return preview;
             }
             auto resolved_preview = preview;
@@ -2639,7 +2641,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             }
             cut_preview_input=std::move(mesh);
             preserve_view_on_refresh_=true;
-            refresh_scene();
+            refresh_scene({},true,retain_creation_scene);
         }
         install_profile_preview([this, owner_id, assembly_cut,
                                       cut_wire_preview,cut_preview_input,

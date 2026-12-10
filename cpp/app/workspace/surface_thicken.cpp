@@ -18,7 +18,7 @@ void AssemblyWorkspaceWindow::show_surface_thicken_properties(const std::string&
         // calculated input while its source and displayed occurrence remain current.
         std::function<bool()> retain_creation_scene;
         const auto& source=part->session.document();
-        if(!stored&&active_sketch_id_.empty()&&viewer_->mesh().dimensions.empty()&&
+        if(!stored&&active_sketch_id_.empty()&&construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_)&&
                 !part_rollback_&&!assembly_cut_rollback_&&!construction_parameter_preview_&&
                 visible_local_origin_ids_.empty()&&source.effective_history_cursor()==source.history_order.size()&&
                 std::ranges::all_of(source.body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))

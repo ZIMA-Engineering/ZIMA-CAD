@@ -6,6 +6,8 @@
 #include <map>
 #include <tuple>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace zima::kernel {
 inline constexpr std::string_view edge_midpoint_prefix="midpoint:edge:";
@@ -80,18 +82,54 @@ template<class Geometry,class Ref>
 }
 
 template<class Geometry>
-void append_edge_midpoints(Geometry& geometry) {
-    using Key=std::tuple<std::string,std::string,std::string>;
+[[nodiscard]] std::vector<ViewerPoint> prepared_edge_midpoints(const Geometry& geometry) {
+    // Inventory exact source identities without allocating three strings and
+    // an ordered-map node for every edge. The length-prefixed midpoint key is
+    // injective; grouping by its source preserves ambiguity rejection.
+    using Key=std::tuple<std::string_view,std::string_view,std::string_view>;
+    struct Hash {
+        std::size_t operator()(const Key& key) const {
+            auto result=std::hash<std::string_view>{}(std::get<0>(key));
+            for(const auto value:{std::get<1>(key),std::get<2>(key)})
+                result^=std::hash<std::string_view>{}(value)+0x9e3779b9+(result<<6)+(result>>2);
+            return result;
+        }
+    };
     struct Entry { const ViewerEdge* edge;std::optional<ViewerPoint> point; };
-    std::map<Key,Entry> points;
+    std::unordered_map<Key,Entry,Hash> points;
+    points.reserve(geometry.edges.size());
     for(const auto& edge:geometry.edges) {
-        const auto point=edge_midpoint(edge);
-        const auto ref=edge_midpoint_reference(edge.reference);
+        auto point=edge_midpoint(edge);
+        const bool eligible=point.has_value();
+        const auto& ref=edge.reference;
         const Key key{ref.owner_id,ref.semantic_key,ref.instance_path};
-        const auto [it,inserted]=points.emplace(key,Entry{&edge,point});
-        if(!inserted&&(!point||!same_midpoint_segment(*it->second.edge,edge)))it->second.point.reset();
+        const auto [it,inserted]=points.emplace(key,Entry{&edge,std::move(point)});
+        if(!inserted&&(!eligible||!same_midpoint_segment(*it->second.edge,edge)))it->second.point.reset();
     }
-    for(const auto& point:geometry.points)points.erase({point.reference.owner_id,point.reference.semantic_key,point.reference.instance_path});
-    for(const auto& [key,entry]:points)if(entry.point)geometry.points.push_back(*entry.point);
+    std::unordered_set<Key,Hash> existing;
+    existing.reserve(geometry.points.size());
+    for(const auto& point:geometry.points)
+        existing.emplace(point.reference.owner_id,point.reference.semantic_key,point.reference.instance_path);
+    std::vector<ViewerPoint*> ordered;
+    ordered.reserve(points.size());
+    for(auto& [key,entry]:points)if(entry.point) {
+        const auto& ref=entry.point->reference;
+        if(!existing.contains({ref.owner_id,ref.semantic_key,ref.instance_path}))ordered.push_back(&*entry.point);
+    }
+    // Preserve the previous generated-key order, including decimal key lengths.
+    // The returned tail owns its records; preparing it never mutates the source.
+    std::sort(ordered.begin(),ordered.end(),[](const auto* a,const auto* b) {
+        const auto& x=a->reference;const auto& y=b->reference;
+        return std::tie(x.owner_id,x.semantic_key,x.instance_path)<std::tie(y.owner_id,y.semantic_key,y.instance_path);
+    });
+    std::vector<ViewerPoint> result;result.reserve(ordered.size());
+    for(auto* point:ordered)result.push_back(std::move(*point));
+    return result;
+}
+template<class Geometry>
+void append_edge_midpoints(Geometry& geometry) {
+    auto points=prepared_edge_midpoints(geometry);
+    geometry.points.insert(geometry.points.end(),std::make_move_iterator(points.begin()),
+        std::make_move_iterator(points.end()));
 }
 }

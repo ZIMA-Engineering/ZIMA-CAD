@@ -37,11 +37,14 @@ void verify_reference_publication_reuse() {
         };
         equal(current->prepared->geometry,assembly::scene_reference_geometry(root->session.document(),view.mesh().original_references));
         for(const auto& nested:*current->prepared->nested)
-            equal(nested.geometry,assembly::scene_reference_geometry(live.open_assembly(nested.document_id)->session.document(),
+            equal(nested.references(),assembly::scene_reference_geometry(live.open_assembly(nested.document_id)->session.document(),
                 nested.source->mesh.original_references));
         return current;
     };
     auto previous=publish();
+    require(view.property("assemblyParallelReferencePreparationCount").toULongLong()==
+        (qEnvironmentVariableIsSet("ZIMA_FORCE_ASSEMBLY_REFERENCE_THREADS")?1u:0u),
+        "Exact reference preparation did not exercise the requested scheduling path");
     require(previous->prepared->nested->size()==1,"Repeated source was prepared more than once");
     auto inserted=root->session.document();
     auto added=assembly::AssemblyDocument::create_part_occurrence("Added","publication-added",{},material);
@@ -72,22 +75,22 @@ void verify_reference_publication_reuse() {
     };
     update_sources();previous=current;current=publish(previous);
     require(current->prepared->nested!=previous->prepared->nested,"Replaced immutable source packet reused old references");
-    const auto retained=document::serialize_viewer_reference_geometry(current->prepared->nested->front().geometry);
+    const auto retained=document::serialize_viewer_reference_geometry(current->prepared->nested->front().references());
     auto geometry=material;geometry.mesh.vertices[1].x=23;
     geometry.mesh.original_references.vertices=geometry.mesh.vertices;
     changed_leaf=live.open_assembly(leaf.document_id)->session.document();
     changed_leaf.components.front().calculated_source=geometry;
     live.open_assembly(leaf.document_id)->session.commit(changed_leaf);update_sources();previous=current;current=publish(previous);
     require(current->prepared->nested!=previous->prepared->nested,"Changed source geometry reused old nested references");
-    require(document::serialize_viewer_reference_geometry(previous->prepared->nested->front().geometry)==retained,
+    require(document::serialize_viewer_reference_geometry(previous->prepared->nested->front().references())==retained,
         "Changed source preparation mutated a retained reference reader");
     previous=current;root->runtime_identity=std::make_shared<const int>(0);current=publish(previous);
     require(current->prepared->nested!=previous->prepared->nested,"Reopened runtime reused another root's cache");
-    const auto stable=document::serialize_viewer_reference_geometry(previous->prepared->nested->front().geometry);
+    const auto stable=document::serialize_viewer_reference_geometry(previous->prepared->nested->front().references());
     auto changed_root=root->session.document();changed_root.components.erase(changed_root.components.begin(),changed_root.components.begin()+2);
     changed_root.synchronize_history();root->session.commit(changed_root);current=publish(previous);
     require(current->prepared->nested->empty(),"Removed source remained in the new nested collection");
-    require(document::serialize_viewer_reference_geometry(previous->prepared->nested->front().geometry)==stable,
+    require(document::serialize_viewer_reference_geometry(previous->prepared->nested->front().references())==stable,
         "Republishing mutated a retained reference reader");
     std::cout<<"Assembly reference publication: insertion, repeated sources, Undo/Redo, root/internal frames, source geometry, runtime identity and removal passed\n";
 }

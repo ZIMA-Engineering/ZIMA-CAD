@@ -1,4 +1,5 @@
 #include <random>
+#include <future>
 
 namespace {
 // Previous ordered inventory retained solely as an independent output oracle.
@@ -59,9 +60,27 @@ void midpoint_inventory_contract() {
     std::mt19937 random(2601206);
     for(unsigned sample=0;sample<32;++sample) {
         auto actual=source,expected=source;
+        const auto source_before=source.edges;
+        const auto source_points_before=output(source.points);
+        auto prepared=std::async(std::launch::async,[&source] {
+            return kernel::prepared_edge_midpoints(source);
+        });
         reference_midpoint_inventory(expected);
         kernel::append_edge_midpoints(actual);
         check(output(actual.points)==output(expected.points),"Midpoint inventory changed points, metadata or order");
+        auto joined=source;auto tail=prepared.get();
+        joined.points.insert(joined.points.end(),tail.begin(),tail.end());
+        check(output(joined.points)==output(expected.points),"Prepared midpoint tail differs from the original inventory");
+        // This inventory deliberately contains invalid reference IDs and
+        // degenerate curves. Compare inputs directly; native serialization
+        // correctly rejects such a packet before it can serve as an oracle.
+        check(output(source.points)==source_points_before&&source.edges.size()==source_before.size()&&
+            std::equal(source.edges.begin(),source.edges.end(),source_before.begin(),[](const auto& a,const auto& b) {
+                return a.reference==b.reference&&a.points==b.points&&a.exact_spline==b.exact_spline&&
+                    a.infinite==b.infinite&&a.parameter_seam==b.parameter_seam&&a.annotation.has_value()==b.annotation.has_value()&&
+                    a.surface_result==b.surface_result;
+            }),
+            "Preparing midpoint inventory modified its read-only source");
         const auto once=output(actual.points);
         kernel::append_edge_midpoints(actual);
         check(output(actual.points)==once,"Midpoint inventory is not idempotent");

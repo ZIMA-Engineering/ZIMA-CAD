@@ -124,7 +124,7 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
         : part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
             std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;});
     if(id.empty() && complete_input && active_sketch_id_.empty() && visible_local_origin_ids_.empty() &&
-            viewer_->mesh().dimensions.empty() && !assembly_cut_rollback_ && !part_rollback_ &&
+            construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_) && !assembly_cut_rollback_ && !part_rollback_ &&
             !construction_parameter_preview_) {
         retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
     }
@@ -135,8 +135,7 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
         assembly->session.data_generation()==input_generation &&
         workspace_.active_document_id()==workspace_.displayed_document_id() &&
         workspace_.active_occurrence_path().empty() && active_sketch_id_.empty() &&
-        viewer_->mesh().dimensions.empty() && !assembly_cut_rollback_ && !part_rollback_ &&
-        construction_dimension_object_id_.empty() &&
+        construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_) && !assembly_cut_rollback_ && !part_rollback_ &&
         assembly->session.document().effective_history_cursor()==assembly->session.document().complete_history_order().size();
     const auto pattern_input_identity=assembly?assembly->runtime_identity:std::shared_ptr<const int>{};
     const auto retained_pattern_input=std::make_shared<std::function<bool()>>();

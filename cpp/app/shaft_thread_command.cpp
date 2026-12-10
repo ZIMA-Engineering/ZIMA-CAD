@@ -15,7 +15,7 @@ void AssemblyWorkspaceWindow::show_shaft_thread_properties(const std::string& id
     const auto occurrence=resolve_active_occurrence(part->session.document().document_id);
     if (!occurrence) return;
     std::function<bool()> retain_creation_scene;
-    if(id.empty()&&active_sketch_id_.empty()&&viewer_->mesh().dimensions.empty()&&!part_rollback_&&!assembly_cut_rollback_&&
+    if(id.empty()&&active_sketch_id_.empty()&&construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_)&&!part_rollback_&&!assembly_cut_rollback_&&
             !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
             part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
             std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))

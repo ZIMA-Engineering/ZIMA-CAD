@@ -249,7 +249,7 @@ void prefix_viewer_mesh_instance(zima::kernel::ViewerMesh& mesh,
 // Flatten immutable prepared packets into the already reserved destination.
 // Unlike the owning append above, never replace an empty reserved vector with
 // a small leaf's storage: thousands of exact-size regrowths would be quadratic.
-void append_prepared_mesh(kernel::ViewerMesh& target,const kernel::ViewerMesh& source) {
+void append_prepared_mesh(kernel::ViewerMesh& target,const kernel::ViewerMesh& source,bool include_edges=true) {
     const auto append=[](auto& destination,const auto& incoming) {
         if constexpr(requires{destination.reserve_indexed(0);})
             destination.append_transformed(incoming,[](auto&){});
@@ -260,7 +260,8 @@ void append_prepared_mesh(kernel::ViewerMesh& target,const kernel::ViewerMesh& s
         append(destination.vertices,incoming.vertices);
         for(const auto index:incoming.triangles)destination.triangles.push_back(offset+index);
         append(destination.triangle_references,incoming.triangle_references);
-        append(destination.edges,incoming.edges);append(destination.points,incoming.points);append(destination.axes,incoming.axes);
+        if(include_edges)append(destination.edges,incoming.edges);
+        append(destination.points,incoming.points);append(destination.axes,incoming.axes);
     };
     geometry(target,source);geometry(target.original_references,source.original_references);
     append(target.images,source.images);append(target.dimensions,source.dimensions);append(target.constraint_markers,source.constraint_markers);
@@ -1185,11 +1186,11 @@ void copy_surface_frames(kernel::ViewerMesh& mesh,const std::vector<OccurrenceSn
         previous_result=reference;
     };
     mesh.triangle_references.transform_records(repeated_face);
-    if(adjacent_faces)for(auto& edge:mesh.edges)for(auto& reference:edge.edge_treatment_side_references)repeated_face(reference);
+    if(adjacent_faces)for(auto& edge:mesh.edges)edge.edge_treatment_side_references.transform_records(repeated_face);
     // Display and original packets may have distinct material-side metadata.
     transformed.clear();contours.clear();previous_source.reset();previous_result.reset();
     mesh.original_references.triangle_references.transform_records(repeated_face);
-    if(adjacent_faces)for(auto& edge:mesh.original_references.edges)for(auto& reference:edge.edge_treatment_side_references)repeated_face(reference);
+    if(adjacent_faces)for(auto& edge:mesh.original_references.edges)edge.edge_treatment_side_references.transform_records(repeated_face);
 }
 }
 
@@ -2387,6 +2388,9 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
     reserve_components([](auto& mesh)->auto&{return mesh.original_references.axes;});
     const auto components_started=now();
     const bool incremental=std::getenv("ZIMA_DISABLE_ASSEMBLY_SCENE_REUSE")==nullptr;
+    const bool parallel_edges=incremental&&std::getenv("ZIMA_SERIAL_ASSEMBLY_PACKET_COPY")==nullptr&&
+        (std::getenv("ZIMA_FORCE_ASSEMBLY_PACKET_COPY_THREADS")||
+            (scene.edges.capacity()+scene.original_references.edges.capacity()>=65536&&std::thread::hardware_concurrency()>=3));
     decltype(scene_cache_->occurrences) previous,next;
     if(incremental){std::lock_guard lock(scene_cache_->mutex);previous=scene_cache_->occurrences;}
     std::vector<std::shared_ptr<const kernel::ViewerMesh>> packets;
@@ -2430,6 +2434,16 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
                 }
                 auto packet=std::make_shared<kernel::ViewerMesh>();
                 append_occurrence_mesh(*packet,input,component,nullptr,false);
+                // Prepared occurrence packets are immutable. Repeated scene
+                // publication shares their exact adjacent supports and inward
+                // samples instead of allocating them again for every edge.
+                // Ordinary mutable access detaches through the same complete-
+                // record container already used for triangle references.
+                for(auto* edges:{&packet->edges,&packet->original_references.edges})
+                    for(auto& edge:*edges) {
+                        if(!edge.edge_treatment_side_references.empty())edge.edge_treatment_side_references.compact();
+                        if(!edge.edge_treatment_side_directions.empty())edge.edge_treatment_side_directions.compact();
+                    }
                 ++built_packets;built_triangles+=packet->triangles.size()/3;
                 prepared->packets.push_back(std::move(packet));
             };
@@ -2437,7 +2451,7 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
             else for(const auto& input:prepared->inputs)prepare(*input,input);
         }
         for(const auto& [key,frame]:prepared->frames)scene.annotation_frames[key]=frame;
-        for(const auto& packet:prepared->packets){append_prepared_mesh(scene,*packet);packets.push_back(packet);}
+        for(const auto& packet:prepared->packets){append_prepared_mesh(scene,*packet,!parallel_edges);packets.push_back(packet);}
         if (component.source_kind == ComponentSourceKind::Part) {
             // A Part's built-in Origin is defined by its persisted document
             // identity and occurrence placement, just like this Assembly's
@@ -2450,9 +2464,52 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
                 prepared->origin=std::move(packet);
             }
             for(const auto& [key,frame]:prepared->origin->annotation_frames)scene.annotation_frames[key]=frame;
-            append_prepared_mesh(scene,*prepared->origin);packets.push_back(prepared->origin);
+            append_prepared_mesh(scene,*prepared->origin,!parallel_edges);packets.push_back(prepared->origin);
         }
         next.emplace(component.occurrence_id,std::move(prepared));
+    }
+    if(parallel_edges) {
+        // Both immutable input streams keep their original packet/edge order.
+        // Resize before launching workers. Each worker writes disjoint element
+        // ranges and never resizes a vector or changes topology/placement/frames.
+        // Join before any datum/bounds/picking consumer observes the scene.
+        const auto copy_started=now();
+        struct EdgeRange {
+            const std::vector<kernel::ViewerEdge>* source;
+            std::vector<kernel::ViewerEdge>* target;
+            std::size_t target_first,first,last;
+        };
+        std::vector<EdgeRange> ranges;ranges.reserve(packets.size()*2);
+        std::size_t total{};
+        const auto inventory=[&](auto& target,auto edges) {
+            std::size_t count{};
+            for(const auto& packet:packets) {
+                const auto& input=edges(*packet);
+                if(!input.empty())ranges.push_back({&input,&target,count,total,total+input.size()});
+                count+=input.size();total+=input.size();
+            }
+            target.resize(count);
+        };
+        inventory(scene.edges,[](const auto& packet)->const auto&{return packet.edges;});
+        inventory(scene.original_references.edges,[](const auto& packet)->const auto&{return packet.original_references.edges;});
+        const auto workers=std::min<std::size_t>(total,std::clamp(std::thread::hardware_concurrency(),2u,4u));
+        const auto copy=[&](std::size_t worker) {
+            const auto first=total*worker/workers,last=total*(worker+1)/workers;
+            for(const auto& range:ranges) {
+                if(range.last<=first)continue;
+                if(range.first>=last)break;
+                const auto begin=std::max(first,range.first),end=std::min(last,range.last);
+                std::copy_n(range.source->begin()+(begin-range.first),end-begin,
+                    range.target->begin()+range.target_first+(begin-range.first));
+            }
+        };
+        std::vector<std::future<void>> pending;
+        for(std::size_t worker=1;worker<workers;++worker)
+            pending.push_back(std::async(std::launch::async,copy,worker));
+        if(workers)copy(0);
+        for(auto& task:pending)task.get();
+        if(profile)std::fprintf(stderr,"Native IO Assembly parallel edge copy=%.3f ms display=%zu reference=%zu\n",
+            milliseconds(copy_started),scene.edges.size(),scene.original_references.edges.size());
     }
     if(incremental){std::lock_guard lock(scene_cache_->mutex);scene_cache_->occurrences=std::move(next);}
     const auto component_dimension_count=scene.dimensions.size();

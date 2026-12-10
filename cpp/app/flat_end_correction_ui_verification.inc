@@ -22,6 +22,16 @@ static int verify_flat_end_correction_ui(QApplication& application,const std::fi
             const auto dimension_id=sketch_id+":difference:end"+(last?":last":":first");
             kernel::OcctKernel kernel;auto cache=workspace::calculate_part_with_resolved_references(kernel,prepared.document);
             check(!cache.empty()&&cache.back().calculation_errors.empty(),"Flat end GUI fixture failed");
+            // Bound Profile children intentionally expose extent-only editing.
+            // Explode through the public operation before testing independent
+            // Flat Sketch correction; retain the generated feature/Sketch IDs.
+            workspace::Workspace live;live.add_part(prepared.document,cache);
+            check(workspace::explode_sheet_profile(live,kernel,part.document_id,profile.id),"Cannot explode Flat end fixture");
+            prepared.document=live.open_part(part.document_id)->session.document();
+            cache=live.open_part(part.document_id)->session.calculated_boundaries();
+            const auto* independent=prepared.document.find_container(flat_id);
+            check(independent&&independent->flat.sketch_id==sketch_id&&independent->sheet_profile_binding.parent_id.empty(),
+                "Exploding changed Flat/Sketch identity or retained Profile ownership");
             const auto path=directory/("flat-"+std::to_string(stage)+(last?"-last.prtz":"-first.prtz"));
             prepared.document.save(path,cache);
             app::AssemblyWorkspaceWindow window(isolated.path());window.setAttribute(Qt::WA_DontShowOnScreen);

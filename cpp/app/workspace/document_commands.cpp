@@ -24,6 +24,7 @@
 #include <zima/workspace/solid_state_operations.hpp>
 #include "../solid_state_dialog.hpp"
 #include "../solid_state_selection.hpp"
+#include "../assembly_scene_reference.hpp"
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -32,6 +33,13 @@ void AssemblyWorkspaceWindow::show_sheet_from_body(const std::string& container_
     if(properties_dialog_)return;
     const auto document_id=workspace_.active_document_id();
     const auto* part=workspace_.open_part(document_id);if(!part)return;
+    std::function<bool()> retain_creation_scene;
+    if(container_id.empty()&&active_sketch_id_.empty()&&construction_dimension_object_id_.empty()&&
+            has_only_native_assembly_dimensions(*viewer_)&&!part_rollback_&&!assembly_cut_rollback_&&
+            !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
+            part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
+            std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))
+        retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
     try {
         const auto rollback=container_id.empty()?std::optional<document::HistoryRollbackBoundary>{}:
             part_history_rollback_boundary(container_id);
@@ -337,7 +345,7 @@ void AssemblyWorkspaceWindow::show_sheet_from_body(const std::string& container_
             if(created)start_primitive_reference_selection(0,true);
             }catch(const std::exception& error){dialog->show_submission_error(tr(error.what()));}
         };
-        connect(dialog,&QDialog::finished,this,[this,dialog] {
+        connect(dialog,&QDialog::finished,this,[this,dialog,retain_creation_scene] {
             dialog->changed={};feature_reference_pick_={};feature_reference_end_={};properties_dialog_=nullptr;properties_dialog_instance_path_.clear();
             // An owned RIP editor can leave its plane in the shared preview
             // carrier. Its lifetime ends with the conversion command.
@@ -347,9 +355,9 @@ void AssemblyWorkspaceWindow::show_sheet_from_body(const std::string& container_
             viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->set_original_face_selection(false);
             viewer_->set_constraint_reference_highlights({},{});viewer_->clear_selection();tree_->setProperty("commandSelectionActive",false);
             viewer_->set_transient_edges({});
-            preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+            preserve_view_on_refresh_=true;refresh_tabs();refresh_scene({},true,retain_creation_scene);
         });
-        preserve_view_on_refresh_=true;refresh_scene();dialog->show();dialog->changed();
+        preserve_view_on_refresh_=true;refresh_scene({},true,retain_creation_scene);dialog->show();dialog->changed();
     }catch(const std::exception& error){state_->setText(tr(error.what()));}
 }
 
@@ -381,6 +389,13 @@ void AssemblyWorkspaceWindow::show_sheet_transition_properties(const std::string
 void AssemblyWorkspaceWindow::show_sheet_state_properties(bool unfold,const std::string& container_id) {
     if(properties_dialog_)return;
     auto* part=workspace_.open_part(workspace_.active_document_id());if(!part)return;
+    std::function<bool()> retain_creation_scene;
+    if(container_id.empty()&&active_sketch_id_.empty()&&construction_dimension_object_id_.empty()&&
+            has_only_native_assembly_dimensions(*viewer_)&&!part_rollback_&&!assembly_cut_rollback_&&
+            !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
+            part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
+            std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))
+        retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
     try {
         const auto document_id=workspace_.active_document_id();
         const auto occurrence=resolve_active_occurrence(document_id);
@@ -428,14 +443,14 @@ void AssemblyWorkspaceWindow::show_sheet_state_properties(bool unfold,const std:
         };
         feature_reference_end_=[dialog]{dialog->end_entry();};
         dialog->selection_changed=update;
-        connect(dialog,&QDialog::finished,this,[this,dialog] {
+        connect(dialog,&QDialog::finished,this,[this,dialog,retain_creation_scene] {
             dialog->selection_changed={};feature_reference_pick_={};feature_reference_end_={};properties_dialog_=nullptr;
             part_rollback_.reset();properties_dialog_instance_path_.clear();
             viewer_->set_original_container_selection(false);viewer_->set_candidate_filter({});viewer_->set_selection_contract({});
             viewer_->set_result_face_selection(false);viewer_->set_feature_selected_edges({});viewer_->clear_selection();
-            tree_->setProperty("commandSelectionActive",false);preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+            tree_->setProperty("commandSelectionActive",false);preserve_view_on_refresh_=true;refresh_tabs();refresh_scene({},true,retain_creation_scene);
         });
-        preserve_view_on_refresh_=true;refresh_scene();dialog->show();update();
+        preserve_view_on_refresh_=true;refresh_scene({},true,retain_creation_scene);dialog->show();update();
     }catch(const std::exception& error){state_->setText(tr(error.what()));}
 }
 

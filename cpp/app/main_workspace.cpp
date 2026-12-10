@@ -34,6 +34,9 @@
 #include <numbers>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/sheet_profile_operations.hpp>
+#include <zima/workspace/bend_operations.hpp>
+#include <zima/workspace/operation_input.hpp>
+#include <zima/kernel/sheet_attachment_reference.hpp>
 #include <zima/workspace/document_operations.hpp>
 #include <zima_build_info.hpp>
 #include "installationclient.h"
@@ -9789,17 +9792,29 @@ int verify_profile_on_sheet(QApplication& application, const std::filesystem::pa
             auto bend=document::PartDocument::create_sketch_container();bend.feature_kind=document::FeatureKind::Bend;
             auto start=sketcher::Sketch::create_default();start.owner_container_id=bend.id;
             document::initialize_bend_start_profile(start,20);bend.bend.sketch_id=start.id;
-            bend.placement.x=45;bend.placement.absolute_rotation_x=31;bend.placement.absolute_rotation_z=53;
-            part.history={flat,bend};part.sketches={sketch,start};
+            flat.placement.x=45;flat.placement.absolute_rotation_x=31;flat.placement.absolute_rotation_z=53;
+            part.history={flat};part.sketches={sketch};
             document::BodyHistoryGraph graph;static_cast<void>(graph.create_body("Sheet"));
             for(const auto& f:part.history)graph.insert({document::PartHistoryKind::Feature,f.id});part.set_body_history(graph);
             part.resolve_constructions();kernel::OcctKernel kernel;cache=kernel.evaluate_history(part.kernel_operations());
             document::FamilyTable family;family.columns={"Sheet"};family.bindings["Sheet"]={"feature",flat.id,{}};
             family.instances={{"Variant",{{"Sheet","yes"}}}};
             workspace::Workspace live;live.add_part(part,cache);
+            // Properties requires a real sheet-edge attachment. Keep the
+            // rotated-plane oracle, but build its Bend through the supported
+            // operation rather than an unattached absolute-placement fixture.
+            const auto input=workspace::calculated_operation_input(live.open_part(part.document_id)->session,{});
+            const auto geometry=document::sheet_attachment_reference_geometry(input->mesh);
+            const auto edge=std::ranges::find_if(geometry.edges,[&](const auto& value){return value.reference.owner_id==flat.id&&
+                kernel::sheet_edge_role(value)==kernel::SheetEdgeRole::Boundary&&!value.edge_treatment_endpoint_references.empty();});
+            if(edge==geometry.edges.end())throw std::runtime_error("Missing profile-on-sheet Bend attachment");
+            bend.bend.sheet_attachment=true;
+            bend.placement.references=document::bend_sheet_references(*edge,edge->edge_treatment_endpoint_references.front());
+            static_cast<void>(workspace::commit_bend(live,kernel,part.document_id,bend,start));
             static_cast<void>(workspace::set_family_table(live,part.document_id,family));
             static_cast<void>(workspace::open_family_instance(live,kernel,part.document_id,"Variant",false));
             part=live.open_part(part.document_id)->session.document();
+            cache=live.open_part(part.document_id)->session.calculated_boundaries();
         }
         const auto path=directory/"profile-on-sheet.prtz";
         part.save(path,cache);
@@ -9817,6 +9832,12 @@ int verify_profile_on_sheet(QApplication& application, const std::filesystem::pa
                 window.show_parameter_dimensions(bend.id);application.processEvents();
                 auto* bend_view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>());
                 const auto audit=[&] {
+                    std::vector<kernel::ViewerDimension> shown;
+                    for(std::size_t i=0;i<10000;++i) {
+                        viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Dimension;candidate.geometry_index=i;
+                        const auto dimension=bend_view->dimension_source(candidate);if(!dimension)break;
+                        shown.push_back(*dimension);
+                    }
                     std::vector<sketcher::Sketch> sketches;
                     const auto start=std::ranges::find(part.sketches,bend.bend.sketch_id,&sketcher::Sketch::id);
                     if(start!=part.sketches.end())sketches.push_back(*start);
@@ -9826,7 +9847,6 @@ int verify_profile_on_sheet(QApplication& application, const std::filesystem::pa
                         if(const auto* body=part.body_owner_for_object(bend.id))expected=part.place_body_mesh(std::move(expected),body->scope.id);
                         for(const auto& dim:expected.dimensions) {
                             const auto matches=[&](const auto& value){return value.reference==dim.reference;};
-                            const auto& shown=bend_view->mesh().dimensions;
                             const auto count=std::ranges::count_if(shown,matches);
                             if(count!=1)throw std::runtime_error("Bend annotation count "+std::to_string(count)+" for "+dim.reference.semantic_key);
                             const auto& actual=*std::ranges::find_if(shown,matches);

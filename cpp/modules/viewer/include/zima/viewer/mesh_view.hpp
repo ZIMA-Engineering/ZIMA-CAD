@@ -137,7 +137,9 @@ class MeshView final : public QOpenGLWidget, protected QOpenGLFunctions {
 public:
     explicit MeshView(QWidget* parent = nullptr);
     ~MeshView() override;
-    void set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view = true);
+    // Complete frames are operation-local evidence from the exact native
+    // Assembly publisher, never inferred from the presence of frame metadata.
+    void set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view = true, bool complete_native_frames = false);
     // Continue a rigid translation of an independent material occurrence in a
     // prepared scene. Coordinates and exact reference identities stay current;
     // unchanged shading and silhouette connectivity are reused. Unsupported
@@ -208,7 +210,9 @@ public:
     void end_deformation();
     [[nodiscard]] bool deformation_active() const;
     [[nodiscard]] std::optional<QPointF> symbol_handle_position(int index) const;
-    void set_object_frame_provider(std::function<std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope>(const kernel::ViewerMesh&)>);
+    // A completed provider includes every geometric contribution for the
+    // supplied mesh, including any aliases it introduced after preparation.
+    void set_object_frame_provider(std::function<std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope>(const kernel::ViewerMesh&,bool)>,bool completed=false);
 
     [[nodiscard]] const zima::kernel::ViewerMesh& mesh() const;
     void set_dimension_decimal_places(int decimal_places);

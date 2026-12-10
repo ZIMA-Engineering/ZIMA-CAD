@@ -58,9 +58,11 @@ inline void append_component_mesh(zima::kernel::ViewerMesh& target,
     for (const auto index : source.original_references.triangles) {
         references.triangles.push_back(offset + index);
     }
-    references.triangle_references.insert(references.triangle_references.end(),
-        source.original_references.triangle_references.begin(),
-        source.original_references.triangle_references.end());
+    // Appending an annotation must not expand every immutable material face,
+    // including when the annotation has no faces. Preserve complete records.
+    if(!source.original_references.triangle_references.empty())
+        references.triangle_references.append_transformed(
+            source.original_references.triangle_references,[](auto&){});
 }
 
 inline zima::kernel::BodyResult component_source(const PartDocument& document, const std::vector<kernel::BodyResult>& calculated) {

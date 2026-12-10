@@ -28,6 +28,8 @@ void require(bool condition, const char* message) {
 }
 
 #include "visible_reference_picking.inc"
+#include "reference_face_packet_contract.inc"
+#include "assembly_shading_contract.inc"
 
 static void verify_infinite_reference_viewport() {
     // A planar face projects to an infinite Sketch support. Its original seed
@@ -642,6 +644,8 @@ int main() {
         catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
     }
     try {
+        verify_reference_face_packet();
+        verify_assembly_shading();
         {
             using namespace zima;using namespace viewer;
             const auto split=[](const std::string& owner,const std::string& key,int fragment) {
@@ -1092,9 +1096,14 @@ int main() {
             zima::kernel::ViewerEdge marker{{{-2,0,0},{2,0,0}},{"scene-object",key,{}}};
             marker.overlay=true;marker.display_owner_id="scene-object";markers.edges.push_back(marker);
             const auto picked=zima::viewer::ordered_viewer_candidates(markers,{0,0,10},{0,0,-1},.01);
-            require(std::ranges::any_of(picked,[](const auto& c){return c.kind==zima::viewer::CandidateKind::Container&&c.owner_id=="scene-object";})&&
-                std::ranges::none_of(picked,[](const auto& c){return c.kind==zima::viewer::CandidateKind::Edge;}),
-                "Render/FEM marker lost its owning object or became a model reference edge");
+            // Render markers have used MeshView's projected, screen-sized
+            // stroke picker since c0163956b. World rays must not offer a second
+            // target at their unscaled model-space position. FEM is unchanged.
+            if(std::string_view(key).starts_with("render:"))
+                require(picked.empty(),"Render marker exposed its unscaled world-space wire");
+            else require(std::ranges::any_of(picked,[](const auto& c){return c.kind==zima::viewer::CandidateKind::Container&&c.owner_id=="scene-object";})&&
+                    std::ranges::none_of(picked,[](const auto& c){return c.kind==zima::viewer::CandidateKind::Edge;}),
+                    "FEM marker lost its owning object or became a model reference edge");
             require(zima::viewer::candidate_recolors_wire_edge(
                 {zima::viewer::CandidateKind::Container,0,0,"scene-object"},marker),
                 "Render/FEM object selection did not highlight its authored marker wire");
@@ -1792,6 +1801,32 @@ int main() {
             boundary.edge_treatment_side_references[1]={"round","fillet:face:another-patch"};
             require(zima::viewer::edge_treatment_boundary_owners(boundary).empty(),
                 "Fillet inspection treated an internal patch join as its outer boundary");
+            const auto prior_boundary_owners=[](const zima::kernel::ViewerEdge& edge) {
+                std::set<std::string> owners(edge.edge_treatment_owner_ids.begin(),edge.edge_treatment_owner_ids.end());
+                std::map<std::string,std::size_t> counts;
+                for(const auto& side:edge.edge_treatment_side_references) {
+                    auto owner=side.owner_id,key=side.semantic_key;
+                    while(const auto parent=zima::kernel::boolean_face_parent(key)){owner=parent->first;key=parent->second;}
+                    if(key.starts_with("fillet:face")||key.starts_with("chamfer:face"))++counts[owner];
+                }
+                for(const auto& [owner,count]:counts)if(count==1)owners.insert(owner);
+                return std::vector<std::string>(owners.begin(),owners.end());
+            };
+            const std::vector<zima::kernel::FaceReference> side_cases{
+                {"body","plane"},{"round","fillet:face:outer"},{"round","fillet:face:inner"},
+                {"bevel","chamfer:face:outer"},{"cut",split(encode("round","fillet:face:outer"))},
+                {"cut2",split(encode("cut",split(encode("bevel","chamfer:face:outer"))))},
+                {"cut","boolean:subtract:split-face:from:999:invalid"},
+                {"cut",split(one+two)}};
+            for(const auto& a:side_cases)for(const auto& b:side_cases)for(bool explicit_owner:{false,true}) {
+                zima::kernel::ViewerEdge edge;edge.edge_treatment_side_references={a,b};
+                if(explicit_owner)edge.edge_treatment_owner_ids={"round","explicit","round"};
+                require(zima::viewer::edge_treatment_boundary_owners(edge)==prior_boundary_owners(edge),
+                    "Boundary owner preparation changed ordinary, nested Boolean or explicit ownership");
+                edge.edge_treatment_side_references.compact();
+                require(zima::viewer::edge_treatment_boundary_owners(edge)==prior_boundary_owners(edge),
+                    "Boundary owner preparation changed packed side metadata");
+            }
             require(!zima::kernel::boolean_face_parent("boolean:subtract:split-face:from:999:x:boundary:test")&&
                 !zima::kernel::boolean_face_parent("boolean:subtract:split-face:from:"+
                     std::to_string(one.size())+":"+one+std::to_string(two.size())+":"+two+":boundary:test"),

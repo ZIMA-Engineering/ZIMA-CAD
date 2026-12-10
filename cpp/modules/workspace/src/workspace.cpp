@@ -302,7 +302,9 @@ bool Workspace::open_cached_assembly_source(const std::filesystem::path& request
         path,cached->second.modified,state.session.data_generation(),
         state.session.document().dimension_identifiers.allocation_count()};
     documents_.push_back(std::move(state));
-    native_assembly_cache_.erase(cached);
+    // Keep the validated on-disk definition while its editable source is open.
+    // Open documents remain authoritative. Discard can return to this packet
+    // only after checking the file stamp and all current child inputs again.
     if(active_document_id_.empty())active_document_id_=id;
     if(displayed_document_id_.empty())displayed_document_id_=id;
     return true;
@@ -654,7 +656,6 @@ void Workspace::refresh_source_geometry() {
             if(auto* open=open_source) {
                 nested=open->session.document();
                 file=open->path;
-                native_assembly_cache_.erase(source_key);
                 if(!refreshed_open_documents.contains(nested.document_id)) {
                     if(self(self,nested,file))publish_source_refresh(open->session,nested);
                     refreshed_open_documents.insert(nested.document_id);
@@ -696,14 +697,37 @@ void Workspace::refresh_source_geometry() {
             if(nested.document_id!=component.source_document_id)
                 throw std::runtime_error("Assembly source document identity mismatch");
             if(component.source_missing){component.source_missing=false;changed=true;}
-            const auto& previous_data=component.calculated_source.scene_independent_data();
-            bool same=previous_data.source_fingerprint==source_stamp &&
-                component.nested_snapshot==nested.occurrence_snapshot() &&
-                previous_data.body_outputs.size()==nested.components.size();
-            if(same)for(const auto& child:nested.components) {
-                const auto found=previous_data.body_outputs.find(child.occurrence_id);
-                if(found==previous_data.body_outputs.end()||
-                    !found->second.shares_with(child.calculated_source)) {same=false;break;}
+            const auto occurrences=nested.occurrence_snapshot();
+            const auto matches=[&](const kernel::BodySnapshot& body,const auto& hierarchy) {
+                const auto& data=body.scene_independent_data();
+                if(data.source_fingerprint!=source_stamp||hierarchy!=occurrences||
+                        data.body_outputs.size()!=nested.components.size())return false;
+                for(const auto& child:nested.components) {
+                    const auto found=data.body_outputs.find(child.occurrence_id);
+                    if(found==data.body_outputs.end()||!found->second.shares_with(child.calculated_source))return false;
+                }
+                return true;
+            };
+            bool same=matches(component.calculated_source,component.nested_snapshot);
+            auto closed=native_assembly_cache_.end();
+            if(!open_source)closed=native_assembly_cache_.find(source_key);
+            if(profile&&!same&&closed!=native_assembly_cache_.end()) {
+                std::size_t changed_children{};
+                if(closed->second.source_geometry)for(const auto& child:nested.components) {
+                    const auto& outputs=closed->second.source_geometry->scene_independent_data().body_outputs;
+                    const auto old=outputs.find(child.occurrence_id);
+                    if(old==outputs.end()||!old->second.shares_with(child.calculated_source))++changed_children;
+                }
+                std::fprintf(stderr,"Source checkpoint id=%s cached=%d stamp=%d hierarchy=%d changed_children=%zu\n",
+                    component.source_document_id.c_str(),closed->second.source_geometry.has_value(),
+                    closed->second.source_geometry&&closed->second.source_geometry->scene_independent_data().source_fingerprint==source_stamp,
+                    closed->second.source_occurrences==occurrences,changed_children);
+            }
+            if(!same&&closed!=native_assembly_cache_.end()&&closed->second.source_geometry&&
+                    matches(*closed->second.source_geometry,closed->second.source_occurrences)) {
+                component.calculated_source=*closed->second.source_geometry;
+                component.nested_snapshot=occurrences;
+                changed=true;same=true;
             }
             if (component.source_name != nested.name) { component.source_name = nested.name; changed = true; }
             const auto sharing_key=source_stamp+":"+file.generic_string();
@@ -728,6 +752,15 @@ void Workspace::refresh_source_geometry() {
                     changed=true;
                 }
                 assembly_sources.emplace(sharing_key,component.calculated_source);
+            }
+            // Preserve the checkpoint through edits in an open descendant.
+            // Replacing it with every temporary child publication would lose
+            // the original packet that a later Discard can prove current.
+            // A changed native file replaces the cache entry above; changed
+            // child inputs still have to pass the complete matches() proof.
+            if(closed!=native_assembly_cache_.end()&&!closed->second.source_geometry) {
+                closed->second.source_geometry=component.calculated_source;
+                closed->second.source_occurrences=component.nested_snapshot;
             }
             // Current source geometry and its physical metadata form one
             // display snapshot. Updating this data is not relation evaluation

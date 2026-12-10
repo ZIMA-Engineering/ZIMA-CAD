@@ -55,6 +55,21 @@ static void verify(){
         const auto a=zima::object_envelope_reference::object_envelopes(mesh,initial);
         const auto b=zima::kernel::object_envelopes(mesh,initial);
         check(a,b);++cases;
+        // A completed inventory may be consumed again after changing only
+        // explicit alias/Body frames. Compare the selective second pass with
+        // the independent original algorithm, including axis-only owners,
+        // rotated/invalid seeds, missing references and both sample orders.
+        for(int edit=0;edit<5;++edit) {
+            auto modified=b;
+            std::set<ObjectEnvelopeKey> changed;
+            if(edit>0) {
+                const ObjectEnvelopeKey key{edit==1?"owner":edit==2?"axis-only":edit==3?"neighbor":"new-alias",{}};
+                modified[key]=edit==3?modified.at({"owner",{}}):annotation_frame({11,-7,4},{-29,61,17});
+                changed.insert(key);
+            }
+            check(zima::object_envelope_reference::object_envelopes(mesh,modified),
+                zima::kernel::object_envelopes(mesh,modified,&changed));++cases;
+        }
         // Each calculation owns its short-lived table: source and frame edits
         // must immediately change the bounds, including reused point indices.
         mesh.vertices.front()={-137,42,19};

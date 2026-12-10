@@ -80,7 +80,7 @@ void AssemblyWorkspaceWindow::show_construction_properties(
                 edited->parent_construction_id.empty()&&!edited->suppressed&&
                 current_assembly_reference_scene(workspace_,*viewer_,workspace_.active_document_id()))) &&
             complete_input && active_sketch_id_.empty() && visible_local_origin_ids_.empty() &&
-            viewer_->mesh().dimensions.empty() && !assembly_cut_rollback_ && !part_rollback_ &&
+            construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_) && !assembly_cut_rollback_ && !part_rollback_ &&
             !construction_parameter_preview_) {
         retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
     }
@@ -450,13 +450,18 @@ void AssemblyWorkspaceWindow::show_construction_properties(
                 viewer_->set_transient_dimensions({});
             }
             construction_preview_in_overlay_=overlay;
-            refresh_scene({},true,overlay?retain_creation_scene:std::function<bool()>{});
+            refresh_scene({},true,overlay?retain_creation_scene:std::function<bool()>{},{},overlay);
             if (overlay && retain_creation_scene()) {
                 auto context=*construction_preview_mesh_;
-                auto dimensions=std::move(context.dimensions);
+                // refresh_scene uses the ordinary annotation generator for
+                // placement/parameter dimensions as well as native wire cues.
+                // The construction mesh alone does not contain those values.
+                if(!workspace_.open_part(document_id)) {
+                    auto dimensions=std::move(context.dimensions);
+                    localize_parameter_value_labels(dimensions,[this](const char* label){return tr(label);});
+                    viewer_->set_transient_dimensions(std::move(dimensions));
+                }
                 context.dimensions.clear();
-                localize_parameter_value_labels(dimensions,[this](const char* label){return tr(label);});
-                viewer_->set_transient_dimensions(std::move(dimensions));
                 viewer_->set_transient_context_mesh(std::move(context));
                 if(preview.kind==document::ConstructionKind::Curve3D&&
                         !viewer_->set_command_reference_mesh(*construction_preview_mesh_,workspace_.active_occurrence_path())) {

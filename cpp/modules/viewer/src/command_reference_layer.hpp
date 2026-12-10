@@ -24,7 +24,7 @@ struct CommandReferenceLayer {
 
     void truncate(kernel::ViewerReferenceGeometry& base) const {
         base.vertices.resize(prefix[0]);base.triangles.resize(prefix[1]);
-        base.triangle_references.resize(prefix[2]);base.edges.resize(prefix[3]);
+        base.triangle_references.truncate(prefix[2]);base.edges.resize(prefix[3]);
         base.points.resize(prefix[4]);base.axes.resize(prefix[5]);
     }
     void append(kernel::ViewerReferenceGeometry& base) {
@@ -32,7 +32,10 @@ struct CommandReferenceLayer {
             base.edges.size(),base.points.size(),base.axes.size()};
         base.vertices.insert(base.vertices.end(),source.vertices.begin(),source.vertices.end());
         for(const auto i:source.triangles)base.triangles.push_back(static_cast<std::uint32_t>(prefix[0]+i));
-        base.triangle_references.insert(base.triangle_references.end(),source.triangle_references.begin(),source.triangle_references.end());
+        // Appending or retiring this small layer does not edit the existing
+        // material records. Keep their packed storage, including an empty tail.
+        if(!source.triangle_references.empty())base.triangle_references.append_transformed(
+            source.triangle_references,[](auto&){});
         base.edges.insert(base.edges.end(),source.edges.begin(),source.edges.end());
         base.points.insert(base.points.end(),source.points.begin(),source.points.end());
         base.axes.insert(base.axes.end(),source.axes.begin(),source.axes.end());

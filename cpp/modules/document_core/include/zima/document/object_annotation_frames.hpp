@@ -62,25 +62,32 @@ part_annotation_frames(const PartDocument &part) {
     return frames;
 }
 inline std::map<kernel::ObjectEnvelopeKey, kernel::ModelEnvelope>
-part_annotation_envelopes(const PartDocument &part, const kernel::ViewerMesh &mesh) {
+part_annotation_envelopes(const PartDocument &part, const kernel::ViewerMesh &mesh,
+                         std::set<kernel::ObjectEnvelopeKey>* changed_frames = nullptr) {
     auto frames = kernel::object_envelopes(mesh, part_annotation_frames(part));
     for (const auto &c : part.history)
         if (auto found = frames.find({c.feature_id, {}});
-            found != frames.end() && found->second.valid)
+            found != frames.end() && found->second.valid) {
             frames[{c.id, {}}] = found->second;
+            if(changed_frames)changed_frames->insert({c.id,{}});
+        }
     for (const auto &c : part.constructions)
         if (auto found = frames.find({c.entity_id, {}});
-            found != frames.end() && found->second.valid)
+            found != frames.end() && found->second.valid) {
             frames[{c.id, {}}] = found->second;
+            if(changed_frames)changed_frames->insert({c.id,{}});
+        }
     // A Body's own frame accumulates its children's geometric bounds without
     // changing their local frames or incorporating presentation offsets.
     const auto accumulate = [&](const std::string &id) {
         auto found = frames.find({id, {}});
         if (found == frames.end() || !found->second.valid)
             return;
-        if (const auto *body = part.body_owner_for_object(id))
+        if (const auto *body = part.body_owner_for_object(id)) {
             for (auto corner : found->second.corners())
                 frames[{body->scope.id, {}}].include(corner);
+            if(changed_frames)changed_frames->insert({body->scope.id,{}});
+        }
     };
     for (const auto &c : part.history)
         accumulate(c.feature_id);
