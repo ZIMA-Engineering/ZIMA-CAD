@@ -217,5 +217,58 @@ The user explicitly approved deleting only the two obsolete factory `config`
 copies and `.git/objects/pack/tmp_pack_M5UMiw` on 2026-12-10. The execution policy
 still rejected the directory-removal command before it ran, without a specific
 reason. No approved target was deleted by that attempt. Manual cleanup was
-requested; full application rebuilding and native conversion remain waiting
-for adequate disk space. This does not authorize removal of other files.
+requested. A later filesystem check confirmed both obsolete `config` copies
+absent and approximately 3.9 GB free. The Git temporary pack still exists.
+The user subsequently authorized further cleanup of obsolete ZC working outputs
+if necessary; protected projects, private libraries and recovery/release evidence
+remain outside that cleanup. Development has resumed.
+
+## Native pitch-reference resolution added on 2026-12-10
+
+`resolve_native_pitch_circle` now reads the authored gear pitch circle or one
+explicit V-pulley groove from the current Part definition. It reuses the existing
+exact rational-circle presentation generator and `place_body_mesh` transform;
+no equations or contracts in shared container placement changed. Circle centres
+and frames come from the exact authored curve and axis, never display samples.
+The result retains feature, Body and semantic identity plus native parameters
+and axial extents. It is an authored datum, not a certificate of valid material
+or contact. Gear material remains the existing generated compound.
+
+The pulley generator can prepare one specified groove while its default call
+still presents all grooves. A removed or malformed groove key is rejected;
+there is no nearest-groove substitution. The resolver rejects inactive history,
+suppression, missing placements and unsupported derived/scaled/linked Bodies.
+Visibility alone does not remove a reference. Preparation performs no file I/O,
+material calculation, document edit or Undo transaction.
+
+`resolve_occurrence_pitch_circle` additionally checks the full selected identity
+against an immediate native Part occurrence, verifies its source document and
+construction placement, and transforms the exact datum into Assembly coordinates.
+Repeated occurrences retain separate paths while sharing the authoritative Part.
+Nested sources are explicitly unsupported by this initial helper: it must never
+truncate a nested path and use the outer occurrence as though it were that Part.
+Mirrored occurrences and Assembly-owned material results also require separate
+source-resolution work. The command still owns source-generation invalidation.
+Neither helper is connected to the transmission dialog or playback yet.
+
+Windows Release verification passed four native gear fixtures (external spur,
+both helical hands and internal spur), 36 pulley selections across all four
+profiles and groove counts 1/3/1000, transformed feature/Body frames, multiple
+Bodies, repeated Assembly occurrences, source mismatch, hidden/suppressed/missing
+sources, malformed paths/keys, changed diameter, Undo/Redo and native readback.
+Successful resolutions assert unchanged serialized documents and zero added
+body calculations. The selective pulley packet is compared with the full
+presentation, including exact curves, identities and display points for the
+1/3-groove fixtures; 1000-groove tests assert that only the selected circle is
+prepared. The new native target passed in 0.24 s; these are finite native tests,
+not complete UI timing or an exhaustive compatibility claim.
+
+The same run passed the 216 nominal pulley geometry cases, existing 1,872 pitch
+comparisons and 32 material pulley cases with downstream cuts, Family variants,
+Drawing references and v9 conversion. All four CTest targets passed in 15.33 s.
+Evidence: `build/verification/native-pitch-circle-1210-build.log`,
+`native-pitch-circle-1210-tests.log` and `native-pitch-circle-1210-details.log` in
+the same directory. The five-language catalogue/source check passed (6,035 keys,
+5,568 calls); this step adds no user-visible strings. No native format, template,
+factory asset or application binary changed. Actual mouse selection, full
+transmission command/motion integration and Linux execution remain pending.

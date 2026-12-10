@@ -3,6 +3,7 @@
 #include <zima/kernel/geometry_kernel.hpp>
 #include <zima/sketcher/sketch.hpp>
 #include <nlohmann/json_fwd.hpp>
+#include <optional>
 
 namespace zima::document {
 struct HistoryContainer;
@@ -18,5 +19,8 @@ void validate_mech_v_pulley(const MechVPulleyParameters&);
 [[nodiscard]] HistoryContainer resolve_mech_v_pulley_draft(HistoryContainer,
     const kernel::ViewerReferenceGeometry&);
 [[nodiscard]] std::vector<kernel::ViewerEdge> mech_v_pulley_preview_edges(const HistoryContainer&);
-[[nodiscard]] kernel::ViewerMesh v_pulley_pitch_centerlines(const HistoryContainer&);
+// An explicit groove restricts preparation to that exact datum, independent of
+// the total groove count. Omission retains the complete ordinary presentation.
+[[nodiscard]] kernel::ViewerMesh v_pulley_pitch_centerlines(const HistoryContainer&,
+    std::optional<unsigned> groove = {});
 }

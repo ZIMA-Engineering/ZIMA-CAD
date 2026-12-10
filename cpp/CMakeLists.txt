@@ -318,6 +318,7 @@ add_library(zima_document_core
     ${ZIMA_SPLINE_CATALOG_SOURCE}
     modules/document_core/src/mech_groove.cpp
     modules/document_core/src/mech_v_pulley.cpp
+    modules/document_core/src/native_pitch_circle.cpp
     modules/document_core/src/groove_catalog.cpp
     "${ZIMA_GROOVE_CATALOG_SOURCE}"
     modules/document_core/src/keyway_catalog.cpp
@@ -3511,6 +3512,10 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_mech_keyway_tests tests/mech_keyway_tests.cpp)
     add_executable(zima_cpp_mech_groove_tests tests/mech_groove_tests.cpp)
     add_executable(zima_cpp_mech_v_pulley_tests tests/mech_v_pulley_tests.cpp)
+    add_executable(zima_cpp_native_pitch_circle_tests tests/native_pitch_circle_tests.cpp)
+    target_link_libraries(zima_cpp_native_pitch_circle_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_native_pitch_circle_tests COMMAND zima_cpp_native_pitch_circle_tests)
+    set_tests_properties(zima_cpp_native_pitch_circle_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 60)
     target_link_libraries(zima_cpp_mech_v_pulley_tests PRIVATE zima_workspace TKTopAlgo Qt6::Core)
     add_test(NAME zima_cpp_mech_v_pulley_tests COMMAND zima_cpp_mech_v_pulley_tests)
     set_tests_properties(zima_cpp_mech_v_pulley_tests PROPERTIES

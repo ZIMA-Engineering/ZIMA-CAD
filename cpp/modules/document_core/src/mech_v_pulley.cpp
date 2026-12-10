@@ -91,12 +91,13 @@ std::vector<kernel::ViewerEdge> mech_v_pulley_preview_edges(const HistoryContain
     }
     return edges;
 }
-kernel::ViewerMesh v_pulley_pitch_centerlines(const HistoryContainer& feature) {
+kernel::ViewerMesh v_pulley_pitch_centerlines(const HistoryContainer& feature,std::optional<unsigned> groove) {
     kernel::ViewerMesh mesh;
     if(feature.suppressed||feature.feature_kind!=FeatureKind::MechVPulley)return mesh;
     const auto& p=feature.mech_v_pulley;const auto d=dimensions(p);
+    if(groove&&*groove>=p.grooves)return mesh;
     const auto& row=catalogue_row(p.profile);const auto frame=frame_of(feature);
-    for(unsigned i=0;i<p.grooves;++i) {
+    for(unsigned i=groove.value_or(0),last=groove?*groove+1:p.grooves;i<last;++i) {
         const double z=row.edge_distance+i*row.spacing;
         kernel::ViewerEdge edge;edge.reference={feature.id,"centerline:from:v-pulley:groove:"+std::to_string(i),{}};
         edge.display_owner_id=feature.id;edge.construction=true;edge.overlay=true;edge.dash_dot=true;
