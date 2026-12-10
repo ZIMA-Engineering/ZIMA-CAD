@@ -4207,7 +4207,6 @@
   "Maximum angle φ": "Größter Winkel φ",
   "Minimum change ΔL": "Kleinste Änderung ΔL",
   "Maximum change ΔL": "Größte Änderung ΔL",
-  "φ = 0° is the original shape. Positive and negative angles bend to opposite sides of the selected plane. The diagram shows positive bending.": "φ = 0° ist die Ausgangsform. Positive und negative Winkel biegen in entgegengesetzte Richtungen in der gewählten Ebene. Die Skizze zeigt die positive Biegung.",
   "ΔL = 0 is the original length L₀. Negative ΔL compresses; positive ΔL extends. For example, L₀ = 50 mm and ΔL = −10 mm gives a final length of 40 mm.": "ΔL = 0 entspricht der Ausgangslänge L₀. Negatives ΔL staucht, positives ΔL dehnt. Beispiel: L₀ = 50 mm und ΔL = −10 mm ergibt eine Endlänge von 40 mm.",
   "Výchozí model": "Grundmodell",
   "Fixed region (rigid)": "Fester Bereich (starr)",
@@ -4298,5 +4297,9 @@
   "Deleted: %1": "Gelöscht: %1",
   "Choose what to do with your changed library files.": "Wählen Sie, was mit den geänderten Bibliotheksdateien geschehen soll.",
   "The installer did not confirm readiness. The application remains open.": "Das Installationsprogramm hat seine Bereitschaft nicht bestätigt. Die Anwendung bleibt geöffnet.",
-  "Library files changed after review. Review the update again.": "Bibliotheksdateien wurden nach der Prüfung geändert. Prüfen Sie die Aktualisierung erneut."
+  "Library files changed after review. Review the update again.": "Bibliotheksdateien wurden nach der Prüfung geändert. Prüfen Sie die Aktualisierung erneut.",
+  "Try": "Ausprobieren",
+  "Try the pending flexibility without saving. Drag the purple control in View.": "Die bearbeitete Flexibilität ohne Speichern ausprobieren. Ziehen Sie den violetten Griff in der Ansicht.",
+  "Open the Part in its own tab to try flexibility.": "Öffnen Sie das Teil in einer eigenen Registerkarte, um die Flexibilität auszuprobieren.",
+  "φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending.": "φ = 0° ist die Ausgangsform. Das Blatt biegt sich innerhalb der gewählten Ebene; positive und negative Winkel wirken in entgegengesetzte Richtungen. Die Skizze zeigt positive Biegung."
 }

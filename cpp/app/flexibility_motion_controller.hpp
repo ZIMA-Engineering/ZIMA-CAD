@@ -8,7 +8,8 @@ namespace zima::app {
 class FlexibilityMotionController final:public QObject {
 public:
     FlexibilityMotionController(QObject*,viewer::MeshView*,const document::DocumentSession&,
-        std::string definition,std::function<bool()> current,std::function<void(const QString&)> feedback);
+        std::string definition,std::function<bool()> current,std::function<void(const QString&)> feedback,
+        std::optional<document::BodyFlexibilityDefinition> draft = {});
     ~FlexibilityMotionController() override;
     static FlexibilityMotionController* find(QObject*);
     void prepare();
@@ -24,6 +25,7 @@ private:
     QPointer<viewer::MeshView> view_;
     const document::DocumentSession* session_;
     std::string definition_id_;
+    std::optional<document::BodyFlexibilityDefinition> draft_;
     std::function<bool()> current_;
     std::function<void(const QString&)> feedback_;
     std::unique_ptr<document::PreparedBodyFlexibility> motion_;

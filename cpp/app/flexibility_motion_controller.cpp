@@ -11,8 +11,8 @@ template<class R> auto key(const R& ref){return std::tuple{ref.owner_id,ref.sema
 }
 FlexibilityMotionController::FlexibilityMotionController(QObject* owner,viewer::MeshView* view,
     const document::DocumentSession& session,std::string definition,std::function<bool()> current,
-    std::function<void(const QString&)> feedback):QObject(owner),view_(view),session_(&session),
-        definition_id_(std::move(definition)),current_(std::move(current)),feedback_(std::move(feedback)) {
+    std::function<void(const QString&)> feedback,std::optional<document::BodyFlexibilityDefinition> draft):QObject(owner),view_(view),session_(&session),
+        definition_id_(std::move(definition)),draft_(std::move(draft)),current_(std::move(current)),feedback_(std::move(feedback)) {
     setObjectName("flexibilityMotionController");auto* timer=new QTimer(this);timer->setInterval(150);
     connect(timer,&QTimer::timeout,this,[this]{if(motion_&&!active()){retire();feedback_(tr("The source or View changed. Prepare motion again."));}});timer->start();
 }
@@ -33,8 +33,8 @@ void FlexibilityMotionController::prepare() {
     try {
         const auto& definitions=session_->document().flexibility;
         const auto found=std::ranges::find(definitions,definition_id_,&document::BodyFlexibilityDefinition::id);
-        if(found==definitions.end())return;
-        motion_=std::make_unique<document::PreparedBodyFlexibility>(*session_,*found);
+        if(!draft_&&found==definitions.end())return;
+        motion_=std::make_unique<document::PreparedBodyFlexibility>(*session_,draft_?*draft_:*found);
         input_=std::make_unique<assembly::FlexibilityMotionInput>(*motion_);radius_=motion_->definition().length;
         input_->set_increments(1.,1.);
         original_=view_->mesh();
@@ -46,9 +46,7 @@ void FlexibilityMotionController::prepare() {
     }
 }
 bool FlexibilityMotionController::publish_scene() {
-    const auto& doc=session_->document();const auto found=std::ranges::find(doc.flexibility,definition_id_,&document::BodyFlexibilityDefinition::id);
-    if(found==doc.flexibility.end())return false;
-    const auto& nominal=session_->calculated_boundaries().back().body_outputs.at(found->body_id)->mesh;
+    const auto& nominal=motion_->nominal_mesh();
     using Key=decltype(key(kernel::FaceReference{}));std::set<Key> faces,edges,points;
     for(const auto& face:nominal.triangle_references)faces.insert(key(face));
     for(const auto& edge:nominal.edges)edges.insert(key(edge.reference));

@@ -4207,7 +4207,6 @@
   "Maximum angle φ": "Angle maximal φ",
   "Minimum change ΔL": "Variation minimale ΔL",
   "Maximum change ΔL": "Variation maximale ΔL",
-  "φ = 0° is the original shape. Positive and negative angles bend to opposite sides of the selected plane. The diagram shows positive bending.": "φ = 0° correspond à la forme initiale. Les angles positifs et négatifs fléchissent dans des sens opposés dans le plan choisi. Le schéma montre la flexion positive.",
   "ΔL = 0 is the original length L₀. Negative ΔL compresses; positive ΔL extends. For example, L₀ = 50 mm and ΔL = −10 mm gives a final length of 40 mm.": "ΔL = 0 correspond à la longueur initiale L₀. Un ΔL négatif comprime, un ΔL positif allonge. Par exemple, L₀ = 50 mm et ΔL = −10 mm donnent une longueur finale de 40 mm.",
   "Výchozí model": "Modèle générique",
   "Fixed region (rigid)": "Zone fixe (rigide)",
@@ -4298,5 +4297,9 @@
   "Deleted: %1": "Supprimé : %1",
   "Choose what to do with your changed library files.": "Choisissez le traitement des fichiers de bibliothèque modifiés.",
   "The installer did not confirm readiness. The application remains open.": "Le programme d’installation n’a pas confirmé qu’il était prêt. L’application reste ouverte.",
-  "Library files changed after review. Review the update again.": "Les fichiers de bibliothèque ont changé après vérification. Vérifiez à nouveau la mise à jour."
+  "Library files changed after review. Review the update again.": "Les fichiers de bibliothèque ont changé après vérification. Vérifiez à nouveau la mise à jour.",
+  "Try": "Essayer",
+  "Try the pending flexibility without saving. Drag the purple control in View.": "Essayer la flexibilité en cours sans enregistrer. Faites glisser la poignée violette dans la vue.",
+  "Open the Part in its own tab to try flexibility.": "Ouvrez la pièce dans son propre onglet pour essayer la flexibilité.",
+  "φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending.": "φ = 0° correspond à la forme initiale. La lame fléchit dans le plan choisi ; les angles positifs et négatifs agissent dans des directions opposées. Le schéma montre une flexion positive."
 }

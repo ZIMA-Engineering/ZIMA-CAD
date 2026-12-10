@@ -15,6 +15,7 @@ public:
     enum class Input {None,FixedPoint,MovingPoint,BendPlane,Region};
     document::BodyFlexibilityDefinition pending;
     std::function<void()> changed;
+    std::function<void(bool)> try_requested;
     std::function<bool(const viewer::ViewerCandidate&)> reference_available;
     FlexibilityDefinitionDialog(document::PartDocument,document::BodyFlexibilityDefinition,
         std::function<void(document::BodyFlexibilityDefinition)>,QWidget*);
@@ -22,6 +23,8 @@ public:
     [[nodiscard]] bool accepts(const viewer::ViewerCandidate&) const;
     void set_reference(const viewer::ViewerCandidate&);
     void end_input();
+    void set_preview_active(bool);
+    void set_preview_available(bool);
     void refresh_references(){refresh();}
     [[nodiscard]] std::vector<viewer::ViewerCandidate> inspected() const;
 protected:
@@ -32,6 +35,7 @@ private:
     QComboBox *body_{},*kind_{};
     QTableWidget *attachments_{},*regions_{};
     QCheckBox *lower_enabled_{},*upper_enabled_{};
+    QPushButton* try_{};
     ui::UnitDoubleSpinBox *lower_{},*upper_{};
     Input input_{Input::None};int region_row_{};
     std::set<int> inspected_attachments_,inspected_regions_;

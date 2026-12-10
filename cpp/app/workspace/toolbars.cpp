@@ -10,6 +10,7 @@
 #include "../documentation.hpp"
 #include "../mechanism_motion_controller.hpp"
 #include "../flexibility_motion_controller.hpp"
+#include "../flexibility_definition_dialog.hpp"
 #include "../mechanism_definition_dialog.hpp"
 #include "../component_reference_kind.hpp"
 #include <QScopeGuard>
@@ -420,8 +421,12 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         }
         auto* finish=findChild<QAction*>("finishFlexibilityAction");
         if(!finish) {
-            finish=new QAction(resource_icon("cancel"),tr("End preview"),this);finish->setObjectName("finishFlexibilityAction");
-            connect(finish,&QAction::triggered,this,[this]{delete FlexibilityMotionController::find(this);update_application_actions();rebuild_application_toolbar();});
+            finish=new QAction(resource_icon("dialog-cancel"),tr("End preview"),this);finish->setObjectName("finishFlexibilityAction");
+            connect(finish,&QAction::triggered,this,[this]{
+                delete FlexibilityMotionController::find(this);
+                if(auto* dialog=dynamic_cast<FlexibilityDefinitionDialog*>(properties_dialog_))dialog->set_preview_active(false);
+                update_application_actions();rebuild_application_toolbar();
+            });
         }
         reset->setText(tr("Construction position"));finish->setText(tr("End preview"));add_command(reset,false);add_command(finish,false);return;
     }

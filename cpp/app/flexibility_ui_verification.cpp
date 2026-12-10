@@ -70,6 +70,14 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
                 view->fit_points(nominal);flush();view->grabFramebuffer();
                 const auto source=view->mesh().vertices;const auto uploads=view->property("gpuMeshUploadCount").toULongLong();
                 const auto mouse=[&](QEvent::Type type,QPointF p,Qt::MouseButton button,Qt::MouseButtons held){QMouseEvent e(type,p,view->mapToGlobal(p.toPoint()),button,held,Qt::NoModifier);QApplication::sendEvent(view,&e);flush();};
+                const auto leaf_position=[&](double degrees) {
+                    const double a=degrees*std::numbers::pi/180.;const auto p=frame.point({length*std::cos(a),length*std::sin(a),0});
+                    const auto base=view->ray_at({0,0})->first,right=view->ray_at({100,0})->first,down=view->ray_at({0,100})->first;
+                    const auto component=[&](kernel::Vec3 q) {
+                        const kernel::Vec3 d{q.x-base.x,q.y-base.y,q.z-base.z};
+                        return 100*((p.x-base.x)*d.x+(p.y-base.y)*d.y+(p.z-base.z)*d.z)/(d.x*d.x+d.y*d.y+d.z*d.z);
+                    };return QPointF(component(right),component(down));
+                };
                 std::vector<double> timings;
                 for(int trial=0;trial<3;++trial) {
                     check(view->motion_control_handle_position().has_value(),"Saved spring grip is invisible");const auto p=*view->motion_control_handle_position();
@@ -77,11 +85,13 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
                     for(int step=1;step<=12;++step){
                         const auto previous=controller->coordinate();QElapsedTimer timer;timer.start();
                         const double distance=16+step*3; // First sample passes the normal mouse drag threshold.
-                        mouse(QEvent::MouseMove,p+(coil?QPointF((stop>0?1:-1)*distance,0):QPointF(-distance*.25,-distance)),Qt::NoButton,Qt::LeftButton);
+                        // Leaf samples must cross the one-degree manual step;
+                        // fixed pixel offsets depend on the sample's fitted size.
+                        mouse(QEvent::MouseMove,coil?p+QPointF((stop>0?1:-1)*distance,0):leaf_position((stop>0?1:-1)*step*2.),Qt::NoButton,Qt::LeftButton);
                         view->grabFramebuffer();timings.push_back(timer.nsecsElapsed()/1e6);
                         check(std::abs(controller->coordinate()-previous)>1e-8,"Spring timing sampled an unchanged/clamped frame");
                     }
-                    mouse(QEvent::MouseMove,p+(coil?QPointF((stop>0?1:-1)*960,0):QPointF(-300,-960)),Qt::NoButton,Qt::LeftButton);view->grabFramebuffer();
+                    mouse(QEvent::MouseMove,coil?p+QPointF((stop>0?1:-1)*960,0):leaf_position(stop+(stop>0?5:-5)),Qt::NoButton,Qt::LeftButton);view->grabFramebuffer();
                     check(std::abs(controller->coordinate()-stop)<1e-8&&view->mesh().vertices!=source,"Saved spring did not reach its authored stop");
                     check(oracle.move_to(stop).valid&&std::equal(oracle.mesh().vertices.begin(),oracle.mesh().vertices.end(),view->mesh().vertices.end()-oracle.mesh().vertices.size()),"Saved spring display differs from native motion");
                     const auto first=view->mesh().vertices.size()-nominal.size();
@@ -221,6 +231,22 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             check(window.open_document_path(QString::fromStdWString(file.wstring())),"Flexibility fixture failed to open");flush();
             auto* tree=window.tree_;auto& session=window.workspace_.open_part(part.document_id)->session;
             const auto before=session.document().serialized();const auto revision=session.revision();const auto calculations=kernel::body_calculation_count.load();
+            const auto verify_point_visibility=[&] {
+                auto* view=window.viewer_;view->clear_selection();
+                view->set_camera_frame({0,0,500},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,280,45);flush();
+                auto* action=window.findChild<QAction*>("showPointsAction");check(action,"Points visibility action missing");
+                action->setChecked(true);flush();const auto shown=view->grabFramebuffer();
+                action->trigger();flush();const auto hidden=view->grabFramebuffer();
+                check(hidden!=shown,"Hiding Points left spring attachment markers/labels visible");
+                const auto nominal=view->mesh();auto oracle=nominal;
+                const auto datum=[](const auto& p){return p.always_visible&&p.reference.semantic_key=="point";};
+                check(std::erase_if(oracle.points,datum)>=2,"Point visibility fixture has no attachments");
+                view->set_mesh(std::move(oracle),false);flush();
+                check(view->grabFramebuffer()==hidden,"Hidden attachment pixels differ from removing their display markers");
+                view->set_mesh(nominal,false);action->trigger();flush();
+                check(view->grabFramebuffer()==shown,"Showing Points failed to restore attachment markers and labels");
+            };
+            verify_point_visibility();
             const auto row=[&](const char* role,const std::string& id=std::string{})->QTreeWidgetItem* {
                 for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3)==role&&(id.empty()||(*it)->data(0,Qt::UserRole).toString().toStdString()==id))return *it;
                 return nullptr;
@@ -254,6 +280,43 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             auto* attachments=dialog->findChild<QTableWidget*>("flexibilityAttachments");
             for(int i=0;i<2;++i){field(attachments,i);pick(row("part-construction",points[i]));}
             check(dialog->pending.fixed_point.owner_id==part.constructions[0].container_origin.id&&dialog->pending.moving_point.owner_id==part.constructions[1].container_origin.id,"Native attachment Tree entry failed");
+            // Hidden passive Points remain available to explicit attachment
+            // entry. Exercise the real View click and independent eye while
+            // keeping the user's category switch off.
+            auto* show_points=window.findChild<QAction*>("showPointsAction");show_points->setChecked(false);
+            auto* point_view=window.viewer_;
+            point_view->set_camera_frame({0,0,500},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,280,45);flush();
+            const auto project_point=[&](kernel::Vec3 p) {
+                const auto base=point_view->ray_at({0,0})->first,right=point_view->ray_at({100,0})->first,down=point_view->ray_at({0,100})->first;
+                const auto component=[&](kernel::Vec3 q) {
+                    const kernel::Vec3 d{q.x-base.x,q.y-base.y,q.z-base.z};
+                    return 100*((p.x-base.x)*d.x+(p.y-base.y)*d.y+(p.z-base.z)*d.z)/(d.x*d.x+d.y*d.y+d.z*d.z);
+                };
+                return QPointF(component(right),component(down));
+            };
+            for(int i=0;i<2;++i) {
+                field(attachments,i);const auto pixel=project_point(part.constructions[i].origin);
+                const auto candidates=point_view->selection_candidates_at(pixel);
+                const auto wanted=[&](const auto& candidate){return candidate.owner_id==part.constructions[i].container_origin.id&&candidate.semantic_key=="point";};
+                check(std::ranges::any_of(candidates,wanted),
+                    "Hidden Point unavailable for explicit attachment entry");
+                QMouseEvent move(QEvent::MouseMove,pixel,point_view->mapToGlobal(pixel.toPoint()),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(point_view,&move);flush();
+                for(std::size_t n=0;n<candidates.size()&&(!point_view->offered_candidate()||!wanted(*point_view->offered_candidate()));++n)
+                    for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                        QMouseEvent cycle(type,pixel,point_view->mapToGlobal(pixel.toPoint()),Qt::RightButton,type==QEvent::MouseButtonPress?Qt::RightButton:Qt::NoButton,Qt::NoModifier);
+                        QApplication::sendEvent(point_view,&cycle);flush();
+                    }
+                check(point_view->offered_candidate()&&wanted(*point_view->offered_candidate()),"Attachment candidate cycle lost the exact Point");
+                click(point_view,pixel);
+                check(dialog->active_input()==FlexibilityDefinitionDialog::Input::None,"View attachment click failed to end entry");
+                auto* eye=attachments->cellWidget(i,3)->findChild<QToolButton*>();check(eye&&eye->isEnabled(),"Attachment inspection unavailable");
+                eye->click();flush();check(!dialog->inspected().empty()&&!show_points->isChecked(),"Inspecting hidden attachment changed category visibility");
+                attachments->cellWidget(i,3)->findChild<QToolButton*>()->click();flush();
+            }
+            check(dialog->pending.fixed_point.owner_id==part.constructions[0].container_origin.id&&dialog->pending.moving_point.owner_id==part.constructions[1].container_origin.id&&
+                session.document().serialized()==before&&session.revision()==revision,"Hidden attachment entry changed source identity or document");
+            show_points->setChecked(true);flush();
             auto* regions=dialog->findChild<QTableWidget*>("flexibilityRegions");field(regions,0);
             auto* region_view=window.viewer_;
             region_view->set_projection_mode(viewer::ProjectionMode::Orthographic);
@@ -283,10 +346,50 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             auto* lower_enabled=dialog->findChild<QCheckBox*>("flexibilityLowerEnabled");auto* upper_enabled=dialog->findChild<QCheckBox*>("flexibilityUpperEnabled");
             lower_enabled->setChecked(true);upper_enabled->setChecked(true);dialog->findChild<QDoubleSpinBox*>("flexibilityLower")->setValue(-30);dialog->findChild<QDoubleSpinBox*>("flexibilityUpper")->setValue(40);
             check(session.document().serialized()==before&&session.revision()==revision,"Pending flexibility changed the native Part");
+            const auto try_draft=[&](FlexibilityDefinitionDialog* editor,bool leaf) {
+                const auto native=session.document().serialized();const auto rev=session.revision();
+                const auto nominal=window.viewer_->mesh().vertices;
+                auto* button=editor->findChild<QPushButton*>("tryFlexibilityButton");
+                check(button&&button->isEnabled()&&button->text()==settings.qt_translations.value("Try")&&
+                    !button->icon().pixmap(18,18).isNull(),"Localized Try action/icon missing");
+                button->click();flush();
+                auto* controller=FlexibilityMotionController::find(&window);auto* view=window.viewer_;
+                check(controller&&controller->active()&&button->isChecked()&&window.properties_dialog_==editor,"Pending flexibility test did not start inside Properties");
+                check(button->text()==settings.qt_translations.value("End preview"),"Pending test exit is not localized");
+                view->set_camera_frame({0,150,500},{0,-.3,-1},{0,1,0},viewer::ProjectionMode::Orthographic,280,45);flush();view->grabFramebuffer();
+                check(view->motion_control_handle_position().has_value(),"Pending test has no control");
+                const auto start=*view->motion_control_handle_position();const auto end=start+(leaf?QPointF(-300,-1000):QPointF(1000,0));
+                const auto mouse=[&](QEvent::Type type,QPointF p,Qt::MouseButton key,Qt::MouseButtons held){
+                    QMouseEvent event(type,p,view->mapToGlobal(p.toPoint()),key,held,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();
+                };
+                mouse(QEvent::MouseButtonPress,start,Qt::LeftButton,Qt::LeftButton);
+                mouse(QEvent::MouseMove,end,Qt::NoButton,Qt::LeftButton);
+                mouse(QEvent::MouseButtonRelease,end,Qt::LeftButton,Qt::NoButton);
+                check(std::abs(controller->coordinate())>1e-5,"Draft control did not move");
+                document::PreparedBodyFlexibility oracle(session,editor->pending);
+                check(oracle.move_to(controller->coordinate()).valid&&std::equal(oracle.mesh().vertices.begin(),oracle.mesh().vertices.end(),view->mesh().vertices.end()-oracle.mesh().vertices.size()),"Draft test did not use the pending definition");
+                button->click();flush();
+                check(!view->deformation_active()&&view->mesh().vertices==nominal&&session.revision()==rev&&session.document().serialized()==native,"End pending test changed the source/nominal scene");
+                button->click();flush();
+                auto* limit=editor->findChild<QDoubleSpinBox*>("flexibilityUpper");const auto value=limit->value();limit->setValue(value+1);flush();
+                check(!view->deformation_active()&&!button->isChecked()&&view->mesh().vertices==nominal,"Changing a tested limit retained stale preview geometry");
+                limit->setValue(value);flush();
+            };
+            try_draft(dialog,false);
             for(const auto* theme:{"light","dark","light"}) {
                 settings.theme=theme;apply_application_appearance(application,settings);dialog->resize(760,680);flush();
                 check(window.rect().contains(dialog->geometry()),"Resized flexibility properties escaped the application");
             }
+            dialog->resize(760,730);flush();
+            const auto top=dialog->findChild<QComboBox*>("flexibilityKind")->geometry();
+            const auto number_width=dialog->findChild<QDoubleSpinBox*>("flexibilityLower")->width();
+            const int row_height=regions->rowHeight(0),table_height=regions->height();
+            dialog->resize(1050,900);flush();
+            check(dialog->findChild<QComboBox*>("flexibilityKind")->y()==top.y()&&regions->rowHeight(0)==row_height&&regions->height()>table_height,
+                "Flexibility resizing stretched upper rows instead of the lower table viewport");
+            check(dialog->findChild<QDoubleSpinBox*>("flexibilityLower")->width()==number_width,"Flexibility resizing stretched compact numeric editors");
+            for(int r=0;r<regions->rowCount();++r)if(auto* role=qobject_cast<QComboBox*>(regions->cellWidget(r,4)))
+                check(regions->columnWidth(4)>=role->sizeHint().width(),"Localized flexibility role is truncated");
             check(dialog->grab().save(QString::fromStdWString((directory/(std::string("flexibility-editor-")+language+".png")).wstring())),"Flexibility GUI capture failed");
             dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             check(!window.properties_dialog_&&session.document().flexibility.size()==1,"Valid flexibility did not commit");
@@ -423,9 +526,10 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
                 }
                 check(fresh==incremental,"Incremental flexibility shading/wires/silhouettes differ from a complete GPU rebuild");
                 check(fresh.save(QString::fromStdWString((directory/(std::string("flexibility-")+(leaf?"leaf-":"axial-")+language+".png")).wstring())),"Flexible preview capture failed");
-                auto* finish=window.findChild<QAction*>("finishFlexibilityAction");check(finish&&finish->isEnabled(),"Flexibility preview exit missing");finish->trigger();flush();
+                auto* finish=window.findChild<QAction*>("finishFlexibilityAction");check(finish&&finish->isEnabled()&&!finish->icon().pixmap(18,18).isNull(),"Flexibility preview exit/icon missing");finish->trigger();flush();
                 check(!view->deformation_active()&&!view->motion_control_handle_position()&&view->mesh().vertices==source.vertices,"Ending flexibility preview did not restore the ordinary Part");
                 check(session.document().serialized()==native&&session.revision()==revision,"Flexibility preview changed the source document");
+                verify_point_visibility();
                 std::ranges::sort(timings);std::cout<<"Flexibility "<<(leaf?"leaf":"axial")<<' '<<language<<" prepare/readback_ms="<<prepare_ms<<" event/readback_p50_ms="<<timings[timings.size()/2]<<" max_ms="<<timings.back()<<" (not OS presentation)\n";
             };
             preview(false);
@@ -441,6 +545,11 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             const auto restored_revision=session.revision();
             dialog=launch(definition.id);dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             check(!window.properties_dialog_&&session.revision()==restored_revision&&session.document().serialized()==committed,"Unchanged flexibility OK created a transaction");
+            dialog=launch(definition.id);dialog->findChild<QDoubleSpinBox*>("flexibilityUpper")->setValue(12);try_draft(dialog,false);
+            dialog->findChild<QPushButton*>("tryFlexibilityButton")->click();flush();
+            check(window.viewer_->deformation_active(),"Cancel fixture did not enter preview");
+            dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+            check(!window.viewer_->deformation_active()&&session.revision()==restored_revision&&session.document().serialized()==committed,"Cancel from Try committed pending changes");
             dialog=launch(definition.id);regions=dialog->findChild<QTableWidget*>("flexibilityRegions");
             auto* clear=regions->cellWidget(0,1)->findChild<QPushButton*>();check(clear,"Region remove control missing");clear->click();flush();
             check(dialog->pending.regions.empty()&&dialog->active_input()==FlexibilityDefinitionDialog::Input::Region,"Region removal did not retain an input row");
@@ -457,6 +566,7 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             pick(plane);check(dialog->pending.bend_plane.has_value(),"Leaf bend-plane Tree entry failed");
             dialog->findChild<QCheckBox*>("flexibilityLowerEnabled")->setChecked(true);dialog->findChild<QCheckBox*>("flexibilityUpperEnabled")->setChecked(true);
             dialog->findChild<QDoubleSpinBox*>("flexibilityLower")->setValue(-40);dialog->findChild<QDoubleSpinBox*>("flexibilityUpper")->setValue(40);
+            try_draft(dialog,true);
             QMouseEvent confirm(QEvent::MouseButtonDblClick,QPointF(30,30),window.viewer_->mapToGlobal(QPoint(30,30)),Qt::MiddleButton,Qt::MiddleButton,Qt::NoModifier);
             QApplication::sendEvent(window.viewer_,&confirm);flush();
             check(!window.properties_dialog_&&session.document().flexibility.front().kind==mechanisms::FlexibilityKind::LeafSpring,"Middle double-click did not confirm leaf properties from View");

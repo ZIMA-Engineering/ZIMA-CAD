@@ -45,6 +45,7 @@ void AssemblyWorkspaceWindow::show_flexibility_properties(const std::string& id)
     };
     auto* dialog=new FlexibilityDefinitionDialog(source,value,[this,owner_id,current](auto next) {
         if(!current())throw std::runtime_error("Flexibility editing context changed");
+        delete FlexibilityMotionController::find(this);
         static_cast<void>(workspace::commit_flexibility(workspace_,owner_id,std::move(next)));
     },this);
     // Index exact planar supports once for this private editing generation.
@@ -84,6 +85,11 @@ void AssemblyWorkspaceWindow::show_flexibility_properties(const std::string& id)
         candidate.instance_path.clear();return std::optional(std::move(candidate));
     };
     dialog->changed=[this,dialog,current,prefix,local] {
+        // A draft change or reference-entry action ends the disposable test
+        // before restoring exact nominal geometry for picking/inspection.
+        const bool testing=FlexibilityMotionController::find(this)!=nullptr;
+        delete FlexibilityMotionController::find(this);dialog->set_preview_active(false);
+        if(testing)rebuild_application_toolbar();
         const bool active=dialog->active_input()!=FlexibilityDefinitionDialog::Input::None;
         const bool region=dialog->active_input()==FlexibilityDefinitionDialog::Input::Region;
         viewer_->clear_selection();viewer_->set_visible_reference_selection(active&&!region,active&&!region);
@@ -108,7 +114,27 @@ void AssemblyWorkspaceWindow::show_flexibility_properties(const std::string& id)
         }
         viewer_->set_transient_edges(std::move(inspection));viewer_->set_constraint_reference_highlights({},std::move(references));
     };
+    dialog->set_preview_available(owner_id==top_id);
+    dialog->try_requested=[this,dialog,current,owner_id,top_id](bool on) {
+        delete FlexibilityMotionController::find(this);dialog->set_preview_active(false);
+        if(on&&current()&&owner_id==top_id) {
+            const auto* part=workspace_.open_part(owner_id);
+            auto* controller=new FlexibilityMotionController(this,viewer_,part->session,dialog->pending.id,
+                [this,dialog,current]{return current()&&properties_dialog_==dialog&&active_sketch_id_.empty()&&
+                    !active_browser_&&!active_file_manager_&&!active_preview_&&!active_render_page_;},
+                [this,dialog](const QString& text){
+                    state_->setText(text);command_guidance_->set_message(text,false);
+                    const auto* motion=FlexibilityMotionController::find(this);
+                    const bool active=motion&&motion->active();dialog->set_preview_active(active);
+                    dialog->show_submission_error(active?QString{}:text);
+                },dialog->pending);
+            viewer_->clear_selection();controller->prepare();
+            dialog->set_preview_active(controller->active());
+        }
+        rebuild_application_toolbar();
+    };
     connect(dialog,&QDialog::finished,this,[this] {
+        delete FlexibilityMotionController::find(this);
         properties_dialog_=nullptr;properties_dialog_instance_path_.clear();feature_reference_pick_={};feature_reference_end_={};
         viewer_->set_transient_edges({});viewer_->set_constraint_reference_highlights({},{});viewer_->set_visible_reference_selection(false,false);
         viewer_->set_result_face_selection(false);

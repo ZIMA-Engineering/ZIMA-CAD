@@ -13,7 +13,7 @@
       ],
       [
         "Listová pružina — tuhé koncové části",
-        "Pružný list 100 × 20 × 2 mm se dvěma tuhými konci. Úhel ohybu −30° až +30° vůči výchozí poloze."
+        "Pružný list 100 × 20 × 2 mm se dvěma tuhými konci. Úhel ohybu −30° až +30° vůči výchozí poloze. Ohýbá se v rovině XZ, přes tloušťku listu."
       ]
     ],
     "instructions": [
@@ -36,7 +36,7 @@
       ],
       [
         "Leaf spring — rigid end regions",
-        "Flexible leaf 100 × 20 × 2 mm with two rigid ends. Bend angle −30° to +30° relative to the nominal position."
+        "Flexible leaf 100 × 20 × 2 mm with two rigid ends. Bend angle −30° to +30° relative to the nominal position. It bends in the XZ plane, through the leaf thickness."
       ]
     ],
     "instructions": [
@@ -59,7 +59,7 @@
       ],
       [
         "Blattfeder — starre Endbereiche",
-        "Flexibles Blatt 100 × 20 × 2 mm mit zwei starren Enden. Biegewinkel −30° bis +30° gegenüber der Ausgangslage."
+        "Flexibles Blatt 100 × 20 × 2 mm mit zwei starren Enden. Biegewinkel −30° bis +30° gegenüber der Ausgangslage. Es biegt sich in der XZ-Ebene über die Blattdicke."
       ]
     ],
     "instructions": [
@@ -82,7 +82,7 @@
       ],
       [
         "Ressort à lame — extrémités rigides",
-        "Lame flexible de 100 × 20 × 2 mm avec deux extrémités rigides. Angle de flexion de −30° à +30° par rapport à la position initiale."
+        "Lame flexible de 100 × 20 × 2 mm avec deux extrémités rigides. Angle de flexion de −30° à +30° par rapport à la position initiale. La flexion se fait dans le plan XZ, suivant l’épaisseur de la lame."
       ]
     ],
     "instructions": [
@@ -105,7 +105,7 @@
       ],
       [
         "Листовая пружина — жёсткие концы",
-        "Гибкий лист 100 × 20 × 2 мм с двумя жёсткими концами. Угол изгиба от −30° до +30° относительно исходного положения."
+        "Гибкий лист 100 × 20 × 2 мм с двумя жёсткими концами. Угол изгиба от −30° до +30° относительно исходного положения. Изгиб происходит в плоскости XZ, по толщине листа."
       ]
     ],
     "instructions": [
