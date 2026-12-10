@@ -3143,6 +3143,10 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_surface_texture_scene_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_TEXTURE_SCENE_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90 RUN_SERIAL TRUE)
+    add_test(NAME zima_cpp_pattern_texture_scene_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_pattern_texture_scene_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_TEXTURE_SCENE_ONLY=1;ZIMA_VERIFY_PATTERN_TEXTURES_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90 RUN_SERIAL TRUE)
     set_tests_properties(zima_cpp_start_templates_mm_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_NEW_DOCUMENT_OPTIONS_ONLY=1;ZIMA_VERIFY_NEW_DOCUMENT_LENGTH=mm"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 150 RUN_SERIAL TRUE)

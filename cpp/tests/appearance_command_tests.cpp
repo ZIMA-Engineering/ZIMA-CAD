@@ -503,9 +503,10 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
 }
 }
 #include "source_appearance_tests.inc"
+#include "pattern_appearance_tests.inc"
 int main(){try {if(std::getenv("ZIMA_REVIEW_DRAWING")){inspect_user_drawing();return 0;}if(std::getenv("ZIMA_REVIEW_ASSEMBLY")){inspect_user_assembly();return 0;}kernel::OcctKernel kernel;const auto parent=fs::canonical(fs::temp_directory_path());
     const auto dir=parent/("zima-appearance-command-"+document::PartDocument::create_default().document_id);
-    require(fs::create_directory(dir),"Cannot create test directory");verify(kernel,dir);closed_nested_appearance(dir);open_nested_appearance_reuse(dir,kernel);source_appearance_batch(dir);
+    require(fs::create_directory(dir),"Cannot create test directory");verify(kernel,dir);pattern_appearance_matrix(dir,kernel);closed_nested_appearance(dir);open_nested_appearance_reuse(dir,kernel);source_appearance_batch(dir);
     require(dir.parent_path()==parent,"Unexpected cleanup path");fs::remove_all(dir);
     std::cout<<"Appearance commands, ownership, geometry preservation and native persistence passed\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

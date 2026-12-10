@@ -60,6 +60,91 @@ int verify_surface_texture_scene(QApplication& application,zima::app::AssemblyWo
     const auto evidence=qEnvironmentVariable("ZIMA_TEXTURE_EVIDENCE");
     if(!evidence.isEmpty()){QDir().mkpath(evidence);actual.save(evidence+"/nested-textures.png");}
 
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PATTERN_TEXTURES_ONLY")) {
+        const auto run=[&](const char* command,commands::Json arguments=commands::Json::object()) {
+            const auto response=window.execute_console_command(QString::fromStdString(
+                commands::Json{{"command",command},{"arguments",std::move(arguments)}}.dump()));
+            if(!response.ok)throw std::runtime_error(std::string(command)+": "+response.message);
+            flush();return response.data;
+        };
+        const auto sources=commands::Json::array({root.components[0].occurrence_id,root.components[1].occurrence_id});
+        const auto pattern=run("pattern.create",{{"sources",sources},
+            {"linear",commands::Json::array({{{"axis","x"},{"count",3},{"spacing_mm",337}}})}}).at("object").get<std::string>();
+        const auto chained=run("pattern.create",{{"source",pattern},
+            {"linear",commands::Json::array({{{"axis","y"},{"count",2},{"spacing_mm",373}}})}}).at("object").get<std::string>();
+        const auto placed=[](kernel::SurfaceStyle value,int quarter_turns,kernel::Vec3 shift) {
+            const auto old=value.texture->frame;
+            const auto local=[&](kernel::Vec3 p) {
+                p={p.x-shift.x,p.y-shift.y,p.z-shift.z};
+                for(int q=0;q<quarter_turns;++q)p={p.y,-p.x,p.z};
+                return kernel::Vec3{old[0]*p.x+old[1]*p.y+old[2]*p.z+old[3],
+                    old[4]*p.x+old[5]*p.y+old[6]*p.z+old[7],old[8]*p.x+old[9]*p.y+old[10]*p.z+old[11]};
+            };
+            const auto o=local({}),x=local({1,0,0}),y=local({0,1,0}),z=local({0,0,1});
+            value.texture->frame={x.x-o.x,y.x-o.x,z.x-o.x,o.x,x.y-o.y,y.y-o.y,z.y-o.y,o.y,x.z-o.z,y.z-o.z,z.z-o.z,o.z};
+            return value;
+        };
+        const auto oracle=[&](bool circular) {
+            auto styles=expected;
+            for(int i=1;i<(circular?4:3);++i)for(const auto& [source,style]:expected) {
+                const auto copy_id=circular?"copy-"+std::to_string(i):"copy-x"+std::to_string(i)+"-y0-z0";
+                auto tail=assembly::InstancePath{}.child(copy_id);
+                for(const auto& child:assembly::InstancePath::decode(source).occurrence_ids)tail=tail.child(child);
+                const auto append=[&](assembly::InstancePath prefix){for(const auto& child:tail.occurrence_ids)prefix=prefix.child(child);return prefix.encoded();};
+                auto mapped=placed(style,circular?i:0,circular?kernel::Vec3{}:kernel::Vec3{337.*i,0,0});
+                styles[append(assembly::InstancePath{}.child(pattern))]=mapped;
+                styles[append(assembly::InstancePath{}.child(chained).child("copy-x0-y1-z0"))]=placed(mapped,0,{0,373,0});
+            }
+            return styles;
+        };
+        qulonglong expected_uploads=1;
+        const auto check_frame=[&](bool circular,const char* phase) {
+            view->clear_selection();view->fit_all();settle();
+            const auto frame=view->grabFramebuffer();
+            const auto before=kernel::body_calculation_count.load(),mesh=view->base_mesh_revision();
+            view->set_body_surface_styles({},oracle(circular));flush();
+            const auto reference=view->grabFramebuffer();
+            if(!evidence.isEmpty()) {frame.save(evidence+"/pattern-"+phase+".png");reference.save(evidence+"/pattern-"+phase+"-expected.png");}
+            check(frame==reference,"Pattern/Pattern-of-Pattern texture mapping differs from independently transformed source frames");
+            check(kernel::body_calculation_count.load()==before&&view->base_mesh_revision()==mesh,
+                "Pattern texture comparison rebuilt geometry");
+            check(view->property("surfaceTextureUploadCount").toULongLong()==expected_uploads,
+                "Pattern copies duplicated their shared texture image upload");
+            std::cout<<"Pattern texture frame "<<phase<<": exact framebuffer match, image uploads="<<expected_uploads<<std::endl;
+        };
+        check_frame(false,"linear");
+        for(const auto finish:{QDialogButtonBox::Cancel,QDialogButtonBox::Ok}) {
+            auto* tree=window.findChild<QTreeWidget*>("documentTree");check(tree,"Pattern Tree missing");
+            QTreeWidgetItem* row=nullptr;
+            for(QTreeWidgetItemIterator it(tree);*it;++it)
+                if((*it)->data(0,Qt::UserRole).toString().toStdString()==pattern){row=*it;break;}
+            check(row,"Pattern row missing");const auto before=kernel::body_calculation_count.load();
+            window.show_tree_item_properties(row);flush();QPointer<QDialog> dialog;
+            for(auto* candidate:window.findChildren<QDialog*>())
+                if(candidate->isVisible()&&candidate->findChild<QDialogButtonBox*>()) {check(!dialog,"Multiple Pattern editors");dialog=candidate;}
+            check(dialog,"Pattern Properties missing");
+            dialog->findChild<QDialogButtonBox*>()->button(finish)->click();flush();
+            check(!dialog||!dialog->isVisible(),"Pattern Properties did not close");
+            check(kernel::body_calculation_count.load()==before,"Unchanged Pattern Properties calculated geometry");
+            check_frame(false,finish==QDialogButtonBox::Cancel?"cancel":"unchanged-ok");
+        }
+        run("pattern.set",{{"object",pattern},{"mode","circular"},{"local_axis","z"},{"count",4}});
+        check_frame(true,"circular");
+        run("undo");check_frame(false,"undo");
+        run("redo");check_frame(true,"redo");
+        run("save");
+        const auto* previous_view=view;const auto previous_uploads=view->property("surfaceTextureUploadCount").toULongLong();
+        run("close");check(window.open_document_path(QString::fromStdString(root_file.string())),"Cannot reopen textured Pattern of Pattern");
+        view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>("modelWorkspace"));
+        check(view,"Reopened Pattern View missing");view->set_display_mode(viewer::DisplayMode::Shaded);view->set_standard_view(viewer::StandardView::Top);
+        // Closing the document releases its GPU texture. Reopening must upload
+        // the one shared image once, independently of the number of copies.
+        expected_uploads=view==previous_view?previous_uploads+1:1;
+        check_frame(true,"reopen");
+        std::cout<<"Pattern texture GUI: multi-source subassemblies, Pattern of Pattern, independent linear/circular UV frames, Undo/Redo and native reopen passed\n";
+        return 0;
+    }
+
     if(const auto context=qEnvironmentVariable("ZIMA_VERIFY_TEXTURE_CONTEXT_FILE");!context.isEmpty()) {
         // Retain the independently checked four texture instances, then exercise
         // their ordinary editor with a real large Assembly as passive context.

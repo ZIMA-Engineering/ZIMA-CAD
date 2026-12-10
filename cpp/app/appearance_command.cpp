@@ -260,7 +260,11 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
         std::ranges::any_of(a.groups,[](const auto& group){return group.style.texture.has_value();});
     if(textured&&!path.empty()) {
       const auto occurrence=assembly::InstancePath::decode(path);
-      const auto local=[&](kernel::Vec3 p){return workspace_.occurrence_point_from_scene(workspace_.displayed_document_id(),occurrence,p);};
+      const auto frame=workspace_.occurrence_appearance_frame(workspace_.displayed_document_id(),occurrence);
+      const auto local=[&](kernel::Vec3 p){
+        if(frame)return frame->local(p);
+        return workspace_.occurrence_point_from_scene(workspace_.displayed_document_id(),occurrence,p);
+      };
       const auto o=local({}),x=local({1,0,0}),y=local({0,1,0}),z=local({0,0,1});
       source_from_scene={x.x-o.x,y.x-o.x,z.x-o.x,o.x,x.y-o.y,y.y-o.y,z.y-o.y,o.y,x.z-o.z,y.z-o.z,z.z-o.z,o.z};
     }
