@@ -1,6 +1,7 @@
 #include <zima/document/flexibility_definition.hpp>
 #include <zima/document/document_copy_json.hpp>
 #include <zima/document/document_session.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include <limits>
@@ -61,8 +62,28 @@ int main(){try {
         auto part=document::PartDocument::create_default();part.document_units["Length"]=unit;
         const auto initial=part.serialized();document::DocumentSession session(part);
         part.flexibility={a};const auto with_control=part.serialized();
-        check(initial.at("calculation_definition_fingerprint")==with_control.at("calculation_definition_fingerprint"),"Flexibility invalidated nominal material calculation");
+        // Family bounds allocate two persistent dimension identities. Compare
+        // motion metadata with the same reserved IDs, not an earlier registry.
+        auto nominal=part;nominal.synchronize_dimension_identifiers();nominal.flexibility.clear();
+        const auto reserved=nominal.serialized();
+        auto authored=with_control;authored["flexibility"]=initial.at("flexibility");
+        authored["dimension_identifiers"]=initial.at("dimension_identifiers");
+        authored["calculation_definition_fingerprint"]=initial.at("calculation_definition_fingerprint");
+        check(authored==initial,"Flexibility changed unrelated authored data");
+        const auto& entries=with_control.at("dimension_identifiers").at("entries");
+        check(entries.size()==2&&entries[0].at("owner")==a.id&&entries[1].at("owner")==a.id&&
+            entries[0].at("key")=="parameter:flexibility_lower"&&entries[1].at("key")=="parameter:flexibility_upper",
+            "Flexibility bounds lost their persistent Family identities");
+        check(reserved.at("calculation_definition_fingerprint")==with_control.at("calculation_definition_fingerprint"),"Flexibility invalidated nominal material calculation");
+        auto changed_limits=part;changed_limits.flexibility.front().lower=-20;changed_limits.flexibility.front().upper=40;
+        const auto changed=changed_limits.serialized();
+        check(changed.at("dimension_identifiers")==with_control.at("dimension_identifiers")&&
+            changed.at("calculation_definition_fingerprint")==with_control.at("calculation_definition_fingerprint"),
+            "Editing flexibility bounds changed identities or nominal calculation");
+        const auto* boundaries=&session.calculated_boundaries();const auto calls=kernel::body_calculation_count.load();
         session.commit_metadata(part);check(session.document().flexibility==part.flexibility,"Part commit lost flexibility");
+        check(&session.calculated_boundaries()==boundaries&&kernel::body_calculation_count.load()==calls,
+            "Flexibility metadata commit replaced or recalculated nominal material");
         check(session.undo()&&session.document().flexibility.empty(),"Part flexibility Undo failed");
         check(session.redo()&&session.document().flexibility==part.flexibility,"Part flexibility Redo failed");
         const auto folder=std::filesystem::current_path()/"build/verification/flexibility-native-storage-1208";
@@ -79,6 +100,6 @@ int main(){try {
         check(session.document().serialized()==before,"Invalid definition modified its Part session");
     }
     std::cout<<"Flexibility definitions: exact JSON roundtrip, roles, local references, copy namespace, retained missing source, limits and structural rejection passed\n";
-    std::cout<<"Native Part schema 82/envelope 59: mm/in roundtrip, metadata fingerprint, Undo/Redo, legacy/missing-data rejection and atomic invalid commit passed\n";
+    std::cout<<"Native Part: mm/in roundtrip, reserved Family identities, metadata fingerprint, Undo/Redo, legacy/missing-data rejection and atomic invalid commit passed\n";
     return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

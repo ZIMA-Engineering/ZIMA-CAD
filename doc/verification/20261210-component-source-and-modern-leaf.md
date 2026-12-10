@@ -82,3 +82,24 @@ These are focused development checks. Immutable Windows package acceptance,
 including the updated GUI suites and native replacement contracts, is recorded
 separately. Linux execution and a large production-Assembly timing measurement
 were not performed for this change; no performance improvement is claimed.
+
+## Release-test correction
+
+The first additional native run passed 14 of 15 contracts and exposed an outdated
+Flexibility fingerprint assertion. A JSON difference established that adding a
+definition adds its two persistent Family dimension numbers and advances the
+identifier registry. The exact document fingerprint intentionally includes that
+registry; comparing against the earlier registry is not a material-recalculation
+test. The production fingerprint already excludes transient Flexibility values.
+
+The corrected test checks the two exact parameter identities, rejects unrelated
+authored changes, compares fingerprints with the same reserved identities, and
+verifies that changed bounds retain the fingerprint and IDs. A metadata commit
+must retain the calculated-boundary allocation and make zero body calculations.
+The existing mm/in roundtrip, Undo/Redo, invalid-data and atomic-commit checks
+remain. The isolated test passed against the unchanged release libraries
+(`flexibility-fingerprint-verified-1210.log`). Existing body/command Flexibility
+tests also passed and include real calculated material. No production code,
+fingerprint algorithm, persisted contract or UI text changed for this correction.
+The failed receipt is retained; final acceptance must use the corrected committed
+test and rerun the complete required gates.
