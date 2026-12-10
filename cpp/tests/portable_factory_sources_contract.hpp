@@ -2,11 +2,15 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <filesystem>
 #include <vector>
 
 inline void verify_portable_factory_sources() {
-    QTemporaryDir temporary;require(temporary.isValid(),"Factory source fixture unavailable");
-    const auto root=temporary.path()+QString::fromUtf8("/Portable knihovna Š");
+    QTemporaryDir temporary(QDir::temp().filePath(QString::fromUtf8("Portable knihovna Š-XXXXXX")));
+    require(temporary.isValid(),"Factory source fixture unavailable");
+    const auto path=std::filesystem::u8path(temporary.path().toStdString());
+    const auto canonical=std::filesystem::canonical(path).generic_u8string();
+    const auto root=QString::fromUtf8(reinterpret_cast<const char*>(canonical.data()),canonical.size());
 #ifdef _WIN32
     const QString platform="windows", executable="/zima-cad-cpp.exe";
 #else
@@ -39,7 +43,10 @@ inline void verify_portable_factory_sources() {
     const auto fresh=zima::app::ApplicationSettings::load(root+"/Projects",newer+executable);
     for(const auto& item:defaults) {
         const auto row=item.toObject();const auto actual=source(fresh,row["id"].toString());
-        require(QDir::cleanPath(actual.resolved_path)==newer+"/config/"+row["path"].toString(),"Fresh factory source resolved outside the active version");
+        const auto expected=newer+"/config/"+row["path"].toString();
+        if(QDir::cleanPath(actual.resolved_path)!=expected)
+            throw std::runtime_error(QString("Factory source resolved to %1 instead of %2")
+                .arg(actual.resolved_path,expected).toStdString());
         require(QFileInfo::exists(actual.resolved_path+"/factory-marker.txt"),"Fresh factory library is not reachable");
     }
     QJsonArray old_sources{QJsonObject{{"id","formats"},{"name","formats"},{"path","formats"},

@@ -30,7 +30,7 @@ int main(int argc, char** argv) {
         require(zima::DocumentNaming{true,false,false}.normalize(QString::fromUtf8("Čelní díl"))==QString::fromUtf8("ČELNÍ DÍL"),"Independent uppercase option failed");
         require(zima::DocumentNaming{false,false,true}.normalize("  front   part  ")=="front_part","Independent whitespace option failed");
         QTemporaryDir temporary; require(temporary.isValid(), "temporary directory unavailable");
-        const auto root = temporary.path() + "/portable space";
+        const auto root = QFileInfo(temporary.path()).canonicalFilePath() + "/portable space";
 #ifdef _WIN32
         const auto platform = QStringLiteral("windows"); const auto executable_name = QStringLiteral("/zima-cad-cpp.exe");
 #else
