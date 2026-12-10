@@ -29,13 +29,21 @@ work in the main working directory. No native document format or UI text changes
 
 ## Fixture and measurement
 
-An isolated native copy of `GP10/POKUS.asmz` and all 94 dependencies was used.
+An isolated native copy of `GP10/POKUS.asmz` and 94 dependencies was used.
 `build/verification/pokus-return-1210-data/original-inventory.json` records hashes;
 `pokus-input-integrity-1210.json` confirms all 95 originals and copied inputs
 remained unchanged. GUI changes were private/in-memory. Native persistence tests
 use disposable files.
 
-The station contains 324,466 displayed triangles. Hardware: NVIDIA RTX PRO 5000
+**Later fixture correction:** this copy was incomplete. Its preparation script
+did not expand compressed Assembly packets, omitting 168 dependencies. The
+original station contains 1,570,767 displayed triangles; the earlier copy contained
+324,466. The measurements below describe only that incomplete copy and do not
+establish responsiveness on the full user Assembly. See
+`20261210-pokus-tab-switch-and-reference-latency.md` for the corrected fixture and
+the reproduced long reference-entry delay. No original documents were modified.
+
+Hardware: NVIDIA RTX PRO 5000
 Blackwell, driver 596.58; Windows Release C++, Qt 6.11. GUI probes run the real Qt
 widgets and mouse events on a private Windows desktop with GPU presentation.
 No build ran concurrently with the measured GUI probes. Reference measurements

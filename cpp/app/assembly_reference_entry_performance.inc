@@ -1,4 +1,17 @@
 // Included in the navigation verification's anonymous namespace.
+class ReferenceCellPaintProbe final : public QAbstractItemDelegate {
+public:
+    QAbstractItemDelegate* original{};
+    std::function<void(const QModelIndex&)> painted;
+    void paint(QPainter* painter,const QStyleOptionViewItem& option,const QModelIndex& index) const override {
+        original->paint(painter,option,index);
+        if(painted)painted(index);
+    }
+    QSize sizeHint(const QStyleOptionViewItem& option,const QModelIndex& index) const override {
+        return original->sizeHint(option,index);
+    }
+};
+
 template<class RenderFrame> void verify_assembly_reference_entry(QApplication& application,
         AssemblyWorkspaceWindow& window,viewer::MeshView& view,const RenderFrame& render_frame) {
     const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
@@ -33,6 +46,9 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
             return occurrence_scope=="immediate"?depth!=1:depth<2;
         });
     }
+    const auto requested_occurrence=qEnvironmentVariable("ZIMA_VERIFY_REFERENCE_OCCURRENCE").toStdString();
+    if(!requested_occurrence.empty())
+        std::erase_if(occurrence_faces,[&](const auto& item){return item.first!=requested_occurrence;});
     check(!occurrence_faces.empty(),"Reference timing has no Part source");
     const auto source_path=std::ranges::max_element(occurrence_faces,{},[](const auto& item){return item.second;})->first;
     std::cout<<"Reference timing active Part path="<<source_path<<" scope="<<occurrence_scope.toStdString()<<std::endl;
@@ -165,6 +181,7 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
     const auto camera=view.camera_state();
     const auto triangles=view.mesh().triangles.size();
     const auto vertices=view.mesh().vertices.size();
+    const auto source_dimensions=view.mesh().dimensions;
     const auto mouse=[&](QWidget* target,QPointF pixel,Qt::MouseButton button) {
         for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
             QElapsedTimer elapsed;elapsed.start();
@@ -207,12 +224,14 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
     };
     const bool all_commands=qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_REFERENCE_COMMANDS");
     const bool material_commands=qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_MATERIAL_REFERENCES");
+    const bool automatic_profiles=qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_AUTOMATIC_REFERENCES");
+    check(!automatic_profiles||material_commands,"Automatic profile entry requires material reference verification");
     const bool curve_draft=qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_CURVE_DRAFT_ONLY");
     const bool all_datums=all_commands||material_commands||qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_REFERENCE_DATUMS");
     std::optional<QPointF> previous_pixel;
     const std::array material_names{"extrusion","revolution","sweep2d","helical-curve","helical-sweep","loft","hole","sweep3d","holes"};
     const std::array material_actions{"extrusionAction","revolutionAction","sweep2dAction","helicalCurveAction","helicalSweepAction","loftAction","threadAction","sweep3DAction","holesAction"};
-    for(int datum=material_commands?7:feature_sketch_entry?6:curve_draft?3:sketch_entry?5:all_datums?0:2;datum<(material_commands?16:feature_sketch_entry?7:curve_draft?4:sketch_entry?6:all_commands?5:3);++datum)for(int repeat=0;repeat<(curve_draft?1:2);++repeat) {
+    for(int datum=material_commands?7:feature_sketch_entry?6:curve_draft?3:sketch_entry?5:all_datums?0:2;datum<(automatic_profiles?9:material_commands?16:feature_sketch_entry?7:curve_draft?4:sketch_entry?6:all_commands?5:3);++datum)for(int repeat=0;repeat<(curve_draft?1:2);++repeat) {
         const bool primitive_entry=datum<3||datum==6||datum==7||datum==8||datum==13;
         const bool sweep_entry=datum>=9&&datum<=12;
         const bool curve_entry=datum==3||datum==14;
@@ -248,7 +267,11 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
         auto* table=dialog->findChild<QTableWidget*>(primitive_entry?"primitiveReferenceTable":curve_entry?"constructionReferenceTable":datum==4||sweep_entry?"sweepPlacementReferences":"sketchReferenceTable");
         check(table&&table->rowCount()>0&&table->item(0,1),"Container placement field missing");
         table->scrollToItem(table->item(0,1));flush();
-        measure("arm-reference",[&]{mouse(table->viewport(),table->visualItemRect(table->item(0,1)).center(),Qt::LeftButton);});
+        // Creation arms its first field automatically and keeps inspection /
+        // automatic advancement enabled. Clicking the field first switches to
+        // one-shot replacement, so cover the untouched creation interaction too.
+        if(!automatic_profiles)
+            measure("arm-reference",[&]{mouse(table->viewport(),table->visualItemRect(table->item(0,1)).center(),Qt::LeftButton);});
         if(face_entry&&qEnvironmentVariableIsSet("ZIMA_VERIFY_FIRST_REFERENCE_HOVER")) {
             // Exercise a real first move before any explicit candidate query
             // has warmed picking or the boundary presentation for this command.
@@ -435,7 +458,42 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
         }
         std::cout<<"Reference timing click "<<name<<" x="<<pixel->x()<<" y="<<pixel->y()
             <<" key="<<selected->semantic_key<<std::endl;
-        measure(all_datums?name+"-confirm-reference":"confirm-reference",[&]{mouse(&view,*pixel,Qt::LeftButton);});
+        const auto confirm_row=[&](int row,QPointF at,const std::string& label) {
+            const auto publication=view.base_mesh_revision(),reference_builds=view.reference_mesh_build_count();
+            // Observe the existing delegate after it has drawn the actual text.
+            // The probe forwards painting and sizing unchanged, and exists only
+            // for this click; it neither forces a repaint nor pumps extra events.
+            ReferenceCellPaintProbe probe;
+            auto* previous_delegate=table->itemDelegateForColumn(1);
+            probe.original=previous_delegate?previous_delegate:table->itemDelegate();
+            QElapsedTimer latency;
+            const auto empty_text=table->item(row,1)->text();
+            double written_ms=-1.,painted_ms=-1.;
+            const auto filled=[&] {
+                // Refresh rebuilds preceding rows first; dataChanged can arrive
+                // while this row has not yet been reinserted.
+                const auto* item=table->item(row,1);
+                return latency.isValid()&&item&&item->text()!=empty_text;
+            };
+            QObject::connect(table->model(),&QAbstractItemModel::dataChanged,&probe,[&] {
+                if(written_ms<0&&filled())written_ms=latency.nsecsElapsed()/1e6;
+            });
+            probe.painted=[&](const QModelIndex& index) {
+                if(index.row()==row&&index.column()==1&&painted_ms<0&&filled())painted_ms=latency.nsecsElapsed()/1e6;
+            };
+            table->setItemDelegateForColumn(1,&probe);
+            const auto restore_delegate=qScopeGuard([&]{table->setItemDelegateForColumn(1,previous_delegate);});
+            measure(label,[&]{latency.start();mouse(&view,at,Qt::LeftButton);});
+            std::cout<<"Reference row="<<row+1<<' '<<name<<" automatic="<<automatic_profiles
+                <<" write_ms="<<written_ms<<" paint_complete_ms="<<painted_ms<<std::endl;
+            check(written_ms>=0&&painted_ms>=written_ms,"Reference row was not written and painted during confirmation");
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_RETAINED_PROFILE_INPUT")) {
+                check(view.base_mesh_revision()==publication&&view.reference_mesh_build_count()==reference_builds,
+                    "Private profile reference republished unchanged material");
+                check(view.mesh().dimensions==source_dimensions,"Private profile changed persisted source dimensions");
+            }
+        };
+        confirm_row(0,*pixel,all_datums?name+"-confirm-reference":"confirm-reference");
         const auto placement=primitive?primitive->pending_value().placement:placement_dialog->placement_seed();
         const auto references=placement_dialog->references_without(std::numeric_limits<std::size_t>::max());
         auto local_selected=assembly::InstancePath::decode(selected->instance_path);
@@ -452,6 +510,60 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
         else check(std::abs(placement.x-anchor.x)<1e-6&&std::abs(placement.y-anchor.y)<1e-6&&
             std::abs(placement.z-anchor.z)<1e-6,"Container Origin differs from the selected exact point");
         check(window.execute_console_command("documents").data==before,"Reference draft changed the document");
+        if(automatic_profiles&&qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_SECOND_REFERENCE")) {
+            check(placement_dialog->first_empty_position_index()==1,"Automatic first pick did not leave the second row available");
+            const auto first_camera=view.camera_state();
+            const auto& mesh=view.mesh();
+            struct SecondTarget {double area;std::size_t triangle;kernel::Vec3 center,normal,up;};
+            std::vector<SecondTarget> targets;
+            for(std::size_t i=0;i<mesh.triangle_references.size();++i) {
+                const auto& face=mesh.triangle_references[i];
+                if(face.instance_path!=target_occurrence||!face.surface||face.surface->kind!=kernel::SurfaceGeometry::Kind::Plane||
+                    (face.owner_id==selected->owner_id&&face.semantic_key==selected->semantic_key))continue;
+                const auto a=mesh.vertices.at(mesh.triangles.at(3*i)),b=mesh.vertices.at(mesh.triangles.at(3*i+1)),c=mesh.vertices.at(mesh.triangles.at(3*i+2));
+                const kernel::Vec3 u{b.x-a.x,b.y-a.y,b.z-a.z},v{c.x-a.x,c.y-a.y,c.z-a.z};
+                const kernel::Vec3 n{u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x};
+                const auto area=std::hypot(n.x,n.y,n.z);if(area<=0)continue;
+                targets.push_back({area,i,{(a.x+b.x+c.x)/3.,(a.y+b.y+c.y)/3.,(a.z+b.z+c.z)/3.},
+                    {n.x/area,n.y/area,n.z/area},u});
+            }
+            std::ranges::sort(targets,[](const auto& a,const auto& b){return a.area>b.area;});
+            std::set<std::pair<std::string,std::string>> tried;
+            std::optional<viewer::ViewerCandidate> second;
+            QPointF second_pixel;
+            for(const auto& target:targets) {
+                const auto& face=mesh.triangle_references[target.triangle];
+                if(!tried.emplace(face.owner_id,face.semantic_key).second)continue;
+                const auto& [area,index,center,n,up]=target;
+                const double distance=std::max(100.,std::sqrt(area)*3.);
+                view.set_camera_frame({center.x+n.x*distance,center.y+n.y*distance,center.z+n.z*distance},
+                    {-n.x,-n.y,-n.z},up,viewer::ProjectionMode::Orthographic,distance,45.);
+                flush();
+                const QPointF at(view.rect().center());
+                QMouseEvent move(QEvent::MouseMove,at,QPointF(view.mapToGlobal(at.toPoint())),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(&view,&move);flush();
+                const auto offered=view.hovered_candidate();
+                if(offered&&offered->kind==viewer::CandidateKind::Face&&offered->instance_path==target_occurrence&&
+                    offered->owner_id==face.owner_id&&offered->semantic_key==face.semantic_key) {
+                    second=offered;second_pixel=at;break;
+                }
+            }
+            check(second.has_value(),"Fixture has no visible independently constraining second face");
+            confirm_row(1,second_pixel,name+"-confirm-second-reference");
+            const auto second_refs=placement_dialog->references_without(std::numeric_limits<std::size_t>::max());
+            // Combined references include the FRONT/TOP rows derived by normal
+            // automatic entry. Compare exact support identities, not row count.
+            std::set<std::tuple<std::string,std::string,std::string>> supports;
+            for(const auto& reference:second_refs)
+                supports.emplace(reference.owner_id,reference.semantic_key,reference.instance_path);
+            check(supports==std::set<std::tuple<std::string,std::string,std::string>>{
+                {selected->owner_id,selected->semantic_key,local_selected.encoded()},
+                {second->owner_id,second->semantic_key,local_selected.encoded()}},
+                "Second face lost its reference identity");
+            check(primitive&&primitive->pending_value().placement.reference_valid,"Second face made placement unresolved");
+            check(window.execute_console_command("documents").data==before,"Second reference draft changed the document");
+            view.set_camera_state(first_camera);flush();
+        }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_REFERENCE_FILTERS_CLEAR")) {
             auto* filter=window.findChild<QComboBox*>("selectionFilterCombo");
             check(filter,"Reference filter control is missing");
@@ -927,6 +1039,7 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
             <<" vertices="<<vertices<<"/"<<view.mesh().vertices.size()<<std::endl;
         check(view.camera_state()==camera&&view.mesh().triangles.size()==triangles&&view.mesh().vertices.size()==vertices,
             "Reference Cancel changed Assembly camera or geometry counts");
+        check(view.mesh().dimensions==source_dimensions,"Reference Cancel changed persisted source dimensions");
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WHOLE_COMPONENT_PRIORITY")&&active_context.empty()&&!standalone) {
             const auto offered=view.selection_candidates_at(*pixel);
             const auto first=std::ranges::find_if(offered,[](const auto& candidate){
@@ -945,6 +1058,6 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
         }
     }
     std::cout<<"Assembly reference: "<<(curve_draft?"nonempty Curve child editor, repeated coordinates, endpoint equations and one ":"two actual ")
-        <<(material_commands?"Extrusion/Revolution/Sweep2D/HelicalCurve/HelicalSweep/Loft/Hole/Sweep3D/Holes":curve_draft?"Curve3D":sketch_entry?"Sketch":all_commands?"Point/Axis/Plane/Curve3D/Pattern":all_datums?"Point/Axis/Plane":"Plane")<<' '
+        <<(automatic_profiles?"Extrusion/Revolution automatic entry":material_commands?"Extrusion/Revolution/Sweep2D/HelicalCurve/HelicalSweep/Loft/Hole/Sweep3D/Holes":curve_draft?"Curve3D":sketch_entry?"Sketch":all_commands?"Point/Axis/Plane/Curve3D/Pattern":all_datums?"Point/Axis/Plane":"Plane")<<' '
         <<(face_entry?"face":"point")<<" picks per command and unchanged Cancels passed; fixture was not saved\n";
 }

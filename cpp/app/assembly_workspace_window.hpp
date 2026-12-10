@@ -64,6 +64,8 @@ namespace zima::command_host { class Host; struct Change; }
 namespace zima::browser { class Runtime; class Tab; }
 
 namespace zima::app {
+struct AssemblyReferenceSnapshot;
+struct AssemblyAnnotationScene;
 class MechanismMotionController;
 class SketchConfirmationControls;
 namespace controller {class InputService;struct Target;}
@@ -912,8 +914,14 @@ private:
         std::shared_ptr<const int> runtime_identity;
         std::uint64_t generation{};
         std::size_t publication{};
+        std::shared_ptr<const AssemblyReferenceSnapshot> references;
+        std::shared_ptr<const AssemblyAnnotationScene> annotations;
+        std::string active_occurrence;
+        std::optional<std::set<std::string>> appearance_paths;
     };
-    std::optional<RetainedAssemblyScene> retained_assembly_scene_;
+    // At most the View's parked scene and the outgoing pending scene. The View
+    // still owns one displaced GPU packet; this only keeps its matching stamp.
+    std::map<std::string, RetainedAssemblyScene> retained_assembly_scenes_;
     bool document_display_transition_{};
     void remember_document_camera(bool retain_scene = true);
     void restore_document_camera(const std::string& id);

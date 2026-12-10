@@ -293,10 +293,9 @@ void AssemblyWorkspaceWindow::close_document(int tab_index) {
     if(id==workspace_.active_document_id())persist_sketch_views();
     const auto* state = workspace_.find(id);
     if (state == nullptr) return;
-    // The closing visible tab will not need its scene again. Retaining a
-    // subassembly here overwrote the stamp of the parent packet still parked
-    // in the View, forcing an unchanged parent to rebuild on return. A close
-    // of a background tab still retains the displayed document as before.
+    // The closing visible tab will not need its scene again. Preserve the
+    // parent's parked packet without preparing retention of the dying tab.
+    // A background close still retains the displayed document as before.
     remember_document_camera(id!=workspace_.displayed_document_id());
     bool discard=false;
     const bool dirty=workspace::family_owner(workspace_,id)==id && workspace::document_needs_save(workspace_,id);
@@ -338,8 +337,7 @@ void AssemblyWorkspaceWindow::close_document(int tab_index) {
     if (workspace::close_document(workspace_,id,discard,release)!=workspace::CloseDocumentResult::Closed) return;
     closed=true;
     viewer_->discard_retained_scene(id);
-    if(retained_assembly_scene_&&retained_assembly_scene_->document_id==id)
-        retained_assembly_scene_.reset();
+    retained_assembly_scenes_.erase(id);
     document_presented_frames_.erase(id);
     document_camera_states_.erase(id);
     for(const auto& sketch:sketch_views)sketch_view_states_.erase(sketch);
@@ -485,16 +483,13 @@ void AssemblyWorkspaceWindow::refresh_document_display() {
             tr("Obnovení zobrazení selhalo."),complete);
     });
     const auto restore_scene=[this,id] {
-        if(!retained_assembly_scene_||retained_assembly_scene_->document_id!=id)return false;
+        const auto found=retained_assembly_scenes_.find(id);
+        if(found==retained_assembly_scenes_.end())return false;
         const auto* assembly=workspace_.open_assembly(id);
-        const auto retained=*retained_assembly_scene_;
-        retained_assembly_scene_.reset();
-        const auto references=property("retainedAssemblyReferences").value<std::shared_ptr<const AssemblyReferenceSnapshot>>();
-        const auto annotations=property("retainedAssemblyAnnotations").value<std::shared_ptr<const AssemblyAnnotationScene>>();
-        const auto previous_occurrence=property("retainedAssemblyActiveOccurrence").toString();
-        setProperty("retainedAssemblyReferences",QVariant{});
-        setProperty("retainedAssemblyAnnotations",QVariant{});
-        setProperty("retainedAssemblyActiveOccurrence",QVariant{});
+        const auto retained=std::move(found->second);
+        retained_assembly_scenes_.erase(found);
+        const auto& references=retained.references;
+        const auto& annotations=retained.annotations;
         const auto restore_annotations=[&] {
             if(annotations&&annotations->publication==retained.publication) {
                 auto restored=std::make_shared<AssemblyAnnotationScene>(*annotations);
@@ -507,14 +502,25 @@ void AssemblyWorkspaceWindow::refresh_document_display() {
             // Closing a background tab never replaced this live Assembly.
             if(viewer_->base_mesh_revision()==retained.publication) {
                 viewer_->discard_retained_scene(id);restore_annotations();
-                return previous_occurrence.isEmpty();
+                return retained.active_occurrence.empty();
             }
-            if(viewer_->restore_retained_scene(id)) {
+            std::string outgoing;
+            for(const auto& [key,scene]:retained_assembly_scenes_) {
+                const auto* source=workspace_.open_assembly(key);
+                if(scene.publication==viewer_->base_mesh_revision()&&source&&
+                        source->runtime_identity==scene.runtime_identity&&
+                        source->session.data_generation()==scene.generation) {
+                    outgoing=key;break;
+                }
+            }
+            // The existing View operation swaps its one parked packet with
+            // the outgoing upload, so repeated tab round trips reuse both.
+            if(viewer_->restore_retained_scene(id,outgoing)) {
                 restore_assembly_reference_snapshot(workspace_,*viewer_,references,retained.publication);
                 restore_annotations();
                 // Returning to the root changes edit context. Recompose only
                 // its small annotation layer over the restored native material.
-                return previous_occurrence.isEmpty();
+                return retained.active_occurrence.empty();
             }
         }
         viewer_->discard_retained_scene(id);

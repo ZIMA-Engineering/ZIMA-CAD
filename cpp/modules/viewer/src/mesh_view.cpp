@@ -1666,6 +1666,11 @@ bool MeshView::restore_retained_scene(const std::string& key, const std::string&
             !impl_->active_sketch_owner_id.empty()||impl_->editing_sketch_layer||impl_->command_references||
             impl_->surface_source_mesh||!impl_->mesh.dimensions.empty()||!impl_->mesh.images.empty()||
             !impl_->scalar_values.empty()||!impl_->result_displacements.empty()))return false;
+    // Styles can already describe the destination while the outgoing geometry
+    // is still displayed. Keep its original style stamp and batch validity,
+    // captured before the caller changed documents, with the swapped packet.
+    auto outgoing_style=pending_scene_key_==retain_replaced_key&&pending_scene_revision_==impl_->base_mesh_revision
+        ?std::move(pending_scene_):std::unique_ptr<Impl>{};
     pending_scene_.reset();pending_scene_key_.clear();
     if(translated) {
         const auto previous=impl_->rigid_translation_preview->displacement;
@@ -1691,10 +1696,12 @@ bool MeshView::restore_retained_scene(const std::string& key, const std::string&
         retained_scene_->show_surfaces=impl_->show_surfaces;
         retained_scene_->offer_original_faces=impl_->offer_original_faces;
         retained_scene_->offer_original_containers=impl_->offer_original_containers;
-        retained_scene_->surface_style=impl_->surface_style;
-        retained_scene_->instance_styles=impl_->instance_styles;
-        retained_scene_->owner_styles=impl_->owner_styles;
-        retained_scene_->face_styles=impl_->face_styles;
+        const auto& styles=outgoing_style?*outgoing_style:*impl_;
+        retained_scene_->surface_style=styles.surface_style;
+        retained_scene_->instance_styles=styles.instance_styles;
+        retained_scene_->owner_styles=styles.owner_styles;
+        retained_scene_->face_styles=styles.face_styles;
+        if(outgoing_style)retained_scene_->surface_batches_dirty=outgoing_style->surface_batches_dirty;
     } else {
         retire_scene(std::move(retained_scene_));retained_scene_key_.clear();
     }

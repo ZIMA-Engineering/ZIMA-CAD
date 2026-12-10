@@ -76,11 +76,19 @@ void AssemblyWorkspaceWindow::remember_document_camera(bool retain_scene) {
                 current_assembly_annotation_material(workspace_,*viewer_)))
         if(const auto* assembly=workspace_.open_assembly(id);
                 assembly&&viewer_->retain_scene_on_replacement(id)) {
-            retained_assembly_scene_=RetainedAssemblyScene{
-                id,assembly->runtime_identity,assembly->session.data_generation(),viewer_->base_mesh_revision()};
-            setProperty("retainedAssemblyReferences",viewer_->property("preparedAssemblyReferences"));
-            setProperty("retainedAssemblyAnnotations",viewer_->property("assemblyAnnotationScene"));
-            setProperty("retainedAssemblyActiveOccurrence",QString::fromStdString(workspace_.active_occurrence_path()));
+            // Preparing the outgoing tab must not overwrite the stamp of the
+            // destination packet that is still parked in the View.
+            std::erase_if(retained_assembly_scenes_,[&](const auto& entry) {
+                return entry.first!=id&&!viewer_->has_retained_scene(entry.first);
+            });
+            retained_assembly_scenes_.insert_or_assign(id,RetainedAssemblyScene{
+                id,assembly->runtime_identity,assembly->session.data_generation(),viewer_->base_mesh_revision(),
+                viewer_->property("preparedAssemblyReferences").value<std::shared_ptr<const AssemblyReferenceSnapshot>>(),
+                viewer_->property("assemblyAnnotationScene").value<std::shared_ptr<const AssemblyAnnotationScene>>(),
+                workspace_.active_occurrence_path(),
+                appearance_preview_paths_&&appearance_preview_paths_->source==assembly->runtime_identity&&
+                    appearance_preview_paths_->generation==assembly->session.data_generation()
+                    ?std::optional{appearance_preview_paths_->paths}:std::nullopt});
         }
 }
 void AssemblyWorkspaceWindow::restore_document_camera(const std::string& id) {

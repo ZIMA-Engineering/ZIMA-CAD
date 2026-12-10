@@ -66,6 +66,7 @@
 #include <QThreadPool>
 #include <QTreeWidget>
 #include <QTableWidget>
+#include <QAbstractItemDelegate>
 #include <QToolButton>
 #include <QComboBox>
 #include <QCheckBox>
@@ -788,7 +789,34 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             return 0;
         }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_PART_HOLE_REFRESH")) {
-            verify_assembly_part_hole_refresh(application,window,*view,window.workspace_,render_frame);return 0;
+            const auto commit_profile=[&](const document::Placement& placement,double radius,double depth) {
+                // Seed a small native circle inside the measured source facet.
+                // Draft construction is fixture setup; confirmation below uses
+                // the real new-Extrusion Properties OK and event-loop teardown.
+                auto profile=sketcher::Sketch::create_default();profile.plane_auto=false;
+                static_cast<void>(profile.add_circle(0,0,radius));
+                auto feature=document::PartDocument::create_extrusion_container(profile.id);
+                feature.extrusion.length_forward=depth;feature.combine_mode=document::CombineMode::Subtract;
+                feature.placement=placement;profile.owner_container_id=feature.id;
+                const auto source_id=window.workspace_.active_document_id();
+                window.pending_profile_feature_=feature;window.property_owned_sketch_draft_=profile;
+                window.show_primitive_properties(document::FeatureKind::Extrusion);
+                flush();render_frame();
+                auto* dialog=dynamic_cast<PrimitivePropertiesDialog*>(window.properties_dialog_);
+                check(dialog&&dialog->isVisible()&&dialog->pending_value().combine_mode==document::CombineMode::Subtract,
+                    "Changed profile fixture did not open new subtractive Extrusion Properties");
+                auto* ok=dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                check(ok&&ok->isEnabled(),"Changed profile fixture has no enabled OK");
+                QElapsedTimer timer;timer.start();ok->click();flush();render_frame();
+                std::cout<<"Assembly changed subtractive Extrusion OK ready ms="<<timer.nsecsElapsed()/1e6<<std::endl;
+                check(!window.properties_dialog_,"Changed Extrusion OK did not commit and close");
+                const auto* part=window.workspace_.open_part(source_id);
+                const auto* committed=part?part->session.document().find_container(feature.id):nullptr;
+                check(committed&&committed->combine_mode==document::CombineMode::Subtract,
+                    "Changed Extrusion OK lost its subtractive definition");
+                return feature.id;
+            };
+            verify_assembly_part_hole_refresh(application,window,*view,window.workspace_,render_frame,commit_profile);return 0;
         }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_SKETCH_LIFECYCLE")) {
             verify_assembly_sketch_lifecycle(application,window,*view,render_frame);
@@ -1399,11 +1427,17 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                             for(std::size_t i=0;i<10000;++i) {
                                 viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Dimension;candidate.geometry_index=i;
                                 auto value=view->dimension_source(candidate);if(!value)break;
-                                check(value->reference.instance_path.empty()||value->reference.instance_path==window.workspace_.active_occurrence_path(),
-                                    "Command dimension escaped its active occurrence");
-                                value->reference.instance_path.clear();values.push_back(std::move(*value));
+                                // Passive native mate dimensions remain part of
+                                // the complete Assembly packet. Compare their
+                                // world frames and occurrence identities too.
+                                if(!value->reference.semantic_key.starts_with("placement-reference:")) {
+                                    check(value->reference.instance_path.empty()||value->reference.instance_path==window.workspace_.active_occurrence_path(),
+                                        "Command dimension escaped its active occurrence");
+                                    value->reference.instance_path.clear();
+                                }
+                                values.push_back(std::move(*value));
                             }
-                            std::ranges::sort(values,{},[](const auto& value){return std::tuple{value.reference.owner_id,value.reference.semantic_key,value.value};});
+                            std::ranges::sort(values,{},[](const auto& value){return std::tuple{value.reference.owner_id,value.reference.semantic_key,value.reference.instance_path,value.value};});
                             return values;
                         };
                         const auto retained=dimensions();
@@ -1499,7 +1533,8 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                         flush();render_frame();
                         if(draw_profile&&repeat==0) {
                             const bool path=std::string_view(command)=="sweep2dAction";
-                            auto* tool=window.findChild<QAction*>(path?"sketchSegmentAction":"sketchCircleAction");
+                            const bool rectangle=std::string_view(command)=="extrusionAction"&&qEnvironmentVariableIsSet("ZIMA_VERIFY_OWNED_RECTANGLE");
+                            auto* tool=window.findChild<QAction*>(path?"sketchSegmentAction":rectangle?"sketchRectangleAction":"sketchCircleAction");
                             check(tool&&tool->isEnabled(),"Owned Sketch drawing tool unavailable");
                             measure("owned-sketch-draw-tool",[&]{tool->trigger();});
                             const auto click=[&](QPointF pixel) {
@@ -1510,8 +1545,8 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                                 }
                             };
                             const auto center=QPointF(view->rect().center());
-                            measure("owned-sketch-first-click",[&]{click(center+(path?QPointF(-90,-70):QPointF(80,-50)));});
-                            measure("owned-sketch-second-click",[&]{click(center+(path?QPointF(90,70):QPointF(110,-50)));});
+                            measure("owned-sketch-first-click",[&]{click(center+((path||rectangle)?QPointF(-90,-70):QPointF(80,-50)));});
+                            measure("owned-sketch-second-click",[&]{click(center+((path||rectangle)?QPointF(90,70):QPointF(110,-50)));});
                             if(std::string_view(command)=="revolutionAction") {
                                 auto* axis=window.findChild<QAction*>("sketchConstructionAction");
                                 check(axis&&axis->isEnabled(),"Revolution construction-axis tool unavailable");
@@ -1522,7 +1557,21 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                             auto* select=window.findChild<QAction*>("viewSelectionAction");check(select,"Sketch selection tool unavailable");
                             measure("owned-sketch-select-tool",[&]{select->trigger();});
                             sketch=window.active_sketch_for_test();
-                            check(sketch&&(path?!sketch->segments.empty():!sketch->circles.empty()),"Mouse drawing did not create the owned profile");
+                            check(sketch&&((path||rectangle)?!sketch->segments.empty():!sketch->circles.empty()),"Mouse drawing did not create the owned profile");
+                            if(rectangle) {
+                                check(sketch->segments.size()==4,"Rectangle did not create four native sides");
+                                std::map<std::string,int> contacts;
+                                for(const auto& edge:sketch->segments) {
+                                    const auto* a=sketch->find_point(edge.first_point_id);
+                                    const auto* b=sketch->find_point(edge.second_point_id);
+                                    check(a&&b&&std::hypot(a->x-b->x,a->y-b->y)>1e-8&&
+                                        (std::abs(a->x-b->x)<1e-8||std::abs(a->y-b->y)<1e-8),
+                                        "Rectangle side is degenerate or not axis aligned");
+                                    ++contacts[edge.first_point_id];++contacts[edge.second_point_id];
+                                }
+                                check(contacts.size()==4&&std::ranges::all_of(contacts,[](const auto& contact){return contact.second==2;}),
+                                    "Rectangle did not retain four shared native corners");
+                            }
                             if(std::string_view(command)=="revolutionAction")
                                 check(std::ranges::any_of(sketch->segments,[](const auto& segment){return segment.construction&&segment.centerline;}),
                                     "Mouse drawing did not create the native Revolution axis");
@@ -1592,10 +1641,97 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             auto source=std::ranges::max_element(occurrence_faces,{},[](const auto& item){return item.second;})->first;
             auto* tabs=window.findChild<QTabBar*>("documentTabs");check(tabs,"Document tabs unavailable");
             const auto top=tabs->tabData(tabs->currentIndex());
-            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SUBASSEMBLY_CLOSE_ONLY")) {
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SUBASSEMBLY_CLOSE_ONLY")||
+                    qEnvironmentVariableIsSet("ZIMA_VERIFY_SUBASSEMBLY_TABS_ONLY")) {
                 auto path=assembly::InstancePath::decode(source);
                 check(path.occurrence_ids.size()>1,"Close timing requires a nested Part");
                 path.occurrence_ids.pop_back();source=path.encoded();
+            }
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SUBASSEMBLY_TABS_ONLY")) {
+                const auto vertices=view->mesh().vertices;
+                const auto indices=view->mesh().triangles;
+                const auto references=view->mesh().triangle_references;
+                measure("open-subassembly-tab",[&]{check(window.open_component_source(source),"Cannot open subassembly tab");});
+                const auto child=tabs->tabData(tabs->currentIndex());
+                check(child!=top,"Subassembly did not open its own tab");
+                const auto child_vertices=view->mesh().vertices;
+                const auto child_indices=view->mesh().triangles;
+                const auto child_references=view->mesh().triangle_references;
+                const auto child_camera=view->camera_state();
+                const auto select_tab=[&](const QVariant& id) {
+                    for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==id) {
+                        const QPointF at=tabs->tabRect(i).center();
+                        for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                            QMouseEvent event(type,at,QPointF(tabs->mapToGlobal(at.toPoint())),Qt::LeftButton,
+                                type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                            QApplication::sendEvent(tabs,&event);
+                        }
+                        return;
+                    }
+                    throw std::runtime_error("Switch verification tab disappeared");
+                };
+                for(int repeat=0;repeat<3;++repeat)for(const bool parent:{true,false}) {
+                    const auto uploads=view->property("gpuMeshUploadCount").toULongLong();
+                    const auto batches=view->property("surfaceBatchBuildCount").toULongLong();
+                    const auto builds=view->reference_mesh_build_count();
+                    measure(parent?"switch-subassembly-to-root":"switch-root-to-subassembly",[&]{select_tab(parent?top:child);});
+                    check(tabs->tabData(tabs->currentIndex())==(parent?top:child),"Tab click selected the wrong document");
+                    check(view->camera_state()==(parent?camera:child_camera),"Tab switch changed its retained camera");
+                    check(view->mesh().vertices==(parent?vertices:child_vertices)&&
+                        view->mesh().triangles==(parent?indices:child_indices)&&
+                        view->mesh().triangle_references==(parent?references:child_references),
+                        "Unchanged tab switch changed exact material or reference identities");
+                    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_RETAINED_TAB_CONTRACT"))
+                        check(view->property("gpuMeshUploadCount").toULongLong()==uploads&&
+                            view->reference_mesh_build_count()==builds&&
+                            view->property("surfaceBatchBuildCount").toULongLong()==batches,
+                            "Unchanged tab rebuilt its prepared scene or appearance batches");
+                }
+                const auto* child_state=window.workspace_.open_assembly(child.toString().toStdString());
+                check(child_state&&!child_state->session.document().components.empty(),"Changed tab fixture has no component");
+                const auto component=child_state->session.document().components.front();
+                check(window.execute_console_command(QString::fromStdString(commands::Json{
+                    {"command","component.set"},{"arguments",{{"instance_path",assembly::InstancePath{}.child(component.occurrence_id).encoded()},
+                        {"name",component.name+" tab verification"}}}}.dump())).ok,"Cannot edit private tab fixture");
+                flush();render_frame();
+                measure("switch-after-subassembly-edit",[&]{select_tab(top);});
+                check(view->mesh().vertices==vertices&&view->mesh().triangle_references==references,
+                    "Changed source metadata changed native material on return");
+                select_tab(child);flush();render_frame();
+                check(window.execute_console_command("undo").ok,"Cannot undo private tab fixture edit");
+                flush();render_frame();
+                measure("switch-after-subassembly-undo",[&]{select_tab(top);});
+                check(view->mesh().vertices==vertices&&view->mesh().triangle_references==references,
+                    "Source Undo changed native material on return");
+                select_tab(child);flush();render_frame();
+                const auto* restored_child=window.workspace_.open_assembly(child.toString().toStdString());
+                const auto material_component=std::ranges::find_if(restored_child->session.document().components,[&](const auto& value) {
+                    const auto path=assembly::InstancePath{}.child(value.occurrence_id).encoded();
+                    return value.visible&&!value.suppressed&&std::ranges::any_of(child_references,[&](const auto& face) {
+                        return face.instance_path.starts_with(path);
+                    });
+                });
+                check(material_component!=restored_child->session.document().components.end(),"Tab fixture has no visible material component");
+                const auto hidden_path=assembly::InstancePath{}.child(material_component->occurrence_id).encoded();
+                check(window.execute_console_command(QString::fromStdString(commands::Json{
+                    {"command","component.set"},{"arguments",{{"instance_path",hidden_path},{"visible",false}}}}.dump())).ok,
+                    "Cannot hide the private source component");
+                flush();render_frame();
+                measure("switch-after-subassembly-visibility-change",[&]{select_tab(top);});
+                const auto root_hidden_path=source+hidden_path;
+                check(view->mesh().triangles.size()<indices.size()&&std::ranges::none_of(view->mesh().triangle_references,[&](const auto& face) {
+                    return face.instance_path.starts_with(root_hidden_path);
+                }),"Returning to the parent reused stale source visibility");
+                select_tab(child);flush();render_frame();
+                check(window.execute_console_command("undo").ok,"Cannot undo source visibility");flush();render_frame();
+                measure("switch-after-subassembly-visibility-undo",[&]{select_tab(top);});
+                check(view->mesh().vertices==vertices&&view->mesh().triangles==indices&&view->mesh().triangle_references==references,
+                    "Source visibility Undo did not restore exact parent material");
+                check(kernel::body_calculation_count.load()==command_calculations,"Tab switching calculated material");
+                std::cout<<"Subassembly tabs: three real mouse round trips, exact material/reference identities, cameras, changed source metadata/visibility and Undo passed; fixture not saved\n";
+                return 0;
+            }
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SUBASSEMBLY_CLOSE_ONLY")) {
                 const auto vertices=view->mesh().vertices;
                 const auto indices=view->mesh().triangles;
                 const auto references=view->mesh().triangle_references;

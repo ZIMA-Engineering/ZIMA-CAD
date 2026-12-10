@@ -59,7 +59,8 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
     if (displayed_assembly && !edit_mode && complete_input &&
             !bend_mode && !flat_mode && !sheet_profile_mode && !line_bend_mode &&
             active_sketch_id_.empty() &&
-            viewer_->mesh().dimensions.empty() && !assembly_cut_rollback_ && !part_rollback_ &&
+            construction_dimension_object_id_.empty() && has_only_native_assembly_dimensions(*viewer_) &&
+            !assembly_cut_rollback_ && !part_rollback_ &&
             !construction_parameter_preview_ && visible_local_origin_ids_.empty()) {
         retain_creation_scene=[this,id=workspace_.active_document_id(),
                 identity=part?part->runtime_identity:assembly->runtime_identity,

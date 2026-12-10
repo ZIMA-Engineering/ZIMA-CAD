@@ -11,6 +11,14 @@
 #include <stdexcept>
 
 namespace zima::app {
+// Persisted mate/placement dimensions belong to the unchanged native packet.
+// Their shared visibility filter, not a command's transient inspector, owns
+// them. Callers must still validate their editing and publication context.
+inline bool has_only_native_assembly_dimensions(const viewer::MeshView& view) {
+    return std::ranges::all_of(view.mesh().dimensions,[](const auto& dimension) {
+        return dimension.reference.semantic_key.starts_with("placement-reference:");
+    });
+}
 struct AssemblyReferenceSnapshot {
     struct Nested {
         std::string document_id;
@@ -98,7 +106,13 @@ inline const kernel::ViewerReferenceGeometry& prepared_assembly_reference_geomet
         const workspace::Workspace& live,viewer::MeshView& view,const std::string& id,
         const std::shared_ptr<const AssemblyReferenceSnapshot>& previous = {}) {
     const auto* source=live.open_assembly(id);
-    Q_ASSERT(source && current_assembly_reference_scene(live,view,id));
+    // The ordinary native root packet can also be displayed while a Part is
+    // active. Its publication stamp proves the input independently of writable
+    // ownership; previews and occurrence overrides never receive this stamp.
+    Q_ASSERT(source && live.displayed_document_id()==id &&
+        view.property("assemblyReferenceSceneDocument").toString()==QString::fromStdString(id) &&
+        view.property("assemblyReferenceSceneGeneration").toULongLong()==source->session.data_generation() &&
+        view.property("assemblyReferenceScenePublication").toULongLong()==view.base_mesh_revision());
     using Snapshot=std::shared_ptr<const AssemblyReferenceSnapshot>;
     const auto cached=view.property("preparedAssemblyReferences").value<Snapshot>();
     if(cached && cached->source_identity==source->runtime_identity && cached->document_id==id &&
