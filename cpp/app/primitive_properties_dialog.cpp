@@ -3601,15 +3601,18 @@ bool PrimitivePropertiesDialog::set_reference(std::size_t index,
     QString error;
     // The position row carries the selected orientation role directly.
     // Point does not need a mirrored FRONT/TOP row for that same source.
-    // Datum entry updates the placement and then its automatic work plane
+    // Datum/profile entry updates placement and then its automatic work plane
     // synchronously. Publish only that completed draft. Keep the shared
     // placement notifications and all work-plane state updates in order.
     std::optional<QScopedValueRollback<decltype(preview_)>> datum_preview;
-    if(profile_plane_ && initial_.feature_kind==zima::document::FeatureKind::Feature &&
+    const bool ordinary_profile=
+        (initial_.feature_kind==zima::document::FeatureKind::Extrusion&&!initial_.extrusion.sheet_cut)||
+        (initial_.feature_kind==zima::document::FeatureKind::Revolution&&!initial_.revolution.sheet_metal);
+    if(profile_plane_ && (ordinary_profile || (initial_.feature_kind==zima::document::FeatureKind::Feature &&
             feature_panel_ &&
             (feature_panel_->parameters().type==zima::document::FeatureType::Point ||
              feature_panel_->parameters().type==zima::document::FeatureType::Axis ||
-             feature_panel_->parameters().type==zima::document::FeatureType::Plane))
+             feature_panel_->parameters().type==zima::document::FeatureType::Plane))))
         datum_preview.emplace(preview_,decltype(preview_){});
     if (!placement_->set_reference(index, std::move(reference), label, &error,
             !point_position_reference)) {

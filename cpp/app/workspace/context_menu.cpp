@@ -191,7 +191,8 @@ void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
         if(kind==QStringLiteral("part-container")&&!properties_dialog_&&active_sketch_id_.empty())
             if(const auto* part=workspace_.open_part(workspace_.active_document_id()))
                 if(const auto* feature=part->session.document().find_container(id))
-                    command_preview_follows=(feature->feature_kind==document::FeatureKind::Sweep2D||
+                    command_preview_follows=(feature->feature_kind==document::FeatureKind::Sketch||
+                        feature->feature_kind==document::FeatureKind::Sweep2D||
                         feature->feature_kind==document::FeatureKind::HelicalSweep||
                         feature->feature_kind==document::FeatureKind::Loft||
                         feature->feature_kind==document::FeatureKind::Sweep3D||

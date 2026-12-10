@@ -25,8 +25,17 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
         if(!face.instance_path.empty() && (!face_entry ||
                 (face.surface && face.surface->kind==kernel::SurfaceGeometry::Kind::Plane)))
             ++occurrence_faces[face.instance_path];
+    const auto occurrence_scope=qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_PART_SCOPE");
+    if(!occurrence_scope.isEmpty()) {
+        check(occurrence_scope=="immediate"||occurrence_scope=="nested","Unknown Part timing scope");
+        std::erase_if(occurrence_faces,[&](const auto& item) {
+            const auto depth=assembly::InstancePath::decode(item.first).occurrence_ids.size();
+            return occurrence_scope=="immediate"?depth!=1:depth<2;
+        });
+    }
     check(!occurrence_faces.empty(),"Reference timing has no Part source");
     const auto source_path=std::ranges::max_element(occurrence_faces,{},[](const auto& item){return item.second;})->first;
+    std::cout<<"Reference timing active Part path="<<source_path<<" scope="<<occurrence_scope.toStdString()<<std::endl;
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_ACTIVATION")) {
         const auto calculations=kernel::body_calculation_count.load();
         const auto triangles=view.mesh().triangles.size();

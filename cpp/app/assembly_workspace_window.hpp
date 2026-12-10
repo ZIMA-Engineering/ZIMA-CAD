@@ -915,7 +915,7 @@ private:
     };
     std::optional<RetainedAssemblyScene> retained_assembly_scene_;
     bool document_display_transition_{};
-    void remember_document_camera();
+    void remember_document_camera(bool retain_scene = true);
     void restore_document_camera(const std::string& id);
     void refresh_document_display();
     std::optional<zima::document::PartDocument> sketch_drag_document_;

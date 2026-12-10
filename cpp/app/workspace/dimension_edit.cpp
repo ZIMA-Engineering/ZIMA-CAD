@@ -1043,6 +1043,14 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                     workspace_,kernel_,next.document_id,*edited_feature,*route));
                 construction_dimension_object_id_=edited_feature->id;
             } else if(dimension_feature&&dimension_feature_sketch&&
+                    dimension_feature->feature_kind==document::FeatureKind::Sketch) {
+                // Use the ordinary Sketch transaction, including its dependency
+                // proof, instead of treating every Sketch dimension as material.
+                static_cast<void>(workspace::commit_part_sketch_properties(workspace_,kernel_,
+                    next.document_id,*dimension_feature_sketch,
+                    workspace::sketch_properties_placement(*dimension_feature)));
+                construction_dimension_object_id_=dimension_feature->id;
+            } else if(dimension_feature&&dimension_feature_sketch&&
                     dimension_feature->feature_kind==
                         document::FeatureKind::Flat) {
                 static_cast<void>(workspace::commit_flat(workspace_,kernel_,

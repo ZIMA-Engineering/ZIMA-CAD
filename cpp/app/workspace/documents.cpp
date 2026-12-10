@@ -293,7 +293,11 @@ void AssemblyWorkspaceWindow::close_document(int tab_index) {
     if(id==workspace_.active_document_id())persist_sketch_views();
     const auto* state = workspace_.find(id);
     if (state == nullptr) return;
-    remember_document_camera();
+    // The closing visible tab will not need its scene again. Retaining a
+    // subassembly here overwrote the stamp of the parent packet still parked
+    // in the View, forcing an unchanged parent to rebuild on return. A close
+    // of a background tab still retains the displayed document as before.
+    remember_document_camera(id!=workspace_.displayed_document_id());
     bool discard=false;
     const bool dirty=workspace::family_owner(workspace_,id)==id && workspace::document_needs_save(workspace_,id);
     if (dirty) {
