@@ -337,6 +337,8 @@ public:
     void clear_selection();
     void set_confirmation_callback(
         std::function<void(const ViewerCandidate&)> callback);
+    // Modifiers of the confirming input, valid during the callback.
+    [[nodiscard]] Qt::KeyboardModifiers confirmation_modifiers() const;
     void set_empty_confirmation_callback(std::function<void()> callback);
     void set_dimension_lock_query(std::function<std::optional<bool>(const zima::kernel::EdgeReference&)> query) { dimension_lock_query_=std::move(query); update(); }
     void set_context_menu_callback(
@@ -593,7 +595,7 @@ private:
     [[nodiscard]] std::vector<ViewerCandidate> selection_candidates_at_impl(
         const QPointF& position, bool first_only, bool* complete = nullptr) const;
     void update_candidates(const QPointF& position, bool complete = false);
-    void notify_confirmation();
+    void notify_confirmation(Qt::KeyboardModifiers modifiers = Qt::NoModifier);
     void animate_orientation_to(const QQuaternion& target, bool preserve_pan = false, int duration_ms = 850);
     // Animates a full camera-state restore (orientation, pan, zoom),
     // matching Python's animate_camera_state used to restore custom saved

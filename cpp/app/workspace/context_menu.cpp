@@ -393,8 +393,47 @@ void AssemblyWorkspaceWindow::add_component_rename_action(QMenu& menu,const std:
     });
 }
 
+bool AssemblyWorkspaceWindow::delete_selected_components() {
+    const auto paths=selected_component_paths();
+    if(paths.empty())return false;
+    if(QMessageBox::question(this,tr("Odstranit objekty"),
+            paths.size()==1?tr("Opravdu chcete komponentu ze sestavy odstranit?"):
+                tr("Opravdu chcete odstranit všech %1 vybraných objektů?").arg(paths.size()),
+            QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return true;
+    try {
+        ui::OperationActivity::Scope activity(operation_activity_,tr("Odstranit objekty"),nullptr,
+            ui::OperationActivity::Presentation::Immediate);
+        const auto owner=workspace_.active_document_id();
+        const auto* before=workspace_.open_assembly(owner);
+        if(!before)return true;
+        const auto identity=before->runtime_identity;
+        const auto generation=before->session.data_generation();
+        std::vector<std::string> ids;
+        for(const auto& path:paths)ids.push_back(assembly::InstancePath::decode(path).occurrence_ids.back());
+        auto next=run_background_task([sources=workspace_,owner,ids] {
+            kernel::OcctKernel kernel;
+            return workspace::prepare_component_removal(sources,kernel,owner,ids);
+        },viewer_);
+        auto* current=workspace_.open_assembly(owner);
+        if(!current||current->runtime_identity!=identity||current->session.data_generation()!=generation)
+            throw std::runtime_error("The Assembly changed while removing a component. Repeat the operation.");
+        current->session.commit(std::move(next));
+        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+    }catch(const std::exception& error){QMessageBox::warning(this,tr("Komponentu nelze odstranit"),tr(error.what()));}
+    return true;
+}
+
 void AssemblyWorkspaceWindow::show_component_context_menu(
     const std::string& instance_path, const QPoint& global_position) {
+    const auto paths=selected_component_paths();
+    if(paths.size()>1&&std::ranges::find(paths,instance_path)!=paths.end()) {
+        QMenu menu(this);menu.setObjectName("componentSelectionMenu");
+        update_body_color_actions();menu.addAction(custom_body_color_action_);
+        auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
+        remove->setObjectName("removeComponentAction");
+        if(menu.exec(global_position)==remove)delete_selected_components();
+        return;
+    }
     std::optional<zima::workspace::OccurrenceAddress> address;
     try {
         address = workspace_.resolve_occurrence(
@@ -470,6 +509,9 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         address->source_kind == zima::assembly::ComponentSourceKind::Assembly;
     QMenu menu(this);
     QAction* insert_skeleton = nullptr;
+    if(paths.size()==1&&paths.front()==instance_path) {
+        update_body_color_actions();menu.addAction(custom_body_color_action_);
+    }
     if (is_active_occurrence && source_is_assembly) {
         insert_skeleton = menu.addAction(resource_icon("skeleton"), tr("Vložit Skeleton…"));
         insert_skeleton->setObjectName("insertSkeletonAction");

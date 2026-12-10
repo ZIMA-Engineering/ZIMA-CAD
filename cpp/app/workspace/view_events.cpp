@@ -59,6 +59,10 @@ void AssemblyWorkspaceWindow::paste_copied_opening() {
 
 
 void AssemblyWorkspaceWindow::keyPressEvent(QKeyEvent* event) {
+    if(event->key()==Qt::Key_Delete&&!properties_dialog_&&active_sketch_id_.empty()&&
+            (tree_->hasFocus()||viewer_->hasFocus())&&delete_selected_components()) {
+        event->accept();return;
+    }
     if (event->key() == Qt::Key_Escape && sketch_contour_drag_source_) {
         sketch_drag_changed_ = false;
         end_sketch_point_drag();

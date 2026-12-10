@@ -92,6 +92,22 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     remove(a);require(live.open_assembly(cut_owner)->session.document().components.empty()&&live.open_assembly(cut_owner)->session.document().cuts.front().target_occurrence_ids.empty(),
         "Removing the last cut target retained a component");
     require(live.open_part(source)&&fs::exists(dir/"remove-source.prtz"),"Removing last occurrence deleted source Part");
+    const auto batch_owner=make("remove-batch");const auto x=insert(),y=insert(),z=insert();
+    auto batch=live.open_assembly(batch_owner)->session.document();
+    batch.add_dependency(assembly::AssemblyDocument::create_dependency(y,x,assembly::ComponentDependencyKind::ExternalSketchReference));
+    live.open_assembly(batch_owner)->session.commit(batch);
+    const auto revision=live.open_assembly(batch_owner)->session.revision();
+    bool blocked=false;
+    try {static_cast<void>(workspace::prepare_component_removal(live,kernel,batch_owner,std::vector<std::string>{x,z}));}
+    catch(const workspace::ComponentOperationError& error){blocked=std::string(error.code)=="component_in_use";}
+    require(blocked&&live.open_assembly(batch_owner)->session.revision()==revision,"Rejected batch changed the Assembly");
+    auto prepared=workspace::prepare_component_removal(live,kernel,batch_owner,std::vector<std::string>{x,y});
+    require(prepared.components.size()==1&&prepared.find_occurrence(z)&&prepared.dependencies.empty(),"Batch retained selected dependent or deleted a survivor");
+    live.open_assembly(batch_owner)->session.commit(std::move(prepared));
+    run(host,"undo");require(live.open_assembly(batch_owner)->session.document().components.size()==3,"Batch removal needs more than one Undo");
+    run(host,"redo");run(host,"save");
+    const auto saved_batch=assembly::AssemblyDocument::load(dir/"remove-batch.asmz");
+    require(saved_batch.components.size()==1&&saved_batch.find_occurrence(z),"Batch removal lost persisted occurrence identity");
 }
 }
 int main(){try{const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-component-removal-"+document::PartDocument::create_default().document_id);

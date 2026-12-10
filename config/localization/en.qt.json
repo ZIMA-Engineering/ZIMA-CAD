@@ -4269,7 +4269,7 @@
   "Start motor": "Start motor",
   "Pause motor": "Pause motor",
   "Carbon weave": "Carbon weave",
-  "Teardrop tread": "Teardrop tread",
+  "Teardrop tread": "Single-bar tread",
   "Adds the pattern while preserving the current color and finish.": "Adds the pattern while preserving the current color and finish.",
   "V-belt pulley": "V-belt pulley",
   "V-belt pulley properties": "V-belt pulley properties",
@@ -4302,5 +4302,6 @@
   "Try the pending flexibility without saving. Drag the purple control in View.": "Try the pending flexibility without saving. Drag the purple control in View.",
   "Open the Part in its own tab to try flexibility.": "Open the Part in its own tab to try flexibility.",
   "φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending.": "φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending.",
-  "The selected file is not the original source document. Select the original document to repair its location.": "The selected file is not the original source document. Select the original document to repair its location."
+  "The selected file is not the original source document. Select the original document to repair its location.": "The selected file is not the original source document. Select the original document to repair its location.",
+  "Five-bar tread": "Five-bar tread"
 }

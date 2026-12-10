@@ -4269,7 +4269,7 @@
   "Start motor": "Spustit motor",
   "Pause motor": "Pozastavit motor",
   "Carbon weave": "Karbon",
-  "Teardrop tread": "Slzičkový plech",
+  "Teardrop tread": "Jednotlivé slzy",
   "Adds the pattern while preserving the current color and finish.": "Přidá vzor a zachová aktuální barvu i povrchovou úpravu.",
   "V-belt pulley": "Klínová řemenice",
   "V-belt pulley properties": "Vlastnosti klínové řemenice",
@@ -4302,5 +4302,6 @@
   "Try the pending flexibility without saving. Drag the purple control in View.": "Vyzkoušet rozpracovanou pružnost bez uložení. Táhněte za fialový ovladač ve View.",
   "Open the Part in its own tab to try flexibility.": "Pro vyzkoušení pružnosti otevřete díl na samostatné kartě.",
   "φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending.": "φ = 0° je původní tvar. List se ohýbá ve vybrané rovině; kladné a záporné úhly ohýbají opačným směrem. Schéma ukazuje kladný ohyb.",
-  "The selected file is not the original source document. Select the original document to repair its location.": "Vybraný soubor není původní zdrojový dokument. Pro opravu jeho umístění vyberte původní dokument."
+  "The selected file is not the original source document. Select the original document to repair its location.": "Vybraný soubor není původní zdrojový dokument. Pro opravu jeho umístění vyberte původní dokument.",
+  "Five-bar tread": "Kvintet – 5 žeber"
 }
