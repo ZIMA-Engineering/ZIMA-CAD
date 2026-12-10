@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/drawing/drawing_document.hpp>
+#include <zima/kernel/feature_side_identity.hpp>
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -8,6 +9,7 @@
 #include <numeric>
 #include <set>
 #include <tuple>
+#include "cylinder_measurement.hpp"
 
 namespace zima::drawing::detail {
 // All projection consumes persisted display triangles/curves. No kernel calls
@@ -25,7 +27,69 @@ inline bool tangent_boundary(const zima::kernel::ViewerEdge& edge) {
     }
     return true;
 }
+inline bool coplanar_sheet_attachment(const zima::kernel::ViewerEdge& edge) {
+    using namespace zima::kernel;
+    const auto& sides=edge.edge_treatment_side_references;
+    return sides.size()==2&&sheet_edge_role(edge)==SheetEdgeRole::Junction&&
+        !sides[0].sheet_owner.empty()&&!sides[1].sheet_owner.empty()&&
+        sides[0].sheet_owner!=sides[1].sheet_owner&&
+        sides[0].surface&&sides[1].surface&&
+        sides[0].surface->kind==SurfaceGeometry::Kind::Plane&&
+        sides[1].surface->kind==SurfaceGeometry::Kind::Plane&&tangent_boundary(edge);
+}
 struct ProjectionVertex { Point2 p; double z; };
+// Certify a single facing side over the whole bounded torus patch. Thin curved
+// fillets can have folded display facets even though their exact normals never
+// cross the view horizon. Such folds are not physical silhouette edges. A bound
+// containing zero requires local surface-normal evaluation instead.
+inline int torus_patch_facing(const zima::kernel::SurfaceGeometry& s,zima::kernel::Vec3 depth) {
+    using namespace zima::kernel;
+    if(s.kind!=SurfaceGeometry::Kind::Torus||!(s.radius>s.minor_radius&&s.minor_radius>0)||
+       !std::isfinite(s.u_min)||!std::isfinite(s.u_max)||!std::isfinite(s.v_min)||!std::isfinite(s.v_max)||
+       !(s.u_max>s.u_min&&s.v_max>s.v_min))return 0;
+    const auto axis=dimension_unit(s.axis),radial=dimension_unit(s.radial);
+    if(dimension_dot(axis,axis)<.99||dimension_dot(radial,radial)<.99||std::abs(dimension_dot(axis,radial))>1e-10)return 0;
+    const Vec3 lateral{axis.y*radial.z-axis.z*radial.y,axis.z*radial.x-axis.x*radial.z,axis.x*radial.y-axis.y*radial.x};
+    const auto range=[](double a,double b,double low,double high) {
+        const double amplitude=std::hypot(a,b),period=2*std::numbers::pi;
+        if(high-low>=period)return std::pair{-amplitude,amplitude};
+        // Reduce the phase before testing the extrema, including wrapped bounds.
+        const double begin=std::remainder(low-std::atan2(b,a),period),end=begin+(high-low);
+        double lo=amplitude*std::min(std::cos(begin),std::cos(end)),hi=amplitude*std::max(std::cos(begin),std::cos(end));
+        for(int k=-2;k<=3;++k)if(const double t=k*std::numbers::pi;t>=begin&&t<=end) {
+            const double value=k%2?-amplitude:amplitude;lo=std::min(lo,value);hi=std::max(hi,value);
+        }
+        return std::pair{lo,hi};
+    };
+    const auto u=range(dimension_dot(radial,depth),dimension_dot(lateral,depth),s.u_min,s.u_max);
+    const auto c=range(1,0,s.v_min,s.v_max),v=range(0,dimension_dot(axis,depth),s.v_min,s.v_max);
+    const std::array products{u.first*c.first,u.first*c.second,u.second*c.first,u.second*c.second};
+    const double low=*std::ranges::min_element(products)+v.first,high=*std::ranges::max_element(products)+v.second;
+    const int facing=low>1e-10?1:high< -1e-10?-1:0;
+    return s.reversed?-facing:facing;
+}
+inline std::optional<bool> torus_triangle_facing(const zima::kernel::SurfaceGeometry& s,
+        const std::array<zima::kernel::Vec3,3>& points,zima::kernel::Vec3 depth) {
+    using namespace zima::kernel;
+    const auto axis=dimension_unit(s.axis),radial=dimension_unit(s.radial),lateral=dimension_cross(axis,radial);
+    if(!(s.radius>s.minor_radius&&s.minor_radius>0)||dimension_dot(lateral,lateral)<.99)return {};
+    std::array<double,3> u{},v{};
+    for(unsigned i=0;i<3;++i) {
+        const auto delta=dimension_sub(points[i],s.origin);
+        const double x=dimension_dot(delta,radial),y=dimension_dot(delta,lateral),z=dimension_dot(delta,axis);
+        const double radius=std::hypot(x,y);
+        if(std::abs(std::hypot(radius-s.radius,z)-s.minor_radius)>1e-7*std::max(1.,s.radius))return {};
+        u[i]=std::atan2(y,x);v[i]=std::atan2(z,radius-s.radius);
+        if(i){u[i]=u[0]+std::remainder(u[i]-u[0],2*std::numbers::pi);v[i]=v[0]+std::remainder(v[i]-v[0],2*std::numbers::pi);}
+    }
+    if(*std::ranges::max_element(u)-*std::ranges::min_element(u)>=std::numbers::pi||
+       *std::ranges::max_element(v)-*std::ranges::min_element(v)>=std::numbers::pi)return {};
+    // Evaluate the source surface at the UV centroid. A 3D chord centroid can
+    // lie far outside a tiny fillet relative to its radius, reversing its normal.
+    const double uc=(u[0]+u[1]+u[2])/3,vc=(v[0]+v[1]+v[2])/3;
+    const double facing=(dimension_dot(radial,depth)*std::cos(uc)+dimension_dot(lateral,depth)*std::sin(uc))*std::cos(vc)+dimension_dot(axis,depth)*std::sin(vc);
+    return s.reversed?facing<0:facing>0;
+}
 inline std::vector<ProjectedEdge> project_drawing_edges(
     const zima::kernel::ViewerMesh& mesh,const ProjectionCamera& camera,bool silhouettes=true,bool section_caps=false,bool interactive=false) {
     const auto project=[&](const zima::kernel::Vec3& p) {
@@ -48,6 +112,9 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
     for(const auto& p:vertices)coordinate_scale=std::max({coordinate_scale,std::abs(p.p.x),std::abs(p.p.y)});
     const double roundoff=64*std::numeric_limits<double>::epsilon()*coordinate_scale;
     const auto& source_edges=mesh.edges.empty()?mesh.original_references.edges:mesh.edges;
+    std::vector<const zima::kernel::ViewerEdge*> sheet_attachments;
+    for(const auto& edge:source_edges)if(coplanar_sheet_attachment(edge)&&edge.points.size()==2)
+        sheet_attachments.push_back(&edge);
     const auto is_thread=[](const auto& ref){return ref.semantic_key.starts_with("thread:boundary:")||ref.semantic_key.starts_with("thread:wire:");};
     const auto thread_cylinder_boundary=[](const auto& ref) {
         return ref.semantic_key.starts_with("thread:boundary:root:")||
@@ -59,6 +126,9 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
     // than duplicating them on each result triangle and adjacent edge face.
     using FaceKey=std::tuple<std::string,std::string,std::string>;
     const auto face_key=[](const auto& ref){return FaceKey{ref.owner_id,ref.semantic_key,ref.instance_path};};
+    std::map<FaceKey,std::vector<const zima::kernel::ViewerEdge*>> diameter_supports;
+    for(const auto& edge:mesh.original_references.edges)if(edge.reference.semantic_key.starts_with(cylinder_diameter_prefix))
+        for(const auto& face:edge.edge_treatment_side_references)diameter_supports[face_key(face)].push_back(&edge);
     std::set<FaceKey> profile_surfaces;
     for(const auto& edge:source_edges)if(edge.reference.semantic_key.starts_with("drawing-contour:"))
         for(const auto& face:edge.edge_treatment_side_references)profile_surfaces.insert(face_key(face));
@@ -69,6 +139,19 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
         if(ref.surface)return &*ref.surface;
         const auto found=surfaces.find(face_key(ref));return found==surfaces.end()?nullptr:found->second;
     };
+    struct TorusFacing {int sign{};const zima::kernel::SurfaceGeometry* support{};};
+    std::map<FaceKey,TorusFacing> torus_facings;
+    const auto remember_facing=[&](const auto& ref) {
+        const auto* support=ref.contour_surface?ref.contour_surface.get():ref.surface.get();
+        if(support&&support->kind==zima::kernel::SurfaceGeometry::Kind::Torus) {
+            const auto [it,inserted]=torus_facings.try_emplace(face_key(ref));
+            if(inserted)it->second={torus_patch_facing(*support,camera.depth),support};
+        }
+    };
+    for(const auto& ref:mesh.triangle_references)remember_facing(ref);
+    for(const auto& edge:mesh.edges)for(const auto& ref:edge.edge_treatment_side_references)remember_facing(ref);
+    for(const auto& ref:mesh.original_references.triangle_references)remember_facing(ref);
+    for(const auto& edge:mesh.original_references.edges)for(const auto& ref:edge.edge_treatment_side_references)remember_facing(ref);
     struct EndRing {Point2 center;double radius{},depth{};zima::kernel::EdgeReference source;};
     std::vector<EndRing> end_rings;
     std::set<Owner> axial_threads;
@@ -98,7 +181,7 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
     struct Triangle {std::array<ProjectionVertex,3> v;double determinant;double xmin{},xmax{},ymin{},ymax{};const zima::kernel::FaceReference* source{};std::array<unsigned,3> indices;unsigned rim_sides{};std::array<double,3> clip_tolerances{};};
     std::vector<Triangle> triangles;
     using Key=std::tuple<long long,long long,long long>;
-    struct Boundary {zima::kernel::Vec3 a,b;bool front{},back{};int count{};bool thread{};bool axial_surface{true},analytic_profile{true};};
+    struct Boundary {zima::kernel::Vec3 a,b;bool front{},back{};int count{};bool thread{};bool axial_surface{true},analytic_profile{true};const zima::kernel::FaceReference* face{};bool same_face{true};};
     std::map<std::tuple<Key,Key,Owner>,Boundary> boundaries;
     std::map<std::tuple<FaceKey,Key,Key>,unsigned> face_edge_counts;
     const auto key=[&](const auto& p){return Key{std::llround(p.x/epsilon),std::llround(p.y/epsilon),std::llround(p.z/epsilon)};};
@@ -126,6 +209,12 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
         // ill-conditioned depth interpolation can hide unrelated contours.
         const double area_tolerance=epsilon*std::max({std::hypot(b.x-a.x,b.y-a.y),std::hypot(c.x-b.x,c.y-b.y),std::hypot(a.x-c.x,a.y-c.y)});
         const bool thread=ref&&ref->semantic_key.starts_with("thread:surface:");
+        const auto certified=ref?torus_facings.find(face_key(*ref)):torus_facings.end();
+        bool front=t.determinant*handedness>area_tolerance;
+        if(certified!=torus_facings.end()) {
+            if(certified->second.sign)front=certified->second.sign>0;
+            else if(const auto exact=torus_triangle_facing(*certified->second.support,{pa,pb,pc},camera.depth))front=*exact;
+        }
         // Technological thread surfaces are not solid material and cannot hide
         // the real bore/shaft or other conventional thread lines.
         // Interactive strokes use the depth buffer. Keep facing adjacency for
@@ -151,8 +240,10 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
             // faces of separate Parts have opposite winding; combining them
             // would promote their internal tessellation edges to silhouettes.
             // Keep ordinary feature owners together inside that occurrence.
-            const Owner scope{thread?ref->owner_id:std::string{},ref?ref->instance_path:std::string{}};
+            const Owner scope{thread?ref->owner_id:std::string{},ref?ref->instance_path.get():std::string{}};
             auto& edge=boundaries[{ka,kb,scope}];edge.a=pa;edge.b=pb;++edge.count;edge.thread=thread;
+            if(edge.count==1)edge.face=ref;
+            else edge.same_face&=ref&&edge.face&&face_key(*ref)==face_key(*edge.face);
             edge.analytic_profile&=ref&&profile_surfaces.contains(face_key(*ref));
             // A cylinder/cone viewed along its analytic axis has no visible
             // generator. An unmatched mesh seam near a cone apex is not a
@@ -162,8 +253,8 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
                 (surface->kind==zima::kernel::SurfaceGeometry::Kind::Cone||surface->kind==zima::kernel::SurfaceGeometry::Kind::Cylinder)&&
                 std::abs(zima::kernel::dimension_dot(zima::kernel::dimension_unit(surface->axis),camera.depth))>1-1e-9;
             edge.axial_surface&=axial_surface;
-            edge.front|=t.determinant*handedness>area_tolerance;
-            edge.back|=t.determinant*handedness<=area_tolerance;
+            edge.front|=front;
+            edge.back|=!front;
         }
     }
     // Cache face-boundary membership once. A spline only needs rim triangles
@@ -393,6 +484,10 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
         }
     };
     for(const auto& edge:source_edges)if(!edge.parameter_seam&&!edge.construction&&!edge.overlay) {
+        // The model shows this boundary to distinguish the two selectable
+        // Feature branches. It is not a physical edge in a smooth wall and
+        // must be absent from interactive views and precise print/export.
+        if((zima::kernel::opposite_feature_side_faces(edge)&&tangent_boundary(edge))||coplanar_sheet_attachment(edge))continue;
         const bool thread=is_thread(edge.reference);
         if(thread&&axial_threads.contains(owner(edge.reference)))continue;
         // Display wires can be substantially coarser than their adjacent face
@@ -444,6 +539,26 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
     }
     if(silhouettes)for(const auto& [key,edge]:boundaries)if(!edge.axial_surface&&!edge.analytic_profile&&((edge.front&&edge.back)||edge.count==1)) {
         zima::kernel::EdgeReference reference;
+        if(edge.face&&edge.same_face)if(const auto found=diameter_supports.find(face_key(*edge.face));found!=diameter_supports.end()) {
+            double nearest=std::numeric_limits<double>::infinity();
+            for(const auto* support:found->second) {
+                const auto axis=zima::kernel::dimension_unit(zima::kernel::dimension_sub(support->points.back(),support->points.front()));
+                const auto direction=zima::kernel::dimension_unit(zima::kernel::dimension_sub(edge.b,edge.a));
+                const auto cross=zima::kernel::dimension_cross(axis,direction);
+                // A triangulated, trimmed cylinder can have staggered angular
+                // stations at its ends. Its displayed silhouette is then a
+                // slanted chord. Same-face front/back adjacency certifies the
+                // contour; the analytic generator still owns every measurement.
+                // Do not reinterpret unrelated open boundary chords this way.
+                if(zima::kernel::dimension_dot(cross,cross)>1e-16&&
+                   !(edge.count==2&&edge.front&&edge.back))continue;
+                if(std::abs(zima::kernel::dimension_dot(axis,zima::kernel::dimension_sub(edge.b,edge.a)))<=epsilon)continue;
+                const auto delta=zima::kernel::dimension_sub(edge.a,support->points.front());
+                const auto radial=zima::kernel::dimension_sub(delta,zima::kernel::dimension_scale(axis,zima::kernel::dimension_dot(delta,axis)));
+                const double distance=zima::kernel::dimension_dot(radial,radial);
+                if(distance<nearest){nearest=distance;reference=support->reference;}
+            }
+        }
         if(edge.thread)for(const auto& original:source_edges)
             if(is_thread(original.reference)&&owner(original.reference)==std::get<2>(key)&&
                thread_cylinder_boundary(original.reference)) {
@@ -453,7 +568,33 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
                 reference.semantic_key.resize(reference.semantic_key.rfind(':'));
                 break;
             }
-        append(std::array{edge.a,edge.b},reference,true,false,edge.thread);
+        // The separate native branch caps can also nominate this same joint
+        // as a mesh silhouette. Remove only the authored, coplanar attachment
+        // intervals; a partially attached rim keeps both free remainders.
+        std::vector<std::pair<double,double>> hidden;
+        const auto delta=zima::kernel::dimension_sub(edge.b,edge.a);
+        const double length=std::sqrt(zima::kernel::dimension_dot(delta,delta));
+        if(length>1e-7)for(const auto* seam:sheet_attachments) {
+            if(seam->reference.instance_path!=std::get<2>(key).second)continue;
+            const auto axis=zima::kernel::dimension_scale(delta,1/length);
+            const auto a=zima::kernel::dimension_sub(seam->points.front(),edge.a);
+            const auto b=zima::kernel::dimension_sub(seam->points.back(),edge.a);
+            const auto ca=zima::kernel::dimension_cross(a,axis),cb=zima::kernel::dimension_cross(b,axis);
+            if(zima::kernel::dimension_dot(ca,ca)>1e-14||zima::kernel::dimension_dot(cb,cb)>1e-14)continue;
+            const double x=zima::kernel::dimension_dot(a,axis)/length,y=zima::kernel::dimension_dot(b,axis)/length;
+            const double low=std::max(0.,std::min(x,y)),high=std::min(1.,std::max(x,y));
+            if(high>low)hidden.emplace_back(low,high);
+        }
+        if(hidden.empty()){append(std::array{edge.a,edge.b},reference,true,false,edge.thread);continue;}
+        std::ranges::sort(hidden);
+        double cursor=0;
+        const auto fragment=[&](double first,double last) {
+            if((last-first)*length<=1e-7)return;
+            append(std::array{zima::kernel::dimension_add(edge.a,zima::kernel::dimension_scale(delta,first)),
+                zima::kernel::dimension_add(edge.a,zima::kernel::dimension_scale(delta,last))},reference,true,false,edge.thread);
+        };
+        for(const auto& [first,last]:hidden){if(first>cursor)fragment(cursor,first);cursor=std::max(cursor,last);}
+        fragment(cursor,1);
     }
     // Retain every visibility transition, but do not persist the much denser
     // depth-classification sampling as the display polyline.

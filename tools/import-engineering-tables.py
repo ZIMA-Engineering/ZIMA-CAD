@@ -93,8 +93,8 @@ ENGLISH_NAME_OVERRIDES = {
     "01-Rozmery valcovych a kuzelovych koncu hridelu": "Cylindrical and tapered shaft ends",
     "01-Jemne drazkovani s primkovym profilem boku": "Fine splines with straight flanks",
     "03-Presnost jemneho drazkovani": "Fine spline accuracy",
-    "01-Rada lehka podle CSN EN ISO 14": "Light series per CSN EN ISO 14",
-    "02-Rada stredni podle CSN EN ISO 14": "Medium series per CSN EN ISO 14",
+    "01-Rada lehka podle CSN EN ISO 14": "Light series per ISO 14",
+    "02-Rada stredni podle CSN EN ISO 14": "Medium series per ISO 14",
     "03-Rada tezka podle CSN 01 4942": "Heavy series per CSN 01 4942",
     "04-Drsnost povrchu drazek a per": "Spline and key surface roughness",
     "05-Licovani rovnobokeho drazkovani podle ISO": "Straight-sided spline fits per ISO",
@@ -321,7 +321,14 @@ def build_mapping(source: Path, included_directories: set[Path]) -> dict[Path, P
             while target_name.casefold() in used:
                 collision+=1;target_name=f"{original_target[:26].rstrip('-')}-{collision:02d}"
             used.add(target_name.casefold())
-            relative_mapping[child] = relative_mapping[parent] / target_name
+            reviewed = reviewed_directory(child)
+            if reviewed and reviewed.get('destination'):
+                target = Path(reviewed['destination'])
+                assert not target.is_absolute() and '..' not in target.parts
+                assert re.fullmatch(r'[A-Z0-9]+(?:[-.][A-Z0-9]+)*(?:/[A-Z0-9]+(?:[-.][A-Z0-9]+)*)*', target.as_posix())
+                relative_mapping[child] = target
+            else:
+                relative_mapping[child] = relative_mapping[parent] / target_name
             queue.append(child)
     return relative_mapping
 

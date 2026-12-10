@@ -70,7 +70,7 @@ def main():
                 native.run('new',type='drawing',name='WN-CSN021665-M12-STUDY')
                 sheet=native.run('drawing.sheet.list')['items'][0];sid=sheet['sheet'];w,h=sheet['width_mm'],sheet['height_mm']
                 native.run('drawing.sheet.set',sheet=sid,locale='en')
-                front=native.run('drawing.view.create',sheet=sid,source=document,camera=dict(horizontal=[1,0,0],vertical=[0,0,1],depth=[0,1,0]),x_mm=w-65,y_mm=h-70,scale=1,display_style='hidden_edges',show_caption=False)['view']
+                front=native.run('drawing.view.create',sheet=sid,source=document,camera=dict(horizontal=[1,0,0],vertical=[0,0,1],depth=[0,-1,0]),x_mm=w-65,y_mm=h-70,scale=1,display_style='hidden_edges',show_caption=False)['view']
                 side=native.run('drawing.view.create',sheet=sid,parent_view=front,projection_direction='right',distance_mm=80)['view']
                 top=native.run('drawing.view.create',sheet=sid,parent_view=front,projection_direction='bottom',distance_mm=65)['view']
                 data={}

@@ -1,5 +1,407 @@
 # Native versioned distribution
 
+Signed Windows [2026120904](verification/20261209-windows-0904-public.md) was
+published at `2026-12-09T18:08:06Z` from immutable source
+`b826d0ffbf897253eec2a464c84d36676c685909`. It adds multi-turn Assembly angles,
+stepped manual motion and visible limits, PDF tabs and printing, and parent
+navigation above Home. The nested-subassembly mate-selection repair from 0903
+is included. All 26 mandatory gates, nine additional packaged GUI cases, the
+full five-language Assembly/Mechanisms GUI matrix and 1,705 factory loads passed.
+Candidate/signed smoke, anonymous downloads, Ed25519 and trusted/current updater
+checks passed. The stable root BAT launches the accepted binaries with personal
+settings preserved. Native formats are unchanged. Linux and physical-printer
+execution remain unverified; the acceptance record describes storage recovery.
+
+Signed Windows [2026120902](verification/20261209-windows-0902-public.md) was
+published at `2026-12-09T12:01:01Z` from immutable source `c0163956bf4a7885a26c1089621ee571d4f25aee`.
+It includes improved spring motion and three native examples, Assembly Direction
+and Distance, source-Part colors, palette controls, stable render-marker size,
+component-file double-click and camera-preserving component/mechanism actions.
+Mandatory native gates, twelve packaged GUI cases, 1,705 factory loads, three spring examples and
+candidate/signed/public acceptance passed. The normal root BAT uses the accepted
+binaries with personal settings preserved. Linux execution remains unverified.
+
+Signed Windows [2026120901](verification/20261209-windows-0901-public.md) was
+published at `2026-12-09T02:05:52Z` from immutable source
+`0a65c62d85a78bd437adfec2126f9d5427b8ac50`. This establishes the version 9 native-file compatibility baseline.
+It includes robot endpoint pose control, mechanism rings and Tree ownership,
+spring compression, occluded-face placement, active-Part reference scope and
+explicit Part/Skeleton Up-to limits. The saved POKUS Part activation improved
+from 9.409 to 0.222 s; drawn Sketch returns took 0.249–0.303 s across the tested
+viewport sizes. Full changed-geometry presentation remains about 9.23 s.
+All mandatory Sheet/FEM/toolbar/Spline/Gear gates, 12 additional packaged GUI
+cases and 1,705 native factory loads passed. Candidate/signed smoke, anonymous
+downloads, Ed25519 and trusted/current updater checks passed. Previous-version
+installation switching was not rerun. The normal root `zima-cad.bat` launches
+the accepted binaries with personal configuration preserved. Native Linux
+execution remains unverified. See the linked acceptance record for finite
+coverage, the verified extraction recovery and factory Git-export line endings.
+
+Signed Windows [2026120701](verification/20261207-windows-0701-public.md) was
+published at `2026-12-07T10:40:15Z` from immutable source
+`c49e1e139f0d06d0f155809969dd3e87e0a76316`. It includes shared current Part geometry in Assemblies,
+faster saving and filtered reference entry, linked Sketch profiles, external
+Revolution axes, occurrence-aware placement, component previews, textures and
+updated factory libraries. The representative warm Assembly measurement is
+2.440 s changed Save, 0.206 s unchanged Save and 30.350 s reopen.
+All 17 mandatory Sheet gates, FEM/toolbar/Spline/Gear gates, 31 additional gates,
+two dependent kernel gates, 22 signed-runtime GUI cases and 1,705 native factory
+loads passed. Candidate/signed smoke, anonymous downloads, Ed25519 verification,
+archive/member checks and current 0701/previous 0101 updater checks passed.
+Signed verification recovered from disk exhaustion using the unchanged archive
+and one retained extraction. The stable root `zima-cad.bat` launches the same
+accepted GUI/CLI/updater; previous binaries and personal configuration were
+preserved. Mechanisms and the newly reported UI/picking/modeling follow-ups remain
+subsequent work. Native Linux execution remains unverified.
+
+Signed Windows [2026120401](verification/20261204-windows-0401-public.md) was
+published at `2026-12-04T16:31:35Z` from immutable source
+`cdbd8913cc7fd41cabb5b8e2bfb9ff9d56105574`. It includes the completed Assembly
+responsiveness, Drawing, Sketcher, Sweep, gear-axis, attachment and reference
+changes. All 15 mandatory sheet gates, FEM/toolbar/Spline/gear gates, 46 additional
+native/GUI gates, 15 signed-runtime GUI cases and 1,255 factory native loads
+passed. Candidate/signed smoke, anonymous downloads, Ed25519 verification,
+archive/member checks and current 0401/previous 0101 updater checks passed.
+The normal root `zima-cad.bat` now launches the same clean accepted GUI binary
+as the signed package; personal settings and the library index were preserved.
+The paired direct component-drag Undo/Redo median improved from 8.254 to 0.235 s,
+within the measured scope and memory cost recorded in the acceptance report.
+Other slow operations and explicitly deferred modeling/Drawing refinements
+remain follow-up work. Native Linux execution remains unverified.
+
+Signed Windows [2026120101](verification/20261201-windows-0101-public.md) was
+published at `2026-12-01T09:12:33Z` from immutable source
+`12676ec80bf0a50060cd2074d3f440110d80ca7e`. It adds normal-system cylindrical
+helical gears and 96 editable bending starter estimates, plus model-View pitch
+circles, side/axial-Section pitch lines, cylinder-axis gear placement, practical
+field increments and local-Origin Groove inspection witnesses. All 15 mandatory
+sheet gates, FEM/toolbar/Spline/gear gates, 20 additional native/GUI gates,
+34 packaged GUI cases and 1,255 factory native loads passed. Candidate/signed
+smoke, anonymous downloads, Ed25519 verification, archive/member checks and
+current 0101/previous 3006 updater checks passed. Signed verification resumed
+after a disk-space failure against the unchanged signed ZIP, reusing the
+committed validators and complete smoke with one retained extraction.
+The normal launcher remains the current local development build; the acceptance
+record distinguishes its pre-commit identity from the clean portable binaries.
+An extreme multi-turn helical wheel still fails OCCT intersection and remains
+unresolved. Bending presets are editable estimates, not calibrated manufacturer
+data. Native Linux execution remains unverified.
+
+Signed Windows [2026113006](verification/20261201-windows-3006-public.md) was
+published at `2026-11-30T23:02:43Z` from immutable source
+`7cdd653278ce8247f77ccb6a0c16cfd23526f017`. It adds external spur gears with
+generated roots, undercut handling, profile shift, two-sided widths, resulting
+tooth previews and Drawing pitch-circle centerlines, plus the completed
+stabilization round and Mirror symmetry axes. All 15 mandatory sheet gates,
+the FEM/toolbar/Spline/gear gates, 16 additional native/GUI gates, 34 packaged
+GUI cases and 1,255 factory native loads passed. Candidate/signed smoke,
+anonymous downloads, Ed25519 verification, archive/member checks and the
+current 3006/previous 3005 updater checks passed. At that publication, the normal
+local launcher used the equivalent 3006 application build; the acceptance record
+distinguishes its application commit from the packaging-only release commit.
+Native Linux execution is not verified. Helical gears and editable bending
+presets were the next stage, not capabilities of that spur release.
+
+Signed Windows [2026112905](releases/2026112905.md#distribution-verification) was
+published at `2026-11-29T23:01:35Z` from immutable source
+`9f7ab8985ca6b387b42c4d29344c87ee7a6f19ee`. It repairs spline Body history boundaries,
+clipped ordinary selection/inspection and hidden downstream rotation axes.
+All 15 mandatory sheet gates, FEM/toolbar/spline gates, 19 additional packaged
+GUI scenarios, 1,250 factory native loads and candidate/signed Windows smoke
+pass. Anonymous downloads, publisher signature, safe archive/member verification
+and both current/previous updater checks pass. The normal local launcher uses
+this build. [Publication evidence](verification/20261129-release-2905.json)
+records identity preservation, finite coverage, verified storage recovery and
+the native Linux execution gap. No native format change was required.
+
+Signed Windows [2026112904](releases/2026112904.md#distribution-verification) was
+published at `2026-11-29T20:31:28Z` from immutable source
+`8cd33e0ded724c89f3ccf13da74e6aa7c66162eb`. It repairs Family sheet deletion,
+removes the implicit corner gap, and refines spline placement, diameter filtering,
+bounded rotary tools and rotation-axis visibility. All 15 mandatory sheet gates,
+FEM/toolbar/spline gates, 13 additional packaged GUI scenarios, 1,250 factory
+native loads and candidate/signed Windows smoke pass. Public downloads, publisher
+signature, safe archive/member verification and both current/previous native
+updater checks pass. The normal local launcher uses this build.
+[Publication evidence](verification/20261129-release-2904.json) records the finite
+coverage, storage recovery, corrected corner-screenshot fixture, separate broad
+Boolean Assembly-fixture failure and Linux verification gap. The user reported
+a spline selection-preview mismatch after publication and assigned its correction
+to the next release; see the linked repair verification.
+
+Signed Windows [2026112903](releases/2026112903.md#distribution-verification) was
+published at `2026-11-29T15:27:50Z` from immutable source
+`d51317b25840aacfd5eda74aed323d7994d58e51`. It adds straight-sided shaft/hub splines,
+axis Angle placement,
+optional symmetric-dimension prefixes, symmetric construction endpoint inference
+and the verified general Fillet runout case. All 15 mandatory sheet gates,
+shaft/existing FEM checks, native spline matrices, eleven additional packaged GUI
+scenarios, 1,250 factory native loads and signed Windows smoke pass. Anonymous
+downloads, Ed25519 signature, safe extraction, trusted/current updater status and
+the previous 2026112901 update offer pass. The normal local launcher uses the same
+build without stopping the running user application.
+[Publication evidence](verification/20261129-release-2903.json) records the finite
+coverage, corrected symmetry-fixture camera wait and native Linux verification gap.
+
+Signed Windows [2026112901](releases/2026112901.md#distribution-verification) was
+published at `2026-11-29T04:21:28Z` from immutable source
+`e79ca6f0414c17de1e27b32b7fb80115c113bbb8`. It adds editable Sheet Profile children,
+Bend/Sheet Revolution conversion, shaft FEM regions/supports/moments, filtered
+Groove catalogues, New Part workspace choices and stable Sketcher toolbar width.
+All 15 mandatory sheet gates, shaft/existing FEM and toolbar tests, six additional
+packaged GUI scenarios, 1,250 factory native loads and signed Windows smoke pass.
+Anonymous downloads, Ed25519 signature, safe extraction, trusted/current updater
+status and the previous release's update offer pass. [Publication evidence](verification/20261129-release-2901.json)
+records the finite coverage, the then-observed equal-corner test failure,
+unsupported older protected-project formats and native Linux verification gap.
+The [corner-drag follow-up](verification/20261129-corner-drag-verification.md)
+closed that test gap: it inspected committed state instead of the active draft.
+Corrected actual mouse tests pass without changing the working interaction.
+
+Signed Windows [2026112803](releases/2026112803.md#distribution-verification) was
+published at `2026-11-28T14:10:18Z` from immutable source `de735241c1553f636c561187c2648cfa4ce86803`.
+It adds exact boundary preparation before converted-sheet material, correct
+inherited thickness refresh, Automatic drawing dimensions, right-click dimension
+presentation and the projected-view context icon. Thirteen sheet gates, twenty
+packaged scenarios, factory verification, signed smoke, public downloads and
+trusted/current updater checks pass. No native format change is introduced.
+[Publication evidence](verification/20261128-windows-2803-publication.json) records
+the finite coverage and native Linux verification gap.
+
+Signed Windows [2026112802](releases/2026112802.md#distribution-verification) was
+published at `2026-11-28T09:06:15Z` from immutable source `e77cc6cf31a576163aae223b89f2defcd0c3539c`.
+It adds independent converted-sheet corrections, placement-owned keyway rotation,
+3D controller support and the requested website contact. Candidate/signed smoke,
+factory loads, twelve sheet gates and seventeen packaged scenarios pass. Anonymous
+downloads, signatures, safe extraction and trusted/current updater checks pass.
+[Publication evidence](verification/20261128-windows-2802-publication.json) records
+native format changes, finite coverage and the Linux verification gap.
+
+Signed Windows [2026112801](releases/2026112801.md#distribution-verification) was
+published at `2026-11-28T00:36:57Z` from immutable source
+`210adf731c2d6e4ea0891b24ce6cbb0bb2b5969b`. It adds shared visual guides for all right-toolbar
+commands in five languages, with matching native screenshots and searchable
+online/offline documentation. Candidate/signed smoke, 1,250 factory loads,
+twelve sheet gates and fifteen packaged GUI scenarios pass. Anonymous downloads,
+publisher signature, safe extraction and updater trusted/current checks pass.
+[Publication evidence](verification/20261128-windows-2801-publication.json)
+records the finite coverage and native Linux verification gap.
+
+Signed Windows [2026112701](releases/2026112701.md#distribution-verification) was
+published at `2026-11-27T18:40:47Z` from immutable source
+`8fc5e35bd673da0ddf6be4cbdcf3f51899ebf295`. It repairs saved angular hub keyways, second-OK
+unresolved confirmation and auxiliary-axis presentation, adds the named historical
+CSN table and sheet Flat corrections, and includes the verified modeling updates.
+Candidate/signed smoke, 1,250 factory native loads, twelve sheet gates and
+thirteen packaged GUI scenarios pass. The 75 affected factory definitions match
+verified bytes. Public downloads, publisher signature, safe extraction and updater
+trusted/current status pass. [Publication evidence](verification/20261127-windows-2701-publication.json)
+records the finite coverage, known shaft-fillet edge case, remaining conversion
+performance work and native Linux verification gap.
+
+Signed Windows [2026112602](releases/2026112602.md#distribution-verification) was
+published at `2026-11-26T19:57:58Z` from immutable source
+`75dfd269a573cb104dbe109805ecfe5cfde38395`. It adds retained DXF/SVG/font profiles, constrained origin dragging,
+consistent plane selection, sphere-center mates, component creation, exact
+Assembly reference curves and one-bend K-factor calibration. Candidate/signed
+smoke, 1,190 factory native loads, twelve sheet gates and thirteen packaged GUI
+scenarios pass. The 407 changed factory definitions match verified bytes.
+Anonymous downloads, publisher signature, safe extraction and production updater
+trusted/current status pass. [Publication evidence](verification/20261126-windows-2602-publication.json)
+records finite coverage and the separate native Linux verification gap.
+
+Signed Windows [2026112601](releases/2026112601.md#distribution-verification) was
+published at `2026-11-26T11:50:47Z` from immutable source
+`b3126a72dddfe15ce73bdf53312861140c1836f3`. It adds three-point Arc creation, image insertion anchors,
+plane-based angle presentation, geometry-preserving XY-first Origin rows,
+Drawing dimension workflow improvements and compact File Manager controls.
+It also includes the committed constrained outline dragging and CAM profile
+milling stages. Candidate/signed smoke, 1,190 factory native loads, twelve
+sheet-branch gates and eleven packaged application scenarios pass. Anonymous
+downloads, publisher signature, safe extraction and production updater
+trusted/current status pass. See the
+[publication evidence](verification/20261126-windows-2601-publication.json)
+for finite coverage and known unrelated test limitations. Native Linux execution
+and later CAM stages remain unverified or unfinished as documented.
+
+Signed Windows [2026112504](releases/2026112504.md#distribution-status) was
+published at `2026-11-25T21:14:07Z` from immutable source
+`0939ea23baabf7018c33865d0a580bd426e0767a`. It includes exact mathematical surface references,
+downstream placement repairs and the verified factory format update. Candidate
+and signed smoke, 1,190 native factory loads, twelve sheet-branch gates and
+twenty-five packaged GUI scenarios pass. Public downloads, publisher signature,
+safe extraction and updater trust/current status pass. See the
+[publication evidence](verification/20261125-windows-2504-publication.json).
+Native Linux execution remains unverified.
+
+Signed Windows [2026112503](releases/2026112503.md#distribution-status) was
+published at `2026-11-25T03:13:18Z` from immutable source
+`27dd6be5cb70637a6d18b13cdc378cd39edce060`. It completes first-stage three-axis CAM authoring,
+explicit exact simulation, clamping reports, generic NC inspection and text
+export. The supported subset and remaining extensions are stated in its
+acceptance matrix. Candidate and signed smoke, 1,190 factory loads, twelve
+sheet-branch gates, twenty packaged GUI cases and all five catalogs pass.
+Public downloads, publisher signature, safe extraction and updater trust/current
+status pass. User originals/settings remain unchanged. Native Linux execution
+remains unverified. See the
+[publication evidence](verification/20261125-windows-2503-publication.json).
+
+Signed Windows [2026112502](releases/2026112502.md#distribution-status) was
+published at `2026-11-25T01:40:59Z` from immutable source
+`c115552ef399d23fbe4d6c17b2451ea0c89fffae`. It avoids repeated Projection/Family calculations,
+reports missing retained regions immediately, corrects relief preview colors and
+Feature type order/icons, and provides a compact FEM player with Start/Pause/Stop.
+Candidate and signed smoke, 1,190 factory loads, twelve sheet-branch gates,
+twenty packaged GUI cases and all five catalogs pass. Public downloads,
+signature, safe extraction and updater trust/current status pass. The running
+development application and personal settings were preserved. Native Linux,
+the documented finite Wrap limits and CAM completion remain separate. See the
+[publication evidence](verification/20261125-windows-2502-publication.json).
+
+Signed Windows [2026112405](releases/2026112405.md#distribution-status) was
+published at `2026-11-24T23:13:06Z` from immutable source
+`934979cb4f471f052494ddb01d8e811291b1cb80`. It fixes native cylindrical Wrap placement, constrained
+polygon relief, current material-side orientation, curve hover/width/markers,
+signed Correction and secondary automatic placement orientation. Project sketch, Project relief, Wrap sketch and Wrap relief are directly
+available below Twist. The approved native extension adds Wrap Split and
+Projection relief height; regenerated templates and all factory assets pass.
+Candidate and signed smoke, 1,190 factory loads, twelve sheet-branch gates and
+nineteen packaged GUI cases pass. Public download, signature, safe extraction
+and updater trust/current checks pass. The development BAT uses the same
+verified binaries, preserving personal settings. Native Linux and dedicated
+interactive external/nested Wrap coverage remain unverified. See the
+[publication evidence](verification/20261124-windows-2405-publication.json).
+
+Signed Windows [2026112404](releases/2026112404.md#distribution-status) was
+published at `2026-11-24T18:18:56Z` from immutable source
+`3e826acd81163d5f4d14cf4e6549c9625dc63715`. It adds Wrap sketch/relief on cylinders, cones and
+spheres, embedded curved artwork, direct FEM result controls, the result player
+and external MP4 export. Active-FEM mesh visibility is restored correctly.
+Candidate and signed smoke, 1,190 factory loads, twelve sheet-branch gates and
+sixteen additional packaged GUI cases pass. Public downloads, signature, safe
+extraction and production updater trust/current status pass. The unchanged
+development BAT uses the verified binaries; personal settings are preserved.
+User models were checked on copies. Native Linux and the documented finite Wrap,
+Assembly Render and CAM gaps remain separate. See the
+[publication evidence](verification/20261124-windows-2404-publication.json).
+
+Signed Windows [2026112403](releases/2026112403.md#distribution-status) was
+published at `2026-11-24T13:56:30Z` from immutable source
+`858e66e3fa31876aac2f1c35cd7079b57fae68fa`. It repairs FEM placement regeneration, enables FEM Origin references,
+provides direct FEM sidebar controls, avoids recalculation when reordering across
+unchanged FEM Bodies and restricts new Assembly authoring to reference geometry.
+Candidate and signed smoke, 1,190 factory loads, twelve sheet-branch gates and
+fourteen additional packaged GUI cases passed. Public downloads, signatures,
+safe extraction and production updater trust/current status passed. The unchanged
+development BAT starts the accepted binaries; personal settings were preserved.
+The reported 50.prtz passed regeneration, mesh and linear statics on a copy;
+the original remains unchanged. Native Linux execution and the documented
+Assembly Render/CAM feature gaps remain separate. See the
+[publication evidence](verification/20261124-windows-2403-publication.json).
+
+Signed Windows [2026112402](releases/2026112402.md#distribution-status) was
+published at `2026-11-24T11:04:57Z` from immutable source
+`8a909e6b82ac046cfabc98ac22a6e2c315d0c879`. It includes FEM second-OK retention and projected-region meshing
+repairs, exact oversized fillet corners, Drawing silhouettes, target-surface
+relief, Render/Section commands, Mirror presentation and appearance, handed Family
+variants and the documented CAM setup/library checkpoint.
+Candidate and signed smoke, 1,190 factory loads, twelve sheet-branch gates and
+twelve additional packaged GUI cases passed. Public downloads, signatures, safe
+extraction and production updater trust/current status passed. The unchanged
+development BAT starts the same accepted binaries; personal settings and all
+172 Toyota originals were preserved. Two Toyota Drawing copies passed; seven
+older Parts and one Assembly remain unsupported as in 2303. Native Linux and
+the explicitly unfinished CAM/Assembly Render work remain separate. See the
+[publication evidence](verification/20261124-windows-2402-publication.json).
+
+Signed Windows [2026112303](releases/2026112303.md#distribution-status) was
+published at `2026-11-23T15:06:37Z` from immutable source
+`65959a0a667b8705ce19d47c44d7dc03e0c17911`. Complete spatial spline cuts, retained Point supports,
+curved-face Point picking, coincident-contact Trim, shared Holes layout and
+Render marker/live-camera/Spotlight changes passed their finite contracts.
+Candidate and signed smoke, 1,185 factory native loads,
+twelve sheet-branch gates and twelve additional packaged GUI cases passed.
+Public downloads, signatures, safe extraction and production updater trust
+passed. The accepted binaries were also installed and verified locally.
+The later [cylindrical Fillet fix](verification/20261123-cylindrical-fillet-ends.md) is a separate local development build. User settings and protected originals were preserved. Linux, CAM, target-surface
+relief, image cropping and wrapping remain separate work. See the
+[publication evidence](verification/20261123-windows-2303-publication.json).
+
+Signed Windows [2026112302](releases/2026112302.md#distribution-status) was
+published at `2026-11-23T10:36:53Z` from immutable source
+`c1fe8367687d22f87a0c720a9ce99dfce7ec31cd`. It adds noncircular Offset tangency, supported Straighten
+attachment repairs, axis presentation fixes, Render interaction improvements and
+yellow FEM marks, annotation labels and FEM region boundaries. Ordinary Render
+marker stroke color and Properties preview visibility remain known follow-ups
+after user framebuffer evidence. Candidate and signed
+smoke, 1,185 factory native loads, twelve sheet-branch gates and twelve
+additional packaged GUI checks passed. Public digests, anonymous downloads,
+publisher signature, safe extraction and production updater trust/current status
+passed. Identical binaries are installed behind the unchanged development BAT;
+user settings were preserved. CAM and image cropping remain pending, and native
+Linux execution is unverified. See the
+[finite acceptance matrix](verification/20261123-offset-render-straighten.md) and
+[publication evidence](verification/20261123-windows-2302-publication.json).
+
+Signed Windows [2026112301](releases/2026112301.md#distribution-status) was
+published at `2026-11-23T03:09:17Z` from immutable source
+`1a5036d555894dd4c4399179393f7a69f6ff58b7`. It adds the background Render gallery with
+retained native images and circular Offset/Hole/Holes repairs. Candidate and
+signed smoke, 1,185 factory native loads, twelve sheet-branch gates and nine additional
+packaged GUI cases pass. FEM GUI is also covered by mandatory smoke. Public
+digests, anonymous download, publisher signature, safe extraction and production
+updater trust/current status pass. Identical
+binaries are installed behind the unchanged development BAT; user settings are
+preserved. Native Linux execution and finite geometry/Render limits remain
+explicit in the [acceptance record](verification/20261123-render-and-hole-properties.md).
+See the [publication evidence](verification/20261123-windows-2301-publication.json).
+
+Signed Windows [2026112102](releases/2026112102.md#distribution-status) was
+published at `2026-11-21T03:47:58Z` from immutable source
+`c9aee3e7f11eade5b3036fa8f3b38c9b1468244b`. It adds the first FEM Constraint, Force and
+Pressure authoring commands and corrects Projection direction, presentation and
+curve line weight. Candidate/signed smoke, 1,185 factory loads, twelve sheet-branch
+gates and four packaged GUI cases pass. Public digests, anonymous downloads,
+publisher signature, safe extraction and production updater trust/current pass.
+The identical binaries are installed behind the unchanged development BAT.
+Owned FEM Sketch editing, meshing, solving and Linux execution remain explicit
+limits in the [finite acceptance report](verification/20261121-fem-conditions.md).
+See the [publication evidence](verification/20261121-windows-2102-publication.json).
+
+Signed Windows [2026112004](releases/2026112004.md#distribution-status) was
+published at `2026-11-20T21:41:22Z` from immutable source
+`0d571813e2f64ee917efe9d76bf5e7049c13dd92`. It adds Projection and includes the
+preceding General Surface, Twist, sheet and mixed Thin Loft/Shell repairs.
+Candidate/signed smoke, 1,185 factory loads, twelve sheet-branch gates and four
+packaged GUI cases pass. Public digests, anonymous downloads, safe extraction
+and production updater trust/current status pass. The identical binaries are
+installed behind the unchanged development BAT. Linux and the pre-existing
+ordered Up To control limitation remain explicit in the
+[finite verification record](verification/20261120-projection.md). See the
+[publication evidence](verification/20261120-windows-2004-publication.json).
+
+Signed Windows [2026112001](releases/2026112001.md#distribution-status) was
+published at `2026-11-20T04:42:00Z` from immutable source
+`8c15bce7358142fa1075aa9a1ddbb23e76303d38`. Owned RIP editing, Sketch Fillet, cylindrical Up To
+and pole placement pass their finite verification matrix. All twelve mandatory
+sheet-branch gates, six committed GUI suites, four public-runtime GUI suites,
+candidate/signed smoke and 1,185 factory loads pass. Public digests, anonymous
+downloads and updater trust/current status pass. Toyota and Linux limitations
+remain explicit in the [verification record](verification/20261120-owned-rip-and-sketch-fillet.md).
+See the [publication evidence](verification/20261120-windows-2001-publication.json).
+
+Signed Windows [2026111901](releases/2026111901.md#windows-publication-acceptance)
+was published at `2026-11-19T04:13:44Z` from immutable source
+`b41dc8dcc21b14390ea55273dfcfd917947253ed`. It adds persisted Loft correspondence,
+guided profile points, exact cut-edge and midpoint sheet attachment, and the
+Curve/Sweep selection and editing corrections. Candidate and signed smoke pass,
+including all 1,185 native factory assets. Targeted portable GUI checks, GitHub
+digests, anonymous downloads, safe extraction and production updater trust/current
+status pass. The [finite validation record](verification/20261119-loft-correspondence.md)
+retains the Thin Loft, older ancestry and protected-project verification limits.
+Linux execution remains separate. See the
+[publication evidence](verification/20261119-windows-1901-publication.json).
+
 Signed Windows [2026111811](releases/2026111811.md#windows-publication-acceptance)
 was published at `2026-11-18T20:44:01Z` from immutable source
 `55ae5be9a426e1772d9d77978e7980b9a81ddfd5`. It incorporates the current shared Curve/Sweep,
@@ -1450,7 +1852,11 @@ new factory directory: extraction creates its parents without requiring any
 corresponding directory in the previous version or shared user configuration.
 See the [finite Windows verification](verification/20261020-factory-source-updates.md).
 
-Existing numbered INI backups (`config.ini.1`, `.2`, ...) are preserved. Before
+Ordinary configuration saves atomically replace the current INI file and do not
+create numbered backups (`config.ini.1`, `.2`, ...), as requested on 2026-11-30.
+Native start templates use the same replacement-only save path as ordinary Parts
+and Assemblies. Existing numbered copies are not required runtime data; remove
+them only as an explicitly requested cleanup. Before
 any future configuration format conversion, the updater must create a complete
 snapshot under `.updates/config-backups/<old-build>/<transaction>/`, with a file
 inventory and hashes. Restore must be explicit and preserve edits made since

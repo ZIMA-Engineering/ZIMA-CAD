@@ -1,7 +1,9 @@
 #include <zima/document/placement_orientation.hpp>
 #include <zima/workspace/placement_edit.hpp>
 #include <zima/kernel/axis_display.hpp>
+#include <zima/sketcher/external_curve_center.hpp>
 #include "workspace_internal.hpp"
+#include "../bending_tools_editor.hpp"
 #include "new_document_options.hpp"
 #include "../sketch_profile_wire.hpp"
 
@@ -27,6 +29,12 @@ std::optional<std::array<double, 2>> sketch_point_reference_position(
     }
     if (reference_id == "sketch_origin") {
         return std::array{0.0, 0.0};
+    }
+    if(const auto source=zima::sketcher::external_center_source(reference_id)) {
+        const auto curve=std::ranges::find(sketch.external_references,*source,
+            &zima::sketcher::SketchExternalReference::id);
+        return curve==sketch.external_references.end()||curve->broken
+            ? std::nullopt : zima::sketcher::external_reference_center(*curve);
     }
     const auto external = std::ranges::find_if(
         sketch.external_references, [&](const auto& reference) {
@@ -215,9 +223,16 @@ zima::workspace::NativeTemplateSettings native_template_settings(const Applicati
         std::filesystem::u8path(settings.assembly_template.toStdString()),
         QObject::tr("Těleso 1").toStdString(),settings.sheet_cut_tolerance,
         QObject::tr("List %1").arg(1).toStdString()};
-    configure_new_drawing(result,new_drawing_options(settings));
+    result.drawing_template=std::filesystem::u8path(settings.drawing_template.toStdString());
+    if(settings.bending_tables_enabled) {
+        result.bending_catalogue=read_bending_catalogue(settings.resolved_paths.value("Bending"));
+        result.bending_material_group=settings.bending_material_group.toStdString();
+    }
+    if(result.drawing_template.empty())configure_new_drawing(result,new_drawing_options(settings));
     result.materials_directory=std::filesystem::u8path(settings.resolved_paths.value("Materials").toStdString());
     result.skeleton_template=std::filesystem::u8path(settings.skeleton_template.toStdString());
+    result.tool_template=settings.units.value("Length")=="in"?"START_TOOL_in.toolz":"START_TOOL_mm.toolz";
+    result.cutting_body_name=QObject::tr("Cutting portion").toStdString();result.shank_body_name=QObject::tr("Shank").toStdString();
     return result;
 }
 
@@ -230,6 +245,7 @@ zima::assembly::AssemblyDocument new_assembly_from_template(const ApplicationSet
 }
 
 void append_mesh(zima::kernel::ViewerMesh& target, zima::kernel::ViewerMesh source) {
+    target.annotation_frames.merge(source.annotation_frames);
     target.images.insert(target.images.end(),std::make_move_iterator(source.images.begin()),std::make_move_iterator(source.images.end()));
     const auto vertex_offset = static_cast<std::uint32_t>(target.vertices.size());
     target.vertices.insert(target.vertices.end(), source.vertices.begin(), source.vertices.end());
@@ -329,8 +345,10 @@ void keep_only_inactive_sketch_profile(
         edge.display_owner_id = display_owner_id;
     }
     std::erase_if(mesh.points, [](const auto& point) {
-        return point.construction ||
-            (!point.reference.semantic_key.starts_with("point:") &&
+        // Hidden construction was already filtered by the Sketch. Retain the
+        // real points of visible centerlines for reference entry; MeshView
+        // hides their idle markers independently of their selectable identity.
+        return (!point.reference.semantic_key.starts_with("point:") &&
              point.reference.semantic_key !=
                 "external_point:sketch_origin");
     });

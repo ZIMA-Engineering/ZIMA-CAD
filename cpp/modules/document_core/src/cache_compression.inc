@@ -178,7 +178,7 @@ CacheJson decompress_cache_storage(CacheJson&& storage) {
         ? cache_zstd_decompress(compressed,static_cast<std::size_t>(expected))
         : cache_zlib(compressed,false,static_cast<std::size_t>(expected));
     const auto inflated=profile?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
-    auto decoded=CacheJson::parse(raw,nullptr,false);
+    auto decoded=zima::document::detail::parse_cache_json(raw);
     if(profile) {
         const auto parsed=std::chrono::steady_clock::now();
         std::fprintf(stderr,"Native IO cache decompression base64: %.3f ms; %s: %.3f ms; JSON: %.3f ms\n",

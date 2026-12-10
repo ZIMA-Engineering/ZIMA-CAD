@@ -10,6 +10,7 @@
 #include <zima/workspace/drawing_sources.hpp>
 #include <zima/drawing/model_annotations.hpp>
 #include <zima/kernel/sheet_material.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <iostream>
 #include <set>
@@ -25,8 +26,56 @@ const symbols::Placement& symbol(const std::vector<drawing::ModelAnnotationSourc
     check(packets.size()==1&&packets[0].symbols.size()==1,"FORM did not offer exactly one manufacturing symbol");
     return packets[0].symbols[0];
 }
+void verify_draft_frames(const document::PartDocument& original,
+        const std::vector<kernel::BodyResult>& boundaries) {
+    const auto form=std::ranges::find(original.history,document::FeatureKind::SheetForm,
+        &document::HistoryContainer::feature_kind);
+    check(form!=original.history.end(),"Draft matrix requires a placed FORM");
+    const auto calculations=kernel::body_calculation_count.load();
+    for(int pose:{0,1,2}) {
+        auto part=original;
+        auto body=*part.body_owner_for_object(form->id);
+        if(pose) {
+            auto& p=body.scope.placement;p.references.clear();
+            p.x=23.;p.y=-17.;p.z=11.;
+            if(pose==2) {
+                p.rotation_x=p.absolute_rotation_x=19.;
+                p.rotation_y=p.absolute_rotation_y=-31.;
+                p.rotation_z=p.absolute_rotation_z=47.;
+            }
+            part.body_history.update_body(body);
+        }
+        document::DocumentSession session(part,boundaries);
+        const auto before=session.document().serialized();const auto revision=session.revision();
+        auto pending=*form;
+        check(workspace::resolve_sheet_form_draft(session,pending),"FORM draft failed in a placed Body");
+        const auto& a=pending.placement;const auto& b=form->placement;
+        near(a.x,b.x);near(a.y,b.y);near(a.z,b.z);
+        for(const auto* axis:{"x","y","z"}) {
+            const auto first=document::construction_direction_from_local_axis(axis,{a.rotation_x,a.rotation_y,a.rotation_z});
+            const auto second=document::construction_direction_from_local_axis(axis,{b.rotation_x,b.rotation_y,b.rotation_z});
+            near(kernel::sheet_material::dot(first,second),1.);
+        }
+        check(a.references==b.references,"FORM draft changed reference or side identity");
+        auto missing=*form;missing.placement.references.front().semantic_key="missing-form-support";
+        check(!workspace::resolve_sheet_form_draft(session,missing),"FORM draft accepted a missing support");
+        near(missing.placement.x,b.x);near(missing.placement.y,b.y);near(missing.placement.z,b.z);
+        check(session.revision()==revision&&session.document().serialized()==before,"FORM draft changed its source session");
+        document::DocumentSession empty(part);auto unavailable=*form;
+        check(!workspace::resolve_sheet_form_draft(empty,unavailable),"FORM draft accepted unavailable input geometry");
+        near(unavailable.placement.x,b.x);near(unavailable.placement.y,b.y);near(unavailable.placement.z,b.z);
+    }
+    check(kernel::body_calculation_count.load()==calculations,"FORM draft calculated material");
 }
-int main(){try {
+}
+int main(int argc,char** argv){try {
+    if(argc==3&&std::string_view(argv[1])=="--verify-corner-draft") {
+        std::vector<kernel::BodyResult> boundaries;
+        const auto part=document::PartDocument::load(argv[2],&boundaries);
+        verify_draft_frames(part,boundaries);
+        std::cout<<"Corner FORM draft: Body frames, exact local placement, missing input/reference and read-only state passed\n";
+        return 0;
+    }
     auto source=document::read_sheet_form_definition("config/lib/01-SHEETMETAL/01-FORM/VentilationWindow.prtz");
     const auto authored=source.part.serialized();
     auto part=document::PartDocument::create_default();
@@ -167,6 +216,7 @@ int main(){try {
     replaced.sheet_form.support=saved().find_container(feature.id)->sheet_form.support;
     check(workspace::commit_sheet_form(live,kernel,part.document_id,replaced),"Nonempty FORM_FLAT replacement failed");
     check(saved().find_container(feature.id)->placement==attachment,"FORM_FLAT replacement changed attachment");
+    verify_draft_frames(saved(),boundaries());
     const auto spatial=document::serialize_body_result(boundaries().back());
     auto flatten=document::PartDocument::create_sketch_container();flatten.feature_kind=document::FeatureKind::Unbend;
     flatten.sheet_state.all=false;flatten.sheet_state.owners={feature.id};

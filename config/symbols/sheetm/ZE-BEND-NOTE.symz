@@ -25,6 +25,7 @@ items=01a1062c62e3783d95c957ad6073bdbe
 
 [Document]
 appearance={"bodies":{},"body":{"color":"#B9C2CC","metallic":0.0,"roughness":0.55},"groups":[],"owners":{}}
+bending_tool_default=null
 body_color=#B9C2CC
 body_history={"active":"01a1062c62e3783d95c957ad6073bdbd","bodies":[{"cursor":1,"dependencies":[],"derived_copy":null,"entries":[{"id":"01a1062c62e3783d95c957ad6073bdbe","kind":0}],"id":"01a1062c62e3783d95c957ad6073bdbd","link":null,"name":"ZE-BEND-NOTE","placement":{"absolute_rotation_x":0.0,"absolute_rotation_y":0.0,"absolute_rotation_z":0.0,"orientation_back":false,"orientation_quarter_turns":0,"reference_valid":true,"references":[],"rotation_offset_x":0.0,"rotation_offset_y":0.0,"rotation_offset_z":0.0,"rotation_x":0.0,"rotation_y":-0.0,"rotation_z":0.0,"value_locks":[],"x":0.0,"y":0.0,"z":0.0},"scale":null,"suppressed":false,"visible":true}],"booleans":[],"cursor":1,"order":["01a1062c62e3783d95c957ad6073bdbd"]}
 body_properties=[]
@@ -34,9 +35,10 @@ dimension_layouts=[]
 document_id=01a1062c62e3783d95c957ad6073bdbc
 family={"evaluated":{},"parent":"","row":""}
 family_table={"bindings":{"ze:sheetm:bend-note:text":{"key":"","kind":"feature","owner":"01a1062c62e3783d95c957ad6073bdbe"}},"columns":["ze:sheetm:bend-note:text"],"instances":[{"id":"cs","labels":{},"name":"cs","shared_name":true,"values":{"ze:sheetm:bend-note:text":"yes"}},{"id":"de","labels":{},"name":"de","shared_name":true,"values":{"ze:sheetm:bend-note:text":"yes"}},{"id":"en","labels":{},"name":"en","shared_name":true,"values":{"ze:sheetm:bend-note:text":"yes"}},{"id":"fr","labels":{},"name":"fr","shared_name":true,"values":{"ze:sheetm:bend-note:text":"yes"}},{"id":"ru","labels":{},"name":"ru","shared_name":true,"values":{"ze:sheetm:bend-note:text":"yes"}}]}
+flexibility=[]
 form_corner_finish=false
 form_outward=false
-format_version=54
+format_version=60
 history_cursor=1
 measurements=[]
 name=ZE-BEND-NOTE

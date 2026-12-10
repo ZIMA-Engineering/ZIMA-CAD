@@ -1,4 +1,5 @@
 #include "workspace_internal.hpp"
+#include "../assembly_scene_reference.hpp"
 #include "../surface_sewing_dialog.hpp"
 #include <zima/document/boundary_surface.hpp>
 #include <zima/workspace/surface_sewing_operations.hpp>
@@ -12,6 +13,15 @@ void AssemblyWorkspaceWindow::show_surface_sewing_properties(const std::string& 
         const auto* stored=part->session.document().find_container(id);auto feature=stored?*stored:document::create_surface_sewing();
         if(!stored)feature.name=part->session.document().next_numbered_name(
             tr("Sešít plochy").toStdString(),feature.id);
+        // Creation changes only private reference fields. Keep the actual
+        // calculated input while its source and displayed occurrence remain current.
+        std::function<bool()> retain_creation_scene;
+        const auto& source=part->session.document();
+        if(!stored&&active_sketch_id_.empty()&&viewer_->mesh().dimensions.empty()&&
+                !part_rollback_&&!assembly_cut_rollback_&&!construction_parameter_preview_&&
+                visible_local_origin_ids_.empty()&&source.effective_history_cursor()==source.history_order.size()&&
+                std::ranges::all_of(source.body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))
+            retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
         const auto rollback=stored?part_history_rollback_boundary(id):std::optional<document::HistoryRollbackBoundary>{};
         if(stored&&!rollback)throw std::invalid_argument("Regenerate the Part before editing this feature.");
         auto* dialog=new SurfaceSewingDialog(feature,[this,document_id](auto pending){
@@ -49,13 +59,13 @@ void AssemblyWorkspaceWindow::show_surface_sewing_properties(const std::string& 
         };
         feature_reference_pick_=[this,dialog,resolve](const auto& candidate) {const auto reference=resolve(candidate);if(!reference)return;dialog->set_face(*reference);viewer_->clear_selection();};
         feature_reference_end_=[dialog]{dialog->end_entry();};dialog->changed=update;
-        connect(dialog,&QDialog::finished,this,[this,dialog] {
+        connect(dialog,&QDialog::finished,this,[this,dialog,retain_creation_scene] {
             dialog->changed={};feature_reference_pick_={};feature_reference_end_={};properties_dialog_=nullptr;
             part_rollback_.reset();properties_dialog_instance_path_.clear();viewer_->set_original_container_selection(false);
             viewer_->set_original_face_selection(false);viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->set_inspected_faces({});viewer_->clear_selection();
-            tree_->setProperty("commandSelectionActive",false);preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+            tree_->setProperty("commandSelectionActive",false);preserve_view_on_refresh_=true;refresh_tabs();refresh_scene({},true,retain_creation_scene);
         });
-        preserve_view_on_refresh_=true;refresh_scene();
+        preserve_view_on_refresh_=true;refresh_scene({},true,retain_creation_scene);
         for(const auto& face:viewer_->mesh().triangle_references)if(face.instance_path==*occurrence&&face.surface_result)
             offered->emplace(face.owner_id,face.semantic_key);
         dialog->refresh();dialog->show();update();

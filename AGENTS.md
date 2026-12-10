@@ -1,5 +1,28 @@
 # ZIMA-CAD development rules
 
+## Excellent mathematics, geometry and speed (mandatory)
+
+- The project's guiding principle is excellent mathematics, geometry and speed.
+  Treat geometric correctness, stable reference identity and measured performance
+  as joint requirements for every modeling algorithm.
+- Resolve attachments, points, tangents, normals and offsets from the exact
+  authored curve or surface within explicit numerical tolerances. Display
+  tessellation must not become the mathematical definition of a CAD reference.
+  Preserve the selected side and solution branch through edits, regeneration,
+  save/reopen and Undo/Redo.
+- Improve speed by eliminating unnecessary work and reusing calculations whose
+  actual inputs remain valid. Never trade away accuracy, supported behavior or
+  reference stability to obtain a faster result. Verify geometric equations and
+  measure representative operations before claiming correctness or a speedup.
+- Apply this principle to the whole application: startup, file loading/saving,
+  dependency resolution, allocations and data copies, Tree and selection,
+  dialogs, Sketcher, 3D presentation, Drawings and Undo/Redo. Measure complete
+  user-visible operations and their bottlenecks, not just isolated mathematical
+  kernels. Choose CPU scheduling, GPU work, OCCT calls, caching and I/O together;
+  parallel execution is useful only when it improves measured end-to-end cost
+  while preserving accuracy, determinism, reference identity and responsiveness.
+- This principle was explicitly requested by the user on 2026-11-25.
+
 ## Shared Windows and Linux implementation (mandatory)
 
 - Keep one shared C++ implementation for Windows and Linux. Restrict platform
@@ -146,6 +169,12 @@
   explanatory prose around them must be English.
 - This is a binding user requirement agreed on 2026-09-15. It does not change
   the language of conversations with the user or the application's localization.
+- Exception confirmed on 2026-11-27: shared end-user guides in `doc/guides/`
+  and their generated website/CAD pages must be maintained in all five supported
+  languages (`cs`, `en`, `de`, `fr`, `ru`), including screenshot annotations
+  and actual screenshots of the interface in the corresponding language.
+  Display them in the selected website/application language. Development
+  documentation and verification records remain English.
 
 ## Localization with every change (mandatory)
 
@@ -190,6 +219,17 @@
   This requirement was reaffirmed by the user on 2026-09-22.
 
 ## Ordinary selection and double-click inspection (mandatory)
+
+- Selection of grouped modeling features proceeds from the whole to its
+  details. Offer the complete group first (for example a Sheet Profile), then
+  let repeated right clicks cycle to its individual Flats, Bends and other
+  available details through the shared candidate cycle. A left click confirms
+  the currently offered object; double-click inspects that object's dimensions.
+  Highlight the complete currently offered or selected object: a whole Profile
+  highlights all of its authored component previews together, including
+  occluded strokes, while a child highlights only its own authored preview.
+  Preserve the wire-only presentation and command-specific reference entry.
+  This whole-to-detail order was explicitly confirmed on 2026-11-29.
 
 - Whole solids and features must never be highlighted by filling or recoloring
   their faces. Ordinary hover and click show the complete original/authored
@@ -328,6 +368,23 @@ anchored. The shared properties-window implementation owns this layout policy.
 
 ## History container editing
 
+### Failed modeling confirmation (mandatory)
+
+- The first failed OK keeps the pending definition private and reports the
+  failure. An unchanged second OK closes Properties and saves the definition
+  as unresolved in one ordinary Undo transaction. Cancel discards pending edits.
+- Reuse the shared modeling-confirmation mechanism, including its source
+  generation guard. Parameter or source changes invalidate the acknowledgement.
+  The second unchanged OK must reuse the failed result without recalculation.
+- Include failures during feature preparation, such as unavailable catalogue
+  sizes or unresolved references, not only failures inside the solid kernel.
+  Preserve the last valid frame and owned definitions for repair; never publish
+  fabricated geometry or claim that unresolved material is valid. Structural
+  document validation still applies.
+- Verify creation and editing, changed inputs, Cancel, native save/reopen,
+  regeneration and Undo/Redo, including actual dialog confirmation.
+- This rule was requested by the user on 2026-11-27.
+
 - Rollback is a general container-editing rule, not a Fillet-specific feature.
   Opening Properties for any history container evaluates and displays the model
   at the boundary immediately before that container. The edited container
@@ -392,9 +449,14 @@ anchored. The shared properties-window implementation owns this layout policy.
 
 ## Assembly editing ownership
 
-- Assembly Extrusion and Revolution always subtract material from selected
-  immediate Part occurrences. Creation, editing and conversion of a standalone
-  Sketch must never add material. GUI and CLI enforce this same rule.
+- New Extrusion and Revolution material features belong to Parts. Assemblies
+  retain Point, Axis, Plane, Sketch, 3D Curve, Mirror and Pattern authoring for
+  references, layouts and future mechanisms. GUI and CLI reject new material
+  profiles and conversion of Assembly reference geometry into material cuts.
+- Existing authored Assembly cuts retain their definitions, Properties and
+  explicit regeneration. They subtract only from selected immediate Part
+  occurrences; editing must never change them into additive material.
+- This authoring scope was confirmed by the user on 2026-11-24.
 
 - Every component is positioned only by its immediate owning Assembly. A
   parent Assembly treats an inserted subassembly as one component and must not
@@ -437,14 +499,34 @@ anchored. The shared properties-window implementation owns this layout policy.
   editable Body/component context is active, and confirmed its normal commands
   are enabled. Do not rely only on direct `create_default()` or load/save tests.
 
-- Backward compatibility with legacy Part and Assembly files is not required.
-  This includes old `.prt`, `.prtz`, `.asm`, and `.asmz` documents.
-- Do not add migration branches, legacy topology fallbacks, compatibility
-  adapters, or duplicate old/new execution paths for those formats.
-- Prefer the simplest, fastest, and most reliable current data model even when
-  that intentionally makes legacy documents unsupported.
-- When redesigning topology or serialization, remove obsolete compatibility
-  code instead of preserving it behind conditionals.
+- Starting with the ZIMA-CAD 9 release, newer versions must open native Part,
+  Assembly and Drawing files produced by version 9 and later, retaining authored
+  definitions, reference identities, selected sides and model meaning. Preserve
+  the published release's format fixtures and verification evidence as the
+  compatibility baseline. This user requirement was requested on 2026-12-08.
+- Future persisted changes require explicit format versions and verified
+  read-time conversion when needed. Test files from the version 9 baseline and
+  subsequent published formats, including dependencies, save/reopen and Undo/Redo.
+  Do not remove a reader or conversion required by this compatibility promise.
+  Internal memory/performance changes should preserve the native format whenever
+  possible. Older releases are not assumed able to read future new features.
+- Every native format or persisted-contract change must include its corresponding
+  internal version conversion in the same change. The application opens each
+  supported older version through explicit, validated conversion steps to the
+  current in-memory representation; users must not run a separate converter.
+  An additive change may use an explicit default-initialization conversion, but
+  must not omit the version transition or silently reinterpret existing data.
+  Preserve authored definitions, exact geometry, stable IDs, reference sides,
+  dependencies and last valid frames. Opening alone never overwrites the source;
+  write the current format only on an explicit Save or Save As.
+  Retain every conversion needed for files from version 9 onward and verify the
+  complete conversion chain against immutable released fixtures, including
+  dependencies, save/reopen and Undo/Redo. A missing or failing conversion blocks
+  the format change and release. This does not expand support to pre-version-9
+  legacy files. The user explicitly reaffirmed this rule on 2026-12-09.
+- Compatibility with pre-version-9 legacy `.prt`, `.prtz`, `.asm`, `.asmz`
+  and `.drwz` files remains outside this promise. Do not introduce unrequested
+  migration or geometry fallback paths for those earlier formats.
 
 ## Windows runtime and release packaging
 
@@ -457,7 +539,8 @@ anchored. The shared properties-window implementation owns this layout policy.
 - Use the changed native implementation to calculate, save and reopen the assets.
   Verify their authored history, role Bodies, reference/side identities and
   applicable insertion and dependent operations. Do not merely replace a format
-  version field or add legacy compatibility paths.
+  version field. Any conversion for the version 9 compatibility baseline must
+  satisfy the format-version and verification requirements above.
 - Commit the updated factory assets with the format change and verify that the
   release contains those exact committed files and can load/use them with its
   packaged native runtime. An affected stale or unverified factory asset blocks
@@ -510,6 +593,40 @@ anchored. The shared properties-window implementation owns this layout policy.
   affected operation supports it. Numeric equality alone is not proof of
   equivalent modeling intent. This is a binding user requirement reaffirmed
   on 2026-09-19, not an optional implementation preference.
+
+## Independent sheet-metal branches (mandatory, permanent modeling contract)
+
+- Sheet-metal branches remain independent when separated, touching at a point,
+  edge or face, or intersecting and overlapping in volume. Spatial contact is
+  never an instruction to fuse branches, transfer their ownership, consume
+  their material or replace their reference identities. This also applies to
+  branches authored by Sheet from Body and compound Sheet Profiles.
+- Preserve each branch's own current edges, faces, endpoints, midpoint and
+  material sides, including after trimming. Flats, Bends and Profiles attach
+  to the selected branch and remain editable when another branch touches or
+  intersects it. Never substitute an untrimmed source edge, another branch's
+  edge or a merged Body edge to conceal a lost reference.
+- Authored parent-child attachments remain intact. A connection specified by
+  history does not authorize additional connections to nearby branches. The
+  ordinary coplanar Solid Add contract below does not authorize merging
+  independent sheet-metal branches.
+- Preserve parallel calculation. Prepare independent operands and evaluate
+  independent branches concurrently while respecting dependencies within each
+  branch. Do not implement independence by globally disabling parallel/batched
+  calculation. Verify use of the parallel path, equivalent output and measured
+  timings on representative user models as well as deterministic fixtures.
+- Regression tests for this contract are release gates, not optional examples.
+  Maintain the required matrix in `doc/SHEET_BRANCH_TEST_CONTRACT.md` and run
+  the affected native and GUI gates before publishing a sheet-metal change.
+  Test separated, touching and intersecting branches, both material sides,
+  dependent Flat/Bend/Profile creation and repeated edits, trimmed boundaries,
+  incremental and cold regeneration, Undo/Redo and native save/reopen.
+- Assert branch/reference identity and independently expected material geometry,
+  not merely a nonempty solid, a plausible picture or the absence of red Tree
+  rows. A failing or unverified applicable gate blocks release; do not delete,
+  skip or weaken it to obtain a passing result. Record platform coverage.
+- This requirement and its mandatory regression gates were explicitly requested
+  by the user on 2026-11-19.
 
 ## Oldest coplanar face identity (mandatory, permanent modeling contract)
 
@@ -985,6 +1102,24 @@ change. Tree Insert here markers use red. Semantic icon colors remain explicit.
   image files before removing redundant import assets. Keep every Family and
   language variant's embedded image intact.
 - This requirement was reaffirmed by the user on 2026-10-12.
+
+## English default names in authored library Parts (mandatory)
+
+- When creating repository-owned library Parts, including engineering-table
+  models, use English default names for Bodies, history features, owned Sketches
+  and other authored objects displayed in the Part Tree. Use descriptive English
+  names where appropriate and preserve standard designations and identifiers.
+- Apply the same rule to library authoring scripts and their source templates so
+  that regeneration does not restore localized default object names. This is an
+  authoring convention for persisted library content, not a change to the user's
+  selected UI language or ordinary document naming behavior.
+- Audit existing factory library Parts and correct non-English authored Tree
+  names. Preserve object IDs, reference identities, geometry, dimensions,
+  Relations, history order and native filenames. Do not rename user-authored
+  documents or independently inserted library copies.
+- Keep application controls and library browsing pages localized in all five
+  supported languages; authored English model names are not translation keys.
+- This requirement was requested by the user on 2026-12-05.
 
 ## Fastener library filenames (mandatory)
 

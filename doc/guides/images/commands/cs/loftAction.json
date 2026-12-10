@@ -1,0 +1,10 @@
+{
+    "action": "loftAction",
+    "enabled": true,
+    "height": 23,
+    "image": "loftAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Přechod",
+    "width": 146
+}

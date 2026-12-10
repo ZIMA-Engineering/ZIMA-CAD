@@ -1,5 +1,6 @@
 #include <zima/assembly/file_relocation.hpp>
 #include <zima/assembly/assembly_document.hpp>
+#include <zima/document/linked_sketch_visit.hpp>
 namespace zima::assembly {
 namespace {
 void rename_snapshot(std::vector<OccurrenceSnapshot>& rows,document::FileRelocationEdits& edits) {
@@ -17,5 +18,9 @@ void collect_file_relocation_edits(AssemblyDocument& value, document::FileReloca
             component.derived_copy||component.source_kind==ComponentSourceKind::Pattern?nullptr:&component.name);
         rename_snapshot(component.nested_snapshot,edits);
     }
+    for(auto& cut:value.cuts)document::visit_linked_sketch_definitions(cut.definition,[&](auto& owner,auto*) {
+        auto& source=*owner.feature.linked_sketch;
+        if(source.document_id!=value.document_id)edits.source_reference(source.document_id,source.source_file,owning_file);
+    });
 }
 } // namespace zima::assembly

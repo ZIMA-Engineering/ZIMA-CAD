@@ -128,6 +128,7 @@ public:
     void set_references(std::vector<zima::workspace::FamilyReference>);
     void choose_reference(const zima::workspace::FamilyReference&);
     void end_entry();
+    void select_instance(const std::string& name);
     int active_column() const { return active_column_; }
     std::vector<zima::document::FamilyColumn> inspected_references() const;
     std::function<void()> entry_changed;

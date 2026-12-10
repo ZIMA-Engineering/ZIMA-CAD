@@ -1,6 +1,7 @@
 #include "profile_command_fixture.hpp"
 #include "profile_request_fixture.hpp"
 #include "body_measurement_fixture.hpp"
+#include "failed_history_measurement_fixture.hpp"
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/body_operations.hpp>
 #include <zima/workspace/document_operations.hpp>
@@ -24,6 +25,32 @@ commands::Result run(command_host::Host& host,const std::string& command,Json ar
 void volume(const kernel::OcctKernel& engine,const workspace::PartState& state,double expected) {
     const auto actual=test::measured_volume(engine,state.session.calculated_boundaries().back());
     if(std::abs(actual-expected)>1e-6)throw std::runtime_error("Expected volume "+std::to_string(expected)+", got "+std::to_string(actual));
+}
+void verify_failed_cursor(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    for(bool following_cut:{false,true}) {
+        auto doc=test::failed_history_measurement(following_cut);
+        auto calculated=workspace::calculate_part_with_resolved_references(kernel,doc);
+        require(calculated.back().calculation_errors.size()==1,"Cursor fixture must contain a real failed material operation");
+        const auto errors=calculated.back().calculation_errors;
+        const auto body=doc.body_history.bodies().front().scope.id;
+        const auto end=doc.body_history.find(body)->entries.size();
+        const auto file=directory/(following_cut?"failed-cursor-after-cut.prtz":"failed-cursor-final.prtz");
+        doc.save(file,calculated);calculated.clear();doc=document::PartDocument::load(file,&calculated);
+        workspace::Workspace live;const auto id=doc.document_id;live.add_part(doc,calculated);
+        auto& session=live.open_part(id)->session;
+        static_cast<void>(workspace::activate_part_body(live,id,body));
+        for(int pass=0;pass<2;++pass)for(const auto cursor:{std::size_t{1},std::size_t{3},end}) {
+            static_cast<void>(workspace::set_body_history_cursor(live,kernel,id,cursor,body));
+            require(session.document().body_history.find(body)->cursor==cursor,"Failed material prevented history movement");
+            require(session.calculated_boundaries().back().calculation_errors==errors,"History movement discarded the failed operation");
+            require(!session.body_context_mesh().triangles.empty(),"Failed history movement lost retained input material");
+        }
+        require(session.undo()&&session.redo(),"Failed material cursor Undo/Redo failed");
+        session.document().save(file,session.calculated_boundaries());
+        calculated.clear();doc=document::PartDocument::load(file,&calculated);
+        require(doc.body_history.find(body)->cursor==end&&calculated.back().calculation_errors==errors,
+            "Failed material cursor lost its state on reopen");
+    }
 }
 void verify_import_resolution(const kernel::OcctKernel& kernel,const fs::path& directory) {
     const auto path=directory/"reference-preparation.step";
@@ -270,6 +297,13 @@ void verify(const kernel::OcctKernel& kernel,fs::path directory) {
     require(state->session.revision()==cursor_revision && state->session.calculated_boundaries().data()==cursor_cache,"No-op cursor rebuilt history");
     require(!host.execute({{"command","body.cursor"},{"arguments",{{"index",-1}}}}).ok && state->session.revision()==cursor_revision,"Negative cursor partly committed");
     require(host.execute({{"command","body.cursor"},{"arguments",{{"index",0},{"body",tool}}}}).code=="inactive_body","Inactive Body cursor changed");
+    run(host,"body.activate",{{"body",tool}});
+    run(host,"body.cursor",{{"index",0},{"body",tool}});
+    require(state->session.document().body_history.find(tool)->cursor==0,
+        "A later Body could not move to its empty input boundary");
+    volume(kernel,*state,preserved_volume);
+    run(host,"body.cursor",{{"index",1},{"body",tool}});
+    run(host,"body.activate",{{"body",first}});
     const auto inserted=zima::test::rectangular_commands([&](const char* n,commands::Json a){return run(host,n,std::move(a));},{{"length_mm","2"},{"width_mm","2"},{"height_mm","2"}}).data.at("container").get<std::string>();
     require(state->session.document().body_history.find(first)->entries.front().id==inserted &&
         state->session.document().body_history.find(tool)->entries.front().id==tool_box,"Cursor insertion crossed Body boundary");
@@ -302,6 +336,7 @@ int main() {
         kernel::OcctKernel kernel;
         const auto directory=fs::canonical(fs::temp_directory_path())/("zima-body-commands-"+document::PartDocument::create_default().document_id);
         fs::create_directory(directory);verify(kernel,directory);verify_import_resolution(kernel,directory);
+        verify_failed_cursor(kernel,directory);
         {
             workspace::Workspace live;command_host::Options options;
             options.settings=[] {return command_host::Settings{{fs::absolute("config/templates"),"START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Body"},{}};};

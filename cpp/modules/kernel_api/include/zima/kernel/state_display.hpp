@@ -17,8 +17,13 @@ inline void associate_solid_state_display(ViewerMesh& mesh) {
         }
         owners.emplace(reference.semantic_key,result);return result;
     };
-    for(auto& face:mesh.triangle_references)
-        if(auto source=owner(face);!source.empty())face.display_owner_id=std::move(source);
+    // Most published packets have no state ancestry. Reading their tags must
+    // not detach shared storage or expand one exact record per triangle.
+    if(std::any_of(mesh.triangle_references.cbegin(),mesh.triangle_references.cend(),
+            [](const auto& face){return face.semantic_key.starts_with("solid-state:parent:");}))
+        mesh.triangle_references.transform_records([&](auto& face) {
+            if(auto source=owner(face);!source.empty())face.display_owner_id=std::move(source);
+        });
     for(auto& edge:mesh.edges)
         if(auto source=owner(edge.reference);!source.empty())edge.display_owner_id=std::move(source);
     for(auto& point:mesh.points)

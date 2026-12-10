@@ -1,6 +1,8 @@
 #include "workspace_internal.hpp"
 #include "../file_manager_tab.hpp"
 #include "../model_preview_tab.hpp"
+#include "../pdf_preview_tab.hpp"
+#include "../component_source_file.hpp"
 
 #include <zima/document/file_path.hpp>
 #include <zima/document/part_document.hpp>
@@ -61,13 +63,79 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
     const QString working=QString::fromStdString(document::path_to_utf8(working_directory_));
     auto* page=new FileManagerTab(application_settings_,working,initial_path,file_manager_stack_);
     page->set_working_directory_action(working_directory_action_);
-    active_preview_=nullptr;
+    active_preview_=nullptr;active_render_page_=nullptr;
     active_browser_=nullptr;if(browser_stack_)browser_stack_->hide();
     page->setProperty("fileManagerTitle",tr("Správce souborů"));
     file_manager_tabs_[id]=page;file_manager_stack_->addWidget(page);active_file_manager_=page;
     page->preview_file_requested=[this](const QString& path){open_model_preview(path);};
     page->open_file_requested=[this](const QString& path){static_cast<void>(open_document_path(path));};
+    page->native_file_rename_requested=[this,id](const QString& path){
+        if(!native_file_operation_ready()||
+            !file_manager_can_write(application_settings_,QString::fromStdString(document::path_to_utf8(working_directory_)),QFileInfo(path).absolutePath()))return;
+        auto document_id=workspace_.document_id_for_path(native_path(path));
+        if(!document_id){
+            if(!open_document_path(path))return;
+            document_id=workspace_.document_id_for_path(native_path(path));
+        }
+        if(!document_id)return;
+        for(int index=0;index<tabs_->count();++index)if(tabs_->tabData(index)==id){tabs_->setCurrentIndex(index);break;}
+        rename_document_file(*document_id);
+        if(rename_document_dialog_)connect(rename_document_dialog_,&QObject::destroyed,this,[this]{
+            for(const auto& [key,manager]:file_manager_tabs_)manager->refresh_contents();
+        });
+    };
     page->new_tab_requested=[this](const QString& path){open_file_manager(path);};
+    page->component_menu_requested=[this](QMenu* menu,const QString& file) {
+        if(properties_dialog_||!active_sketch_id_.empty())return;
+        struct Target {QString label;std::string root,path;};
+        std::vector<Target> targets;
+        const auto displayed=workspace_.displayed_document_id();
+        const auto active_path=workspace_.active_occurrence_path();
+        if(!active_path.empty()&&workspace_.open_assembly(workspace_.active_document_id())) {
+            QStringList names;
+            auto owner_id=displayed;
+            if(const auto* root=workspace_.open_assembly(owner_id))names<<QString::fromStdString(root->session.document().name);
+            for(const auto& occurrence:assembly::InstancePath::decode(active_path).occurrence_ids) {
+                const auto* owner=workspace_.open_assembly(owner_id);if(!owner)break;
+                const auto& components=owner->session.document().components;
+                const auto item=std::ranges::find(components,occurrence,&assembly::PartOccurrence::occurrence_id);
+                if(item==components.end())break;
+                names<<QString::fromStdString(item->name);owner_id=item->source_document_id;
+            }
+            targets.push_back({names.join(" / "),displayed,active_path});
+        }
+        std::vector<Target> roots;
+        for(int i=0;i<tabs_->count();++i) {
+            const auto id=tabs_->tabData(i).toString().toStdString();
+            if(workspace_.open_assembly(id))roots.push_back({tabs_->tabText(i),id,{}});
+        }
+        std::stable_sort(roots.begin(),roots.end(),[&](const auto& a,const auto& b){
+            return a.root==displayed&&b.root!=displayed;
+        });
+        targets.insert(targets.end(),roots.begin(),roots.end());
+        if(targets.empty())return;
+        auto* insert=menu->addMenu(resource_icon("assembly"),tr("Insert into Assembly"));
+        insert->setObjectName("fileManagerInsertAssemblyMenu");
+        for(const auto& target:targets) {
+            auto* action=insert->addAction(resource_icon("assembly"),target.label);
+            action->setObjectName("fileManagerInsertAssemblyTarget");
+            action->setData(QString::fromStdString(target.root));
+            if(const auto* owner=workspace_.open_assembly(target.root))
+                action->setToolTip(QString::fromStdString(document::path_to_utf8(owner->path)));
+            connect(action,&QAction::triggered,this,[this,target,file] {
+                if(properties_dialog_||!active_sketch_id_.empty())return;
+                int tab=-1;
+                for(int i=0;i<tabs_->count();++i)if(tabs_->tabData(i).toString().toStdString()==target.root){tab=i;break;}
+                if(tab<0)return;
+                tabs_->setCurrentIndex(tab);
+                if(workspace_.displayed_document_id()!=target.root)return;
+                if(!target.path.empty()&&!activate_occurrence_for_test(target.path))return;
+                if(!workspace_.open_assembly(workspace_.active_document_id()))return;
+                try {choose_component_variant(open_component_source_file(workspace_,native_path(file)));}
+                catch(const std::exception& error){report_operation_error(tr("Vložení selhalo"),QString::fromUtf8(error.what()));}
+            });
+        }
+    };
     page->working_directory_requested=[this](const QString& path){
         const auto target=std::filesystem::u8path(path.toStdString());
         if(!std::filesystem::is_directory(target)){report_operation_error(tr("Neplatný adresář"),tr("Vybraná cesta není existující adresář."));return;}
@@ -103,7 +171,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
 void AssemblyWorkspaceWindow::select_file_manager(const QString& id) {
     const auto found=file_manager_tabs_.find(id);if(found==file_manager_tabs_.end())return;
     if(properties_dialog_||!active_sketch_id_.empty()){refresh_tabs();return;}
-    active_preview_=nullptr;
+    active_preview_=nullptr;active_render_page_=nullptr;
     active_browser_=nullptr;active_file_manager_=found->second;
     if(browser_stack_)browser_stack_->hide();
     file_manager_stack_->setCurrentWidget(found->second);update_document_area_visibility();
@@ -125,29 +193,31 @@ void AssemblyWorkspaceWindow::reload_file_managers() {
     for(const auto& [id,page]:file_manager_tabs_)page->reload_settings(application_settings_);
 }
 
-void AssemblyWorkspaceWindow::open_model_preview(const QString& path){
-    if(properties_dialog_||!active_sketch_id_.empty()){state_->setText(tr("Nejprve dokončete nebo zrušte otevřené vlastnosti."));return;}
-    const QString canonical=QFileInfo(path).canonicalFilePath();if(canonical.isEmpty())return;
-    const QString id="preview:"+canonical;auto found=preview_tabs_.find(id);if(found!=preview_tabs_.end()){select_model_preview(id);refresh_tabs();return;}
+bool AssemblyWorkspaceWindow::open_model_preview(const QString& path){
+    if(properties_dialog_||!active_sketch_id_.empty()){state_->setText(tr("Nejprve dokončete nebo zrušte otevřené vlastnosti."));return false;}
+    const QString canonical=QFileInfo(path).canonicalFilePath();if(canonical.isEmpty())return false;
+    const QString id="preview:"+canonical;auto found=preview_tabs_.find(id);if(found!=preview_tabs_.end()){select_model_preview(id);refresh_tabs();return true;}
     begin_status_operation(tr("Načítám náhled: %1").arg(QFileInfo(path).fileName()));
-    std::unique_ptr<ModelPreviewTab> pending;
+    std::unique_ptr<QWidget> pending;
     try{
-        if(QFileInfo(path).suffix().compare("dxf",Qt::CaseInsensitive)==0){pending=std::make_unique<ModelPreviewTab>(canonical,preview_stack_);pending->load_dxf();}
-        else{auto data=run_background_task([canonical]{return load_step_preview(canonical);});pending=std::make_unique<ModelPreviewTab>(canonical,preview_stack_);pending->set_step(std::move(data));}
-        auto* page=pending.release();preview_tabs_[id]=page;preview_stack_->addWidget(page);active_preview_=page;active_browser_=nullptr;active_file_manager_=nullptr;
-        preview_stack_->setCurrentWidget(page);refresh_tabs();update_document_area_visibility();finish_status_operation(tr("Náhled načten."));
+        if(QFileInfo(path).suffix().compare("pdf",Qt::CaseInsensitive)==0)pending=std::make_unique<PdfPreviewTab>(canonical,preview_stack_);
+        else if(QFileInfo(path).suffix().compare("dxf",Qt::CaseInsensitive)==0){auto page=std::make_unique<ModelPreviewTab>(canonical,preview_stack_);page->load_dxf();pending=std::move(page);}
+        else{auto data=run_background_task([canonical]{return load_step_preview(canonical);});auto page=std::make_unique<ModelPreviewTab>(canonical,preview_stack_);page->set_step(std::move(data));pending=std::move(page);}
+        auto* page=pending.release();preview_tabs_[id]=page;preview_stack_->addWidget(page);active_preview_=page;active_browser_=nullptr;active_file_manager_=nullptr;active_render_page_=nullptr;
+        preview_stack_->setCurrentWidget(page);refresh_tabs();update_document_area_visibility();finish_status_operation(tr("Náhled načten."));return true;
     }catch(const std::exception& error){finish_status_operation(tr("Načtení náhledu selhalo"),false);report_operation_error(tr("Načtení náhledu selhalo"),QObject::tr(error.what()));}
+    return false;
 }
 void AssemblyWorkspaceWindow::select_model_preview(const QString& id){
     const auto found=preview_tabs_.find(id);if(found==preview_tabs_.end())return;
     if(properties_dialog_||!active_sketch_id_.empty()){refresh_tabs();return;}
-    active_browser_=nullptr;active_file_manager_=nullptr;active_preview_=found->second;preview_stack_->setCurrentWidget(found->second);update_document_area_visibility();
+    active_browser_=nullptr;active_file_manager_=nullptr;active_preview_=found->second;active_render_page_=nullptr;preview_stack_->setCurrentWidget(found->second);update_document_area_visibility();
 }
 bool AssemblyWorkspaceWindow::close_model_preview(int index){
     if(index<0||index>=tabs_->count())return false;const QString id=tabs_->tabData(index).toString();const auto found=preview_tabs_.find(id);if(found==preview_tabs_.end())return false;
     const bool active=active_preview_==found->second;auto* page=found->second;preview_tabs_.erase(found);preview_stack_->removeWidget(page);delete page;
     if(active){active_preview_=nullptr;if(!preview_tabs_.empty()){active_preview_=preview_tabs_.begin()->second;preview_stack_->setCurrentWidget(active_preview_);}}
-    refresh_tabs();if(active&&!active_preview_)refresh_scene();else update_document_area_visibility();return true;
+    refresh_tabs();if(active&&!active_preview_){preserve_view_on_refresh_=true;refresh_scene();}else update_document_area_visibility();return true;
 }
 
 FileManagerNativeParameters AssemblyWorkspaceWindow::file_manager_native_parameters(const QString& path)const{
@@ -182,7 +252,7 @@ FileManagerNativeParameters AssemblyWorkspaceWindow::file_manager_native_paramet
             }
             return result;
         }
-        if(QStringList{"prtz","asmz","frmz","tblz","symz"}.contains(suffix)){
+        if(QStringList{"toolz","prtz","asmz","frmz","tblz","symz"}.contains(suffix)){
             const auto data=document::read_native_user_parameters(requested);
             struct ParameterInspection {
                 const decltype(data.flat)& user_parameters;
@@ -223,7 +293,7 @@ QString AssemblyWorkspaceWindow::edit_file_manager_native_parameter(const QStrin
             if(!file.open(QIODevice::WriteOnly)||file.write(content.data(),static_cast<qint64>(content.size()))!=static_cast<qint64>(content.size())||!file.commit())return file.errorString();
             return {};
         }
-        if(QStringList{"prtz","frmz","tblz","symz"}.contains(suffix)){std::vector<kernel::BodyResult> calculated;auto document=document::PartDocument::load(requested,&calculated);set_parameter(document,parameter,value,application_settings_.language);document.save(requested,calculated);return {};}
+        if(QStringList{"toolz","prtz","frmz","tblz","symz"}.contains(suffix)){std::vector<kernel::BodyResult> calculated;auto document=document::PartDocument::load(requested,&calculated);set_parameter(document,parameter,value,application_settings_.language);document.save(requested,calculated);return {};}
         if(suffix=="asmz"){auto document=assembly::AssemblyDocument::load(requested,{},false);set_parameter(document,parameter,value,application_settings_.language);document.save(requested);return {};}
         return tr("Tento typ souboru nemá upravitelné nativní parametry.");
     }catch(const std::exception& error){

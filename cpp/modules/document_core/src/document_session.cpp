@@ -1,4 +1,6 @@
 #include <zima/document/document_session.hpp>
+#include <zima/document/placement_reference_visit.hpp>
+#include <zima/document/linked_sketch_visit.hpp>
 #include <zima/document/physical_properties.hpp>
 #include <zima/kernel/solid_state_ancestry.hpp>
 #include <zima/kernel/sheet_material.hpp>
@@ -13,7 +15,8 @@ namespace zima::document {
 namespace {
 bool publishes_body_operation(const HistoryContainer* feature) {
     return feature&&feature->feature_kind!=FeatureKind::Sketch&&
-        feature->feature_kind!=FeatureKind::SheetProfile;
+        feature->feature_kind!=FeatureKind::SheetProfile&&
+        !is_mechanics_compound(feature->feature_kind);
 }
 void publish_profile_axes(zima::kernel::ViewerMesh& mesh) {
     // Calculated intermediate boundaries may retain these axes only in the
@@ -129,10 +132,18 @@ void DocumentSession::prepare_native_file_rebase(FileRelocationEdits& edits) {
     const auto collect=[&](PartDocument& doc) {
         edits.document_name(doc.document_id,doc.name);
         doc.body_history.prepare_link_file_rebase(edits);
+        placement_reference_visit_detail::definitions(doc,[&](auto& reference) {
+            if(reference.external_source)edits.source_reference(reference.external_source->document_id,
+                reference.external_source->source_file,{});
+        });
         for(auto& feature:doc.history)if(feature.feature_kind==FeatureKind::Feature)
-            for(auto& side:feature.feature.sides)for(auto& target:side.targets)if(target.external_source) {
+            visit_feature_targets(feature.feature,[&](auto& target){if(target.external_source) {
                 auto& source=*target.external_source;edits.source_reference(source.document_id,source.source_file,{});
-            }
+            }});
+        for(auto& feature:doc.history)visit_linked_sketch_definitions(feature,[&](auto& owner,auto*) {
+            auto& source=*owner.feature.linked_sketch;
+            if(source.document_id!=doc.document_id)edits.source_reference(source.document_id,source.source_file,{});
+        });
     };
     collect(current_->document);
     const auto collect_history=[&](States& states) {
@@ -156,6 +167,7 @@ DocumentSession::DocumentSession(
           std::make_shared<const std::vector<zima::kernel::BodyResult>>(
               std::move(calculated_boundaries)),std::move(native_cache),0,false})) {
     validate_physical_units(current_->document);
+    validate_flexibility_definitions(current_->document.flexibility);
     refresh_body_properties(current_->document,*current_->calculated_boundaries);
     retain_shaft_reference_geometry(current_->document,*current_->calculated_boundaries);
     current_->document.synchronize_dimension_identifiers();
@@ -267,6 +279,7 @@ zima::kernel::ViewerMesh DocumentSession::body_context_mesh(const BodyHistoryGra
         append(result.triangle_references, mesh.triangle_references);
         append(result.edges, mesh.edges); append(result.points, mesh.points); append(result.axes, mesh.axes);
         append(result.dimensions, mesh.dimensions); append(result.constraint_markers, mesh.constraint_markers);
+        append(result.images, mesh.images);
         auto& refs = result.original_references;
         const auto ref_offset = static_cast<std::uint32_t>(refs.vertices.size());
         append(refs.vertices, mesh.original_references.vertices);
@@ -374,6 +387,7 @@ void DocumentSession::replace(
     PartDocument document,
     std::vector<zima::kernel::BodyResult> calculated_boundaries) {
     validate_physical_units(document);
+    validate_flexibility_definitions(document.flexibility);
     refresh_body_properties(document,calculated_boundaries);
     retain_shaft_reference_geometry(document,calculated_boundaries);
     document.synchronize_dimension_identifiers();
@@ -396,6 +410,7 @@ void DocumentSession::commit(
     PartDocument document,
     std::vector<zima::kernel::BodyResult> calculated_boundaries) {
     validate_physical_units(document);
+    validate_flexibility_definitions(document.flexibility);
     const auto intercept=commit_interceptor;
     if(intercept&&intercept(document,calculated_boundaries))return;
     static_assert(std::is_nothrow_move_assignable_v<PartDocument>);
@@ -418,6 +433,7 @@ void DocumentSession::commit(
 
 void DocumentSession::commit_metadata(PartDocument document) {
     validate_physical_units(document);
+    validate_flexibility_definitions(document.flexibility);
     const auto intercept=metadata_commit_interceptor;
     if(intercept&&intercept(document))return;
     const auto& calculated=*current_->calculated_boundaries;

@@ -119,9 +119,13 @@ Ghostscript merely because Parts uses them; CAD's dependency graph decides.
 The shared root config, Projects and recovery data are user-owned data.
 Updates never overwrite them. Version-specific defaults must be separated from
 user changes in the settings/path implementation. Opening an older application
-is not a guarantee it can read documents saved in a newer native format:
-backward format compatibility remains outside the product contract. Keep
-original documents/recovery data and report an unsupported format clearly.
+is not a guarantee it can read documents saved in a newer native format.
+Starting with the ZIMA-CAD 9 release, newer versions must read documents from
+that release and later supported releases, preserving authored definitions and
+reference identity. Retain the published baseline fixtures and verify required
+read-time conversions. This does not require older applications to understand
+future features or establish compatibility with pre-9 formats. Keep original
+documents/recovery data and report an unsupported format clearly.
 
 Use the Windows/Linux ZIP and source layout from Parts. Following the user's
 2026-09-15 updater request and current ZCP policy, platforms may publish

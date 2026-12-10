@@ -4,6 +4,7 @@
 #include <zima/workspace/part_transactions.hpp>
 #include <zima/document/feature_sketches.hpp>
 #include <zima/document/general_surface.hpp>
+#include <zima/document/helical_geometry.hpp>
 #include <zima/document/bend.hpp>
 #include <algorithm>
 
@@ -18,6 +19,9 @@ template<class Document> void store_feature_sketch(Document& document,document::
         const auto start=std::ranges::find(document.sketches,container.bend.sketch_id,&sketcher::Sketch::id);
         if(start==document.sketches.end())throw std::invalid_argument("Bend start profile is missing.");
         document::accept_bend_sketch(container,*start,stage,std::move(sketch),document::sheet_metal_defaults(document));return;
+    }
+    if(container.feature_kind==document::FeatureKind::HelicalSweep&&stage==1) {
+        document::helical_geometry::accept_guide_sketch(container,sketch);return;
     }
     data=sketch.serialized();
 }
@@ -36,6 +40,12 @@ template<class Document,class Visitor> void visit_sketches(const Document& docum
     };
     if constexpr(requires{document.history;})for(const auto& container:document.history) {if(!more)return;feature(container);}
     if constexpr(requires{document.cuts;})for(const auto& cut:document.cuts) {if(!more)return;feature(cut.definition);}
+    const auto copy=[&](const auto& value) {
+        if(more&&value&&value->pattern&&value->pattern->path&&!value->path_sketch.empty())
+            more=visit(sketcher::Sketch::from_serialized(value->path_sketch));
+    };
+    if constexpr(requires{document.body_history;})for(const auto& body:document.body_history.bodies())copy(body.derived_copy);
+    if constexpr(requires{document.components;})for(const auto& component:document.components)copy(component.derived_copy);
     if(more)for(const auto& section:document.sections)if(!visit(section.sketch))return;
 }
 template<class Document> bool update_sketches(Document& document,const std::function<bool(sketcher::Sketch&)>& update) {
@@ -49,6 +59,18 @@ template<class Document> bool update_sketches(Document& document,const std::func
     };
     if constexpr(requires{document.history;})for(auto& container:document.history)feature(container);
     if constexpr(requires{document.cuts;})for(auto& cut:document.cuts)feature(cut.definition);
+    const auto copy=[&](auto& value) {
+        if(!value||!value->pattern||!value->pattern->path||value->path_sketch.empty())return false;
+        auto sketch=sketcher::Sketch::from_serialized(value->path_sketch);
+        if(!update(sketch))return false;
+        value->path_sketch=sketch.serialized();changed=true;return true;
+    };
+    if constexpr(requires{document.body_history;}) {
+        auto graph=document.body_history;bool updated=false;
+        for(auto body:document.body_history.bodies())if(copy(body.derived_copy)){graph.update_body(std::move(body));updated=true;}
+        if(updated)document.set_body_history(std::move(graph));
+    }
+    if constexpr(requires{document.components;})for(auto& component:document.components)copy(component.derived_copy);
     for(auto& section:document.sections)changed=update(section.sketch)||changed;
     return changed;
 }

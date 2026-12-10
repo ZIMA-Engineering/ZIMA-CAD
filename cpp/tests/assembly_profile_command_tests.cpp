@@ -1,10 +1,15 @@
 #include "profile_command_fixture.hpp"
 #include "assembly_profile_test_support.hpp"
+#include "profile_solid_fixture.hpp"
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/placement_edit.hpp>
+#include <zima/workspace/model_calculation.hpp>
+#include <zima/workspace/component_source_operations.hpp>
+#include <zima/workspace/native_documents.hpp>
 #include <zima/document/feature_serialization.hpp>
 #include <zima/document/viewer_packet_json.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -14,6 +19,265 @@ using commands::Json;
 namespace fs = std::filesystem;
 namespace {
 using namespace assembly_profile_test;
+void verify_datum_with_complete_sources(const assembly::AssemblyDocument& source,const std::string& id) {
+    const auto* cut=source.find_cut(id);require(cut,"Full-source datum comparison has no feature");
+    document::PartDocument carrier;
+    carrier.document_id=source.document_id;carrier.document_precision=source.document_precision;
+    carrier.user_parameters=source.user_parameters;carrier.relations=source.relations;
+    carrier.sketches=source.sketches;carrier.constructions=source.constructions;
+    carrier.history={cut->definition};
+    auto geometry=source.build_drawing_scene().original_references;
+    workspace::append_reference_geometry(geometry,source.origin_viewer_mesh().original_references);
+    workspace::append_reference_geometry(geometry,source.construction_viewer_mesh().original_references);
+    carrier.resolve_constructions(std::move(geometry));
+    require(carrier.history.front().placement==cut->definition.placement,
+        "Datum placement differs from the complete component-reference solution");
+    for(const auto& sketch:source.sketches)if(sketch.owner_container_id==id) {
+        const auto expected=std::ranges::find(carrier.sketches,sketch.id,&sketcher::Sketch::id);
+        require(expected!=carrier.sketches.end()&&expected->serialized()==sketch.serialized(),
+            "Datum owned Sketch differs from the complete component-reference solution");
+    }
+}
+void reference_only_calculation_boundary(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    // An existing source diagnostic is not an input-material failure for a datum.
+    // Seed a diagnostic on unchanged cached material, as accepted STEP imports
+    // do, and keep the ordinary target list to cover GUI-created definitions.
+    for(const auto type:{document::FeatureType::Point,document::FeatureType::Axis,
+            document::FeatureType::Plane,document::FeatureType::Sketch}) {
+        Fixture f(kernel,directory,"datum-source-diagnostic-"+std::to_string(static_cast<int>(type)));
+        auto* source=f.live.open_part(f.source);
+        auto calculated=source->session.calculated_boundaries();
+        const std::string warning="Retained source diagnostic";
+        calculated.back().calculation_errors[f.box]=warning;
+        source->session.commit(source->session.document(),calculated);
+        const auto source_before=source->session.document().serialized();
+        auto sketch=sketcher::Sketch::create_default();sketch.plane_auto=false;
+        if(type==document::FeatureType::Sketch)static_cast<void>(sketch.add_rectangle(-2,-3,4,5));
+        auto feature=document::PartDocument::create_feature_container(sketch.id);
+        feature.feature.type=type;feature.combine_mode=document::CombineMode::Subtract;
+        feature.placement.references={{ {},f.owner+":origin","origin:plane:xy",3,true,"front",true }};
+        const auto calls=kernel::body_calculation_count.load();
+        workspace::commit_assembly_profile(f.live,kernel,f.owner,feature,{f.first},workspace::ProfileEditMode::Create,sketch);
+        const auto accepted=f.doc().serialized();
+        require(f.doc().find_cut(feature.id)->definition.placement.reference_valid&&
+            kernel::body_calculation_count.load()==calls,"Source diagnostic blocked a datum or calculated material");
+        verify_datum_with_complete_sources(f.doc(),feature.id);
+        require(f.doc().find_occurrence(f.first)->calculated_source.get().calculation_errors.at(f.box)==warning&&
+            source->session.document().serialized()==source_before,"Datum changed its source diagnostic or definition");
+        const auto file=directory/("datum-diagnostic-"+std::to_string(static_cast<int>(type))+".asmz");
+        f.doc().save(file);const auto reopened=assembly::AssemblyDocument::load(file);
+        require(reopened.find_cut(feature.id)->definition==f.doc().find_cut(feature.id)->definition,
+            "Datum with source diagnostic changed on native reopen");
+        require(f.state().session.undo()&&!f.doc().find_cut(feature.id)&&f.state().session.redo()&&
+            f.doc().serialized()==accepted,"Datum with source diagnostic lost Undo/Redo");
+        if(type==document::FeatureType::Sketch) {
+            auto cut=f.doc();auto& definition=cut.find_cut(feature.id)->definition;
+            definition.feature.type=document::FeatureType::Modeling;
+            definition.feature.sides[0].operation=document::FeatureSideOperation::Extrusion;
+            bool rejected=false;try{workspace::calculate_resolved_assembly_cuts(kernel,cut,false,&f.live);}
+            catch(const std::exception& e){rejected=std::string(e.what())==warning;}
+            require(rejected&&kernel::body_calculation_count.load()==calls,
+                "A material cut consumed a source carrying a calculation error");
+        }
+    }
+    for(const bool closed:{false,true})for(const auto type:{document::FeatureType::Point,
+            document::FeatureType::Axis,document::FeatureType::Plane,document::FeatureType::Sketch}) {
+        const auto name="datum-calculation-"+std::to_string(closed)+"-"+std::to_string(static_cast<int>(type));
+        Fixture f(kernel,directory,name);
+        f.run("construction.create",{{"kind","point"},{"name","Local datum context"}});
+        const auto source_file=f.live.open_part(f.source)->path;
+        auto source=f.live.open_part(f.source)->session.document();
+        test::profile_dimension(source,source.history.front(),2)=14.;
+        const auto calculated=kernel.evaluate_history(source.kernel_operations());
+        if(closed) {
+            source.save(source_file,calculated);
+            require(f.live.remove(f.source),"Cannot close datum fixture source");
+        } else f.live.open_part(f.source)->session.commit(source,calculated);
+        auto owner=f.doc();
+        auto* moving=owner.find_occurrence(f.second);
+        moving->placement={37,-9,11,0,0,0};
+        moving->placement_references.push_back({assembly::MateKind::PointCoincident,
+            {assembly::MateReferenceKind::Point,assembly::InstancePath{}.child(f.second),f.source+":origin","origin:point"},
+            {assembly::MateReferenceKind::Point,{},f.owner+":origin","origin:point"}});
+        const auto placement=moving->placement;
+        f.state().session.commit(owner);
+        auto undo_expected=f.doc();
+        const auto revision=f.state().session.revision();
+        const auto source_before=closed?Json{}:f.live.open_part(f.source)->session.document().serialized();
+        const auto document_count=f.live.size();
+        auto sketch=sketcher::Sketch::create_default();sketch.plane_auto=false;
+        if(type==document::FeatureType::Sketch)
+            static_cast<void>(sketch.add_rectangle(-7,-3,11,5));
+        auto feature=document::PartDocument::create_feature_container(sketch.id);
+        feature.feature.type=type;feature.combine_mode=document::CombineMode::Subtract;
+        feature.placement.x=7;feature.placement.y=-3;feature.placement.z=4;
+        const auto calls=kernel::body_calculation_count.load();
+        workspace::commit_assembly_profile(f.live,kernel,f.owner,feature,{},workspace::ProfileEditMode::Create,sketch);
+        const auto* stored=f.doc().find_cut(feature.id);
+        require(stored&&f.state().session.revision()==revision+1&&
+            kernel::body_calculation_count.load()==calls&&f.live.size()==document_count,
+            "Datum creation calculated material, opened a source or lost its transaction");
+        near(stored->definition.placement.x,7);near(stored->definition.placement.y,-3);near(stored->definition.placement.z,4);
+        verify_datum_with_complete_sources(f.doc(),feature.id);
+        require(f.doc().find_occurrence(f.second)->placement==placement&&
+            f.doc().find_occurrence(f.second)->placement_references==owner.find_occurrence(f.second)->placement_references,
+            "Creating a datum implicitly solved component placement");
+        for(const auto& occurrence:f.doc().components) {
+            near(test::measured_volume(kernel,occurrence.calculated_source.get()),1400.);
+            const auto& input=stored->input_component_bodies.at(occurrence.occurrence_id);
+            require(input.shares_with(occurrence.calculated_source)&&
+                document::serialize_body_result(input.get())==document::serialize_body_result(occurrence.calculated_source.get()),
+                "Datum rollback input did not retain the current source geometry");
+        }
+        if(!closed)require(f.live.open_part(f.source)->session.document().serialized()==source_before,
+            "Datum creation modified its unsaved source");
+        auto current=*stored;
+        workspace::commit_assembly_profile(f.live,kernel,f.owner,current.definition,{},workspace::ProfileEditMode::Replace);
+        require(f.state().session.revision()==revision+1&&kernel::body_calculation_count.load()==calls,
+            "Unchanged datum confirmation recalculated or committed");
+        const auto accepted=f.doc().serialized();
+        // Retired dimension numbers intentionally survive Undo; only their
+        // allocation ledger is retained in the otherwise exact old document.
+        undo_expected.dimension_identifiers.retain(f.doc().dimension_identifiers);
+        require(f.state().session.undo()&&f.doc().serialized()==undo_expected.serialized(),"Datum Undo did not restore the complete previous state");
+        require(f.state().session.redo()&&f.doc().serialized()==accepted,"Datum Redo did not restore current source inputs");
+        // A later reference edit uses the same source-only boundary.
+        current.definition.placement.x=9.;
+        workspace::commit_assembly_profile(f.live,kernel,f.owner,current.definition,{},workspace::ProfileEditMode::Replace);
+        near(f.doc().find_cut(feature.id)->definition.placement.x,9.);
+        require(f.doc().find_occurrence(f.second)->placement==placement&&kernel::body_calculation_count.load()==calls,
+            "Editing a datum solved mates or calculated material");
+        std::optional<document::Placement> previous_local;
+        for(const double offset:{-4.,2.,0.}) {
+            auto local=f.doc().find_cut(feature.id)->definition;
+            local.placement.references={document::ConstructionReference{
+                {},f.owner+":origin","origin:plane:xy",offset,true,"front",true}};
+            workspace::commit_assembly_profile(f.live,kernel,f.owner,local,{},workspace::ProfileEditMode::Replace);
+            const auto actual=f.doc().find_cut(feature.id)->definition.placement;
+            require(actual.reference_valid&&actual.references.front().offset==offset,
+                "Local Origin plane offset lost its authored value or validity");
+            verify_datum_with_complete_sources(f.doc(),feature.id);
+            if(previous_local)near(std::hypot(actual.x-previous_local->x,actual.y-previous_local->y,actual.z-previous_local->z),
+                std::abs(offset-previous_local->references.front().offset));
+            previous_local=actual;
+            require(kernel::body_calculation_count.load()==calls&&f.doc().find_occurrence(f.second)->placement==placement,
+                "Local datum offset edit recalculated material or solved mates");
+        }
+        auto invalid=f.doc().find_cut(feature.id)->definition;
+        invalid.placement.references={document::ConstructionReference{{},"missing-source","origin:point"}};
+        const auto before_rejection=f.doc().serialized();
+        const auto rejection_revision=f.state().session.revision();
+        bool rejected=false;
+        try {workspace::commit_assembly_profile(f.live,kernel,f.owner,invalid,{},workspace::ProfileEditMode::Replace);}
+        catch(const std::exception&){rejected=true;}
+        require(rejected&&f.doc().serialized()==before_rejection&&f.state().session.revision()==rejection_revision&&
+            kernel::body_calculation_count.load()==calls,"Rejected datum reference published a partial refresh");
+        auto attached=f.doc().find_cut(feature.id)->definition;
+        // A selected exact face must resolve identically to the complete
+        // source packet in every box-face orientation and at signed offsets.
+        // The symmetric extrusion retains both authored six-face side packets,
+        // including their shared starting plane, rather than only final faces.
+        std::set<std::pair<std::string,std::string>> faces;
+        for(const auto& face:calculated.back().mesh.original_references.triangle_references)
+            if(face.surface&&face.surface->kind==kernel::SurfaceGeometry::Kind::Plane)
+                faces.emplace(face.owner_id,face.semantic_key);
+        require(faces.size()==12,"Reference Feature fixture must expose both exact authored box-side packets");
+        for(const auto& [owner,key]:faces)for(const double offset:{-2.,3.}) {
+            attached=f.doc().find_cut(feature.id)->definition;
+            attached.placement.references={document::ConstructionReference{
+                assembly::InstancePath{}.child(f.second).encoded(),owner,key,offset,true,"front",true}};
+            workspace::commit_assembly_profile(f.live,kernel,f.owner,attached,{},workspace::ProfileEditMode::Replace);
+            verify_datum_with_complete_sources(f.doc(),feature.id);
+            require(f.doc().find_cut(feature.id)->definition.placement.reference_valid&&
+                f.doc().find_occurrence(f.second)->placement==placement&&kernel::body_calculation_count.load()==calls,
+                "Exact face attachment lost validity, solved mates or calculated material");
+        }
+        attached=f.doc().find_cut(feature.id)->definition;
+        attached.placement.references={document::ConstructionReference{
+            assembly::InstancePath{}.child(f.second).encoded(),f.source+":origin","origin:point"}};
+        workspace::commit_assembly_profile(f.live,kernel,f.owner,attached,{},workspace::ProfileEditMode::Replace);
+        const auto& attached_placement=f.doc().find_cut(feature.id)->definition.placement;
+        near(attached_placement.x,37.);near(attached_placement.y,-9.);near(attached_placement.z,11.);
+        verify_datum_with_complete_sources(f.doc(),feature.id);
+        require(attached_placement.reference_valid&&attached_placement.references==attached.placement.references&&
+            kernel::body_calculation_count.load()==calls,"Datum attachment changed identity or calculated material");
+        f.doc().save(directory/(name+".asmz"));
+        require(fs::file_size(directory/(name+".asmz"))<100000,
+            "Reference-only feature serialized its source material");
+        const auto persisted=f.doc().serialized();
+        for(const auto& row:persisted.at("cuts"))
+            for(const auto& input:row.at("input_component_bodies"))
+                require(input==document::serialize_body_result(kernel::BodyResult{}),
+                    "Reference boundary duplicated an unmodified native source");
+        auto hydrated=assembly::AssemblyDocument::load(directory/(name+".asmz"),workspace::native_source_resolver(f.live));
+        for(const auto& occurrence:hydrated.components) {
+            const auto& input=hydrated.find_cut(feature.id)->input_component_bodies.at(occurrence.occurrence_id);
+            require(input.shares_with(occurrence.calculated_source),
+                "Reopened reference feature did not share its current native input");
+            near(test::measured_volume(kernel,input.get()),1400.);
+        }
+        require(hydrated.find_cut(feature.id)->definition==f.doc().find_cut(feature.id)->definition&&
+            hydrated.sketches.front().serialized()==f.doc().sketches.front().serialized()&&
+            kernel::body_calculation_count.load()==calls,
+            "Compact datum save/reopen changed its definition or calculated geometry");
+        const auto reopened=assembly::AssemblyDocument::load(directory/(name+".asmz"),{},false);
+        require(reopened.find_cut(feature.id)->definition==f.doc().find_cut(feature.id)->definition&&
+            reopened.find_occurrence(f.second)->placement==placement,
+            "Native datum persistence lost its definition or retained component placement");
+        // The mate remains actionable at the explicit regeneration boundary.
+        const auto regenerated=f.live.prepare_assembly_calculation(f.owner);
+        near(regenerated.find_occurrence(f.second)->placement.x,0.);
+        near(regenerated.find_occurrence(f.second)->placement.y,0.);
+        near(regenerated.find_occurrence(f.second)->placement.z,0.);
+        require(f.doc().find_occurrence(f.second)->placement==placement,
+            "Private regeneration leaked into the live datum document");
+        // A later source refresh rebinds the live datum input without mutating
+        // the immutable previous snapshot retained by an existing copy or Undo.
+        const auto retained=f.doc();
+        const auto retained_native=retained.serialized();
+        const auto prior_input=retained.find_cut(feature.id)->input_component_bodies.at(f.first);
+        require(prior_input.shares_with(f.doc().find_cut(feature.id)->input_component_bodies.at(f.first)),
+            "Copying an Assembly copied its immutable rollback geometry");
+        test::profile_dimension(source,source.history.front(),2)=18.;
+        const auto changed_source=kernel.evaluate_history(source.kernel_operations());
+        if(closed)source.save(source_file,changed_source);
+        else f.live.open_part(f.source)->session.commit(source,changed_source);
+        const auto refresh_calls=kernel::body_calculation_count.load();
+        f.live.refresh_source_geometry();
+        near(test::measured_volume(kernel,f.doc().find_occurrence(f.first)->calculated_source.get()),1800.);
+        near(test::measured_volume(kernel,prior_input.get()),1400.);
+        require(f.doc().find_cut(feature.id)->input_component_bodies.at(f.first).shares_with(
+                f.doc().find_occurrence(f.first)->calculated_source)&&
+            !prior_input.shares_with(f.doc().find_occurrence(f.first)->calculated_source)&&
+            retained.serialized()==retained_native&&kernel::body_calculation_count.load()==refresh_calls,
+            "Source refresh mutated an immutable operation input or calculated material");
+    }
+}
+void reference_authoring(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    Fixture f(kernel,directory,"assembly-reference-authoring");
+    const auto sketch=f.rectangle(1,1,2,2);
+    const auto count=kernel::body_calculation_count.load();
+    for(const auto operation:{"extrude","revolution"}) {
+        auto parameters=zima::test::feature_profile_parameters(4);
+        parameters["sides"][0]["operation"]=operation;
+        f.reject("feature.create",{{"sketch",sketch},{"parameters",parameters},{"targets",{f.first}}},"unsupported_document");
+    }
+    require(kernel::body_calculation_count.load()==count,"Rejected Assembly modeling calculated geometry");
+    for(const auto type:{"point","axis","plane","sketch"}) {
+        auto parameters=zima::test::feature_profile_parameters(4);parameters["type"]=type;
+        const auto created=f.run("feature.create",{{"sketch",sketch},{"parameters",parameters}});
+        const auto id=created.at("container").get<std::string>();
+        require(created.at("parameters").at("type")==type,"Assembly reference type was changed");
+        near(f.volume(f.first),1000);near(f.volume(f.second),1000);
+        f.reject_feature(id,[](auto& p){p["type"]="modeling";},"unsupported_document");
+        f.run("undo");require(f.doc().find_sketch_container(id),"Reference creation Undo lost the Sketch");
+        f.run("redo");f.run("save");
+        const auto reopened=assembly::AssemblyDocument::load(directory/"assembly-reference-authoring.asmz");
+        require(reopened.find_cut(id)->definition==f.doc().find_cut(id)->definition,
+            "Assembly reference geometry lost its native definition");
+        f.run("undo");
+    }
+}
 void side_reversal(const kernel::OcctKernel& kernel,const fs::path& directory) {
     Fixture f(kernel,directory,"assembly-side-reversal");const auto source_before=f.live.open_part(f.source)->session.document().serialized();
     const auto sketch=f.rectangle(1,2,3,2);document::FeatureParameters p;
@@ -42,7 +306,7 @@ void shared_feature(const kernel::OcctKernel& kernel,const fs::path& directory) 
     auto feature=workspace::profile_from_sketch(f.doc(),sketch,document::FeatureKind::Feature);
     feature.feature.sides[0].length=4;
     const auto id=feature.id;
-    const auto created=f.run("feature.create",{{"sketch",sketch},{"parameters",zima::test::public_feature_parameters(feature.feature)},{"targets",{f.first}}});
+    const auto created=f.seed_feature({{"sketch",sketch},{"parameters",zima::test::public_feature_parameters(feature.feature)},{"targets",{f.first}}});
     require(created.at("container")==id&&created.at("parameters").at("type")=="modeling","Feature CLI did not use the shared definition");
     near(f.volume(f.first),976);near(f.volume(f.second),1000);
     feature=f.doc().find_cut(id)->definition;
@@ -77,9 +341,9 @@ void shared_feature(const kernel::OcctKernel& kernel,const fs::path& directory) 
 void extrusion(const kernel::OcctKernel& kernel,const fs::path& directory) {
     Fixture f(kernel,directory,"assembly-extrusion");const auto sketch=f.rectangle(-1,-1.5,2,3);
     const auto source_revision=f.live.open_part(f.source)->session.revision();
-    const auto made=f.run("feature.create",{{"sketch",sketch},{"parameters",zima::test::feature_profile_parameters(4)},{"targets",{f.first}}});
+    const auto made=f.seed_feature({{"sketch",sketch},{"parameters",zima::test::feature_profile_parameters(4)},{"targets",{f.first}}});
     const std::string cut=made.at("container");near(f.volume(f.first),976);near(f.volume(f.second),1000);
-    near(f.doc().find_cut(cut)->input_component_bodies.at(f.first).volume,1000);
+    near(f.doc().find_cut(cut)->input_component_bodies.at(f.first)->volume,1000);
     const auto packet=f.doc().serialized();
     require(!packet.at("components")[0].at("operation_geometry").is_null() && packet.at("components")[1].at("operation_geometry").is_null(),
         "Assembly did not separate its cut result from the untouched source occurrence");
@@ -130,7 +394,7 @@ void extrusion(const kernel::OcctKernel& kernel,const fs::path& directory) {
     kernel.ensure_body_properties(analyzed_source);near(analyzed_source.volume,2000);
     require(analyzed_source.kernel_shape.get()==source_shape,"Source property analysis replaced Assembly input geometry");
     const std::string open=f.run("sketch.create",{{"name","Open profile"},{"plane","XY"}}).at("sketch");f.line(open,0,0,2,0);
-    f.reject("feature.create",{{"sketch",open},{"targets",{f.first}}},"profile_rejected");
+    f.reject("feature.create",{{"sketch",open},{"targets",{f.first}}},"unsupported_document");
     f.run("new",{{"type","assembly"},{"name","nested-cut-target"}});const auto nested=f.live.active_document_id();
     const auto leaf=f.run("component.insert",{{"source",f.source}}).at("occurrence");f.run("save");f.run("activate",{{"document",f.owner}});
     const auto nested_occurrence=f.run("component.insert",{{"source",nested}}).at("occurrence");
@@ -159,7 +423,7 @@ void references(const kernel::OcctKernel& kernel,const fs::path& directory,bool 
         const auto axis=f.line(sketch,0,0,0,4);
         f.run("sketch.segment.centerline",{{"sketch",sketch},{"segment",axis},{"centerline",true}});
     }
-    const std::string cut=f.run("feature.create",create).at("container");
+    const std::string cut=f.seed_feature(create).at("container");
     const std::string command="placement.reference.set";
     const auto source_revision=f.live.open_part(f.source)->session.revision();
     const auto* source_cache=f.live.open_part(f.source)->session.calculated_boundaries().data();
@@ -265,7 +529,7 @@ void revolution(const kernel::OcctKernel& kernel,const fs::path& directory) {
     Fixture f(kernel,directory,"assembly-revolution");const auto sketch=f.rectangle(1,0,1,4);
     document::FeatureParameters parameters;parameters.sides[0].operation=document::FeatureSideOperation::Revolution;parameters.sides[0].angle_degrees=360;
     auto initial=zima::test::public_feature_parameters(parameters);initial.erase("sketch_id");
-    f.reject("feature.create",{{"sketch",sketch},{"parameters",initial}},"profile_rejected");
+    f.reject("feature.create",{{"sketch",sketch},{"parameters",initial}},"unsupported_document");
     const auto axis=f.line(sketch,0,0,0,4);f.run("sketch.segment.centerline",{{"sketch",sketch},{"segment",axis},{"centerline",true}});
     require(!std::ranges::find(f.doc().sketches,sketch,&sketcher::Sketch::id)->geometry_visible_in_3d(axis),
         "New Assembly construction axis is unexpectedly visible before rotation commit");
@@ -305,9 +569,12 @@ void revolution(const kernel::OcctKernel& kernel,const fs::path& directory) {
     require(loaded.find_cut(cut)->definition.feature.axis_segment_id==axis,"Native revolution lost axis");near(loaded.find_occurrence(f.second)->calculated_source->volume,1000-6*std::numbers::pi);
 }
 }
+namespace {
+#include "assembly_reference_input_source.inc"
+}
 int main(){try{
     const auto root=fs::canonical(fs::temp_directory_path());const auto directory=root/("zima-assembly-profile-"+document::PartDocument::create_default().document_id);
-    require(fs::create_directory(directory),"Cannot create fixture directory");kernel::OcctKernel kernel;extrusion(kernel,directory);revolution(kernel,directory);references(kernel,directory,true);references(kernel,directory,false);shared_feature(kernel,directory);side_reversal(kernel,directory);
+    require(fs::create_directory(directory),"Cannot create fixture directory");kernel::OcctKernel kernel;reference_input_source_refresh(kernel,directory);reference_only_calculation_boundary(kernel,directory);reference_authoring(kernel,directory);extrusion(kernel,directory);revolution(kernel,directory);references(kernel,directory,true);references(kernel,directory,false);shared_feature(kernel,directory);side_reversal(kernel,directory);
     require(directory.parent_path()==root,"Unexpected cleanup path");fs::remove_all(directory);
     std::cout<<"Assembly profiles: exact cuts, source ownership, shared draft edits, original end targets, native files and history passed\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

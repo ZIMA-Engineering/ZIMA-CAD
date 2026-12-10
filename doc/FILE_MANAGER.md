@@ -1,9 +1,64 @@
 # File Manager
 
+## Directory prototypes and metadata templates
+
+File Manager settings expose two independent paths. Both use the ordinary
+layered configuration resolution and may point to a personal library:
+
+- `FileManager/DirectoryPrototypes`, default `file-manager/directory-prototypes`
+  relative to the owning configuration directory.
+- `FileManager/MetadataPrototypes`, default `file-manager/metadata-prototypes`.
+
+New Folder offers **Empty folder** and each immediate prototype directory.
+Choosing a prototype copies its files, metadata and subdirectories into a private
+sibling staging directory, then publishes the completed directory by rename.
+Existing destinations, recursive self-copy and symbolic links are rejected.
+Each copied directory metadata file receives a new directory ID. Native model
+bytes are copied using the established ordinary-file copy convention. Source
+prototypes remain unchanged. The shipped Engineering project prototype contains
+Parts, Drawings and Exports directories with five-language directory labels.
+Ordinary name validation, source permissions and inherited content protection
+still apply before opening the dialog and again at confirmation.
+
+Directory Properties lists `.ini` metadata templates from the configured path.
+**Load metadata template** populates the pending dialog; Cancel discards it and
+OK uses the existing atomic metadata save. Parameter definitions merge by their
+stable IDs, retaining existing columns and their order while appending new IDs.
+The destination directory ID and per-file/native parameter values are preserved.
+A template may additionally provide the existing editable directory labels,
+visibility/protection settings, logo and source-directory inclusions. Relative
+template inclusion and logo paths resolve from the template file location.
+
+The factory **CAD file** template contains definitions for `nazev`, `norma`,
+`polotovar`, `material`, `mnozstvi`, `hmotnost`, `kreslil`, `schvalil`, `verze`,
+and `datum`. All five labels are supplied. Its `Template/Label/<language>` keys
+name the template without renaming the destination directory. It contains no
+private values, paths or source-directory links.
+
+Verification is recorded with the 2026-12-01 File Manager prototype change.
+
 ZIMA-CAD provides a native File Manager as a top-level application tab. Each
 File Manager tab keeps its own selected source, current directory, navigation
 history, view, filters and checked items. Opening another directory in a new tab
 does not change an existing File Manager tab.
+
+## Native work examples
+
+The localized **Work examples** directory is inside the existing **Guides**
+factory source, at `www/0300-documentation/work-examples` in the active runtime.
+Each example has its own directory, localized HTML Overview, and native models
+with editable history in Files. The first example, `01-FAN`, contains a
+nine-section Blend blade, cylindrical tip trimming, a twenty-blade circular
+Pattern, a revolved spinner and cylindrical hub with an R120 Fillet, a projected
+face-split spiral, and a separate stepped shaft. Users should
+save edits into their own projects. Selected permanent examples also serve as
+regression fixtures; the delivered native files are the user/test source of truth.
+
+`doc/guides/work-examples.json` is the five-language content source;
+`tools/build-work-examples.py` builds its FileManager pages. The optional native
+target `zima_create_fan_example` authors the Parts with ordinary workspace
+operations and verifies native reopening and regeneration. PNG previews are
+disposable images of the native CAD viewer; the Parts are self-contained.
 
 The navigation row starts with Home, followed by Back, Forward, Up and the
 read-only application working directory. The icon after the field invokes the same

@@ -1,0 +1,10 @@
+{
+    "action": "surfaceFeatureAction",
+    "enabled": true,
+    "height": 23,
+    "image": "surfaceFeatureAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Face",
+    "width": 146
+}

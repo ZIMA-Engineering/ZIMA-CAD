@@ -16,7 +16,7 @@ def reference(native,v,source,target):
     sheet=native.run('drawing.sheet.list')['items'][0];sid=sheet['sheet'];scale=42/v['span_mm']
     v['drawing_sheet_height_mm']=sheet['height_mm']
     front=native.run('drawing.view.create',sheet=sid,source=identifier,
-        camera=dict(horizontal=[1,0,0],vertical=[0,0,1],depth=[0,1,0]),
+        camera=dict(horizontal=[1,0,0],vertical=[0,0,1],depth=[0,-1,0]),
         x_mm=sheet['width_mm']-60,y_mm=sheet['height_mm']-72,scale=scale,
         display_style='visible_edges',show_caption=False)['view']
     side=native.run('drawing.view.create',sheet=sid,parent_view=front,projection_direction='right',distance_mm=75)['view']

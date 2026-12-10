@@ -1,6 +1,7 @@
 #include "primitive_properties_dialog.hpp"
 #include "application_settings.hpp"
 #include "feature_naming.hpp"
+#include "projection_parameter_panel.hpp"
 #include "feature_limit_table.hpp"
 #include "feature_limit_diagnostic.hpp"
 #include <QFile>
@@ -17,6 +18,7 @@
 #include <QSurfaceFormat>
 #include <QDir>
 #include <zima/viewer/mesh_view.hpp>
+#include <zima/viewer/view_theme.hpp>
 #include "../common/interaction_colors.hpp"
 #include <QApplication>
 #include <QComboBox>
@@ -32,6 +34,196 @@
 #include <QThread>
 #include <QToolButton>
 #include <iostream>
+#include <QAbstractItemView>
+#include "feature_icons_ui_verification.inc"
+#include "rotation_axis_controls_verification.inc"
+static void verify_projection_panel(QApplication& application,QWidget& parent) {
+    using namespace zima;
+    const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
+    auto authored=document::PartDocument::create_feature_container("projection-panel-sketch");
+    authored.feature.type=document::FeatureType::Projection;
+    app::PrimitivePropertiesDialog dialog(authored,false,true,[](auto){},&parent);
+    dialog.show();application.processEvents();
+    auto* panel=dialog.projection_panel();check(panel&&panel->isVisible(),"Shared Feature omitted Projection panel");
+    int previews=0;dialog.set_preview_callback([&](const auto&){++previews;});
+    panel->begin_entry(app::ProjectionParameterPanel::Pick::Target,0);
+    document::ExtrusionParameters::EndTarget target;target.reference={"target","face",{}};
+    check(panel->set_target(target),"Projection panel rejected a valid target");
+    auto* output=dialog.findChild<QComboBox*>("projectionOutput");output->setCurrentIndex(2);
+    panel->begin_entry(app::ProjectionParameterPanel::Pick::Region,0);check(panel->set_region(target.reference,{1,2,3}),"Projection panel rejected a region");
+    panel->begin_entry(app::ProjectionParameterPanel::Pick::Target,0);
+    check(panel->set_target(target)&&panel->parameters().regions.size()==1,"Selecting the same target discarded its region");
+    output->setCurrentIndex(0);output->setCurrentIndex(2);
+    check(panel->parameters().regions.size()==1,"Output mode switch lost retained region choice");
+    panel->begin_entry(app::ProjectionParameterPanel::Pick::Target,1);
+    check(!panel->set_target(target)&&panel->parameters().targets.size()==1,"Duplicate target was accepted");
+    auto* targets=dialog.findChild<QTableWidget*>("projectionTargets");
+    targets->cellWidget(0,3)->findChild<QToolButton*>()->click();
+    const auto before=dialog.pending_value();previews=0;
+    const auto root=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/localization";
+    for(const auto* language:{"cs","en","de","fr","ru"}) {
+        QFile file(QString::fromStdString((root/(std::string(language)+".qt.json")).generic_string()));
+        check(file.open(QIODevice::ReadOnly),"Cannot read Projection language catalog");
+        app::ApplicationSettings settings;settings.language=language;
+        const auto messages=QJsonDocument::fromJson(file.readAll()).object();
+        for(auto it=messages.begin();it!=messages.end();++it)settings.qt_translations[it.key()]=it.value().toString();
+        app::apply_application_translations(application,settings);application.processEvents();
+        for(const auto* theme:{"light","dark"}) {
+            settings.theme=theme;app::apply_application_appearance(application,settings);application.processEvents();
+            check(targets->horizontalHeaderItem(2)->text()==QObject::tr("Cílové plochy"),"Projection target header did not translate");
+            check(!dialog.findChild<QComboBox*>("projectionDirection")&&!dialog.findChild<QCheckBox*>("projectionReverse"),"Projection still exposes manual direction controls");
+            check(dialog.findChild<QLabel*>("projectionNotice")->text()==QObject::tr("Promítá se kolmo ke skicové rovině na nejbližší vybranou plochu. Pořadí ploch výsledek nemění."),"Automatic Projection notice did not translate");
+            check(panel->active_pick()==app::ProjectionParameterPanel::Pick::Target&&panel->inspected_faces().size()==1,"Projection language/theme lost reference state");
+            dialog.resize(dialog.width()+20,dialog.height()+20);application.processEvents();
+            check(targets->columnWidth(1)==34&&targets->columnWidth(3)==34,"Projection reference controls stretched");
+            dialog.grab().save(QDir::tempPath()+"/zima-projection-"+language+"-"+theme+".png");
+        }
+    }
+    check(previews==0&&dialog.pending_value().feature==before.feature,"Translation/theme calculated or changed Projection");
+    const auto flush=[&]{for(int i=0;i<5;++i)application.processEvents();};
+    auto* regions=dialog.findChild<QTableWidget*>("projectionRegions");
+    auto* scroll=dialog.findChild<QScrollArea*>("featureParametersScroll");
+    const auto visible_row=[&](QTableWidget* table) {
+        const QRect row(table->viewport()->mapTo(scroll->viewport(),table->visualItemRect(table->item(0,2)).topLeft()),
+            table->visualItemRect(table->item(0,2)).size());
+        return scroll->viewport()->rect().contains(row);
+    };
+    for(int height:{900,1000,1200}) {
+        parent.resize(1600,height);output->setCurrentIndex(0);flush();output->setCurrentIndex(2);flush();
+        scroll->verticalScrollBar()->setValue(0);flush();
+        check(visible_row(targets)&&visible_row(regions),"Projection target/region entry is hidden at normal window height");
+        const int field_top=output->mapTo(&dialog,QPoint()).y();
+        dialog.resize(dialog.width(),dialog.height()+60);flush();
+        check(output->mapTo(&dialog,QPoint()).y()==field_top,"Growing Projection lists displaced upper controls");
+        check(targets->rowHeight(0)==34&&regions->rowHeight(0)==34,"Projection resize stretched reference rows");
+    }
+    parent.resize(1600,1000);
+    dialog.reject();app::apply_application_translations(application,app::ApplicationSettings{});
+    std::cout<<"Projection panel: targets, regions, duplicate prevention, five languages and two themes passed\n";
+}
+static void verify_projection_rendering(QApplication& application,QWidget& parent) {
+    using namespace zima;
+    const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
+    const auto flush=[&]{QElapsedTimer timer;timer.start();while(timer.elapsed()<70){application.processEvents();QThread::msleep(2);}};
+    viewer::MeshView view(&parent);view.setGeometry(0,0,800,600);view.show();
+    QCursor::setPos(parent.mapToGlobal(QPoint{parent.width()-10,parent.height()-10}));
+    kernel::ViewerMesh mesh;
+    kernel::ViewerEdge result;result.reference={"projection","projection:curve:fixture",{}};
+    result.points={{5,-10,0},{25,-10,0},{25,10,0},{5,10,0}};mesh.edges.push_back(result);
+    mesh.points.push_back({{5,-10,0},{"projection","projection:point:fixture",{}},{},true});
+    mesh.original_references.edges=mesh.edges;mesh.original_references.points=mesh.points;
+    auto source=result;source.reference.semantic_key="projection:preview:source:fixture";
+    for(auto& p:source.points)p.x-=35;
+    source.color=result.color="#FFFFFF";
+    view.set_mesh(mesh);auto camera=view.camera_state();camera[0]=1;camera[1]=camera[2]=camera[3]=0;
+    camera[7]=10;view.set_camera_state(camera);
+    view.set_transient_edges({source,result});view.fit_all();flush();
+    const auto project=[&](kernel::Vec3 p){
+        const auto a=view.ray_at({0,0}),b=view.ray_at({double(view.width()),double(view.height())});
+        check(a&&b,"Projection renderer has no camera");
+        return QPointF((p.x-a->first.x)/(b->first.x-a->first.x)*view.width(),
+            (p.y-a->first.y)/(b->first.y-a->first.y)*view.height());
+    };
+    const auto has_color=[&](const QImage& image,kernel::Vec3 point,QColor expected){
+        const auto at=(project(point)*image.devicePixelRatio()).toPoint();
+        const auto background=image.pixelColor(at+QPoint(0,6));
+        for(int y=at.y()-3;y<=at.y()+3;++y)for(int x=at.x()-3;x<=at.x()+3;++x) {
+            if(!image.rect().contains(x,y))continue;const auto pixel=image.pixelColor(x,y);
+            if(std::abs(pixel.red()-expected.red())<15&&std::abs(pixel.green()-expected.green())<15&&std::abs(pixel.blue()-expected.blue())<15)return true;
+            // A one-pixel GL line at 150% DPI may cover only 75% of a
+            // framebuffer pixel. Verify its color against the local background
+            // instead of requiring an opaque sample or thickening the product.
+            if(expected==interaction::selected) {
+                const std::array<double,3> delta{double(expected.red()-background.red()),double(expected.green()-background.green()),double(expected.blue()-background.blue())};
+                const std::array<double,3> sample{double(pixel.red()-background.red()),double(pixel.green()-background.green()),double(pixel.blue()-background.blue())};
+                double norm=0.,dot=0.;for(int i=0;i<3;++i){norm+=delta[i]*delta[i];dot+=delta[i]*sample[i];}
+                const double coverage=norm>0.?dot/norm:0.;bool matches=coverage>=.25&&coverage<=1.05;
+                for(int i=0;i<3;++i)matches&=std::abs(sample[i]-coverage*delta[i])<12.;
+                if(matches)return true;
+            }
+        }
+        return false;
+    };
+    for(const auto* theme:{"dark","light"}) {
+        app::ApplicationSettings settings;settings.theme=theme;app::apply_application_appearance(application,settings);flush();
+        const auto foreground=viewer::view_theme(application.palette()).foreground;
+        view.clear_selection();view.set_transient_edges({});flush();
+        check(has_color(view.grabFramebuffer(),mesh.points.front().position,foreground),"Projected endpoint does not match theme foreground");
+        view.set_transient_edges({source,result});
+        view.set_transient_model_points({{{-30,-10,0},{"projection","projection:preview:source:point:fixture",{}},{},true}});flush();
+        const auto preview=view.grabFramebuffer();
+        for(const auto point:{kernel::Vec3{-20,-10,0},kernel::Vec3{15,-10,0},kernel::Vec3{-30,-10,0}})
+            check(has_color(preview,point,foreground),"Projection source/result preview is not theme-aware");
+        preview.save(QDir::tempPath()+"/zima-projection-preview-"+theme+".png");
+        view.set_transient_edges({});
+        view.set_container_preview_provider([source,result](const auto&,const auto&){return std::vector{source,result};},[](const auto&,const auto&){return true;});
+        view.confirm_container("projection");flush();const auto selected=view.grabFramebuffer();
+        check(view.confirmed_candidate().has_value(),"Projection fixture has no native container candidate");
+        std::cout<<"Projection selected "<<theme<<" vertices="<<view.property("gpuSourceWireVertexCount").toInt()
+            <<" source="<<has_color(selected,{-20,-10,0},interaction::selected)<<" result="<<has_color(selected,{15,-10,0},interaction::selected)<<'\n';
+        for(const auto point:{kernel::Vec3{-20,-10,0},kernel::Vec3{15,-10,0}})
+            check(has_color(selected,point,interaction::selected),"Projection selection omitted source or result wire");
+        selected.save(QDir::tempPath()+"/zima-projection-selected-"+theme+".png");
+    }
+    view.clear_selection();view.set_selection_contract({viewer::CandidateKind::Vertex});flush();
+    const auto candidates=view.selection_candidates_at(project(mesh.points.front().position));
+    check(std::ranges::any_of(candidates,[](const auto& c){return c.semantic_key=="projection:point:fixture";}),
+        "Projected endpoint lost its reference candidate");
+    std::cout<<"Projection rendering: source/result curves and points, two themes, complete selected wire and endpoint picking passed\n";
+}
+static void verify_curve_stroke_width(QApplication& application,QWidget& parent) {
+    using namespace zima;
+    const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
+    const auto flush=[&]{QElapsedTimer timer;timer.start();while(timer.elapsed()<60){application.processEvents();QThread::msleep(2);}};
+    viewer::MeshView view(&parent);view.setGeometry(0,0,800,600);view.show();
+    QCursor::setPos(parent.mapToGlobal(QPoint{parent.width()-10,parent.height()-10}));
+    auto camera=view.camera_state();camera[0]=1;camera[1]=camera[2]=camera[3]=0;camera[7]=10;view.set_camera_state(camera);
+    // Measure integrated framebuffer coverage across the middle of the same
+    // horizontal stroke. This catches physical-pixel GL fallbacks at high DPI
+    // without confusing antialiasing with a different logical pen width.
+    const auto width=[&](const QImage& image,QColor color) {
+        const auto a=view.ray_at({0,0}),b=view.ray_at({double(view.width()),double(view.height())});
+        check(a&&b,"Curve width fixture has no camera");
+        const double row=(0-a->first.y)/(b->first.y-a->first.y)*view.height()*image.devicePixelRatio();
+        double total=0;int columns=0;
+        for(int x=image.width()/2-30;x<image.width()/2+30;++x) {
+            const auto bg=image.pixelColor(x,int(std::round(row))+8);
+            const std::array<double,3> delta{double(color.red()-bg.red()),double(color.green()-bg.green()),double(color.blue()-bg.blue())};
+            double norm=0;for(auto d:delta)norm+=d*d;
+            for(int y=int(std::round(row))-6;y<=int(std::round(row))+6;++y) {
+                const auto pixel=image.pixelColor(x,y);
+                const double dot=(pixel.red()-bg.red())*delta[0]+(pixel.green()-bg.green())*delta[1]+(pixel.blue()-bg.blue())*delta[2];
+                total+=std::clamp(dot/norm,0.,1.);
+            }
+            ++columns;
+        }
+        return total/columns/image.devicePixelRatio();
+    };
+    for(const auto* theme:{"dark","light"}) {
+        app::ApplicationSettings settings;settings.theme=theme;app::apply_application_appearance(application,settings);flush();
+        const auto foreground=viewer::view_theme(application.palette()).foreground;
+        for(const auto* key:{"segment:fixture","curve:segment:fixture","projection:curve:fixture","wrap:sketch:7:fixture:curve:1:a"}) {
+            kernel::ViewerEdge edge;edge.reference={"curve",key,{}};edge.display_owner_id="curve";
+            edge.overlay=!std::string_view(key).starts_with("projection:");edge.points={{-20,0,0},{20,0,0}};
+            kernel::ViewerMesh mesh;mesh.edges={edge};mesh.original_references.edges=mesh.edges;
+            view.clear_selection();view.set_transient_edges({});view.set_mesh(mesh);view.fit_all();flush();
+            const double normal=width(view.grabFramebuffer(),foreground);
+            view.set_transient_edges({edge});flush();const double preview=width(view.grabFramebuffer(),interaction::selected);
+            view.set_transient_edges({});
+            view.set_container_preview_provider([edge](const auto&,const auto&){return std::vector{edge};},[](const auto&,const auto&){return true;});
+            view.confirm_container("curve");flush();const double selected=width(view.grabFramebuffer(),interaction::selected);
+            view.clear_selection();view.set_selection_contract({viewer::CandidateKind::Container});
+            const QPointF at(view.width()/2.,view.height()/2.);
+            QMouseEvent move(QEvent::MouseMove,at,QPointF(view.mapToGlobal(at.toPoint())),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(&view,&move);flush();
+            check(view.hovered_candidate()&&view.hovered_candidate()->owner_id=="curve","Curve width fixture was not actually hovered");
+            const double hover=width(view.grabFramebuffer(),interaction::hover);
+            std::cout<<"Curve width "<<theme<<' '<<key<<" DPR="<<view.devicePixelRatioF()<<" normal="<<normal<<" preview="<<preview<<" selected="<<selected<<" hover="<<hover<<'\n';
+            check(std::abs(normal-2.)<.3&&std::abs(preview-normal)<.3&&std::abs(selected-normal)<.3&&std::abs(hover-normal)<.3,
+                "Authored curve changes width between normal, preview and selection");
+        }
+    }
+}
 static void verify_limit_localization(QApplication& application,QWidget& parent) {
     using namespace zima;
     const auto check=[](bool ok,const char* text){if(!ok)throw std::runtime_error(text);};
@@ -65,8 +257,10 @@ static void verify_limit_localization(QApplication& application,QWidget& parent)
             check(dialog.findChild<QLabel*>("featureUpToDraftNotice")->text()==QObject::tr(
                 "Exact preview"),"Draft preview notice did not follow the live language");
             auto* correction=dialog.findChild<QDoubleSpinBox*>("featureSideCorrection0");
-            auto* form=qobject_cast<QFormLayout*>(correction->parentWidget()->layout());
-            check(form&&qobject_cast<QLabel*>(form->labelForField(correction))->text()==QObject::tr("Korekce"),
+            auto* correction_row=correction->parentWidget();
+            auto* form=qobject_cast<QFormLayout*>(correction_row->parentWidget()->layout());
+            auto* label=form?qobject_cast<QLabel*>(form->labelForField(correction_row)):nullptr;
+            check(label&&label->text()==QObject::tr("Korekce"),
                 "Correction label did not follow the live language");
             for(int row:{0,1}) {
                 QImage cell(240,36,QImage::Format_ARGB32_Premultiplied);cell.fill(application.palette().color(QPalette::Base));
@@ -205,7 +399,7 @@ static void verify_ordered_limits(QApplication& application,QWidget& parent) {
     check(std::signbit(dialog.pending_value().feature.sides[0].up_to.length_correction),"Opening the table lost signed zero");
     for(int row=0;row<3;++row) {
         field(row);check(limits->active_row()==row,"Reference field did not arm the selected row");
-        check(dialog.allows_point_end_target()==(row==0),"Point picking was offered for a multi-face chain");
+        check(!dialog.allows_point_end_target()&&dialog.allows_face_end_target(),"A face target did not retain face-only entry");
         assign(row==0?"source-a":row==1?"source-b":"source-c");
     }
     check(picks==3&&dialog.pending_value().feature.sides[0].targets.size()==3,"Appending references replaced an earlier row");
@@ -255,6 +449,39 @@ static void verify_ordered_limits(QApplication& application,QWidget& parent) {
         dialog.pending_value().feature.sides[0].up_to.angle_correction_degrees==-4.5,"Axis transition lost inactive Modeling corrections");
     check(commits==0&&inspections>0,"Draft interaction committed a document transaction");
     dialog.reject();check(commits==0&&authored.feature.sides[0].targets.empty(),"Cancel changed the source definition");
+    app::PrimitivePropertiesDialog point_dialog(authored,true,true,[&](auto){++commits;},&parent);
+    point_dialog.show();flush();
+    auto* point_limits=static_cast<app::FeatureLimitTable*>(point_dialog.findChild<QWidget*>("featureSideLimits0"));
+    check(point_limits,"Point limit table missing");point_limits->begin_entry(0);
+    check(point_dialog.allows_point_end_target()&&point_dialog.allows_face_end_target(),"Empty Up To did not offer both target kinds");
+    const auto clear_point_limit=[&] {
+        auto* remove=point_limits->table()->cellWidget(0,2)->findChild<QPushButton*>();
+        check(remove,"Up To clear control missing");click(remove,remove->rect().center());
+        check(point_dialog.pending_value().feature.sides[0].targets.empty()&&
+            point_dialog.allows_point_end_target()&&point_dialog.allows_face_end_target(),"Clearing the last target did not unlock its kind");
+    };
+    for(const auto key:{"point:segment-end","point"}) {
+        point_dialog.set_extrusion_target({"stop",key,{}},{12,8,7},{0,0,1},"Stop",document::EndTargetKind::Point);flush();
+        point_limits->begin_entry(0);
+        check(point_dialog.allows_point_end_target()&&!point_dialog.allows_face_end_target(),"A point target did not retain point-only entry");
+        point_limits->begin_entry(1);
+        check(point_limits->active_row()==0&&!(point_limits->table()->item(1,3)->flags()&Qt::ItemIsEnabled),"Point mode allowed an additional target row");
+        const auto before=point_dialog.pending_value();bool rejected_kind=false;
+        try {point_dialog.set_extrusion_target({"plane","plane",{}},{0,0,9},{0,0,1});}
+        catch(const std::invalid_argument&){rejected_kind=true;}
+        check(rejected_kind&&point_dialog.pending_value()==before,"Replacing a point with a face changed the locked draft");
+        point_dialog.set_extrusion_target({"replacement",key,{}},{10,4,9},{0,0,1},"Replacement",document::EndTargetKind::Point);
+        check(point_dialog.pending_value().feature.sides[0].targets.size()==1,"Point replacement appended another target");
+        clear_point_limit();
+        point_dialog.set_extrusion_target({"plane","plane",{}},{0,0,9},{0,0,1});point_limits->begin_entry(0);
+        check(!point_dialog.allows_point_end_target()&&point_dialog.allows_face_end_target(),"A face target offered point replacement");
+        const auto face_before=point_dialog.pending_value();rejected_kind=false;
+        try {point_dialog.set_extrusion_target({"stop",key,{}},{0,0,7},{0,0,1},"Stop",document::EndTargetKind::Point);}
+        catch(const std::invalid_argument&){rejected_kind=true;}
+        check(rejected_kind&&point_dialog.pending_value()==face_before,"Replacing a face with a point changed the locked draft");
+        clear_point_limit();
+    }
+    point_dialog.reject();check(commits==0,"Point target draft created a transaction");
     std::cout<<"Ordered Up To: append/replace/reorder/retained sides/inspection/corrections/Cancel passed"<<std::endl;
 }
 static void verify_rendering(QApplication& application,QWidget& parent) {
@@ -263,6 +490,7 @@ static void verify_rendering(QApplication& application,QWidget& parent) {
     const auto flush=[&] {QElapsedTimer timer;timer.start();while(timer.elapsed()<60){application.processEvents();QThread::msleep(2);}};
     const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
     QCursor::setPos(parent.mapToGlobal(QPoint(parent.width()-10,parent.height()-10)));
+    view.set_mesh({});flush();const auto background=view.grabFramebuffer();
     for(const auto type:{document::FeatureType::Axis,document::FeatureType::Plane,document::FeatureType::Modeling,document::FeatureType::Point}) {
         auto part=document::PartDocument::create_default();auto sketch=sketcher::Sketch::create_default();
         auto feature=document::PartDocument::create_feature_container(sketch.id);
@@ -292,7 +520,16 @@ static void verify_rendering(QApplication& application,QWidget& parent) {
             int count=0;const double ratio=image.devicePixelRatio();
             for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x) {
                 const auto c=image.pixelColor(x,y);
-                if(std::abs(c.red()-color.red())>10 || std::abs(c.green()-color.green())>10 || std::abs(c.blue()-color.blue())>10)continue;
+                // At DPR 1 a 1.5 px datum can cover only fractions of pixels.
+                // Compare its blended colour against the empty framebuffer,
+                // rather than requiring an almost fully covered pixel.
+                const auto bg=background.pixelColor(x,y);
+                const std::array<double,3> delta{double(color.red()-bg.red()),double(color.green()-bg.green()),double(color.blue()-bg.blue())};
+                const std::array<double,3> actual{double(c.red()-bg.red()),double(c.green()-bg.green()),double(c.blue()-bg.blue())};
+                double dot=0,norm=0;for(int i=0;i<3;++i){dot+=actual[i]*delta[i];norm+=delta[i]*delta[i];}
+                const double coverage=norm>1?dot/norm:0;
+                if(coverage<.25||coverage>1.1)continue;
+                if(std::abs(actual[0]-coverage*delta[0])>10||std::abs(actual[1]-coverage*delta[1])>10||std::abs(actual[2]-coverage*delta[2])>10)continue;
                 if(exclude_points&&std::ranges::any_of(view.mesh().points,[&](const auto& p) {
                     const auto at=project(p.position)*ratio;return std::abs(x-at.x())<12*ratio&&std::abs(y-at.y())<12*ratio;
                 }))continue;
@@ -348,6 +585,14 @@ int main(int argc,char** argv) {
     QApplication application(argc,argv);
     QWidget parent;if(qEnvironmentVariableIsSet("ZIMA_VERIFY_HIDDEN_WINDOWS"))parent.setAttribute(Qt::WA_DontShowOnScreen);
     parent.resize(1600,1000);parent.show();
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ROTATION_AXIS_CONTROLS_ONLY")) {
+        try {verify_rotation_axis_controls(application,parent);return 0;}
+        catch(const std::exception& error){std::cerr<<error.what()<<std::endl;return 1;}
+    }
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FEATURE_ICONS_ONLY")) {
+        try {verify_feature_icons(application,parent);return 0;}
+        catch(const std::exception& error){std::cerr<<error.what()<<std::endl;return 1;}
+    }
     auto feature=zima::document::PartDocument::create_feature_container("fixture-sketch");
     auto part=zima::document::PartDocument::create_default();
     feature.name=zima::app::next_feature_name(part,feature.feature.type,feature.id);
@@ -556,7 +801,7 @@ int main(int argc,char** argv) {
         if(zima::app::next_feature_name(part,zima::document::FeatureType::Axis,"")!=
             zima::app::feature_name_prefix(zima::document::FeatureType::Axis).toStdString()+" 02")
             throw std::runtime_error("Automatic name collides with an existing object");
-    dialog.hide();verify_ordered_limits(application,parent);verify_limit_localization(application,parent);verify_rendering(application,parent);
+    dialog.hide();verify_ordered_limits(application,parent);verify_limit_localization(application,parent);verify_projection_panel(application,parent);verify_rendering(application,parent);verify_projection_rendering(application,parent);verify_curve_stroke_width(application,parent);
     }catch(const std::exception& e){std::cerr<<e.what()<<std::endl;return 1;}
     return 0;
 }

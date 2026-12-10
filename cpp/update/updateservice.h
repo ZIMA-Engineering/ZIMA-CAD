@@ -26,6 +26,9 @@ public:
     QString error() const { return m_error.isEmpty() ? m_previousInstallationError : m_error; }
     QString preparedVersion() const { return m_preparedVersion; }
     QString lastCheck() const { return m_lastCheck; }
+    QJsonObject libraryChanges() const { return m_libraryChanges; }
+    QString libraryPolicy() const { return m_libraryPolicy; }
+    void chooseLibraries(const QString& policy);
     void configure(const QString& preferences, std::function<QString()> restartGuard);
     bool automatic() const;
     bool saveAutomatic(bool enabled, QString* error);
@@ -36,6 +39,9 @@ signals:
     void changed();
     void showSettingsRequested();
 private:
+#ifdef ZIMA_UPDATE_TESTING
+    friend class UpdateServiceHandoffTest;
+#endif
     explicit UpdateService(QObject *parent);
     void run(const QString &command, const QStringList &arguments = {});
     void handoff(bool rollback);
@@ -47,6 +53,8 @@ private:
     QString m_preferences, m_preparedVersion, m_lastCheck;
     std::function<QString()> m_restartGuard;
     QJsonObject m_offer, m_result;
+    QJsonObject m_libraryChanges;
+    QString m_libraryPolicy, m_reviewToken;
     bool m_busy = false, m_cancelled = false;
 };
 #endif

@@ -1,0 +1,10 @@
+{
+    "action": "shaftThreadAction",
+    "enabled": false,
+    "height": 23,
+    "image": "shaftThreadAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Filetage",
+    "width": 165
+}

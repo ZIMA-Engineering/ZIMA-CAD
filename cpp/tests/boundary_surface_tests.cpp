@@ -24,6 +24,7 @@
 #include <zima/workspace/history_policy.hpp>
 #include <zima/workspace/history_operations.hpp>
 #include <iostream>
+#include <chrono>
 #include <BRepTools.hxx>
 #include <BRep_Tool.hxx>
 #include <BRep_Builder.hxx>
@@ -67,7 +68,9 @@ kernel::BoundarySurfaceRequest difficult_arc_patch(){
         b.outer_profile=E::CurvedProfile{{curves[i]}};b.outer_edge_source_ids={"curve"};b.outer_vertex_source_ids={"start"};b.open_profile_end_id="end";b.direction={0,0,1};}
     return r;
 }
-int main(){try{
+#include "surface_network_tests.inc"
+int main(int argc,char** argv){try{
+    if(argc>1&&std::string(argv[1])=="--network"){surface_network_matrix();return 0;}
     kernel::OcctKernel k;
     const auto calculate=[&](const auto& r){return k.evaluate_history({{"boundary",r}}).back();};
     auto r=rectangle();auto flat=calculate(r);

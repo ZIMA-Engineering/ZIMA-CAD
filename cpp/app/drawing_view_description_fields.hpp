@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/drawing/drawing_document.hpp>
 #include <zima/ui/reference_cell.hpp>
 #include <QCheckBox>
@@ -68,7 +69,7 @@ private:
             type->setSizeHint({QFontMetrics(table_->font()).horizontalAdvance(type->text())+24,32});table_->setItem(r,2,type);
             auto* text=new QLineEdit(QString::fromStdString(row.text),table_);text->setMaxLength(4096);text->setReadOnly(row.kind!=drawing::ViewDescriptionKind::Text);
             text->setToolTip(tr("Parametry používají stejný zápis jako razítko, například &document.file_stem nebo &drawing.revision."));table_->setCellWidget(r,3,text);connect(text,&QLineEdit::textChanged,this,[this]{notify();});
-            auto* height=new QDoubleSpinBox(table_);height->setRange(.5,100);height->setDecimals(3);height->setValue(row.height);table_->setCellWidget(r,4,height);connect(height,&QDoubleSpinBox::valueChanged,this,[this]{notify();});
+            auto* height=new ui::DecimalDoubleSpinBox(table_);height->setRange(.5,100);height->setDecimals(3);height->setValue(row.height);table_->setCellWidget(r,4,height);connect(height,&QDoubleSpinBox::valueChanged,this,[this]{notify();});
             auto* color=new QComboBox(table_);
             for(const auto& choice:std::vector<std::pair<QString,QString>>{{tr("Bílá"),"#ffffff"},{tr("Zelená"),"#00ff00"},{tr("Žlutá"),"#ffff00"},{tr("Červená"),"#ff0000"}})color->addItem(choice.first,choice.second);
             auto index=color->findData(QString::fromStdString(row.color));if(index<0){color->addItem(QString::fromStdString(row.color),QString::fromStdString(row.color));index=color->count()-1;}color->setCurrentIndex(index);

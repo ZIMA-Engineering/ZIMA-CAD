@@ -1,0 +1,10 @@
+{
+    "action": "sweep3DAction",
+    "enabled": true,
+    "height": 23,
+    "image": "sweep3DAction.png",
+    "language": "de",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "3D-Sweep",
+    "width": 162
+}

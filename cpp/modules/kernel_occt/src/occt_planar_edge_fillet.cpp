@@ -64,19 +64,25 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <future>
 #include <limits>
 #include <numeric>
 #include <numbers>
 #include <optional>
 #include <ranges>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
 #include "occt_support_driven_fillet.hpp"
+#include "occt_rolling_contact_replacement.hpp"
+#include "occt_oversized_fillet_corner.hpp"
+#include "occt_planar_spline_treatment.hpp"
 
 namespace zima::kernel {
 namespace {
@@ -103,6 +109,9 @@ struct Cutter {
     TopoDS_Wire midpoint_profile;
     TopoDS_Edge midpoint_circular_edge;
     std::vector<std::size_t> source_jobs;
+    bool replace_support_contacts{};
+    gp_Pnt source_point;
+    bool has_analytic_domain{true};
 };
 
 struct CutterEndExtensions {
@@ -989,6 +998,48 @@ bool support_is_prismatic_along(const TopoDS_Face& face,
     }
 }
 
+bool support_is_rotational_about(const TopoDS_Face& face,
+        const gp_Ax1& axis,double angular_tolerance,double tolerance) {
+    const BRepAdaptor_Surface surface(face,true);
+    const auto coaxial=[&](const gp_Ax1& other) {
+        return axis.Direction().IsParallel(other.Direction(),angular_tolerance)&&
+            gp_Lin(axis).Distance(other.Location())<=tolerance;
+    };
+    switch(surface.GetType()) {
+    case GeomAbs_Plane:
+        return axis.Direction().IsParallel(surface.Plane().Axis().Direction(),
+            angular_tolerance);
+    case GeomAbs_Cylinder:return coaxial(surface.Cylinder().Axis());
+    case GeomAbs_Cone:return coaxial(surface.Cone().Axis());
+    case GeomAbs_Torus:return coaxial(surface.Torus().Axis());
+    default:return false;
+    }
+}
+
+bool supports_follow_rigid_path(const CutterJob& job,double tolerance) {
+    const auto type=BRepAdaptor_Curve(job.edge).GetType();
+    if(type!=GeomAbs_Line&&type!=GeomAbs_Circle)return false;
+    const auto path=edge_path(job.edge,tolerance);
+    const double angular_tolerance=std::max(1.e-9,
+        tolerance/std::max({1.,path.length,path.path_radius}));
+    const auto follows=[&](const TopoDS_Face& face) {
+        return path.kind==EdgeFilletPathKind::Linear
+            ?support_is_prismatic_along(face,path.first_tangent,angular_tolerance)
+            :support_is_rotational_about(face,path.revolution_axis,angular_tolerance,tolerance);
+    };
+    return follows(job.first_face)&&follows(job.second_face);
+}
+
+bool rigid_conical_tool_route(const std::vector<CutterJob>& jobs,
+        std::span<const std::size_t> route,double tolerance) {
+    return std::ranges::any_of(route,[&](const auto index) {
+            return BRepAdaptor_Surface(jobs[index].first_face).GetType()==GeomAbs_Cone||
+                BRepAdaptor_Surface(jobs[index].second_face).GetType()==GeomAbs_Cone;
+        })&&std::ranges::all_of(route,[&](const auto index) {
+            return supports_follow_rigid_path(jobs[index],tolerance);
+        });
+}
+
 std::optional<RollingSupportSection> rolling_support_section(
         const TopoDS_Face& face,const gp_Pln& section_plane,
         const gp_Pnt& origin,const gp_Dir& inward,
@@ -1048,13 +1099,15 @@ std::optional<RollingSupportProfile> rolling_support_profile(
         const gp_Dir& first_inward,const gp_Dir& second_inward,
         const TopoDS_Face& first_face,const TopoDS_Face& second_face,
         const TopoDS_Solid& material,double radius,double tolerance,
-        bool adds_material) {
+        bool adds_material,const gp_Ax1* rotation_axis=nullptr) {
     const double angular_tolerance=std::max(1.0e-9,
         tolerance/std::max(1.,radius));
-    if(!support_is_prismatic_along(first_face,path_tangent,
-            angular_tolerance)||
-       !support_is_prismatic_along(second_face,path_tangent,
-            angular_tolerance))return std::nullopt;
+    const auto follows=[&](const TopoDS_Face& face) {
+        return rotation_axis
+            ?support_is_rotational_about(face,*rotation_axis,angular_tolerance,tolerance)
+            :support_is_prismatic_along(face,path_tangent,angular_tolerance);
+    };
+    if(!follows(first_face)||!follows(second_face))return std::nullopt;
     const bool first_planar=BRepAdaptor_Surface(first_face,true).GetType()==
         GeomAbs_Plane;
     const bool second_planar=BRepAdaptor_Surface(second_face,true).GetType()==
@@ -1454,19 +1507,27 @@ std::optional<Cutter> make_rolling_support_cutter(
         const TopoDS_Solid& material,
         const OcctPlanarEdgeEndFaces& end_faces,bool profile_only,
         OcctPlanarEdgeFilletEndMode end_mode,bool adds_material) {
-    if(path.kind!=EdgeFilletPathKind::Linear)return std::nullopt;
+    if(path.kind!=EdgeFilletPathKind::Linear&&!profile_only)return std::nullopt;
+    const bool circular=path.kind==EdgeFilletPathKind::Circular;
+    const gp_Dir middle_tangent(transported(path,gp_Vec(path.first_tangent),.5*path.length));
     const auto midpoint=rolling_support_profile(path.middle,
-        path.first_tangent,first_inward,second_inward,first_face,
-        second_face,material,radius,tolerance,adds_material);
+        middle_tangent,first_inward,second_inward,first_face,
+        second_face,material,radius,tolerance,adds_material,
+        circular?&path.revolution_axis:nullptr);
     if(!midpoint)return std::nullopt;
     const auto analytic=[&](const RollingSupportProfile& profile,
             double extension) {
+        const double to_start=circular?-.5*path.length:0.;
         return PlanarFilletAnalyticRemovalDomain{
             point(path.first),point(path.last),
             vector(path.first_tangent.XYZ()),
-            vector(first_inward.XYZ()),vector(second_inward.XYZ()),
-            point(profile.contacts[0]),point(profile.contacts[1]),
-            point(profile.center),radius,extension,path.kind,{},{},0.,0.};
+            vector(transported(path,gp_Vec(first_inward),to_start).XYZ()),
+            vector(transported(path,gp_Vec(second_inward),to_start).XYZ()),
+            point(transported(path,profile.contacts[0],to_start)),
+            point(transported(path,profile.contacts[1],to_start)),
+            point(transported(path,profile.center,to_start)),radius,extension,path.kind,
+            point(path.revolution_axis.Location()),vector(path.revolution_axis.Direction().XYZ()),
+            path.path_radius,path.sweep_angle};
     };
     if(profile_only)
         return Cutter{{},{},analytic(*midpoint,0.),adds_material,
@@ -1583,6 +1644,16 @@ Cutter make_cutter(const TopoDS_Edge& edge,
             OcctPlanarEdgeFilletEndMode::Perpendicular,
         CutterEndExtensions node_extensions={}) {
     const BRepAdaptor_Curve curve(edge);
+    if(!profile_only&&node_extensions.first==0.&&node_extensions.last==0.)
+        if(auto swept=planar_spline_treatment::build(edge,first_face,second_face,
+                material,true,radius,radius,tolerance,end_faces,end_mode)) {
+            Cutter result;
+            result.solid=std::move(swept->solid);
+            result.circular_faces=std::move(swept->faces);
+            result.adds_material=swept->adds_material;
+            result.has_analytic_domain=false;
+            return result;
+        }
     const auto path=edge_path(edge,tolerance);
     const auto direction_at=[&](double parameter) {
         gp_Pnt point;gp_Vec derivative;
@@ -1671,13 +1742,20 @@ Cutter make_cutter(const TopoDS_Edge& edge,
     // needs the real support sections.  Replacing a curved support by its
     // tangent at the selected edge creates the right nominal radius but leaves
     // a visible C0 seam.  ChFi2d supplies the local arc/curve/curve profile;
-    // the fast plane/plane implementation below remains unchanged.
-    const bool rolling_support_required=
-        path.kind==EdgeFilletPathKind::Linear&&
+    // the fast plane/plane implementation below remains unchanged. Coaxial
+    // rotational supports also preserve this exact section along a circular
+    // route member, including a groove's cone/torus tool runout.
+    const bool prismatic_supports=path.kind==EdgeFilletPathKind::Linear&&
         support_is_prismatic_along(first_face,path.first_tangent,
             angular_tolerance)&&
         support_is_prismatic_along(second_face,path.first_tangent,
-            angular_tolerance)&&
+            angular_tolerance);
+    const bool rotational_supports=profile_only&&path.kind==EdgeFilletPathKind::Circular&&
+        (BRepAdaptor_Surface(first_face,true).GetType()==GeomAbs_Cone||
+         BRepAdaptor_Surface(second_face,true).GetType()==GeomAbs_Cone)&&
+        support_is_rotational_about(first_face,path.revolution_axis,angular_tolerance,tolerance)&&
+        support_is_rotational_about(second_face,path.revolution_axis,angular_tolerance,tolerance);
+    const bool rolling_support_required=(prismatic_supports||rotational_supports)&&
         (BRepAdaptor_Surface(first_face,true).GetType()!=GeomAbs_Plane||
          BRepAdaptor_Surface(second_face,true).GetType()!=GeomAbs_Plane);
     if(rolling_support_required) {
@@ -1815,18 +1893,34 @@ Cutter make_cutter(const TopoDS_Edge& edge,
     // this removal (exact local stop) from one which bends away (continue only
     // to its first adjoining planar cap).  The same decision applies when a
     // Boolean represents that local radius with different curved faces.
-    const bool continue_first=local_curved_first&&!adds_material&&
+    bool continue_first=local_curved_first&&!adds_material&&
         !explicit_first&&route_crossing_first.empty()&&
         removal_profile_continues_past_curved_terminal(
             material,path.first,first_outward,
             first_terminal_first_inward,first_terminal_second_inward,
             radius,tolerance);
-    const bool continue_last=local_curved_last&&!adds_material&&
+    bool continue_last=local_curved_last&&!adds_material&&
         !explicit_last&&route_crossing_last.empty()&&
         removal_profile_continues_past_curved_terminal(
             material,path.last,last_outward,
             last_terminal_first_inward,last_terminal_second_inward,
             radius,tolerance);
+    // Material beyond a tangent endpoint permits continuation only when the
+    // incident curved face has a real adjoining cap to terminate it. A boss
+    // cylinder can contain the probe without such a cap; it remains the exact
+    // local stop instead of silently degrading Cut to a perpendicular end.
+    if(continue_first) {
+        terminal_faces[0]=remote_terminal_faces_through_local_curve(
+            material,first_face,second_face,path.first,first_outward,
+            tolerance);
+        continue_first=!terminal_faces[0].empty();
+    }
+    if(continue_last) {
+        terminal_faces[1]=remote_terminal_faces_through_local_curve(
+            material,first_face,second_face,path.last,last_outward,
+            tolerance);
+        continue_last=!terminal_faces[1].empty();
+    }
     std::array<std::vector<TopoDS_Face>,2> nearby_terminal_planes;
     std::array<std::vector<TopoDS_Face>,2> nearby_terminal_surfaces;
     if(local_curved_first&&!continue_first&&!explicit_first&&
@@ -1852,14 +1946,6 @@ Cutter make_cutter(const TopoDS_Edge& edge,
     // result of a historical full-edge selection while consuming only the
     // one current Body edge.  When the curved terminal bends into a removal
     // wedge, `continue_*` is false and the arc remains the exact endpoint.
-    if(continue_first)
-        terminal_faces[0]=remote_terminal_faces_through_local_curve(
-            material,first_face,second_face,path.first,first_outward,
-            tolerance);
-    if(continue_last)
-        terminal_faces[1]=remote_terminal_faces_through_local_curve(
-            material,first_face,second_face,path.last,last_outward,
-            tolerance);
     // An unresolved automatic terminal is an actual end of the selected
     // Body edge, not permission to sweep through the complete Body envelope.
     // Proven earlier-radius continuation already owns explicit remote faces
@@ -2192,7 +2278,8 @@ bool route_stays_in_retained_halfspace(
 Cutter make_route_cutter(const std::vector<CutterJob>& jobs,
         std::span<const std::size_t> route,double radius,double tolerance,
         std::span<const OcctPlanarEdgeEndFaces> end_faces,
-        OcctPlanarEdgeFilletEndMode end_mode) {
+        OcctPlanarEdgeFilletEndMode end_mode,
+        std::optional<bool> toroidal_material_sense={}) {
     if(route.size()<2)
         throw std::invalid_argument(
             "Planar edge Fillet route requires at least two segments");
@@ -2243,6 +2330,48 @@ Cutter make_route_cutter(const std::vector<CutterJob>& jobs,
                 "Planar edge Fillet route order is not connected");
         ordered.push_back(edge);
         current=endpoints(ordered.back())[1];
+    }
+
+    if(toroidal_material_sense) {
+        std::vector<std::array<TopoDS_Face,2>> supports;
+        for(const auto index:route)
+            supports.push_back({jobs[index].first_face,jobs[index].second_face});
+        if(std::getenv("ZIMA_CPP_FILLET_END_TRACE"))
+            for(std::size_t i=0;i<supports.size();++i)
+                std::fprintf(stderr,"Rolling route segment=%zu curve=%d supports=%d/%d\n",i,
+                    int(BRepAdaptor_Curve(ordered[i]).GetType()),
+                    int(BRepAdaptor_Surface(supports[i][0]).GetType()),
+                    int(BRepAdaptor_Surface(supports[i][1]).GetType()));
+        // This rolling transition terminates where its two support contacts
+        // meet. Perpendicular and automatic ends coincide there. An explicit
+        // remote end remains authoritative and needs its own construction.
+        for(const auto position:{std::size_t{},route.size()-1}) {
+            const auto point=BRep_Tool::Pnt(endpoints(ordered[position])[position?1:0]);
+            if(support_driven_fillet::normal(supports[position][0],point).Dot(
+                    support_driven_fillet::normal(supports[position][1],point))<1.-1.e-8)
+                throw std::invalid_argument(support_driven_fillet::tangent_transition_error);
+            if(!end_faces.empty()) {
+                const auto& choice=end_faces[route[position]];
+                if(!choice.first.IsNull()||!choice.last.IsNull())
+                    throw std::invalid_argument(support_driven_fillet::tangent_transition_error);
+            }
+        }
+        auto rolling=support_driven_fillet::tangent_transition([&] {
+            return support_driven_fillet::build(ordered,supports,radius,
+                *toroidal_material_sense,tolerance,true);
+        });
+        Cutter result;
+        result.solid=std::move(rolling.solid);
+        result.circular_faces=std::move(rolling.faces);
+        result.adds_material=*toroidal_material_sense;
+        result.source_jobs.assign(route.begin(),route.end());
+        result.replace_support_contacts=true;
+        auto witness=route.front();
+        for(const auto index:route)
+            if(BRepAdaptor_Curve(jobs[index].edge).GetType()==GeomAbs_Circle){witness=index;break;}
+        const BRepAdaptor_Curve curve(jobs[witness].edge);
+        result.source_point=curve.Value(.5*(curve.FirstParameter()+curve.LastParameter()));
+        return result;
     }
 
     // A closed route has no authored terminal. Start its section on an
@@ -2780,11 +2909,62 @@ Cutter make_route_cutter(const std::vector<CutterJob>& jobs,
             if(!first_angle)first_angle=angle;
         }
     }
-    if(varying&&analytic) {
+    auto oversized=planar_binormal&&!profile.adds_material&&!varying
+        ?oversized_fillet_corner::build(ordered,supports,*planar_binormal,radius,tolerance)
+        :std::optional<oversized_fillet_corner::Result>{};
+    if(rigid_conical_tool_route(jobs,route,tolerance)) {
+        // Retain exact analytic supports through a tool's straight and rotary
+        // branches. Each member uses its own exact tangent section; the shared
+        // union and terminal clipping retain treatment-face ancestry.
+        for(const auto index:route) {
+            const auto& job=jobs[index];const auto path=edge_path(job.edge,tolerance);
+            auto member=make_cutter(job.edge,job.first_face,job.second_face,
+                radius,tolerance,job.material,{},true);
+            if(member.adds_material!=profile.adds_material)throw std::invalid_argument(
+                "Planar edge Fillet could not classify the material wedge");
+            gp_Trsf placement;
+            if(path.kind==EdgeFilletPathKind::Linear)
+                placement.SetTranslation(gp_Vec(path.middle,path.first));
+            else placement=path_rotation(path,-.5*path.sweep_angle);
+            move_profile(member,placement);
+            BRepBuilderAPI_MakeFace section(member.midpoint_profile);
+            if(!section.IsDone())throw std::runtime_error(
+                "Planar edge Fillet could not construct its rolling support section");
+            const auto collect=[&](auto& sweep) {
+                sweep.Build();
+                if(!sweep.IsDone()||sweep.Shape().IsNull()||!BRepCheck_Analyzer(sweep.Shape()).IsValid())
+                    throw std::runtime_error("Planar edge Fillet could not construct a valid rolling support tool");
+                member.solid=sweep.Shape();
+                for(const auto& generated:sweep.Generated(member.midpoint_circular_edge))
+                    if(generated.ShapeType()==TopAbs_FACE)member.circular_faces.push_back(TopoDS::Face(generated));
+                if(member.circular_faces.empty())throw std::runtime_error(
+                    "Planar edge Fillet rolling support omitted its circular face");
+            };
+            if(path.kind==EdgeFilletPathKind::Linear) {
+                BRepPrimAPI_MakePrism sweep(section.Face(),gp_Vec(path.first,path.last),false,true);
+                collect(sweep);
+            } else {
+                BRepPrimAPI_MakeRevol sweep(section.Face(),path.revolution_axis,path.sweep_angle,true);
+                collect(sweep);
+            }
+            if(profile.solid.IsNull()) {
+                profile.solid=std::move(member.solid);profile.circular_faces=std::move(member.circular_faces);
+            } else fuse_fillet_tools(profile.solid,profile.circular_faces,
+                member.solid,member.circular_faces,tolerance);
+        }
+    } else if(oversized) {
+        profile.solid=std::move(oversized->solid);
+        profile.circular_faces=std::move(oversized->faces);
+    } else if(varying&&analytic) {
         try {
             auto rolling=support_driven_fillet::build(ordered,supports,radius,profile.adds_material,tolerance);
             profile.solid=std::move(rolling.solid);
             profile.circular_faces=std::move(rolling.faces);
+            profile.replace_support_contacts=rolling.replace_support_contacts;
+            if(profile.replace_support_contacts) {
+                const BRepAdaptor_Curve source(ordered.front());
+                profile.source_point=source.Value(.5*(source.FirstParameter()+source.LastParameter()));
+            }
         } catch(const std::exception& error) {
             if(std::getenv("ZIMA_CPP_FILLET_ROUTE_PROFILE"))
                 std::fprintf(stderr,"Support-driven Fillet: %s\n",error.what());
@@ -3549,12 +3729,75 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
             miter_builder.Face(),axis_intersection.Translated(
                 retained_distance*second_direction)});
     }
-    std::vector<Cutter> cutters;
-    cutters.reserve(routes.size());
-    for(const auto& route:routes) {
+    std::vector<Cutter> cutters(routes.size());
+    std::vector<std::optional<bool>> toroidal_senses(routes.size());
+    std::vector<std::size_t> rolling_routes;
+    for(std::size_t r=0;r<routes.size();++r) {
+        const auto& route=routes[r];
+        if(route.size()>1&&std::ranges::any_of(route,[&](const auto index) {
+                return BRepAdaptor_Surface(jobs[index].first_face).GetType()==GeomAbs_Torus||
+                    BRepAdaptor_Surface(jobs[index].second_face).GetType()==GeomAbs_Torus;
+            })&&!rigid_conical_tool_route(jobs,route,tolerance)) {
+            toroidal_senses[r]=treatment_adds_material(route.front());
+            for(const auto index:route)if(treatment_adds_material(index)!=*toroidal_senses[r])
+                throw std::invalid_argument(support_driven_fillet::tangent_transition_error);
+            if(std::ranges::all_of(route,[&](const auto index) {
+                    return jobs[index].material.IsSame(jobs[route.front()].material);
+                }))rolling_routes.push_back(r);
+        }
+    }
+    const auto workers=std::getenv("ZIMA_CPP_TEST_SERIAL_FILLET_ROUTES")?std::size_t{1}:
+        std::min<std::size_t>({4,std::max(1u,std::thread::hardware_concurrency()),rolling_routes.size()});
+    // These envelopes depend only on the unchanged input, not on preceding
+    // route results. Private copies isolate OCCT's lazy geometry/topology data.
+    // Publish in authored order; the material replacements remain sequential.
+    std::vector<std::exception_ptr> route_errors(routes.size());
+    if(workers>1) {
+        std::vector<std::vector<CutterJob>> private_jobs(rolling_routes.size());
+        for(std::size_t task=0;task<rolling_routes.size();++task) {
+            const auto& route=routes[rolling_routes[task]];
+            // The toroidal branch reads only the route and its two supports.
+            // Do not duplicate the complete input Body for every envelope.
+            TopoDS_Compound supports;BRep_Builder builder;builder.MakeCompound(supports);
+            NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> members;
+            for(const auto index:route)
+                for(const TopoDS_Shape& shape:{TopoDS_Shape(jobs[index].edge),
+                        TopoDS_Shape(jobs[index].first_face),TopoDS_Shape(jobs[index].second_face)})
+                    if(!members.Contains(shape)) {members.Add(shape);builder.Add(supports,shape);}
+            BRepBuilderAPI_Copy copy(supports,true,false);
+            auto& local=private_jobs[task];local.resize(jobs.size());
+            for(const auto index:route) {
+                local[index].edge=TopoDS::Edge(copy.ModifiedShape(jobs[index].edge).
+                    Oriented(jobs[index].edge.Orientation()));
+                local[index].first_face=TopoDS::Face(copy.ModifiedShape(jobs[index].first_face).
+                    Oriented(jobs[index].first_face.Orientation()));
+                local[index].second_face=TopoDS::Face(copy.ModifiedShape(jobs[index].second_face).
+                    Oriented(jobs[index].second_face.Orientation()));
+            }
+        }
+        std::atomic_size_t next{};
+        std::vector<std::future<void>> tasks;
+        for(std::size_t worker=0;worker<workers;++worker)
+            tasks.push_back(std::async(std::launch::async,[&] {
+                for(;;) {
+                    const auto task=next.fetch_add(1);if(task>=rolling_routes.size())break;
+                    const auto r=rolling_routes[task];
+                    try {cutters[r]=make_route_cutter(private_jobs[task],routes[r],radius,
+                        tolerance,end_faces,end_mode,toroidal_senses[r]);}
+                    catch(...) {route_errors[r]=std::current_exception();}
+                }
+            }));
+        for(auto& task:tasks)task.get();
+    }
+    if(std::getenv("ZIMA_CPP_FILLET_ROUTE_PROFILE"))
+        std::fprintf(stderr,"Fillet envelope preparation: rolling_routes=%zu workers=%zu\n",rolling_routes.size(),workers);
+    for(std::size_t r=0;r<routes.size();++r) {
+        if(route_errors[r])std::rethrow_exception(route_errors[r]);
+        if(workers>1&&std::ranges::find(rolling_routes,r)!=rolling_routes.end())continue;
+        const auto& route=routes[r];
         if(route.size()>1) {
-            cutters.push_back(make_route_cutter(jobs,route,radius,
-                tolerance,end_faces,end_mode));
+            cutters[r]=make_route_cutter(jobs,route,radius,
+                tolerance,end_faces,end_mode,toroidal_senses[r]);
             continue;
         }
         const auto index=route.front();
@@ -3567,7 +3810,7 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
             clip_fillet_tool(cutter.solid,cutter.circular_faces,
                 trim.plane,trim.retained_point,tolerance);
         cutter.source_jobs={index};
-        cutters.push_back(std::move(cutter));
+        cutters[r]=std::move(cutter);
     }
     // Every selected fragment owns its exact tool.  Adjacent fragments may
     // change support faces and CUT/FUSE sense at their stable shared vertex;
@@ -3730,8 +3973,8 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
         for(const auto source_job:cutter.source_jobs) {
             static_cast<void>(source_job);
             result.removal_domains.push_back(cutter.solid);
-            result.analytic_removal_domains.push_back(
-                cutter.analytic_domain);
+            if(!cutter.replace_support_contacts&&cutter.has_analytic_domain)
+                result.analytic_removal_domains.push_back(cutter.analytic_domain);
         }
     }
     result.metrics.preparation_ms=std::chrono::duration<double,std::milli>(
@@ -3789,8 +4032,19 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
     // sense share one Boolean for the normal fast path; a mixed route changes
     // operation only where its authored CUT/FUSE sense changes.
     for(std::size_t first=0;first<cutters.size();) {
+        const auto& cutter=cutters[application_order[first]];
+        if(cutter.replace_support_contacts) {
+            auto replacement=support_driven_fillet::tangent_transition([&] {
+                return support_driven_fillet::replace_contacts(current,
+                    cutter.solid,cutter.circular_faces,cutter.source_point);
+            });
+            if(result.history)result.history->Merge(replacement.history);
+            else result.history=replacement.history;
+            current=std::move(replacement.shape);
+            ++first;continue;
+        }
         std::size_t last=first+1;
-        while(last<cutters.size()&&
+        while(last<cutters.size()&&!cutters[application_order[last]].replace_support_contacts&&
               cutters[application_order[last]].adds_material==
                   cutters[application_order[first]].adds_material)
             ++last;
@@ -3830,7 +4084,8 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
             current=cut.Shape();
         }
     }
-    const bool has_general_route=std::ranges::any_of(routes,
+    const bool has_general_route=std::ranges::any_of(cutters,
+        [](const auto& cutter){return !cutter.has_analytic_domain;})||std::ranges::any_of(routes,
         [&](const auto& route) {
             return route.size()>1&&std::ranges::any_of(route,
                 [&](const auto job) {
@@ -4046,6 +4301,10 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
         throw std::runtime_error(
             "Planar edge Fillet same-domain cleanup produced an invalid Body");
     }
+    if(std::ranges::any_of(cutters,[](const auto& cutter){return cutter.replace_support_contacts;}))
+        support_driven_fillet::tangent_transition([&] {
+            support_driven_fillet::validate_contact_curves(current);
+        });
     result.shape=current;
     NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> result_faces;
     TopExp::MapShapes(result.shape,TopAbs_FACE,result_faces);
@@ -4155,7 +4414,15 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
         TopExp::MapShapesAndAncestors(result.shape,TopAbs_EDGE,TopAbs_FACE,boundaries);
         for(int i=1;i<=boundaries.Extent();++i)
             if(!BRep_Tool::Degenerated(TopoDS::Edge(boundaries.FindKey(i)))&&
-               boundaries.FindFromIndex(i).Size()!=2){closed=false;break;}
+               boundaries.FindFromIndex(i).Size()!=2){
+                if(std::getenv("ZIMA_CPP_FILLET_END_TRACE")) {
+                    const auto edge=TopoDS::Edge(boundaries.FindKey(i));BRepAdaptor_Curve curve(edge);
+                    const auto a=curve.Value(curve.FirstParameter()),b=curve.Value(curve.LastParameter());
+                    std::fprintf(stderr,"Non-manifold blend edge: faces=%d tolerance=%.12g type=%d from=(%.12g,%.12g,%.12g) to=(%.12g,%.12g,%.12g)\n",
+                        int(boundaries.FindFromIndex(i).Size()),BRep_Tool::Tolerance(edge),int(curve.GetType()),a.X(),a.Y(),a.Z(),b.X(),b.Y(),b.Z());
+                }
+                closed=false;break;
+            }
     }
     if(!closed||!BRepCheck_Analyzer(result.shape,true,true,false).IsValid()) {
         throw std::runtime_error(

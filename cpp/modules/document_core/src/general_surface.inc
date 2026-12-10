@@ -16,11 +16,11 @@ HistoryContainer create_general_surface() {
     for(unsigned i=0;i<4;++i)feature.general_surface.boundaries.push_back(create_general_surface_sketch(feature));
     reframe_general_surface(feature);return feature;
 }
-void validate_general_surface(const HistoryContainer& feature) {
+void validate_general_surface(const HistoryContainer& feature,bool require_complete) {
     if(feature.feature_kind!=FeatureKind::GeneralSurface||feature.combine_mode!=CombineMode::Add)
         throw std::invalid_argument("Invalid owned surface boundary.");
-    if(feature.general_surface.boundaries.size()<2)
-        throw std::invalid_argument("Boundary surface requires at least two boundaries.");
+    if(require_complete&&std::ranges::none_of(feature.general_surface.boundaries,[](const auto& boundary){return !boundary.guide;}))
+        throw std::invalid_argument("Invalid boundary surface definition.");
     std::set<std::string> ids{feature.id,feature.feature_id,feature.container_origin.id};
     const auto unique=[&](const std::string& id){if(id.empty()||!ids.insert(id).second)throw std::invalid_argument("Invalid owned surface boundary.");};
     for(const auto& boundary:feature.general_surface.boundaries) {
@@ -73,7 +73,7 @@ void validate_general_surface_document_ownership(const PartDocument& part) {
             visit_feature_sketches(feature,[&](const auto& data,std::size_t){occupied.insert(sketcher::Sketch::from_serialized(data).id);});
     }
     for(const auto& stored:part.history)if(stored.feature_kind==FeatureKind::GeneralSurface||stored.feature_kind==FeatureKind::Loft) {
-        if(stored.feature_kind==FeatureKind::Loft)validate_loft(stored);else validate_general_surface(stored);
+        if(stored.feature_kind==FeatureKind::Loft)validate_loft(stored,false);else validate_general_surface(stored);
         const auto owned=[&](auto&& self,const ConstructionObject& object)->void {
             // Point entities also alias their Origin point child. Check each
             // native object's primary identity once, then reserve all aliases.
@@ -175,6 +175,10 @@ kernel::ViewerMesh general_surface_place_definition_mesh(const Placement& placem
     return body_placed_mesh(std::move(mesh),BodyPlacement{{},placement});
 }
 kernel::BoundarySurfaceRequest general_surface_request(const PartDocument& part,const HistoryContainer& source) {
+    for(const auto& boundary:source.general_surface.boundaries)
+        if(boundary.sketch_feature&&boundary.sketch_feature->feature.linked_sketch&&
+            !boundary.sketch_feature->feature.linked_sketch->available)
+            throw std::runtime_error("The source Sketch is unavailable.");
     validate_general_surface(source);auto feature=source;reframe_general_surface(feature);
     // Small operation-local carrier: only owned definitions, no copied body,
     // cached mesh or history. The existing exact adapter never calculates OCCT.
@@ -195,7 +199,9 @@ kernel::BoundarySurfaceRequest general_surface_request(const PartDocument& part,
         fill.boundary_surface.boundaries.push_back({owner,{}});
     }
     carrier.history_order.push_back({PartHistoryKind::Feature,feature.id});
-    return boundary_surface_request(carrier,fill);
+    auto request=boundary_surface_request(carrier,fill,true);
+    for(const auto& boundary:feature.general_surface.boundaries)request.interior.push_back(boundary.guide);
+    return request;
 }
 kernel::ViewerMesh general_surface_definition_mesh(const HistoryContainer& source) {
     auto feature=source;reframe_general_surface(feature);kernel::ViewerMesh result;
@@ -205,12 +211,23 @@ kernel::ViewerMesh general_surface_definition_mesh(const HistoryContainer& sourc
             PartDocument carrier;carrier.constructions.push_back(general_surface_display_curve(feature,*boundary.curve));
             mesh=carrier.construction_viewer_mesh();
         }else if(!boundary.sketch_serialized.empty()) {
-            mesh=general_surface_display_sketch(feature,boundary).viewer_mesh();
+            const auto sketch=general_surface_display_sketch(feature,boundary);
+            mesh=sketch.viewer_mesh(false);
+            mesh.original_references=sketch.placement_reference_geometry();
+            // A boundary preview contains its authored curves and points.
+            // Reference supports and inference markers belong to its editor;
+            // their exact identities remain in original_references for entry.
+            std::erase_if(mesh.edges,[](const auto& edge){return
+                edge.reference.semantic_key.starts_with("external_")||
+                edge.reference.semantic_key.starts_with("sketch_axis:");});
+            std::erase_if(mesh.points,[](const auto& point){return
+                point.reference.semantic_key.starts_with("external_");});
+            mesh.axes.clear();
             PartDocument carrier;carrier.history={*boundary.sketch_feature};
             carrier.sketches={general_surface_display_sketch(feature,boundary)};
             auto marker=carrier.feature_result_mesh(*boundary.sketch_feature);
             append_reference_geometry(mesh.original_references,std::move(marker.original_references));
-            mesh.points.insert(mesh.points.end(),marker.points.begin(),marker.points.end());
+            for(const auto& point:marker.points)if(point.always_visible)mesh.points.push_back(point);
             auto references=carrier.history_origin_reference_geometry_before({});
             const auto& p=feature.placement;
             append_reference_geometry(mesh.original_references,transform_reference_geometry(std::move(references),

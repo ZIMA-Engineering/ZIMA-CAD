@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 370">
+<!-- Original ZIMA Engineering schematic; GPL-3.0-or-later. -->
+<rect width="760" height="370" fill="white"/>
+<defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="3" refY="3" orient="auto-start-reverse"><path d="M0 0L6 3L0 6Z" fill="#222"/></marker></defs>
+<style>text{font:18px Arial,sans-serif;fill:#111}.o{fill:none;stroke:#222;stroke-width:2}.a{fill:none;stroke:#888;stroke-width:1;stroke-dasharray:9 4 2 4}.e{fill:none;stroke:#888;stroke-width:1}.d{fill:none;stroke:#222;stroke-width:1;marker-start:url(#arrow);marker-end:url(#arrow)}.l{fill:none;stroke:#222;stroke-width:1;marker-end:url(#arrow)}</style>
+<path d="M100 300H300V294A14 14 0 0 0 286 280H148A28 28 0 0 1 120 252V114A14 14 0 0 0 106 100H100Z" fill="#e6e9ed" stroke="#222" stroke-width="2"/>
+<path class="e" d="M100 304V344 M300 304V344 M96 300H46 M96 100H46 M100 96V57 M120 112V57 M304 280H349 M304 300H349"/>
+<path class="d" d="M100 333H300 M57 100V300 M100 68H120 M337 280V300"/>
+<text x="194" y="327">a</text><text x="43" y="205" transform="rotate(-90 43 205)">a</text><text x="104" y="56">t</text><text x="347" y="297">t</text>
+<path class="l" d="M226 230L131 272 M199 105L116 104"/>
+<text x="227" y="228">r₁</text><text x="202" y="110">r₂</text>
+<path class="a" d="M100 353V80 M80 300H323 M139 244H174 M156 227V262"/>
+<circle cx="156" cy="244" r="3" fill="#222"/>
+<text x="165" y="235">G</text><text x="310" y="318">X</text><text x="82" y="88">Y</text>
+<path class="o" d="M420 145H694V285H420Z M420 265H694"/>
+<path class="a" d="M401 246H714"/>
+<path class="e" d="M420 289V340 M694 289V340"/>
+<path class="d" d="M420 327H694"/>
+<text x="550" y="320">L</text>
+<text x="452" y="110">L a × a × t</text>
+</svg>

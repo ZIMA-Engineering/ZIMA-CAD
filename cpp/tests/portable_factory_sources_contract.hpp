@@ -22,7 +22,7 @@ inline void verify_portable_factory_sources() {
     QJsonArray defaults;
     for(const auto& item:std::vector<std::pair<QString,QString>>{{"formats","formats"},{"materials","materials"},
         {"symbols","symbols"},{"templates","templates"},{"sheet_metal","lib/01-SHEETMETAL"},
-        {"native","lib/02-NATIVE"},{"engineering_tables","lib/03-ENGINEERING-TABLES"}}) {
+        {"native","lib/02-NATIVE"},{"manufacturers","lib/04-MANUFACTURERS"},{"engineering_tables","lib/03-ENGINEERING-TABLES"}}) {
         defaults.push_back(QJsonObject{{"id",item.first},{"name",item.first},{"path",item.second},
             {"factory",true},{"enabled",true},{"readOnly",true}});
         write(newer+"/config/"+item.second+"/factory-marker.txt","new factory");
@@ -65,7 +65,10 @@ inline void verify_portable_factory_sources() {
     const auto upgraded=zima::app::ApplicationSettings::load(root+"/Projects",newer+executable);
     const auto tables=source(upgraded,"engineering_tables");
     require(tables.resolved_path==newer+"/config/lib/03-ENGINEERING-TABLES"&&QFileInfo::exists(tables.resolved_path),"New factory library missing after older configuration upgrade");
-    require(upgraded.file_manager.sources.size()==9,"New defaults duplicate or omit custom sources");
+    require(upgraded.file_manager.sources.size()==11,"New defaults duplicate or omit custom sources");
+    require(source(upgraded,"manufacturers").resolved_path==newer+"/config/lib/04-MANUFACTURERS",
+        "Manufacturer library missing after older configuration upgrade");
+    require(source(upgraded,"documentation").resolved_path==newer+"/www/0300-documentation","Guides did not resolve into the current runtime");
     const auto formats=source(upgraded,"formats");require(!formats.enabled&&!formats.read_only,"Upgrade reset factory source preferences");
     require(source(upgraded,"custom-relative").resolved_path==root+"/config/workshop","Upgrade moved a relative custom source");
     require(source(upgraded,"custom-absolute").resolved_path==root+"/supplier"&&!source(upgraded,"custom-absolute").enabled,"Upgrade moved or enabled an absolute custom source");
@@ -78,6 +81,9 @@ inline void verify_portable_factory_sources() {
     write(next+"/config/lib/03-ENGINEERING-TABLES/factory-marker.txt","next factory");
     const auto switched=zima::app::ApplicationSettings::load(root+"/Projects",next+executable);
     require(source(switched,"engineering_tables").resolved_path==next+"/config/lib/03-ENGINEERING-TABLES","Saved settings pinned an old version library");
+    require(source(switched,"manufacturers").resolved_path==next+"/config/lib/04-MANUFACTURERS",
+        "Saved manufacturer library pinned an old version");
+    require(source(switched,"documentation").resolved_path==next+"/www/0300-documentation","Saved guides pinned an old runtime");
     require(!source(switched,"formats").enabled,"Version switch reset a disabled factory source");
     require(QSettings(root+"/config/config.ini",QSettings::IniFormat).value("UserData/Keep")=="unchanged","Settings save lost custom data");
     std::cout<<"Portable factory sources: missing old directories, defaults, saved preferences, custom libraries and version switching passed\n";

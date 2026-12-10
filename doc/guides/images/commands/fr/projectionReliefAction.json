@@ -1,0 +1,10 @@
+{
+    "action": "projectionReliefAction",
+    "enabled": true,
+    "height": 23,
+    "image": "projectionReliefAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Projeter un relief",
+    "width": 165
+}

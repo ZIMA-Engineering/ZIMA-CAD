@@ -55,6 +55,8 @@ if(APPLE)
 endif()
 find_package(Qt6 ${ZIMA_QT_MIN_VERSION} REQUIRED COMPONENTS Core Gui Widgets OpenGL OpenGLWidgets Svg Network)
 find_package(Qt6 REQUIRED COMPONENTS WebEngineWidgets WebChannel Quick)
+find_package(Qt6 REQUIRED COMPONENTS Pdf PdfWidgets PrintSupport)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Multimedia)
 if(ZIMA_QT_SDK_ROOT AND NOT APPLE AND NOT Qt6_VERSION VERSION_EQUAL "6.11.0")
     message(FATAL_ERROR "The selected SDK must match the shared Qt 6.11.0 dependency pin")
 endif()
@@ -107,6 +109,9 @@ if(NOT ZIMA_OCCT_INSTALLED_PATCH_SHA256 STREQUAL ZIMA_OCCT_PATCH_SHA256)
     message(FATAL_ERROR "The native OCCT SDK patch differs from this source checkout; rebuild the SDK")
 endif()
 find_package(nlohmann_json 3.11 REQUIRED)
+add_library(zima_simdjson STATIC third_party/simdjson/simdjson.cpp)
+target_include_directories(zima_simdjson SYSTEM PUBLIC third_party/simdjson)
+set_target_properties(zima_simdjson PROPERTIES POSITION_INDEPENDENT_CODE ON)
 find_package(Freetype REQUIRED)
 find_package(harfbuzz CONFIG REQUIRED)
 if(ZIMA_BUILD_TESTS)
@@ -183,6 +188,15 @@ if(ZIMA_BUILD_TESTS)
     set_target_properties(zima_update_test_helper PROPERTIES AUTORCC ON)
     add_executable(zima_update_fixture tests/update-fixture.cpp)
     target_link_libraries(zima_update_fixture PRIVATE Qt6::Network)
+    add_executable(zima_update_library_ui_tests tests/update_library_ui_tests.cpp)
+    target_link_libraries(zima_update_library_ui_tests PRIVATE zima_update_ui Qt6::Widgets)
+    target_compile_options(zima_update_library_ui_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_executable(zima_update_handoff_tests tests/update_handoff_tests.cpp update/updateservice.cpp)
+    target_include_directories(zima_update_handoff_tests PRIVATE update)
+    target_compile_definitions(zima_update_handoff_tests PRIVATE ZIMA_UPDATE_TESTING)
+    target_compile_options(zima_update_handoff_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    target_link_libraries(zima_update_handoff_tests PRIVATE Qt6::Widgets Qt6::Network)
+    set_target_properties(zima_update_handoff_tests PROPERTIES AUTOMOC ON)
 endif()
 if(WIN32)
     add_executable(zima-cad-launcher WIN32 ../tools/distribution/launcher-windows.cpp
@@ -203,7 +217,8 @@ target_link_libraries(zima_ai PUBLIC zima_commands Qt6::Gui)
 set_target_properties(zima_ai PROPERTIES AUTOMOC ON AUTORCC ON)
 target_compile_options(zima_ai PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
-add_library(zima_kernel_api STATIC modules/kernel_api/src/history_fingerprint.cpp)
+add_library(zima_kernel_api STATIC modules/kernel_api/src/history_fingerprint.cpp
+    modules/kernel_api/src/exact_surface.cpp modules/kernel_api/src/surface_contact.cpp)
 target_include_directories(zima_kernel_api PUBLIC
     modules/kernel_api/include)
 
@@ -222,18 +237,23 @@ add_library(zima_sketcher
     modules/symbols/src/placement.cpp
     modules/sketcher/src/sketch.cpp
     modules/sketcher/src/text_geometry.cpp
+    modules/sketcher/src/vector_profile.cpp
+    modules/sketcher/src/svg_geometry.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/sketch_font_data.cpp"
     modules/sketcher/src/template_image.cpp
     modules/sketcher/src/rectilinear_template_solver.cpp
     modules/sketcher/src/sketch_trim.cpp
     modules/sketcher/src/curve_geometry.cpp
+    modules/sketcher/src/curve_fillet.cpp
     modules/sketcher/src/external_curve_center.cpp
+    modules/sketcher/src/profile_transfer.cpp
+    modules/sketcher/src/curve_axis.cpp
     modules/sketcher/src/sketch_offset.cpp)
 target_include_directories(zima_sketcher PUBLIC modules/sketcher/include modules/symbols/include)
 target_compile_options(zima_sketcher PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_link_libraries(zima_sketcher
     PUBLIC zima_kernel_api nlohmann_json::nlohmann_json
-    PRIVATE Freetype::Freetype harfbuzz::harfbuzz)
+    PRIVATE Freetype::Freetype harfbuzz::harfbuzz Qt6::Core)
 
 add_library(zima_symbols modules/symbols/src/file.cpp)
 target_include_directories(zima_symbols PUBLIC modules/symbols/include)
@@ -262,37 +282,85 @@ foreach(ZIMA_THREAD_STANDARD metric whitworth pipe)
 endforeach()
 file(APPEND "${ZIMA_THREAD_CATALOG_SOURCE}" "return {}; } }\n")
 
+set(ZIMA_KEYWAY_CATALOG_PATH "${CMAKE_SOURCE_DIR}/../resources/data/mech/keyways.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ZIMA_KEYWAY_CATALOG_PATH}")
+file(READ "${ZIMA_KEYWAY_CATALOG_PATH}" ZIMA_KEYWAY_CATALOG_HEX HEX)
+string(REGEX REPLACE "(..)" "0x\\1," ZIMA_KEYWAY_CATALOG_BYTES "${ZIMA_KEYWAY_CATALOG_HEX}")
+set(ZIMA_KEYWAY_CATALOG_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/keyway_catalog_data.cpp")
+file(WRITE "${ZIMA_KEYWAY_CATALOG_SOURCE}" "#include <string_view>\nnamespace zima::document { std::string_view bundled_keyway_catalog() { static const unsigned char bytes[]={${ZIMA_KEYWAY_CATALOG_BYTES}}; return {reinterpret_cast<const char*>(bytes),sizeof(bytes)}; } }\n")
+
 add_library(zima_transition_core research/transition_surface.cpp research/transition_model.cpp research/transition_half.cpp research/transition_sheet.cpp research/transition_sketches.cpp)
 target_include_directories(zima_transition_core PUBLIC research)
 target_link_libraries(zima_transition_core PUBLIC zima_sketcher)
+
+set(ZIMA_GROOVE_CATALOG_PATH "${CMAKE_SOURCE_DIR}/../resources/data/mech/grooves.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ZIMA_GROOVE_CATALOG_PATH}")
+file(READ "${ZIMA_GROOVE_CATALOG_PATH}" ZIMA_GROOVE_CATALOG_HEX HEX)
+string(REGEX REPLACE "(..)" "0x\\1," ZIMA_GROOVE_CATALOG_BYTES "${ZIMA_GROOVE_CATALOG_HEX}")
+set(ZIMA_GROOVE_CATALOG_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/groove_catalog_data.cpp")
+file(WRITE "${ZIMA_GROOVE_CATALOG_SOURCE}" "#include <string_view>\nnamespace zima::document { std::string_view bundled_groove_catalog() { static const unsigned char bytes[]={${ZIMA_GROOVE_CATALOG_BYTES}}; return {reinterpret_cast<const char*>(bytes),sizeof(bytes)}; } }\n")
+
+set(ZIMA_SPLINE_CATALOG_PATH "${CMAKE_SOURCE_DIR}/../resources/data/mech/splines.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ZIMA_SPLINE_CATALOG_PATH}")
+file(READ "${ZIMA_SPLINE_CATALOG_PATH}" ZIMA_SPLINE_CATALOG_HEX HEX)
+string(REGEX REPLACE "(..)" "0x\\1," ZIMA_SPLINE_CATALOG_BYTES "${ZIMA_SPLINE_CATALOG_HEX}")
+set(ZIMA_SPLINE_CATALOG_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/spline_catalog_data.cpp")
+file(WRITE "${ZIMA_SPLINE_CATALOG_SOURCE}" "#include <string_view>\nnamespace zima::document { std::string_view bundled_spline_catalog() { static const unsigned char bytes[]={${ZIMA_SPLINE_CATALOG_BYTES}}; return {reinterpret_cast<const char*>(bytes),sizeof(bytes)}; } }\n")
 
 add_library(zima_document_core
     modules/document_core/src/versioned_file.cpp
     modules/document_core/src/sheet_transition.cpp
     modules/document_core/src/profile_serialization.cpp
+    modules/document_core/src/feature_rotation_axis.cpp
     modules/document_core/src/feature_serialization.cpp
+    modules/document_core/src/linked_sketch_source.cpp
+    modules/document_core/src/projection_parameters.cpp
+    modules/document_core/src/wrapping_parameters.cpp
     modules/document_core/src/feature_up_to.cpp
     modules/document_core/src/feature_result_geometry.cpp
     modules/document_core/src/part_document.cpp
+    modules/document_core/src/helical_base_curve.cpp
+    modules/document_core/src/pattern_path.cpp
     modules/document_core/src/hole_profiles.cpp
     modules/document_core/src/holes.cpp
     modules/document_core/src/bend.cpp
     modules/document_core/src/line_bend.cpp
     modules/document_core/src/sheet_rip.cpp
     modules/document_core/src/sheet_profile.cpp
+    modules/document_core/src/mech_keyway.cpp
+    modules/document_core/src/mech_spline.cpp
+    modules/document_core/src/mech_gear.cpp
+    modules/document_core/src/spline_catalog.cpp
+    ${ZIMA_SPLINE_CATALOG_SOURCE}
+    modules/document_core/src/mech_groove.cpp
+    modules/document_core/src/mech_v_pulley.cpp
+    modules/document_core/src/native_pitch_circle.cpp
+    modules/document_core/src/groove_catalog.cpp
+    "${ZIMA_GROOVE_CATALOG_SOURCE}"
+    modules/document_core/src/keyway_catalog.cpp
+    "${ZIMA_KEYWAY_CATALOG_SOURCE}"
     modules/document_core/src/sheet_state.cpp
     modules/document_core/src/sheet_form_definition.cpp
     modules/document_core/src/profile_targets.cpp
+    modules/document_core/src/external_placement_source.cpp
     modules/document_core/src/appearance.cpp
     modules/document_core/src/body_history.cpp
+    modules/document_core/src/fem_definition.cpp
+    modules/document_core/src/render_definition.cpp
+    modules/document_core/src/cam_definition.cpp
+    modules/document_core/src/fem_condition.cpp
+    modules/document_core/src/fem_presentation.cpp
     modules/document_core/src/section.cpp
     modules/document_core/src/measurement_record.cpp
     modules/document_core/src/body_properties.cpp
+    modules/document_core/src/flexibility_definition.cpp
+    modules/document_core/src/body_flexibility.cpp
     modules/document_core/src/relations.cpp
     modules/document_core/src/relation_program.cpp
     modules/document_core/src/named_views.cpp
     modules/document_core/src/metadata.cpp
     modules/document_core/src/sheet_metal_defaults.cpp
+    modules/document_core/src/bending_tools.cpp
     modules/document_core/src/engineering_metadata.cpp
     modules/document_core/src/material_library.cpp
     modules/document_core/src/thread_catalog.cpp
@@ -301,6 +369,7 @@ add_library(zima_document_core
     modules/document_core/src/file_relocation.cpp
     modules/document_core/src/dimension_identifiers.cpp
     modules/document_core/src/viewer_packet_json.cpp
+    modules/document_core/src/cache_json_parser.cpp
     modules/document_core/src/cache_storage.cpp)
 # Native document serialization exceeds the standard MSVC COFF section limit.
 set_property(SOURCE modules/document_core/src/part_document.cpp APPEND PROPERTY
@@ -308,11 +377,30 @@ set_property(SOURCE modules/document_core/src/part_document.cpp APPEND PROPERTY
 target_include_directories(zima_document_core PUBLIC
     modules/document_core/include)
 target_link_libraries(zima_document_core
-    PUBLIC zima_kernel_api zima_sketcher zima_transition_core nlohmann_json::nlohmann_json
-    PRIVATE OpenSSL::Crypto ZLIB::ZLIB zstd::libzstd)
+    PUBLIC zima_kernel_api zima_sketcher zima_transition_core zima_cam zima_mechanisms nlohmann_json::nlohmann_json
+    PRIVATE OpenSSL::Crypto ZLIB::ZLIB zstd::libzstd zima_simdjson)
+
+add_library(zima_cam modules/cam/src/program.cpp modules/cam/src/facing.cpp modules/cam/src/profile_milling.cpp modules/cam/src/serialization.cpp)
+target_include_directories(zima_cam PUBLIC modules/cam/include)
+target_link_libraries(zima_cam PUBLIC zima_kernel_api nlohmann_json::nlohmann_json PRIVATE zima_sketcher)
+add_library(zima_cam_native modules/cam/src/native_sweep.cpp modules/cam/src/native_simulation.cpp)
+target_link_libraries(zima_cam_native PUBLIC zima_cam PRIVATE
+    TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo TKPrim TKBO TKBool)
+
+add_library(zima_render modules/render/src/renderer.cpp)
+find_package(Threads REQUIRED)
+target_include_directories(zima_render PUBLIC modules/render/include)
+target_link_libraries(zima_render PUBLIC zima_document_core zima_kernel_api PRIVATE Threads::Threads)
+
+add_library(zima_mechanisms modules/mechanisms/src/planar_mechanism.cpp
+    modules/mechanisms/src/transmission_mechanism.cpp
+    modules/mechanisms/src/flexibility.cpp)
+target_include_directories(zima_mechanisms PUBLIC modules/mechanisms/include)
+target_link_libraries(zima_mechanisms PUBLIC zima_kernel_api)
 
 add_library(zima_assembly
     modules/assembly/src/assembly_document.cpp
+    modules/assembly/src/assembly_mechanisms.cpp
     modules/assembly/src/assembly_sketches.cpp
     modules/assembly/src/assembly_history.cpp
     modules/assembly/src/assembly_session.cpp modules/assembly/src/file_relocation.cpp)
@@ -321,9 +409,14 @@ target_link_libraries(zima_assembly
     PUBLIC zima_kernel_api zima_document_core
     PRIVATE nlohmann_json::nlohmann_json)
 
+add_library(zima_assembly_mechanisms modules/assembly/src/planar_motion.cpp
+    modules/assembly/src/spatial_motion.cpp)
+target_link_libraries(zima_assembly_mechanisms PUBLIC zima_assembly zima_mechanisms)
+
 add_library(zima_drawing modules/drawing/src/file_relocation.cpp modules/drawing/src/drawing_document.cpp modules/drawing/src/model_annotations.cpp
     modules/drawing/src/measurement_dimension.cpp modules/drawing/src/balloon.cpp modules/drawing/src/symbol_contacts.cpp
-    modules/drawing/src/drawing_template.cpp modules/drawing/src/drawing_section_trace.cpp)
+    modules/drawing/src/drawing_template.cpp modules/drawing/src/drawing_section_trace.cpp
+    modules/drawing/src/section_measurements.cpp)
 target_include_directories(zima_drawing PUBLIC modules/drawing/include)
 target_link_libraries(zima_drawing
     PUBLIC zima_kernel_api zima_document_core
@@ -349,6 +442,12 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/file_removal_operations.cpp
     modules/workspace/src/file_rename_operations.cpp
     modules/workspace/src/body_operations.cpp
+    modules/workspace/src/calculated_body_source.cpp
+    modules/workspace/src/cam_operations.cpp
+    modules/workspace/src/cam_calculation.cpp
+    modules/workspace/src/render_operations.cpp
+    modules/workspace/src/fem_operations.cpp
+    modules/workspace/src/fem_condition_operations.cpp
     modules/workspace/src/body_reference_operations.cpp modules/workspace/src/construction_reference_operations.cpp
     modules/workspace/src/history_operations.cpp
     modules/workspace/src/history_deletion.cpp
@@ -357,6 +456,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/reference_sources.cpp
     modules/workspace/src/context_reference_sources.cpp
     modules/workspace/src/part_transactions.cpp
+    modules/workspace/src/linked_sketch_profiles.cpp
     modules/workspace/src/document_dependencies.cpp
     modules/workspace/src/export_operations.cpp
     modules/workspace/src/import_operations.cpp
@@ -391,7 +491,11 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/native_documents.cpp
     modules/workspace/src/part_references.cpp
     modules/workspace/src/model_calculation.cpp
+    modules/workspace/src/modeling_confirmation.cpp
+    modules/workspace/src/flexibility_operations.cpp
+    modules/workspace/src/mechanism_part_sources.cpp
     modules/workspace/src/placement_edit.cpp
+    modules/workspace/src/external_placement_references.cpp
     modules/workspace/src/placement_reference_removal.cpp
     modules/workspace/src/feature_reference_input.cpp
     modules/workspace/src/drill_reference_operations.cpp
@@ -404,11 +508,18 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/section_operations.cpp
     modules/workspace/src/section_reference_operations.cpp
     modules/workspace/src/appearance_operations.cpp
+    modules/workspace/src/source_appearance_operations.cpp
     modules/workspace/src/hole_operations.cpp
     modules/workspace/src/opening_operations.cpp
     modules/workspace/src/holes_operations.cpp
     modules/workspace/src/bend_operations.cpp
     modules/workspace/src/sheet_profile_operations.cpp
+    modules/workspace/src/sheet_transform_operations.cpp
+    modules/workspace/src/mech_keyway_operations.cpp
+    modules/workspace/src/mech_spline_operations.cpp
+    modules/workspace/src/mech_gear_operations.cpp
+    modules/workspace/src/mech_groove_operations.cpp
+    modules/workspace/src/mech_v_pulley_operations.cpp
     modules/workspace/src/sheet_state_operations.cpp
     modules/workspace/src/solid_state_operations.cpp
     modules/workspace/src/sheet_exchange_operations.cpp
@@ -438,7 +549,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
 target_include_directories(zima_workspace PUBLIC modules/workspace/include)
 target_link_libraries(zima_workspace PUBLIC
     zima_document_core zima_assembly zima_drawing zima_kernel_occt zima_interchange zima_measurement zima_symbols
-    PRIVATE nlohmann_json::nlohmann_json)
+    PRIVATE nlohmann_json::nlohmann_json zima_cam_native TKBRep TKTopAlgo)
 
 add_library(zima_command_host
     modules/command_host/src/host.cpp
@@ -500,15 +611,19 @@ target_sources(zima_command_host PRIVATE modules/command_host/src/browser_comman
 target_compile_options(zima_command_host PUBLIC $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
 add_library(zima_kernel_occt
+    modules/kernel_occt/src/occt_surface_data.cpp
     modules/kernel_occt/src/curve_plane_intersection.cpp
     modules/kernel_occt/src/occt_boundary_intersection_graph.cpp
     modules/kernel_occt/src/occt_boundary_union.cpp
     modules/kernel_occt/src/occt_planar_edge_chamfer.cpp
     modules/kernel_occt/src/occt_planar_edge_fillet.cpp
     modules/kernel_occt/src/ordered_up_to.cpp
+    modules/kernel_occt/src/sectioned_normal_offset.cpp
+    modules/kernel_occt/src/directional_projection.cpp
     modules/kernel_occt/src/sheet_exchange.cpp
     modules/kernel_occt/src/step_source_document.cpp
-    modules/kernel_occt/src/occt_kernel.cpp)
+    modules/kernel_occt/src/occt_kernel.cpp
+    modules/kernel_occt/src/fem_cylinder.cpp)
 # Optional native continuation data belongs to this exact shared modeling code.
 # Normalize checkout newlines so Windows/Linux and Git-exported sources agree.
 file(GLOB_RECURSE ZIMA_HISTORY_ALGORITHM_SOURCES CONFIGURE_DEPENDS
@@ -555,10 +670,17 @@ target_link_libraries(zima_kernel_occt PRIVATE
 add_library(zima_viewer
     modules/viewer/src/mesh_view.cpp
     modules/viewer/src/measurement.cpp
+    modules/viewer/src/rigid_scene.cpp
+    modules/viewer/src/rigid_scene_gpu.cpp
     modules/viewer/src/picking.cpp)
 target_include_directories(zima_viewer PUBLIC modules/viewer/include)
 target_link_libraries(zima_viewer PUBLIC zima_kernel_api zima_measurement zima_document_core
     Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets Qt6::Svg)
+
+add_library(zima_assembly_motion_view modules/assembly/src/planar_motion_scene.cpp
+    modules/assembly/src/planar_motion_input.cpp modules/assembly/src/spatial_motion_input.cpp
+    modules/assembly/src/flexibility_motion_input.cpp)
+target_link_libraries(zima_assembly_motion_view PUBLIC zima_assembly_mechanisms zima_viewer)
 
 add_library(zima_drawing_render modules/drawing_render/src/template_image_import.cpp modules/drawing_render/src/sheet_renderer.cpp modules/drawing_render/src/pdf_export.cpp modules/drawing_render/src/dxf_export.cpp modules/drawing_render/src/image_export.cpp)
 target_include_directories(zima_drawing_render PUBLIC modules/drawing_render/include modules/viewer/include PRIVATE app)
@@ -593,7 +715,8 @@ if(ZIMA_BUILD_TESTS)
         app/application_settings.cpp app/zima_resources.qrc)
     set_target_properties(zima_file_manager_ui_tests PROPERTIES AUTOMOC ON AUTORCC ON)
     target_include_directories(zima_file_manager_ui_tests PRIVATE app)
-    target_link_libraries(zima_file_manager_ui_tests PRIVATE zima_ui Qt6::Widgets Qt6::Svg Qt6::WebEngineWidgets)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    target_link_libraries(zima_file_manager_ui_tests PRIVATE zima_ui Qt6::Widgets Qt6::Svg Qt6::WebEngineWidgets Qt6::Test)
     target_compile_options(zima_file_manager_ui_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     add_test(NAME zima_file_manager_ui COMMAND zima_file_manager_ui_tests)
     if(APPLE)
@@ -601,10 +724,22 @@ if(ZIMA_BUILD_TESTS)
         set_tests_properties(zima_file_manager_project_overview_cocoa PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_STYLE_OVERRIDE=Fusion" TIMEOUT 45 RUN_SERIAL TRUE)
     endif()
+    add_test(NAME zima_component_file_picker_ui COMMAND zima_file_manager_ui_tests --component-picker)
+    add_test(NAME zima_file_manager_directory_prototypes_ui COMMAND zima_file_manager_ui_tests --directory-prototypes)
+    add_test(NAME zima_work_examples_file_manager_ui COMMAND zima_file_manager_ui_tests --work-examples)
+    set_tests_properties(zima_work_examples_file_manager_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu --no-sandbox" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 90)
+    add_test(NAME zima_file_manager_controls_ui COMMAND zima_file_manager_ui_tests --file-controls)
+    add_test(NAME zima_file_manager_metadata_protection_ui COMMAND zima_file_manager_ui_tests --metadata-protection)
+    set_tests_properties(zima_file_manager_metadata_protection_ui PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 120)
+    set_tests_properties(zima_file_manager_controls_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu --no-sandbox" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 60)
     add_test(NAME zima_file_manager_background_operations_ui COMMAND zima_file_manager_ui_tests --file-operations)
     set_tests_properties(zima_file_manager_background_operations_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu --no-sandbox" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 180)
     add_test(NAME zima_file_manager_portable_sources_ui COMMAND zima_file_manager_ui_tests --portable-factory-sources)
     add_test(NAME zima_file_manager_source_branding_ui COMMAND zima_file_manager_ui_tests --source-branding)
+    add_test(NAME zima_factory_stock_material_ui COMMAND zima_file_manager_ui_tests --factory-stock-materials)
+    set_tests_properties(zima_factory_stock_material_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=$<IF:$<BOOL:${WIN32}>,windows,offscreen>;QT_STYLE_OVERRIDE=Fusion;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu --disable-gpu-compositing --no-sandbox" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 90 RUN_SERIAL TRUE)
+    add_test(NAME zima_file_manager_websites_ui COMMAND zima_file_manager_ui_tests --manufacturer-websites)
+    set_tests_properties(zima_file_manager_websites_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu --no-sandbox" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 90)
     set_tests_properties(zima_file_manager_ui zima_file_manager_portable_sources_ui zima_file_manager_source_branding_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu --no-sandbox")
     set_tests_properties(zima_file_manager_ui zima_file_manager_source_branding_ui PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
 endif()
@@ -657,8 +792,59 @@ if(ZIMA_BUILD_TESTS)
     endif()
 endif()
 
+add_library(zima_controller STATIC app/controller_input.cpp app/controller_hid.cpp app/controller_serial.cpp)
+target_include_directories(zima_controller PUBLIC app)
+target_link_libraries(zima_controller PUBLIC Qt6::Core PRIVATE Threads::Threads)
+if(WIN32)
+    target_link_libraries(zima_controller PRIVATE hid user32)
+endif()
+if(ZIMA_BUILD_TESTS)
+    add_executable(zima_cpp_controller_input_tests tests/controller_input_tests.cpp)
+    target_link_libraries(zima_cpp_controller_input_tests PRIVATE zima_controller)
+    add_test(NAME zima_cpp_controller_input_tests COMMAND zima_cpp_controller_input_tests)
+endif()
+
+add_library(zima_pdf_preview STATIC app/pdf_preview_tab.cpp app/pdf_preview_tab.hpp)
+set_target_properties(zima_pdf_preview PROPERTIES AUTOMOC ON)
+target_include_directories(zima_pdf_preview PUBLIC app)
+target_link_libraries(zima_pdf_preview PUBLIC Qt6::Pdf Qt6::PdfWidgets Qt6::PrintSupport)
+target_compile_options(zima_pdf_preview PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+if(ZIMA_BUILD_TESTS)
+    add_executable(zima_pdf_preview_tests tests/pdf_preview_tests.cpp
+        app/resource_icon.cpp app/application_settings.cpp app/zima_resources.qrc)
+    set_target_properties(zima_pdf_preview_tests PROPERTIES AUTOMOC ON AUTORCC ON
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/pdf-runtime")
+    target_link_libraries(zima_pdf_preview_tests PRIVATE zima_pdf_preview zima_ui Qt6::Svg Qt6::Test)
+    target_compile_options(zima_pdf_preview_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_test(NAME zima_pdf_preview COMMAND zima_pdf_preview_tests)
+    set_tests_properties(zima_pdf_preview PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 120)
+endif()
+
 add_executable(zima-cad-cpp
-    app/body_link_ui_verification.cpp
+    app/controller_workspace.cpp app/controller_dialog.cpp
+    app/fem_body_command.cpp app/fem_body_ui_verification.cpp app/fem_video_export.cpp
+    app/fem_condition_command.cpp
+    app/cam_body_command.cpp app/cam_body_ui_verification.cpp
+    app/render_body_command.cpp app/render_job.cpp app/render_ui_verification.cpp
+    app/body_link_ui_verification.cpp app/external_placement_ui_verification.cpp
+    app/linked_sketch_ui_verification.cpp
+    app/linked_owned_sketch_ui_verification.cpp
+    app/rotation_axis_ui_verification.cpp
+    app/mech_groove_ui_verification.cpp
+    app/mech_v_pulley_ui_verification.cpp
+    app/mech_gear_ui_verification.cpp
+    app/assembly_modes_ui_verification.cpp
+    app/mechanism_motion_controller.cpp
+    app/mechanism_definition_dialog.cpp
+    app/flexibility_definition_dialog.cpp
+    app/flexibility_definition_command.cpp
+    app/flexibility_motion_controller.cpp
+    app/flexibility_ui_verification.cpp
+    app/assembly_navigation_ui_verification.cpp
+    app/pattern_exclusion_ui_verification.cpp
+    app/planar_pattern_ui_verification.cpp
+    app/bend_side_ui_verification.cpp
+    app/sweep_sketch_frame_ui_verification.cpp
     ${ZIMA_WORKSPACE_SOURCES}
     app/command_console.cpp app/console_ui_verification.cpp app/holes_ui_verification.cpp app/edge_treatment_ui_verification.cpp app/rotation_handle_ui_verification.cpp
     app/main_workspace.cpp app/appearance_dialog.cpp app/appearance_command.cpp app/section_command.cpp app/section_ui_verification.cpp app/assembly_workspace_window.cpp app/template_command.cpp app/symbol_command.cpp app/numeric_value_lock_command.cpp app/shaft_thread_command.cpp app/derived_copy_command.cpp app/body_scale_command.cpp app/body_scale_ui_verification.cpp
@@ -670,6 +856,7 @@ add_executable(zima-cad-cpp
     app/construction_properties_dialog.cpp
     app/orientation_dialog.cpp
     app/sketch_properties_dialog.cpp
+    app/bending_tools_editor.cpp
     app/import_options_dialog.cpp
     app/export_options_dialog.cpp
     app/sketch_bspline_properties_dialog.cpp
@@ -684,15 +871,43 @@ endif()
 
 target_include_directories(zima-cad-cpp PRIVATE app)
 target_link_libraries(zima-cad-cpp PRIVATE
+    zima_assembly_motion_view
+    zima_controller
     zima_update_ui zima_ai zima_dxf_preview
     zima_edge_treatment_preview
     zima_command_host zima_commands zima_workspace zima_assembly zima_document_core zima_drawing zima_kernel_occt zima_viewer zima_ui
-    zima_interchange nlohmann_json::nlohmann_json
-    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg)
+    zima_interchange nlohmann_json::nlohmann_json TKTopAlgo
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg Qt6::Multimedia)
+option(ZIMA_ENABLE_FEM_MESHER "Enable the native Gmsh 4.15.2 FEM mesher" OFF)
+if(ZIMA_ENABLE_FEM_MESHER)
+    find_path(ZIMA_GMSH_INCLUDE_DIR gmsh.h REQUIRED)
+    find_library(ZIMA_GMSH_LIBRARY NAMES gmsh gmsh.dll gmsh-4.15 REQUIRED)
+    target_sources(zima-cad-cpp PRIVATE app/fem_volume_mesh.cpp app/fem_linear_statics.cpp app/fem_thermal.cpp app/fem_probe.cpp)
+    target_compile_definitions(zima-cad-cpp PRIVATE ZIMA_ENABLE_FEM_MESHER=1)
+    target_include_directories(zima-cad-cpp PRIVATE "${ZIMA_GMSH_INCLUDE_DIR}")
+    target_link_libraries(zima-cad-cpp PRIVATE "${ZIMA_GMSH_LIBRARY}")
+    if(WIN32)
+        find_file(ZIMA_GMSH_RUNTIME gmsh.dll REQUIRED)
+        add_custom_command(TARGET zima-cad-cpp POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${ZIMA_GMSH_RUNTIME}" "$<TARGET_FILE_DIR:zima-cad-cpp>"
+            VERBATIM)
+    endif()
+endif()
 set_target_properties(zima-cad-cpp PROPERTIES AUTORCC ON)
+if(WIN32 AND TARGET Qt6::QFFmpegMediaPlugin)
+    add_custom_command(TARGET zima-cad-cpp POST_BUILD
+        COMMAND ${CMAKE_COMMAND}
+            "-DPLUGIN=$<TARGET_FILE:Qt6::QFFmpegMediaPlugin>"
+            "-DPLUGIN_NAME=$<TARGET_FILE_NAME:Qt6::QFFmpegMediaPlugin>"
+            "-DPLUGIN_GROUP=multimedia"
+            "-DQT_RUNTIME_DIRECTORY=$<TARGET_FILE_DIR:Qt6::Core>"
+            "-DOUTPUT_DIRECTORY=$<TARGET_FILE_DIR:zima-cad-cpp>"
+            -P "${CMAKE_SOURCE_DIR}/../tools/deploy-qt-image-plugin.cmake")
+endif()
 target_sources(zima-cad-cpp PRIVATE app/workspace/browser.cpp browser/browser.cpp browser/browser.hpp
     browser/credentials.cpp browser/credentials.hpp)
-target_link_libraries(zima-cad-cpp PRIVATE zima_browser_store qt6keychain Qt6::WebEngineWidgets Qt6::WebChannel Qt6::Quick)
+target_link_libraries(zima-cad-cpp PRIVATE zima_browser_store qt6keychain Qt6::WebEngineWidgets Qt6::WebChannel Qt6::Quick zima_pdf_preview)
 set_target_properties(zima-cad-cpp PROPERTIES AUTOMOC ON)
 add_dependencies(zima-cad-cpp zima-cad-update)
 if(MSVC)
@@ -741,7 +956,7 @@ target_link_libraries(zima_desktop_integration PUBLIC zima_ui Qt6::Widgets Qt6::
 if(WIN32)
     target_link_libraries(zima_desktop_integration PRIVATE shell32 ole32 propsys)
 endif()
-target_link_libraries(zima-cad-cpp PRIVATE zima_drawing_render zima_symbols zima_desktop_integration)
+target_link_libraries(zima-cad-cpp PRIVATE zima_render zima_drawing_render zima_symbols zima_desktop_integration)
 install(TARGETS zima-cad-cpp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} BUNDLE DESTINATION .)
 
 # A console-subsystem executable. Qt Gui runs offscreen for shared PDF painting; no Widgets are created.
@@ -764,6 +979,7 @@ if(UNIX AND NOT APPLE)
 endif()
 
 add_executable(zima-cad-drawing-harness
+    app/bending_tools_editor.cpp
     app/document_tools_dialogs.cpp
     app/main_drawing.cpp app/drawing_window.cpp app/sketch_text_properties_dialog.cpp app/show_erase_dialog.cpp app/file_dialog.cpp app/application_settings.cpp
     tests/drawing_ui_contract.cpp tests/show_erase_ui_contract.cpp tests/measurement_dimension_ui_contract.cpp tests/drawing_balloon_ui_contract.cpp
@@ -818,11 +1034,17 @@ if(ZIMA_BUILD_TESTS)
         COMMAND zima_cpp_silhouette_view_benchmark --end-planes)
     add_test(NAME zima_cpp_silhouette_connectivity_contract
         COMMAND zima_cpp_silhouette_view_benchmark --connectivity)
+    add_test(NAME zima_cpp_silhouette_normal_bounds_contract
+        COMMAND zima_cpp_silhouette_view_benchmark --normal-bounds)
     set_tests_properties(zima_cpp_silhouette_connectivity_contract PROPERTIES
         ENVIRONMENT "QT_STYLE_OVERRIDE=Fusion" TIMEOUT 60 RUN_SERIAL TRUE)
     add_executable(zima_cpp_origin_camera_tests tests/origin_camera_tests.cpp)
     target_link_libraries(zima_cpp_origin_camera_tests PRIVATE zima_document_core zima_viewer)
     add_test(NAME zima_cpp_origin_camera_tests COMMAND zima_cpp_origin_camera_tests)
+    add_executable(zima_cpp_controller_camera_tests tests/controller_camera_tests.cpp)
+    target_link_libraries(zima_cpp_controller_camera_tests PRIVATE zima_viewer)
+    add_test(NAME zima_cpp_controller_camera_tests COMMAND zima_cpp_controller_camera_tests)
+    set_tests_properties(zima_cpp_controller_camera_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
 endif()
 
 add_executable(zima_cpp_history_fingerprint_benchmark tests/history_fingerprint_benchmark.cpp)
@@ -848,6 +1070,8 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_solid_state_face_transfer_document_tests tests/solid_state_face_transfer_document_tests.cpp)
     target_link_libraries(zima_cpp_solid_state_face_transfer_document_tests PRIVATE zima_workspace zima_kernel_occt TKTopAlgo)
     add_test(NAME zima_cpp_solid_state_face_transfer_document_tests COMMAND zima_cpp_solid_state_face_transfer_document_tests)
+    add_test(NAME zima_cpp_solid_state_twist_attachment_tests COMMAND zima_cpp_solid_state_face_transfer_document_tests --twist-attachment)
+    add_test(NAME zima_cpp_solid_state_twist_cut_tests COMMAND zima_cpp_solid_state_face_transfer_document_tests --twist-cut)
     add_test(NAME zima_cpp_solid_state_formed_chain_tests COMMAND zima_cpp_solid_state_face_transfer_document_tests --formed-chains)
     add_test(NAME zima_cpp_solid_state_formed_point_tests COMMAND zima_cpp_solid_state_face_transfer_document_tests --formed-points)
     add_test(NAME zima_cpp_solid_state_formed_point_chain_tests COMMAND zima_cpp_solid_state_face_transfer_document_tests --formed-point-chains)
@@ -884,6 +1108,11 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_instance_startup_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90)
+    add_test(NAME zima_cpp_remember_working_directory
+        COMMAND zima_cpp_instance_startup_contract_tests $<TARGET_FILE:zima-cad-cpp> --remember-working-directory)
+    set_tests_properties(zima_cpp_remember_working_directory PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180)
     add_executable(zima_cpp_import_model_contract_tests tests/import_model_contract_tests.cpp)
     target_link_libraries(zima_cpp_import_model_contract_tests PRIVATE zima_interchange zima_workspace TKDEIGES TKPrim Qt6::Core)
     target_compile_definitions(zima_cpp_import_model_contract_tests PRIVATE ZIMA_IMPORT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/import")
@@ -891,6 +1120,12 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_step_model_contract_tests tests/step_model_contract_tests.cpp)
     target_link_libraries(zima_cpp_step_model_contract_tests PRIVATE zima_interchange zima_kernel_occt TKPrim TKDESTEP TKXCAF TKCAF TKLCAF TKCDF Qt6::Core)
     add_test(NAME zima_cpp_step_model_contract_tests COMMAND zima_cpp_step_model_contract_tests)
+    add_test(NAME zima_cpp_extrusion_volume_analytic_contract
+        COMMAND zima_cpp_step_model_contract_tests --extrusion-volume-analytic-contract)
+    add_test(NAME zima_cpp_extrusion_prefix_cache_contract
+        COMMAND zima_cpp_step_model_contract_tests --extrusion-volume-analytic-contract)
+    set_tests_properties(zima_cpp_extrusion_volume_analytic_contract PROPERTIES
+        ENVIRONMENT "ZIMA_CPP_VERIFY_EXTRUSION_BY_PARTS=1")
     add_executable(zima_cpp_occt_gauss_interval_contract_tests tests/occt_gauss_interval_contract_tests.cpp)
     target_link_libraries(zima_cpp_occt_gauss_interval_contract_tests PRIVATE zima_kernel_occt TKPrim)
     add_test(NAME zima_cpp_occt_gauss_interval_contract_tests COMMAND zima_cpp_occt_gauss_interval_contract_tests)
@@ -898,9 +1133,47 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_step_parallel_properties_tests tests/step_parallel_properties_tests.cpp)
     target_link_libraries(zima_cpp_step_parallel_properties_tests PRIVATE zima_interchange zima_kernel_occt TKPrim TKDESTEP)
     add_test(NAME zima_cpp_step_parallel_properties_tests COMMAND zima_cpp_step_parallel_properties_tests)
+    add_test(NAME zima_cpp_step_cached_properties_tests COMMAND zima_cpp_step_parallel_properties_tests)
+    set_tests_properties(zima_cpp_step_parallel_properties_tests PROPERTIES
+        ENVIRONMENT "ZIMA_CPP_TEST_EXTRUSION_GK_BASELINE=1")
+    add_executable(zima_cpp_cam_program_tests tests/cam_program_tests.cpp)
+    add_executable(zima_cpp_cam_profile_milling_tests tests/cam_profile_milling_tests.cpp)
+    target_link_libraries(zima_cpp_cam_profile_milling_tests PRIVATE zima_cam)
+    add_test(NAME zima_cpp_cam_profile_milling_tests COMMAND zima_cpp_cam_profile_milling_tests)
+    target_link_libraries(zima_cpp_cam_program_tests PRIVATE zima_cam)
+    add_test(NAME zima_cpp_cam_program_tests COMMAND zima_cpp_cam_program_tests)
+    add_executable(zima_cpp_cam_machine_dialog_tests tests/cam_machine_dialog_tests.cpp app/application_settings.cpp)
+    add_executable(zima_cpp_cam_editors_tests tests/cam_editors_tests.cpp
+        app/resource_icon.cpp app/zima_resources.qrc)
+    target_link_libraries(zima_cpp_cam_editors_tests PRIVATE zima_ui zima_cam zima_document_core Qt6::Widgets Qt6::Svg)
+    target_compile_options(zima_cpp_cam_editors_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_test(NAME zima_cpp_cam_editors_tests COMMAND zima_cpp_cam_editors_tests)
+    set_tests_properties(zima_cpp_cam_editors_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 RUN_SERIAL TRUE)
+    target_link_libraries(zima_cpp_cam_machine_dialog_tests PRIVATE zima_ui zima_cam zima_document_core Qt6::Widgets)
+    target_compile_options(zima_cpp_cam_machine_dialog_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_test(NAME zima_cpp_cam_machine_dialog_tests COMMAND zima_cpp_cam_machine_dialog_tests)
+    set_tests_properties(zima_cpp_cam_machine_dialog_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60 RUN_SERIAL TRUE)
+    add_executable(zima_cpp_cam_document_tests tests/cam_document_tests.cpp)
+    target_link_libraries(zima_cpp_cam_document_tests PRIVATE zima_document_core zima_kernel_occt)
+    add_test(NAME zima_cpp_cam_document_tests COMMAND zima_cpp_cam_document_tests)
+    add_executable(zima_cpp_cam_sweep_tests tests/cam_sweep_tests.cpp)
+    target_link_libraries(zima_cpp_cam_sweep_tests PRIVATE zima_cam_native
+        TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKTopAlgo)
+    add_test(NAME zima_cpp_cam_sweep_tests COMMAND zima_cpp_cam_sweep_tests)
+    add_executable(zima_cpp_cam_simulation_tests tests/cam_simulation_tests.cpp)
+    target_link_libraries(zima_cpp_cam_simulation_tests PRIVATE zima_cam_native
+        TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKTopAlgo TKPrim)
+    add_test(NAME zima_cpp_cam_simulation_tests COMMAND zima_cpp_cam_simulation_tests)
+    add_executable(zima_cpp_cam_clamping_tests tests/cam_clamping_tests.cpp)
+    target_link_libraries(zima_cpp_cam_clamping_tests PRIVATE zima_cam_native
+        TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKTopAlgo TKPrim)
+    add_test(NAME zima_cpp_cam_clamping_tests COMMAND zima_cpp_cam_clamping_tests)
     add_executable(zima_cpp_section_contract_tests tests/section_contract_tests.cpp)
     target_link_libraries(zima_cpp_section_contract_tests PRIVATE zima_document_core zima_assembly zima_drawing zima_kernel_occt)
     add_test(NAME zima_cpp_section_contract_tests COMMAND zima_cpp_section_contract_tests)
+    add_executable(zima_cpp_section_measurement_tests tests/section_measurement_tests.cpp)
+    target_link_libraries(zima_cpp_section_measurement_tests PRIVATE zima_drawing zima_document_core zima_kernel_occt)
+    add_test(NAME zima_cpp_section_measurement_tests COMMAND zima_cpp_section_measurement_tests)
     add_executable(zima_cpp_occt_boundary_intersection_graph_tests
         tests/occt_boundary_intersection_graph_tests.cpp)
     target_link_libraries(zima_cpp_occt_boundary_intersection_graph_tests
@@ -931,6 +1204,12 @@ if(ZIMA_BUILD_TESTS)
         PRIVATE zima_kernel_occt TKPrim TKBool TKTopAlgo TKGeomAlgo)
     add_test(NAME zima_cpp_occt_planar_edge_fillet_tests
         COMMAND zima_cpp_occt_planar_edge_fillet_tests)
+    add_executable(zima_cpp_planar_spline_treatment_tests
+        tests/planar_spline_treatment_tests.cpp)
+    target_link_libraries(zima_cpp_planar_spline_treatment_tests
+        PRIVATE zima_kernel_occt TKPrim TKBool TKTopAlgo TKGeomAlgo)
+    add_test(NAME zima_cpp_planar_spline_treatment_tests
+        COMMAND zima_cpp_planar_spline_treatment_tests)
     add_executable(zima_cpp_occt_planar_edge_chamfer_tests
         tests/occt_planar_edge_chamfer_tests.cpp)
     target_link_libraries(zima_cpp_occt_planar_edge_chamfer_tests
@@ -960,6 +1239,9 @@ if(ZIMA_BUILD_TESTS)
         set(ZIMA_GUI_TEST_ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endif()
     set_tests_properties(zima_browser_bookmark_menu_tests PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90)
+    set_tests_properties(zima_component_file_picker_ui PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90)
     add_executable(zima_cpp_portable_font_contract_tests tests/portable_font_contract_tests.cpp)
@@ -993,6 +1275,11 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_measurement_contract_tests COMMAND zima_cpp_measurement_contract_tests)
     add_test(NAME zima_cpp_measurement_partition_contract_tests COMMAND zima_cpp_measurement_contract_tests --partition-proof)
     add_test(NAME zima_cpp_sweep2d_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_sweep_sketch_frame_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory=${CMAKE_BINARY_DIR}/sweep-sketch-frame-ui)
+    set_tests_properties(zima_cpp_sweep_sketch_frame_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SWEEP_SKETCH_FRAME_ONLY=1;ZIMA_VERIFY_HIDDEN_WINDOWS=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180)
     set_tests_properties(zima_cpp_sweep2d_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SWEEP2D_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120)
@@ -1100,7 +1387,23 @@ if(ZIMA_BUILD_TESTS)
     target_include_directories(zima_cpp_appearance_contract_tests PRIVATE app)
     target_link_libraries(zima_cpp_appearance_contract_tests PRIVATE zima_document_core zima_assembly zima_ui zima_viewer)
     add_test(NAME zima_cpp_appearance_contract_tests COMMAND zima_cpp_appearance_contract_tests)
+    add_test(NAME zima_cpp_surface_texture_contract COMMAND zima_cpp_appearance_contract_tests)
+    set_tests_properties(zima_cpp_surface_texture_contract PROPERTIES ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_TEXTURES_ONLY=1" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90 RUN_SERIAL TRUE)
     set_tests_properties(zima_cpp_appearance_contract_tests PROPERTIES ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}")
+    add_test(NAME zima_cpp_command_reference_layer_ui_contract COMMAND zima_cpp_appearance_contract_tests)
+    set_tests_properties(zima_cpp_command_reference_layer_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_COMMAND_REFERENCE_LAYER_ONLY=1"
+        LABELS "viewer_reference" TIMEOUT 120)
+    add_test(NAME zima_cpp_scene_annotation_layer_ui_contract COMMAND zima_cpp_appearance_contract_tests)
+    set_tests_properties(zima_cpp_scene_annotation_layer_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SCENE_ANNOTATION_LAYER_ONLY=1"
+        LABELS "viewer_reference" TIMEOUT 120)
+    add_executable(zima_cpp_assembly_annotation_cache_tests tests/assembly_annotation_cache_tests.cpp)
+    target_include_directories(zima_cpp_assembly_annotation_cache_tests PRIVATE app)
+    target_link_libraries(zima_cpp_assembly_annotation_cache_tests PRIVATE zima_workspace zima_viewer zima_ui)
+    add_test(NAME zima_cpp_assembly_annotation_cache_tests COMMAND zima_cpp_assembly_annotation_cache_tests)
+    set_tests_properties(zima_cpp_assembly_annotation_cache_tests PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}" LABELS "viewer_reference" TIMEOUT 120)
     add_executable(zima_cpp_dimension_identifiers_contract_tests tests/dimension_identifiers_contract_tests.cpp)
     target_link_libraries(zima_cpp_dimension_identifiers_contract_tests PRIVATE zima_document_core zima_assembly zima_drawing zima_kernel_occt)
     add_test(NAME zima_cpp_dimension_identifiers_contract_tests COMMAND zima_cpp_dimension_identifiers_contract_tests)
@@ -1133,16 +1436,34 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_derived_copy_contract_tests tests/derived_copy_contract_tests.cpp)
     target_link_libraries(zima_cpp_derived_copy_contract_tests PRIVATE zima_document_core zima_assembly zima_kernel_occt zima_workspace)
     add_test(NAME zima_cpp_derived_copy_contract_tests COMMAND zima_cpp_derived_copy_contract_tests)
+    add_test(NAME zima_cpp_pattern_exclusion_contract COMMAND zima_cpp_derived_copy_contract_tests --exclusions)
     add_executable(zima_cpp_sweep2d_contract_tests tests/sweep2d_contract_tests.cpp)
-    target_link_libraries(zima_cpp_sweep2d_contract_tests PRIVATE zima_document_core zima_kernel_occt)
+    target_link_libraries(zima_cpp_sweep2d_contract_tests PRIVATE zima_document_core zima_kernel_occt TKTopAlgo)
+    target_link_options(zima_cpp_sweep2d_contract_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
     add_test(NAME zima_cpp_sweep2d_contract_tests COMMAND zima_cpp_sweep2d_contract_tests)
     add_executable(zima_cpp_curve3d_sweep_contract_tests tests/curve3d_sweep_contract_tests.cpp)
     target_link_libraries(zima_cpp_curve3d_sweep_contract_tests PRIVATE zima_document_core zima_kernel_occt nlohmann_json::nlohmann_json)
+    target_link_options(zima_cpp_curve3d_sweep_contract_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
     add_test(NAME zima_cpp_curve3d_sweep_contract_tests COMMAND zima_cpp_curve3d_sweep_contract_tests)
+    add_executable(zima_cpp_spline_loop_sweep_tests tests/spline_loop_sweep_tests.cpp)
+    target_link_libraries(zima_cpp_spline_loop_sweep_tests PRIVATE zima_workspace zima_kernel_occt TKTopAlgo)
+    add_test(NAME zima_cpp_spline_loop_sweep_tests COMMAND zima_cpp_spline_loop_sweep_tests)
+    add_test(NAME zima_cpp_spline_loop_sweep_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory=Projects/test/spline-loop-sweep)
+    set_tests_properties(zima_cpp_spline_loop_sweep_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_SPLINE_LOOP_SWEEP_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180 RUN_SERIAL TRUE)
+    add_test(NAME zima_cpp_curved_face_point_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory=Projects/test/curved-face-points)
+    set_tests_properties(zima_cpp_curved_face_point_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_CURVED_FACE_POINT_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180 RUN_SERIAL TRUE)
     add_executable(zima_cpp_helical_sweep_contract_tests tests/helical_sweep_contract_tests.cpp)
     target_link_libraries(zima_cpp_helical_sweep_contract_tests PRIVATE zima_document_core zima_kernel_occt)
     add_test(NAME zima_cpp_helical_sweep_contract_tests COMMAND zima_cpp_helical_sweep_contract_tests)
     add_test(NAME zima_cpp_helical_result_modes_contract COMMAND zima_cpp_helical_sweep_contract_tests --result-modes-only)
+    add_test(NAME zima_cpp_helical_base_contour_contract COMMAND zima_cpp_helical_sweep_contract_tests --contours-only)
+    set_tests_properties(zima_cpp_helical_base_contour_contract PROPERTIES TIMEOUT 180)
     add_executable(zima_cpp_shaft_thread_contract_tests tests/shaft_thread_contract_tests.cpp)
     target_link_libraries(zima_cpp_shaft_thread_contract_tests PRIVATE zima_document_core zima_kernel_occt)
     add_test(NAME zima_cpp_shaft_thread_contract_tests COMMAND zima_cpp_shaft_thread_contract_tests)
@@ -1160,12 +1481,16 @@ if(ZIMA_BUILD_TESTS)
         app/file_dialog.cpp app/resource_icon.cpp app/zima_resources.qrc
         app/application_settings.cpp
         app/document_tools_dialogs.cpp)
-    target_sources(zima_cpp_ui_contract_tests PRIVATE app/sketch_properties_dialog.cpp)
+    target_sources(zima_cpp_ui_contract_tests PRIVATE app/sketch_properties_dialog.cpp app/bending_tools_editor.cpp)
+    target_sources(zima_cpp_ui_contract_tests PRIVATE app/show_erase_dialog.cpp)
     target_sources(zima_cpp_ui_contract_tests PRIVATE tests/feature_unit_input_contract.cpp)
+    target_sources(zima_cpp_ui_contract_tests PRIVATE tests/mech_keyway_ui_contract.cpp)
+    target_sources(zima_cpp_ui_contract_tests PRIVATE tests/bending_tools_ui_contract.cpp)
     target_sources(zima_cpp_ui_contract_tests PRIVATE app/sketch_dimension_properties_dialog.cpp)
     target_sources(zima_cpp_ui_contract_tests PRIVATE app/sketch_bspline_properties_dialog.cpp)
     target_sources(zima_cpp_ui_contract_tests PRIVATE app/sketch_text_properties_dialog.cpp)
     target_include_directories(zima_cpp_ui_contract_tests PRIVATE app)
+    target_compile_options(zima_cpp_ui_contract_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
     if(MSVC)
         # The combined dialog/translation fixtures exceed the default Windows stack.
         target_link_options(zima_cpp_ui_contract_tests PRIVATE /STACK:8388608)
@@ -1175,7 +1500,18 @@ if(ZIMA_BUILD_TESTS)
         Qt6::Widgets Qt6::Svg nlohmann_json::nlohmann_json)
     set_target_properties(zima_cpp_ui_contract_tests PROPERTIES AUTORCC ON)
     add_test(NAME zima_cpp_ui_contract_tests COMMAND zima_cpp_ui_contract_tests)
+    add_test(NAME zima_cpp_mech_keyway_ui_contract COMMAND zima_cpp_ui_contract_tests)
+    add_test(NAME zima_cpp_bending_tools_ui_contract COMMAND zima_cpp_ui_contract_tests)
+    set_tests_properties(zima_cpp_bending_tools_ui_contract PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_BENDING_TOOLS_ONLY=1" LABELS "mandatory;sheet-tools" TIMEOUT 120)
+    set_tests_properties(zima_cpp_mech_keyway_ui_contract PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." ENVIRONMENT "ZIMA_VERIFY_MECH_KEYWAY_ONLY=1")
     set_tests_properties(zima_cpp_ui_contract_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    add_test(NAME zima_cpp_history_tree_contract COMMAND zima_cpp_ui_contract_tests)
+    set_tests_properties(zima_cpp_history_tree_contract PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
+        ENVIRONMENT "ZIMA_VERIFY_HISTORY_TREE_ONLY=1"
+        LABELS "sheet-history;mandatory")
     add_test(NAME zima_cpp_sketch_constraint_buttons_contract COMMAND zima_cpp_ui_contract_tests)
     set_tests_properties(zima_cpp_sketch_constraint_buttons_contract PROPERTIES
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
@@ -1271,6 +1607,8 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_cpp_source_wire_gpu_tests PRIVATE zima_viewer zima_document_core Qt6::Widgets)
     add_test(NAME zima_cpp_source_wire_gpu_tests COMMAND zima_cpp_source_wire_gpu_tests)
     set_tests_properties(zima_cpp_source_wire_gpu_tests PROPERTIES ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}" TIMEOUT 120 RUN_SERIAL TRUE)
+    add_test(NAME zima_cpp_rigid_translation_gpu_contract COMMAND zima_cpp_source_wire_gpu_tests --rigid-translation)
+    set_tests_properties(zima_cpp_rigid_translation_gpu_contract PROPERTIES ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}" TIMEOUT 120 RUN_SERIAL TRUE)
     add_executable(zima_cpp_unit_input_tests tests/unit_input_tests.cpp)
     target_link_libraries(zima_cpp_unit_input_tests PRIVATE zima_ui)
     add_test(NAME zima_cpp_unit_input_tests COMMAND zima_cpp_unit_input_tests)
@@ -1314,9 +1652,21 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_route_pick_order_tests COMMAND zima_cpp_route_pick_order_tests)
     set_tests_properties(zima_cpp_route_pick_order_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_executable(zima_cpp_curve_placement_contract_tests tests/curve_placement_contract_tests.cpp)
-    add_executable(zima_cpp_mesh_surface_placement_tests tests/mesh_surface_placement_tests.cpp)
-    target_link_libraries(zima_cpp_mesh_surface_placement_tests PRIVATE zima_document_core zima_kernel_occt)
-    add_test(NAME zima_cpp_mesh_surface_placement_tests COMMAND zima_cpp_mesh_surface_placement_tests)
+    add_executable(zima_cpp_planar_pattern_route_tests tests/planar_pattern_route_tests.cpp)
+    target_link_libraries(zima_cpp_planar_pattern_route_tests PRIVATE zima_kernel_api)
+    add_test(NAME zima_cpp_planar_pattern_route_tests COMMAND zima_cpp_planar_pattern_route_tests)
+    add_executable(zima_cpp_planar_pattern_contract_tests tests/planar_pattern_contract_tests.cpp)
+    target_link_libraries(zima_cpp_planar_pattern_contract_tests PRIVATE zima_command_host)
+    add_test(NAME zima_cpp_planar_pattern_contract_tests COMMAND zima_cpp_planar_pattern_contract_tests)
+    add_executable(zima_cpp_exact_surface_tests tests/exact_surface_tests.cpp)
+    target_link_libraries(zima_cpp_exact_surface_tests PRIVATE zima_kernel_api)
+    add_test(NAME zima_cpp_exact_surface_tests COMMAND zima_cpp_exact_surface_tests)
+    add_executable(zima_cpp_exact_surface_capture_tests tests/exact_surface_capture_tests.cpp)
+    target_link_libraries(zima_cpp_exact_surface_capture_tests PRIVATE zima_kernel_occt TKTopAlgo nlohmann_json::nlohmann_json)
+    add_test(NAME zima_cpp_exact_surface_capture_tests COMMAND zima_cpp_exact_surface_capture_tests)
+    add_executable(zima_cpp_exact_surface_placement_tests tests/exact_surface_placement_tests.cpp)
+    target_link_libraries(zima_cpp_exact_surface_placement_tests PRIVATE zima_document_core zima_kernel_occt)
+    add_test(NAME zima_cpp_exact_surface_placement_tests COMMAND zima_cpp_exact_surface_placement_tests)
     target_link_libraries(zima_cpp_curve_placement_contract_tests PRIVATE zima_command_host)
     add_test(NAME zima_cpp_curve_placement_contract_tests COMMAND zima_cpp_curve_placement_contract_tests)
     add_test(NAME zima_cpp_whole_origin_ui_contract COMMAND zima-cad-cpp --verify-startup)
@@ -1333,6 +1683,10 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_RETAINED_FEATURE_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 120)
     add_test(NAME zima_cpp_default_origin_nested_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_default_origin_rows_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_default_origin_rows_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_PENDING_TREE_ONLY=1;ZIMA_VERIFY_ORIGIN_ROWS_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 120)
     set_tests_properties(zima_cpp_default_origin_nested_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_PENDING_TREE_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 120)
@@ -1341,6 +1695,74 @@ if(ZIMA_BUILD_TESTS)
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 120)
     target_link_libraries(zima_cpp_viewer_contract_tests PRIVATE zima_viewer)
     add_test(NAME zima_cpp_viewer_contract_tests COMMAND zima_cpp_viewer_contract_tests)
+    add_executable(zima_cpp_planar_mechanism_tests tests/planar_mechanism_tests.cpp)
+    target_link_libraries(zima_cpp_planar_mechanism_tests PRIVATE zima_mechanisms)
+    add_test(NAME zima_cpp_planar_mechanism_tests COMMAND zima_cpp_planar_mechanism_tests)
+
+    add_executable(zima_cpp_transmission_mechanism_tests tests/transmission_mechanism_tests.cpp)
+    target_link_libraries(zima_cpp_transmission_mechanism_tests PRIVATE zima_mechanisms)
+    add_test(NAME zima_cpp_transmission_mechanism_tests COMMAND zima_cpp_transmission_mechanism_tests)
+
+    add_executable(zima_cpp_flexibility_tests tests/flexibility_tests.cpp)
+    target_link_libraries(zima_cpp_flexibility_tests PRIVATE zima_mechanisms)
+    add_test(NAME zima_cpp_flexibility_tests COMMAND zima_cpp_flexibility_tests)
+
+    add_executable(zima_cpp_flexibility_definition_tests tests/flexibility_definition_tests.cpp)
+    target_link_libraries(zima_cpp_flexibility_definition_tests PRIVATE zima_document_core)
+    add_test(NAME zima_cpp_flexibility_definition_tests COMMAND zima_cpp_flexibility_definition_tests)
+
+    add_executable(zima_cpp_body_flexibility_tests tests/body_flexibility_tests.cpp)
+    target_link_libraries(zima_cpp_body_flexibility_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
+    add_test(NAME zima_cpp_body_flexibility_tests COMMAND zima_cpp_body_flexibility_tests)
+
+    add_executable(zima_cpp_flexibility_command_tests tests/flexibility_command_tests.cpp)
+    target_link_libraries(zima_cpp_flexibility_command_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_flexibility_command_tests COMMAND zima_cpp_flexibility_command_tests)
+
+    add_executable(zima_cpp_planar_mechanism_native_tests tests/planar_mechanism_native_tests.cpp)
+    target_link_libraries(zima_cpp_planar_mechanism_native_tests PRIVATE zima_mechanisms zima_assembly zima_kernel_occt Qt6::Core)
+    add_test(NAME zima_cpp_planar_mechanism_native_tests COMMAND zima_cpp_planar_mechanism_native_tests)
+
+    add_executable(zima_cpp_planar_motion_tests tests/planar_motion_tests.cpp)
+    add_executable(zima_cpp_spatial_motion_tests tests/spatial_motion_tests.cpp)
+    target_link_libraries(zima_cpp_spatial_motion_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
+    add_test(NAME zima_cpp_spatial_motion_tests COMMAND zima_cpp_spatial_motion_tests)
+    target_link_libraries(zima_cpp_planar_motion_tests PRIVATE zima_assembly_motion_view zima_kernel_occt Qt6::Core)
+    add_test(NAME zima_cpp_planar_motion_tests COMMAND zima_cpp_planar_motion_tests)
+
+    add_executable(zima_cpp_planar_motion_gpu_tests tests/planar_motion_gpu_tests.cpp)
+    target_link_libraries(zima_cpp_planar_motion_gpu_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
+    add_test(NAME zima_cpp_planar_motion_gpu_tests COMMAND zima_cpp_planar_motion_gpu_tests)
+
+    add_executable(zima_cpp_planar_motion_input_tests tests/planar_motion_input_tests.cpp)
+    target_link_libraries(zima_cpp_planar_motion_input_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
+    add_test(NAME zima_cpp_planar_motion_input_tests COMMAND zima_cpp_planar_motion_input_tests)
+
+    add_executable(zima_cpp_motion_control_gui_tests tests/motion_control_gui_tests.cpp)
+    target_link_libraries(zima_cpp_motion_control_gui_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
+    add_test(NAME zima_cpp_motion_control_gui_tests COMMAND zima_cpp_motion_control_gui_tests)
+    add_executable(zima_cpp_rigid_motion_view_tests tests/rigid_motion_view_tests.cpp)
+    target_link_libraries(zima_cpp_rigid_motion_view_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
+    add_test(NAME zima_cpp_rigid_motion_view_tests COMMAND zima_cpp_rigid_motion_view_tests)
+
+    add_executable(zima_cpp_rigid_scene_tests tests/rigid_scene_tests.cpp)
+    target_link_libraries(zima_cpp_rigid_scene_tests PRIVATE zima_viewer)
+    add_test(NAME zima_cpp_rigid_scene_tests COMMAND zima_cpp_rigid_scene_tests)
+
+    add_executable(zima_cpp_rigid_scene_gpu_tests tests/rigid_scene_gpu_tests.cpp)
+    target_link_libraries(zima_cpp_rigid_scene_gpu_tests PRIVATE zima_viewer)
+    add_test(NAME zima_cpp_rigid_scene_gpu_tests COMMAND zima_cpp_rigid_scene_gpu_tests)
+
+    add_executable(zima_convert_assembly_52 tools/convert_assembly_52.cpp)
+    target_link_libraries(zima_convert_assembly_52 PRIVATE zima_assembly)
+
+    add_executable(zima_convert_assembly_53 tools/convert_assembly_53.cpp)
+    target_link_libraries(zima_convert_assembly_53 PRIVATE zima_assembly)
+    add_executable(zima_convert_assembly_54 EXCLUDE_FROM_ALL tools/convert_assembly_54.cpp)
+    target_link_libraries(zima_convert_assembly_54 PRIVATE zima_assembly)
+    add_executable(zima_convert_part_58 EXCLUDE_FROM_ALL tools/convert_part_58.cpp)
+    target_link_libraries(zima_convert_part_58 PRIVATE zima_document_core zima_kernel_occt)
+
     add_executable(zima_cpp_assembly_contract_tests tests/assembly_contract_tests.cpp)
     target_link_libraries(zima_cpp_assembly_contract_tests PRIVATE
         zima_assembly zima_kernel_occt zima_viewer)
@@ -1359,6 +1781,10 @@ if(ZIMA_BUILD_TESTS)
     target_compile_options(zima_cpp_sketch_serialization_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     add_test(NAME zima_cpp_sketch_serialization_tests COMMAND zima_cpp_sketch_serialization_tests)
     add_executable(zima_cpp_sketcher_contract_tests tests/sketcher_contract_tests.cpp)
+    add_executable(zima_cpp_curve_fillet_tests tests/curve_fillet_tests.cpp)
+    target_link_libraries(zima_cpp_curve_fillet_tests PRIVATE zima_sketcher)
+    add_test(NAME zima_cpp_curve_fillet_contract COMMAND zima_cpp_curve_fillet_tests)
+    set_tests_properties(zima_cpp_curve_fillet_contract PROPERTIES LABELS "mandatory;sketcher")
     if(MSVC)
         # Match the GUI stack reserve for native-document fixture loading.
         target_link_options(zima_cpp_sketcher_contract_tests PRIVATE /STACK:8388608)
@@ -1367,6 +1793,21 @@ if(ZIMA_BUILD_TESTS)
         zima_sketcher zima_viewer zima_document_core)
     add_test(NAME zima_cpp_sketcher_contract_tests COMMAND zima_cpp_sketcher_contract_tests)
     add_executable(zima_cpp_sketch_mechanism_tests tests/sketch_mechanism_tests.cpp)
+    add_executable(zima_cpp_sketch_contour_drag_tests tests/sketch_contour_drag_tests.cpp)
+    add_executable(zima_cpp_three_point_arc_tests tests/three_point_arc_tests.cpp)
+    add_executable(zima_cpp_sketch_profile_transfer_tests tests/sketch_profile_transfer_tests.cpp)
+    add_executable(zima_cpp_curve_axis_tests tests/curve_axis_tests.cpp)
+    target_link_libraries(zima_cpp_curve_axis_tests PRIVATE zima_sketcher)
+    add_test(NAME zima_cpp_curve_axis_tests COMMAND zima_cpp_curve_axis_tests)
+    target_link_libraries(zima_cpp_sketch_profile_transfer_tests PRIVATE zima_sketcher zima_document_core)
+    add_test(NAME zima_cpp_sketch_profile_transfer_tests COMMAND zima_cpp_sketch_profile_transfer_tests)
+    add_executable(zima_cpp_linked_sketch_profile_tests tests/linked_sketch_profile_tests.cpp)
+    target_link_libraries(zima_cpp_linked_sketch_profile_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_linked_sketch_profile_tests COMMAND zima_cpp_linked_sketch_profile_tests)
+    target_link_libraries(zima_cpp_three_point_arc_tests PRIVATE zima_sketcher zima_document_core)
+    add_test(NAME zima_cpp_three_point_arc_tests COMMAND zima_cpp_three_point_arc_tests)
+    target_link_libraries(zima_cpp_sketch_contour_drag_tests PRIVATE zima_sketcher zima_document_core)
+    add_test(NAME zima_cpp_sketch_contour_drag_tests COMMAND zima_cpp_sketch_contour_drag_tests)
     target_link_libraries(zima_cpp_sketch_mechanism_tests PRIVATE zima_sketcher zima_document_core)
     add_test(NAME zima_cpp_sketch_mechanism_tests COMMAND zima_cpp_sketch_mechanism_tests)
     add_executable(zima_cpp_sketch_engineering_profile_tests tests/sketch_engineering_profile_tests.cpp)
@@ -1375,6 +1816,9 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_sketch_trim_fragment_tests tests/sketch_trim_fragment_tests.cpp)
     target_link_libraries(zima_cpp_sketch_trim_fragment_tests PRIVATE zima_sketcher zima_document_core)
     add_test(NAME zima_cpp_sketch_trim_fragment_tests COMMAND zima_cpp_sketch_trim_fragment_tests)
+    add_executable(zima_cpp_sketch_trim_contact_tests tests/sketch_trim_contact_tests.cpp)
+    target_link_libraries(zima_cpp_sketch_trim_contact_tests PRIVATE zima_sketcher zima_document_core)
+    add_test(NAME zima_cpp_sketch_trim_contact_tests COMMAND zima_cpp_sketch_trim_contact_tests)
     add_executable(zima_cpp_sketch_angle_sector_tests tests/sketch_angle_sector_tests.cpp)
     target_link_libraries(zima_cpp_sketch_angle_sector_tests PRIVATE zima_sketcher zima_document_core)
     add_test(NAME zima_cpp_sketch_angle_sector_tests COMMAND zima_cpp_sketch_angle_sector_tests)
@@ -1438,6 +1882,37 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_RECTANGLE_ARC_DIMENSIONS_ONLY=1;ZIMA_FORM_EDGE_SKETCH_FIXTURE=${CMAKE_SOURCE_DIR}/tests/fixtures/sketch/trimmed-rectangle-circle.json"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 180)
     add_test(NAME zima_cpp_native_tangent_contact_tests COMMAND zima_cpp_sketcher_contract_tests)
+    add_test(NAME zima_cpp_double_circle_tangent_tests COMMAND zima_cpp_sketcher_contract_tests)
+    add_test(NAME zima_cpp_copied_circle_contact_tests COMMAND zima_cpp_sketcher_contract_tests)
+    set_tests_properties(zima_cpp_copied_circle_contact_tests PROPERTIES
+        ENVIRONMENT "ZIMA_CPP_VERIFY_COPIED_CIRCLE_ONLY=1" TIMEOUT 300)
+    add_test(NAME zima_cpp_copied_circle_contact_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/copied-circle-contact-gui")
+    set_tests_properties(zima_cpp_copied_circle_contact_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SKETCH_KEYPOINT_CONTACT_ONLY=1;ZIMA_VERIFY_NATIVE_CURVE_CONTACT_ONLY=1;ZIMA_VERIFY_DOUBLE_CIRCLE_UI_ONLY=1;ZIMA_VERIFY_COPIED_CIRCLE_UI_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 300)
+    add_test(NAME zima_cpp_trim_contact_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/trim-contact-gui")
+    set_tests_properties(zima_cpp_trim_contact_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SKETCH_KEYPOINT_CONTACT_ONLY=1;ZIMA_VERIFY_NATIVE_CURVE_CONTACT_ONLY=1;ZIMA_VERIFY_TRIM_CONTACT_UI_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 180)
+    add_test(NAME zima_cpp_polyline_arc_contact_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/polyline-arc-contact-gui")
+    set_tests_properties(zima_cpp_polyline_arc_contact_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SKETCH_ENDPOINT_PRIORITY_ONLY=1;ZIMA_VERIFY_POLYLINE_ARC_CONTACT_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 300)
+    add_test(NAME zima_cpp_endpoint_contact_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/endpoint-contact-gui")
+    set_tests_properties(zima_cpp_endpoint_contact_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SKETCH_ENDPOINT_PRIORITY_ONLY=1;ZIMA_VERIFY_ENDPOINT_CONTACT_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 300)
+    set_tests_properties(zima_cpp_double_circle_tangent_tests PROPERTIES
+        ENVIRONMENT "ZIMA_CPP_VERIFY_DOUBLE_CIRCLE_ONLY=1" TIMEOUT 900)
+    add_test(NAME zima_cpp_double_circle_tangent_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/double-circle-tangent-gui")
+    set_tests_properties(zima_cpp_double_circle_tangent_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SKETCH_KEYPOINT_CONTACT_ONLY=1;ZIMA_VERIFY_NATIVE_CURVE_CONTACT_ONLY=1;ZIMA_VERIFY_DOUBLE_CIRCLE_UI_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 900)
     add_test(NAME zima_cpp_native_arc_axis_tests COMMAND zima_cpp_sketcher_contract_tests)
     set_tests_properties(zima_cpp_native_arc_axis_tests PROPERTIES
         ENVIRONMENT "ZIMA_CPP_VERIFY_ARC_AXIS_ONLY=1" TIMEOUT 180)
@@ -1482,6 +1957,31 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_model_calculation_tests tests/model_calculation_tests.cpp)
     target_link_libraries(zima_cpp_model_calculation_tests PRIVATE zima_workspace)
     add_test(NAME zima_cpp_model_calculation_tests COMMAND zima_cpp_model_calculation_tests)
+    add_executable(zima_cpp_midpoint_placement_tests tests/midpoint_placement_tests.cpp)
+    add_executable(zima_cpp_reference_path_tests tests/reference_path_tests.cpp)
+    target_include_directories(zima_cpp_reference_path_tests PRIVATE modules/kernel_api/include)
+    target_link_libraries(zima_cpp_reference_path_tests PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
+    add_test(NAME zima_cpp_reference_path_tests COMMAND zima_cpp_reference_path_tests)
+    add_executable(zima_cpp_body_snapshot_tests tests/body_snapshot_tests.cpp)
+    target_link_libraries(zima_cpp_body_snapshot_tests PRIVATE zima_kernel_api Threads::Threads)
+    add_test(NAME zima_cpp_body_snapshot_tests COMMAND zima_cpp_body_snapshot_tests)
+    add_executable(zima_cpp_perpendicular_placement_tests tests/perpendicular_placement_tests.cpp)
+    target_link_libraries(zima_cpp_perpendicular_placement_tests PRIVATE zima_document_core)
+    add_test(NAME zima_cpp_perpendicular_placement_tests COMMAND zima_cpp_perpendicular_placement_tests)
+    add_executable(zima_cpp_perpendicular_placement_history_tests tests/perpendicular_placement_history_tests.cpp)
+    target_link_libraries(zima_cpp_perpendicular_placement_history_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_perpendicular_placement_history_tests COMMAND zima_cpp_perpendicular_placement_history_tests)
+    set_tests_properties(zima_cpp_perpendicular_placement_history_tests PROPERTIES TIMEOUT 600)
+    add_executable(zima_cpp_perpendicular_placement_ui_tests tests/perpendicular_placement_ui_tests.cpp)
+    target_link_libraries(zima_cpp_perpendicular_placement_ui_tests PRIVATE zima_ui zima_document_core Qt6::Widgets)
+    target_compile_options(zima_cpp_perpendicular_placement_ui_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_test(NAME zima_cpp_perpendicular_placement_ui_tests COMMAND zima_cpp_perpendicular_placement_ui_tests)
+    set_tests_properties(zima_cpp_perpendicular_placement_ui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    target_link_libraries(zima_cpp_midpoint_placement_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_midpoint_placement_tests COMMAND zima_cpp_midpoint_placement_tests)
+    add_executable(zima_cpp_hole_rollback_tests tests/hole_rollback_tests.cpp)
+    target_link_libraries(zima_cpp_hole_rollback_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_hole_rollback_tests COMMAND zima_cpp_hole_rollback_tests)
     if(WIN32)
         add_test(NAME zima_cpp_numeric_value_locks_windows_contract COMMAND zima_cpp_ui_contract_tests)
         set_tests_properties(zima_cpp_numeric_value_locks_windows_contract PROPERTIES
@@ -1529,6 +2029,9 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_cpp_save_properties_tests PRIVATE zima_workspace)
     add_test(NAME zima_cpp_save_properties_tests COMMAND zima_cpp_save_properties_tests)
     target_link_libraries(zima_cpp_document_operations_tests PRIVATE zima_workspace)
+    # This combined persistence matrix retains complete model fixtures while
+    # validating embedded FORM definitions. Match the application's stack.
+    target_link_options(zima_cpp_document_operations_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
     add_test(NAME zima_cpp_document_operations_tests COMMAND zima_cpp_document_operations_tests)
     add_executable(zima_cpp_cli_process_tests tests/cli_process_tests.cpp cli/runner.cpp cli/settings.cpp)
     target_link_libraries(zima_cpp_cli_process_tests PRIVATE zima_command_host Qt6::Core)
@@ -1568,6 +2071,9 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_cpp_drawing_label_command_tests PRIVATE zima_command_host)
     add_test(NAME zima_cpp_drawing_label_command_tests COMMAND zima_cpp_drawing_label_command_tests)
     set_tests_properties(zima_cpp_drawing_label_command_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    add_executable(zima_cpp_mirror_annotation_tests tests/mirror_annotation_tests.cpp)
+    target_link_libraries(zima_cpp_mirror_annotation_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_mirror_annotation_tests COMMAND zima_cpp_mirror_annotation_tests)
     add_executable(zima_cpp_drawing_annotation_command_tests tests/drawing_annotation_command_tests.cpp)
     target_link_libraries(zima_cpp_drawing_annotation_command_tests PRIVATE zima_command_host)
     add_test(NAME zima_cpp_drawing_annotation_command_tests COMMAND zima_cpp_drawing_annotation_command_tests)
@@ -1658,21 +2164,76 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_material_library_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
 
     add_executable(zima_cpp_family_table_tests tests/family_table_tests.cpp)
+    add_executable(zima_cpp_render_document_tests tests/render_document_tests.cpp)
+    add_executable(zima_cpp_render_image_tests tests/render_image_tests.cpp)
+    target_link_libraries(zima_cpp_render_image_tests PRIVATE zima_render zima_kernel_occt Qt6::Gui)
+    add_test(NAME zima_cpp_render_image_tests COMMAND zima_cpp_render_image_tests)
+    target_link_libraries(zima_cpp_render_document_tests PRIVATE zima_document_core zima_kernel_occt)
+    add_test(NAME zima_cpp_render_document_tests COMMAND zima_cpp_render_document_tests)
+    add_executable(zima_cpp_render_operations_tests tests/render_operations_tests.cpp)
+    add_executable(zima_cpp_cam_operations_tests tests/cam_operations_tests.cpp)
+    target_link_libraries(zima_cpp_cam_operations_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_cam_operations_tests COMMAND zima_cpp_cam_operations_tests)
+    add_executable(zima_cpp_cam_calculation_tests tests/cam_calculation_tests.cpp)
+    target_link_libraries(zima_cpp_cam_calculation_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_cam_calculation_tests COMMAND zima_cpp_cam_calculation_tests)
+    target_link_libraries(zima_cpp_render_operations_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_render_operations_tests COMMAND zima_cpp_render_operations_tests)
+    add_executable(zima_cpp_fem_document_tests tests/fem_document_tests.cpp)
+    target_link_libraries(zima_cpp_fem_document_tests PRIVATE zima_document_core zima_kernel_occt)
+    add_test(NAME zima_cpp_fem_document_tests COMMAND zima_cpp_fem_document_tests)
+    add_executable(zima_cpp_fem_operations_tests tests/fem_operations_tests.cpp)
+    target_link_libraries(zima_cpp_fem_operations_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_fem_operations_tests COMMAND zima_cpp_fem_operations_tests)
+    add_executable(zima_cpp_fem_condition_tests tests/fem_condition_tests.cpp)
+    target_link_libraries(zima_cpp_fem_condition_tests PRIVATE zima_workspace TKTopAlgo)
+    add_test(NAME zima_cpp_fem_condition_tests COMMAND zima_cpp_fem_condition_tests)
+    if(ZIMA_ENABLE_FEM_MESHER)
+        add_executable(zima_cpp_fem_shaft_tests tests/fem_shaft_tests.cpp
+            app/fem_volume_mesh.cpp app/fem_linear_statics.cpp)
+        target_include_directories(zima_cpp_fem_shaft_tests PRIVATE "${ZIMA_GMSH_INCLUDE_DIR}")
+        target_link_libraries(zima_cpp_fem_shaft_tests PRIVATE zima_workspace "${ZIMA_GMSH_LIBRARY}" TKTopAlgo)
+        add_test(NAME zima_cpp_fem_shaft_tests COMMAND zima_cpp_fem_shaft_tests)
+        add_executable(zima_cpp_fem_pressure_tests tests/fem_pressure_tests.cpp
+            app/fem_volume_mesh.cpp app/fem_linear_statics.cpp)
+        target_include_directories(zima_cpp_fem_pressure_tests PRIVATE "${ZIMA_GMSH_INCLUDE_DIR}")
+        target_link_libraries(zima_cpp_fem_pressure_tests PRIVATE zima_workspace "${ZIMA_GMSH_LIBRARY}" TKTopAlgo)
+        add_test(NAME zima_cpp_fem_pressure_tests COMMAND zima_cpp_fem_pressure_tests)
+        add_executable(zima_cpp_fem_thermal_tests tests/fem_thermal_tests.cpp
+            app/fem_volume_mesh.cpp app/fem_thermal.cpp app/fem_probe.cpp app/fem_linear_statics.cpp)
+        target_include_directories(zima_cpp_fem_thermal_tests PRIVATE "${ZIMA_GMSH_INCLUDE_DIR}")
+        target_link_libraries(zima_cpp_fem_thermal_tests PRIVATE zima_workspace "${ZIMA_GMSH_LIBRARY}" TKTopAlgo)
+        add_test(NAME zima_cpp_fem_thermal_tests COMMAND zima_cpp_fem_thermal_tests)
+    endif()
     add_executable(zima_cpp_body_scale_tests tests/body_scale_tests.cpp)
     add_executable(zima_cpp_body_link_tests tests/body_link_tests.cpp)
     target_link_libraries(zima_cpp_body_link_tests PRIVATE zima_workspace)
     add_test(NAME zima_cpp_body_link_tests COMMAND zima_cpp_body_link_tests)
     add_executable(zima_refresh_start_templates EXCLUDE_FROM_ALL tools/refresh_start_templates.cpp)
+    add_executable(zima_create_cam_library EXCLUDE_FROM_ALL tools/create_cam_library.cpp)
+    target_link_libraries(zima_create_cam_library PRIVATE zima_command_host)
+    add_executable(zima_create_fan_example tools/create_fan_example.cpp)
+    add_executable(zima_create_command_examples tools/create_command_examples.cpp)
+    add_executable(zima_create_spring_examples tools/create_spring_examples.cpp)
+    target_link_libraries(zima_create_spring_examples PRIVATE zima_workspace TKTopAlgo)
+    target_link_libraries(zima_create_command_examples PRIVATE zima_workspace zima_viewer TKTopAlgo)
+    add_test(NAME zima_command_examples_native COMMAND zima_create_command_examples "${CMAKE_SOURCE_DIR}/../www/0300-documentation/work-examples/02-COMMANDS" --verify)
+    add_test(NAME zima_fillet_example_native COMMAND zima_create_command_examples "${CMAKE_SOURCE_DIR}/../www/0300-documentation/command-fillet" --verify)
+    set_tests_properties(zima_command_examples_native zima_fillet_example_native PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
+    target_link_libraries(zima_create_fan_example PRIVATE zima_command_host zima_viewer TKTopAlgo TKBool)
+    set_target_properties(zima_create_fan_example PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/example-runtime")
+    add_test(NAME zima_work_examples_native COMMAND zima_create_fan_example "${CMAKE_SOURCE_DIR}/../www/0300-documentation/work-examples/01-FAN" --verify)
+    set_tests_properties(zima_work_examples_native PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
     add_executable(zima_title_block_family_tool tools/title_block_family_tool.cpp)
     add_executable(zima_refresh_symbol_anchor_asset tools/refresh_symbol_anchor_asset.cpp)
     target_link_libraries(zima_refresh_symbol_anchor_asset PRIVATE zima_workspace)
     target_link_libraries(zima_title_block_family_tool PRIVATE zima_workspace)
     add_test(NAME zima_cpp_title_block_family_tests COMMAND zima_title_block_family_tool --verify)
     set_tests_properties(zima_cpp_title_block_family_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
-    target_link_libraries(zima_refresh_start_templates PRIVATE zima_workspace zima_kernel_occt)
+    target_link_libraries(zima_refresh_start_templates PRIVATE zima_workspace zima_kernel_occt TKBool TKTopAlgo)
     target_link_libraries(zima_cpp_body_scale_tests PRIVATE zima_workspace)
     add_test(NAME zima_cpp_body_scale_tests COMMAND zima_cpp_body_scale_tests)
-    target_link_libraries(zima_cpp_family_table_tests PRIVATE zima_command_host)
+    target_link_libraries(zima_cpp_family_table_tests PRIVATE zima_command_host zima_assembly_mechanisms)
     add_test(NAME zima_cpp_family_table_tests COMMAND zima_cpp_family_table_tests)
     set_tests_properties(zima_cpp_family_table_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_executable(zima_cpp_exact_unit_conversion_tests tests/exact_unit_conversion_tests.cpp)
@@ -1705,6 +2266,8 @@ if(ZIMA_BUILD_TESTS)
         zima_command_host zima_kernel_occt TKBO TKBool TKTopAlgo TKShHealing TKBRep)
     add_test(NAME zima_cpp_metadata_command_tests COMMAND zima_cpp_metadata_command_tests)
     set_tests_properties(zima_cpp_metadata_command_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    add_test(NAME zima_cpp_native_parameter_inspection_contract COMMAND zima_cpp_metadata_command_tests --parameter-inspection)
+    set_tests_properties(zima_cpp_native_parameter_inspection_contract PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
 
     add_executable(zima_cpp_view_export_command_tests tests/view_export_command_tests.cpp)
     target_link_libraries(zima_cpp_view_export_command_tests PRIVATE zima_command_host)
@@ -1738,8 +2301,14 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_cpp_sketch_text_command_tests PRIVATE zima_command_host)
     add_test(NAME zima_cpp_sketch_text_command_tests COMMAND zima_cpp_sketch_text_command_tests)
     set_tests_properties(zima_cpp_sketch_text_command_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    add_executable(zima_cpp_placement_drag_tests tests/placement_drag_tests.cpp)
+    target_link_libraries(zima_cpp_placement_drag_tests PRIVATE zima_document_core)
+    add_test(NAME zima_cpp_placement_drag_tests COMMAND zima_cpp_placement_drag_tests)
+    add_executable(zima_cpp_svg_profile_tests tests/svg_profile_tests.cpp)
+    target_link_libraries(zima_cpp_svg_profile_tests PRIVATE zima_document_core zima_kernel_occt Qt6::Core)
+    add_test(NAME zima_cpp_svg_profile_tests COMMAND zima_cpp_svg_profile_tests)
     add_executable(zima_cpp_sketch_text_geometry_tests tests/sketch_text_geometry_tests.cpp)
-    target_link_libraries(zima_cpp_sketch_text_geometry_tests PRIVATE zima_document_core zima_kernel_occt)
+    target_link_libraries(zima_cpp_sketch_text_geometry_tests PRIVATE zima_document_core zima_kernel_occt Qt6::Core)
     target_compile_options(zima_cpp_sketch_text_geometry_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     add_test(NAME zima_cpp_sketch_text_geometry_tests COMMAND zima_cpp_sketch_text_geometry_tests)
     add_executable(zima_cpp_sketch_reference_command_tests tests/sketch_reference_command_tests.cpp)
@@ -1853,6 +2422,8 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_placement_reference_assignment_tests tests/placement_reference_assignment_tests.cpp)
     target_link_libraries(zima_cpp_placement_reference_assignment_tests PRIVATE zima_ui)
     add_test(NAME zima_cpp_placement_reference_assignment_tests COMMAND zima_cpp_placement_reference_assignment_tests)
+    add_test(NAME zima_cpp_cylindrical_angle_reference_tests COMMAND zima_cpp_placement_reference_assignment_tests --cylindrical-angle)
+    set_tests_properties(zima_cpp_cylindrical_angle_reference_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     set_tests_properties(zima_cpp_placement_reference_assignment_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_executable(zima_cpp_placement_command_tests tests/placement_command_tests.cpp)
     target_link_libraries(zima_cpp_placement_command_tests PRIVATE zima_command_host)
@@ -1910,18 +2481,95 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_value_lock_command_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
 
     add_executable(zima_cpp_edge_treatment_command_tests tests/edge_treatment_command_tests.cpp)
+    add_executable(zima_cpp_mech_spline_tests tests/mech_spline_tests.cpp)
+    add_executable(zima_cpp_mech_gear_geometry_tests tests/mech_gear_geometry_tests.cpp)
+    add_executable(zima_cpp_v_pulley_geometry_tests tests/v_pulley_geometry_tests.cpp)
+    target_include_directories(zima_cpp_v_pulley_geometry_tests PRIVATE modules/document_core/include)
+    add_test(NAME zima_cpp_v_pulley_geometry_tests COMMAND zima_cpp_v_pulley_geometry_tests)
+    set_tests_properties(zima_cpp_v_pulley_geometry_tests PROPERTIES TIMEOUT 60)
+    add_executable(zima_cpp_internal_gear_geometry_tests tests/internal_gear_geometry_tests.cpp)
+    add_executable(zima_cpp_transmission_pitch_geometry_tests tests/transmission_pitch_geometry_tests.cpp)
+    target_include_directories(zima_cpp_transmission_pitch_geometry_tests PRIVATE modules/document_core/include modules/kernel_api/include)
+    add_test(NAME zima_cpp_transmission_pitch_geometry_tests COMMAND zima_cpp_transmission_pitch_geometry_tests)
+    set_tests_properties(zima_cpp_transmission_pitch_geometry_tests PROPERTIES TIMEOUT 60)
+    add_executable(zima_cpp_bevel_gear_geometry_tests tests/bevel_gear_geometry_tests.cpp)
+    target_include_directories(zima_cpp_bevel_gear_geometry_tests PRIVATE modules/document_core/include modules/kernel_api/include)
+    add_test(NAME zima_cpp_bevel_gear_geometry_tests COMMAND zima_cpp_bevel_gear_geometry_tests)
+    set_tests_properties(zima_cpp_bevel_gear_geometry_tests PROPERTIES TIMEOUT 60)
+    add_executable(zima_cpp_worm_gear_geometry_tests tests/worm_gear_geometry_tests.cpp)
+    target_include_directories(zima_cpp_worm_gear_geometry_tests PRIVATE modules/document_core/include modules/kernel_api/include)
+    add_test(NAME zima_cpp_worm_gear_geometry_tests COMMAND zima_cpp_worm_gear_geometry_tests)
+    set_tests_properties(zima_cpp_worm_gear_geometry_tests PROPERTIES TIMEOUT 180)
+    add_executable(zima_cpp_hypoid_gear_geometry_tests tests/hypoid_gear_geometry_tests.cpp)
+    target_include_directories(zima_cpp_hypoid_gear_geometry_tests PRIVATE modules/kernel_api/include)
+    add_test(NAME zima_cpp_hypoid_gear_geometry_tests COMMAND zima_cpp_hypoid_gear_geometry_tests)
+    set_tests_properties(zima_cpp_hypoid_gear_geometry_tests PROPERTIES TIMEOUT 180)
+    add_executable(zima_cpp_worm_section_tests tests/worm_section_tests.cpp)
+    target_link_libraries(zima_cpp_worm_section_tests PRIVATE zima_workspace TKTopAlgo)
+    add_test(NAME zima_cpp_worm_section_tests COMMAND zima_cpp_worm_section_tests)
+    set_tests_properties(zima_cpp_worm_section_tests PROPERTIES TIMEOUT 60)
+    add_executable(zima_cpp_worm_native_tests tests/worm_native_tests.cpp)
+    target_link_libraries(zima_cpp_worm_native_tests PRIVATE zima_workspace TKTopAlgo)
+    add_test(NAME zima_cpp_worm_native_tests COMMAND zima_cpp_worm_native_tests)
+    set_tests_properties(zima_cpp_worm_native_tests PROPERTIES TIMEOUT 600)
+    add_test(NAME zima_cpp_worm_wheel_definition_tests COMMAND zima_cpp_worm_native_tests --wheel-definition)
+    set_tests_properties(zima_cpp_worm_wheel_definition_tests PROPERTIES TIMEOUT 30)
+    add_test(NAME zima_cpp_worm_wheel_native_tests COMMAND zima_cpp_worm_native_tests --wheel)
+    set_tests_properties(zima_cpp_worm_wheel_native_tests PROPERTIES TIMEOUT 1800 RUN_SERIAL TRUE LABELS "mechanics")
+    target_include_directories(zima_cpp_internal_gear_geometry_tests PRIVATE modules/document_core/include modules/kernel_api/include)
+    add_test(NAME zima_cpp_internal_gear_geometry_tests COMMAND zima_cpp_internal_gear_geometry_tests)
+    set_tests_properties(zima_cpp_internal_gear_geometry_tests PROPERTIES TIMEOUT 60)
+    add_executable(zima_cpp_bounded_screw_surface_tests research/bounded_screw_surface_tests.cpp)
+    target_link_libraries(zima_cpp_bounded_screw_surface_tests PRIVATE TKG3d TKMath TKernel)
+    add_test(NAME zima_cpp_bounded_screw_surface_tests COMMAND zima_cpp_bounded_screw_surface_tests)
+    set_tests_properties(zima_cpp_bounded_screw_surface_tests PROPERTIES TIMEOUT 60)
+    target_link_libraries(zima_cpp_mech_gear_geometry_tests PRIVATE zima_workspace TKTopAlgo)
+    target_link_options(zima_cpp_mech_gear_geometry_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
+    add_test(NAME zima_cpp_mech_gear_geometry_tests COMMAND zima_cpp_mech_gear_geometry_tests)
+    add_test(NAME zima_cpp_mech_gear_rotation_axis_tests COMMAND zima_cpp_mech_gear_geometry_tests --rotation-axis)
+    add_test(NAME zima_cpp_mech_gear_compound_tests COMMAND zima_cpp_mech_gear_geometry_tests --compound)
+    add_test(NAME zima_cpp_mech_gear_helical_tests COMMAND zima_cpp_mech_gear_geometry_tests --helical)
+    add_test(NAME zima_cpp_mech_gear_internal_tests COMMAND zima_cpp_mech_gear_geometry_tests --internal)
+    add_test(NAME zima_cpp_mech_gear_bevel_tests COMMAND zima_cpp_mech_gear_geometry_tests --bevel)
+    add_test(NAME zima_cpp_mech_gear_tooth_point_tests COMMAND zima_cpp_mech_gear_geometry_tests --tooth-point)
+    set_tests_properties(zima_cpp_mech_gear_tooth_point_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 900 RUN_SERIAL TRUE LABELS "mechanics")
+    set_tests_properties(zima_cpp_mech_gear_bevel_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 600 LABELS "mechanics")
+    add_test(NAME zima_cpp_mech_gear_bevel_pitch_tests COMMAND zima_cpp_mech_gear_geometry_tests --bevel-pitch)
+    set_tests_properties(zima_cpp_mech_gear_bevel_pitch_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 60 LABELS "mechanics")
+    add_test(NAME zima_cpp_mech_gear_bevel_pair_tests COMMAND zima_cpp_mech_gear_geometry_tests --bevel-pair)
+    set_tests_properties(zima_cpp_mech_gear_bevel_pair_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 600 LABELS "mechanics")
+    set_tests_properties(zima_cpp_mech_gear_internal_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 600 LABELS "mechanics")
+    add_test(NAME zima_cpp_mech_gear_internal_pair_tests COMMAND zima_cpp_mech_gear_geometry_tests --internal-pair)
+    set_tests_properties(zima_cpp_mech_gear_internal_pair_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 600 LABELS "mechanics")
+    set_tests_properties(zima_cpp_mech_gear_helical_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 600)
+    set_tests_properties(zima_cpp_mech_gear_compound_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 240)
+    set_tests_properties(zima_cpp_mech_gear_geometry_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 240)
+    target_link_libraries(zima_cpp_mech_spline_tests PRIVATE zima_workspace TKTopAlgo)
+    target_link_options(zima_cpp_mech_spline_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
+    add_test(NAME zima_cpp_mech_spline_tests COMMAND zima_cpp_mech_spline_tests)
+    set_tests_properties(zima_cpp_mech_spline_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_executable(zima_cpp_thin_feature_wire_tests tests/thin_feature_wire_tests.cpp)
     target_link_libraries(zima_cpp_thin_feature_wire_tests PRIVATE
         zima_workspace zima_edge_treatment_preview Qt6::Core)
     add_test(NAME zima_cpp_thin_feature_wire_tests COMMAND zima_cpp_thin_feature_wire_tests)
     set_tests_properties(zima_cpp_thin_feature_wire_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_edge_treatment_wire_tests COMMAND zima_cpp_thin_feature_wire_tests --edge-treatment-wire)
-    set_tests_properties(zima_cpp_edge_treatment_wire_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    set_tests_properties(zima_cpp_edge_treatment_wire_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;modeling;topology")
     add_test(NAME zima_cpp_sketch_profile_wire_tests COMMAND zima_cpp_thin_feature_wire_tests --sketch-profile-wire)
     set_tests_properties(zima_cpp_sketch_profile_wire_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     target_link_libraries(zima_cpp_edge_treatment_command_tests PRIVATE zima_command_host zima_edge_treatment_preview TKTopAlgo TKGeomAlgo)
+    target_link_options(zima_cpp_edge_treatment_command_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
     add_test(NAME zima_cpp_edge_treatment_command_tests COMMAND zima_cpp_edge_treatment_command_tests)
-    set_tests_properties(zima_cpp_edge_treatment_command_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    set_tests_properties(zima_cpp_edge_treatment_command_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;modeling;topology")
+    set_tests_properties(zima_cpp_edge_treatment_command_tests PROPERTIES FIXTURES_SETUP two_sided_treatment_models)
+    foreach(side_mode IN ITEMS 1 2)
+        add_test(NAME zima_cpp_two_sided_face_selection_${side_mode}_contract
+            COMMAND zima-cad-cpp --verify-startup --working-directory "${CMAKE_CURRENT_BINARY_DIR}/two-sided-face-${side_mode}")
+        set_tests_properties(zima_cpp_two_sided_face_selection_${side_mode}_contract PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE
+            FIXTURES_REQUIRED two_sided_treatment_models LABELS "mandatory;modeling;topology"
+            ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_EDGE_TREATMENT_ONLY=1;ZIMA_VERIFY_MERGED_FACE_MODEL=${CMAKE_SOURCE_DIR}/../build/two-sided-support-${side_mode}-upper.prtz")
+    endforeach()
 
     add_executable(zima_cpp_boolean_split_edge_tests tests/boolean_split_edge_tests.cpp)
     target_link_libraries(zima_cpp_boolean_split_edge_tests PRIVATE zima_command_host TKTopAlgo)
@@ -2032,6 +2680,10 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_sweep_route_conversion_tests COMMAND zima_cpp_sweep_command_tests --route-conversion)
     set_tests_properties(zima_cpp_sweep_route_conversion_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
 
+    add_executable(zima_cpp_assembly_curve_features_tests tests/assembly_curve_features_tests.cpp)
+    target_link_libraries(zima_cpp_assembly_curve_features_tests PRIVATE zima_command_host)
+    add_test(NAME zima_cpp_assembly_curve_features_tests COMMAND zima_cpp_assembly_curve_features_tests "${CMAKE_CURRENT_BINARY_DIR}/assembly-curve-features")
+    set_tests_properties(zima_cpp_assembly_curve_features_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." FIXTURES_SETUP assembly_curve_fixture)
     add_executable(zima_cpp_assembly_cut_history_tests tests/assembly_cut_history_tests.cpp)
     target_link_libraries(zima_cpp_assembly_cut_history_tests PRIVATE zima_command_host)
     add_test(NAME zima_cpp_assembly_cut_history_tests COMMAND zima_cpp_assembly_cut_history_tests)
@@ -2096,6 +2748,13 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_primitive_reference_command_tests COMMAND zima_cpp_primitive_reference_command_tests)
     set_tests_properties(zima_cpp_primitive_reference_command_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_executable(zima_cpp_construction_reference_occurrence_tests tests/construction_reference_occurrence_tests.cpp)
+    add_executable(zima_cpp_external_placement_source_tests tests/external_placement_source_tests.cpp)
+    target_link_libraries(zima_cpp_external_placement_source_tests PRIVATE zima_document_core)
+    add_test(NAME zima_cpp_external_placement_source_tests COMMAND zima_cpp_external_placement_source_tests)
+    add_executable(zima_cpp_external_placement_workspace_tests tests/external_placement_workspace_tests.cpp)
+    target_link_libraries(zima_cpp_external_placement_workspace_tests PRIVATE zima_command_host)
+    add_test(NAME zima_cpp_external_placement_workspace_tests COMMAND zima_cpp_external_placement_workspace_tests)
+    set_tests_properties(zima_cpp_external_placement_workspace_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     target_link_libraries(zima_cpp_construction_reference_occurrence_tests PRIVATE zima_command_host)
     add_test(NAME zima_cpp_construction_reference_occurrence_tests COMMAND zima_cpp_construction_reference_occurrence_tests)
     set_tests_properties(zima_cpp_construction_reference_occurrence_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
@@ -2118,11 +2777,45 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_command_dispatcher_tests tests/command_dispatcher_tests.cpp)
     target_link_libraries(zima_cpp_command_dispatcher_tests PRIVATE zima_commands)
     add_test(NAME zima_cpp_command_dispatcher_tests COMMAND zima_cpp_command_dispatcher_tests)
+    add_test(NAME zima_cpp_external_placement_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_linked_sketch_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_linked_owned_sketch_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_linked_owned_sketch_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_LINKED_SKETCH_ONLY=1;ZIMA_VERIFY_LINKED_OWNED_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 150 RUN_SERIAL TRUE)
+    add_test(NAME zima_cpp_rotation_axis_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_rotation_axis_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ROTATION_AXIS_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 240 RUN_SERIAL TRUE)
+    set_tests_properties(zima_cpp_linked_sketch_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_LINKED_SKETCH_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 150 RUN_SERIAL TRUE)
+    set_tests_properties(zima_cpp_external_placement_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_EXTERNAL_PLACEMENT_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 150)
     add_test(NAME zima_cpp_component_properties_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_component_properties_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_COMPONENT_REFERENCE_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120)
+    foreach(drag_fixture_kind independent repeated)
+        set(drag_fixture_dir "${CMAKE_SOURCE_DIR}/../build/verification/purple-mixed-${drag_fixture_kind}")
+        add_test(NAME zima_cpp_component_drag_${drag_fixture_kind}_ui_contract COMMAND zima-cad-cpp --verify-startup
+            "--working-directory=${drag_fixture_dir}")
+        set_tests_properties(zima_cpp_component_drag_${drag_fixture_kind}_ui_contract PROPERTIES
+            ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE=${drag_fixture_dir}/mixed.asmz;ZIMA_VERIFY_DRAG_FIXTURE_KIND=${drag_fixture_kind};ZIMA_VERIFY_ASSEMBLY_DRAG_HISTORY=1;ZIMA_VERIFY_DRAG_SCENE_ORACLE=1;ZIMA_VERIFY_DRAG_REFERENCE_ORACLE=1"
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
+    endforeach()
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/copy-save-test")
+    add_test(NAME zima_cpp_pattern_exclusions_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/copy-save-test")
+    set_tests_properties(zima_cpp_pattern_exclusions_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_COPY_SAVE_ONLY=1;ZIMA_VERIFY_PATTERN_EXCLUSIONS_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 240)
+    add_test(NAME zima_cpp_planar_pattern_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/copy-save-test")
+    set_tests_properties(zima_cpp_planar_pattern_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_COPY_SAVE_ONLY=1;ZIMA_VERIFY_PATTERN_EXCLUSIONS_ONLY=1;ZIMA_VERIFY_PLANAR_PATTERN_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 240)
     add_test(NAME zima_cpp_derived_copy_save_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/copy-save-test")
     set_tests_properties(zima_cpp_derived_copy_save_ui_contract PROPERTIES
@@ -2164,6 +2857,10 @@ if(ZIMA_BUILD_TESTS)
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90)
     add_test(NAME zima_cpp_feature_modeling_wire_ui_contract COMMAND zima-cad-cpp --verify-startup)
     add_test(NAME zima_cpp_feature_ordered_up_to_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_feature_cylindrical_up_to_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_feature_cylindrical_up_to_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_CYLINDRICAL_UP_TO_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
     set_tests_properties(zima_cpp_feature_ordered_up_to_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_ORDERED_UP_TO_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180 RUN_SERIAL TRUE)
@@ -2211,13 +2908,25 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_import_drawn_feature_wire_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_IMPORTED_BODY_ONLY=1;ZIMA_VERIFY_IMPORT_EXTRUSION_ONLY=1;ZIMA_VERIFY_IMPORT_PLANE_VISIBILITY=1;ZIMA_VERIFY_IMPORT_FEATURE_PREVIEW=1;ZIMA_VERIFY_IMPORT_BODY_FRAME=1;ZIMA_VERIFY_IMPORT_DRAWN_FEATURE=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120)
+    add_test(NAME zima_cpp_import_drawn_cut_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_import_drawn_cut_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_IMPORTED_BODY_ONLY=1;ZIMA_VERIFY_IMPORT_EXTRUSION_ONLY=1;ZIMA_VERIFY_IMPORT_PLANE_VISIBILITY=1;ZIMA_VERIFY_IMPORT_FEATURE_PREVIEW=1;ZIMA_VERIFY_IMPORT_BODY_FRAME=1;ZIMA_VERIFY_IMPORT_DRAWN_FEATURE=1;ZIMA_VERIFY_IMPORT_DRAWN_CUT=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180 RUN_SERIAL TRUE)
     add_test(NAME zima_cpp_sketch_roles_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_sketch_roles_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_SKETCH_ROLES_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90)
     add_test(NAME zima_cpp_axis_up_to_ui_contract COMMAND zima-cad-cpp --verify-startup)
     add_test(NAME zima_cpp_browser_workspace_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_documentation_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_documentation_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_DOCUMENTATION_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 120)
     add_test(NAME zima_cpp_file_manager_workspace_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_component_browser_workspace_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_component_browser_workspace_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FILE_MANAGER_ONLY=1;ZIMA_VERIFY_COMPONENT_BROWSER_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 90)
     add_test(NAME zima_cpp_step_tabs_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_step_tabs_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_STEP_TABS_ONLY=1"
@@ -2235,6 +2944,34 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_feature_axis_ends_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_FEATURE_AXIS_ENDS_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90)
+    add_test(NAME zima_cpp_assembly_curves_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_assembly_curves_ui_contract PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE FIXTURES_REQUIRED assembly_curve_fixture
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_ASSEMBLY_CURVE_MODEL=${CMAKE_CURRENT_BINARY_DIR}/assembly-curve-features/reference-curves.asmz")
+    add_test(NAME zima_cpp_sheet_calibration_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_sheet_calibration_ui_contract PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_SHEET_CALIBRATION_ONLY=1")
+    add_test(NAME zima_cpp_placement_origin_drag_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_placement_origin_drag_ui_contract PROPERTIES
+        TIMEOUT 180 RUN_SERIAL TRUE WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_PLACEMENT_ORIGIN_DRAG_ONLY=1")
+    add_test(NAME zima_cpp_vector_profiles_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_vector_profiles_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_VECTOR_PROFILES_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 180)
+    add_test(NAME zima_cpp_sphere_mate_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_sphere_mate_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_SPHERE_MATE_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 120)
+    add_test(NAME zima_cpp_create_component_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_tangent_mate_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_tangent_mate_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_TANGENT_MATE_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 180)
+    set_tests_properties(zima_cpp_create_component_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_CREATE_COMPONENT_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 120)
     add_test(NAME zima_cpp_cylinder_mate_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_cylinder_mate_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_CYLINDER_MATE_ONLY=1"
@@ -2262,7 +2999,7 @@ if(ZIMA_BUILD_TESTS)
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120)
     set_tests_properties(zima_cpp_work_plane_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_WORK_PLANE_ONLY=1"
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120)
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180)
     add_test(NAME zima_cpp_holes_ui_contract COMMAND zima-cad-cpp --verify-startup)
     add_test(NAME zima_cpp_edge_treatment_ui_contract COMMAND zima-cad-cpp --verify-startup)
     add_test(NAME zima_cpp_edge_treatment_creation_ui_contract COMMAND zima-cad-cpp --verify-startup)
@@ -2340,6 +3077,26 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FAMILY_ONLY=1;ZIMA_VERIFY_FAMILY_LABELS_ONLY=1"
         TIMEOUT 120 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_body_scale_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_cam_body_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_cam_body_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CAM_BODY_ONLY=1"
+        TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    add_test(NAME zima_cpp_fem_body_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_fem_shaft_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_fem_shaft_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FEM_BODY_ONLY=1;ZIMA_VERIFY_FEM_SHAFT=1"
+        TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    add_test(NAME zima_cpp_render_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_render_compact_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_render_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_RENDER_ONLY=1"
+        TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    set_tests_properties(zima_cpp_render_compact_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_RENDER_ONLY=1;ZIMA_VERIFY_RENDER_COMPACT=1"
+        TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    set_tests_properties(zima_cpp_fem_body_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FEM_BODY_ONLY=1"
+        TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_body_link_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_body_link_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_BODY_LINK_ONLY=1"
@@ -2361,6 +3118,10 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_assembly_refresh_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_REFRESH_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    add_test(NAME zima_cpp_assembly_visibility_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_assembly_visibility_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_VISIBILITY_ONLY=1;ZIMA_VERIFY_HIDDEN_WINDOWS=1"
+        TIMEOUT 120 LABELS "gui;assembly" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_section_ui_contract COMMAND zima-cad-cpp --verify-startup)
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/drawing-file-rename-ui-contract")
     add_test(NAME zima_cpp_drawing_file_rename_ui_contract COMMAND zima-cad-cpp --verify-startup
@@ -2399,6 +3160,14 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_EXTERNAL_CIRCULAR_PROFILES_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120)
     add_test(NAME zima_cpp_start_templates_mm_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_surface_texture_scene_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_surface_texture_scene_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_TEXTURE_SCENE_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90 RUN_SERIAL TRUE)
+    add_test(NAME zima_cpp_pattern_texture_scene_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_pattern_texture_scene_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_TEXTURE_SCENE_ONLY=1;ZIMA_VERIFY_PATTERN_TEXTURES_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90 RUN_SERIAL TRUE)
     set_tests_properties(zima_cpp_start_templates_mm_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_NEW_DOCUMENT_OPTIONS_ONLY=1;ZIMA_VERIFY_NEW_DOCUMENT_LENGTH=mm"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 150 RUN_SERIAL TRUE)
@@ -2424,6 +3193,14 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_show_erase_ui_contract COMMAND zima-cad-drawing-harness --verify-show-erase)
     set_tests_properties(zima_cpp_show_erase_ui_contract PROPERTIES ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_measurement_dimension_ui_contract COMMAND zima-cad-drawing-harness --verify-measurements)
+    add_test(NAME zima_cpp_drawing_rotational_dimension_ui_contract COMMAND zima-cad-drawing-harness --verify-measurements)
+    set_tests_properties(zima_cpp_drawing_rotational_dimension_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ROTATIONAL_DIMENSIONS=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    add_test(NAME zima_cpp_drawing_parallel_ui_contract COMMAND zima-cad-drawing-harness --verify-measurements)
+    set_tests_properties(zima_cpp_drawing_parallel_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_DRAWING_PARALLEL_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90)
     add_test(NAME zima_cpp_drawing_clearance_ui_contract COMMAND zima-cad-drawing-harness --verify-measurements)
     set_tests_properties(zima_cpp_drawing_clearance_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_DRAWING_CLEARANCE=1"
@@ -2436,6 +3213,10 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_drawing_balloon_ui_contract PROPERTIES ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90)
     set_tests_properties(zima_cpp_measurement_dimension_ui_contract PROPERTIES ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_drawing_ui_contract COMMAND zima-cad-drawing-harness --verify-ui)
+    add_test(NAME zima_cpp_drawing_box_selection_ui_contract COMMAND zima-cad-drawing-harness --verify-ui)
+    set_tests_properties(zima_cpp_drawing_box_selection_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_DRAWING_BOX_SELECTION_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 120)
     add_test(NAME zima_cpp_solid_state_drawing_gui_fixture COMMAND zima_cpp_solid_state_drawing_tests)
     set_tests_properties(zima_cpp_solid_state_drawing_gui_fixture PROPERTIES
         ENVIRONMENT "ZIMA_SOLID_STATE_DRAWING_FIXTURE=${CMAKE_BINARY_DIR}/solid-state-drawing-gui"
@@ -2486,6 +3267,10 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_cpp_measurement_dimension_contract_tests PRIVATE zima_drawing zima_kernel_occt zima_document_core nlohmann_json::nlohmann_json)
     add_test(NAME zima_cpp_measurement_dimension_contract_tests COMMAND zima_cpp_measurement_dimension_contract_tests)
     add_executable(zima_cpp_drawing_contract_tests tests/drawing_contract_tests.cpp)
+    add_executable(zima_cpp_drawing_handedness_tests tests/drawing_handedness_tests.cpp)
+    target_link_libraries(zima_cpp_drawing_handedness_tests PRIVATE zima_drawing_render zima_viewer)
+    add_test(NAME zima_cpp_drawing_handedness_tests COMMAND zima_cpp_drawing_handedness_tests)
+    set_tests_properties(zima_cpp_drawing_handedness_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}" RUN_SERIAL TRUE)
     add_executable(zima_cpp_drawing_text_coverage_tests tests/drawing_text_coverage_tests.cpp)
     target_link_libraries(zima_cpp_drawing_text_coverage_tests PRIVATE zima_drawing_render)
     add_test(NAME zima_cpp_drawing_text_coverage_tests COMMAND zima_cpp_drawing_text_coverage_tests)
@@ -2584,6 +3369,16 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_SKETCH_PARALLEL_INFERENCE_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 180)
     add_test(NAME zima_cpp_placed_sketch_reference_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_cylindrical_angle_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_three_point_arc_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_three_point_arc_ui_contract PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.."
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_THREE_POINT_ARC_ONLY=1"
+        TIMEOUT 120 RUN_SERIAL TRUE)
+    set_tests_properties(zima_cpp_cylindrical_angle_ui_contract PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.."
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_CYLINDRICAL_ANGLE_ONLY=1"
+        TIMEOUT 120 RUN_SERIAL TRUE)
     set_tests_properties(zima_cpp_placed_sketch_reference_ui_contract PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.."
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_PLACED_SKETCH_REFERENCE_ONLY=1"
@@ -2608,6 +3403,26 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_SKETCH_MECHANISM_ONLY=1"
         TIMEOUT 180 RUN_SERIAL TRUE)
     add_test(NAME zima_cpp_sketch_arc_size_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_sketch_curve_fillet_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_sketch_offset_tangent_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_sketch_noncircular_offset_tangent_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_sketch_noncircular_offset_tangent_ui_contract PROPERTIES
+        LABELS "mandatory;sketcher;gui" RUN_SERIAL TRUE TIMEOUT 300
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_NONCIRCULAR_OFFSET_TANGENT_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    set_tests_properties(zima_cpp_sketch_offset_tangent_ui_contract PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_OFFSET_TANGENT_ONLY=1"
+        TIMEOUT 180 RUN_SERIAL TRUE LABELS "mandatory;sketcher")
+    add_test(NAME zima_cpp_flat_end_correction_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_flat_end_correction_ui_contract PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_FLAT_END_CORRECTION_ONLY=1"
+        TIMEOUT 240 RUN_SERIAL TRUE LABELS "mandatory;sheet;sketcher")
+    set_tests_properties(zima_cpp_sketch_curve_fillet_ui_contract PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_CURVE_FILLET_ONLY=1"
+        TIMEOUT 240 RUN_SERIAL TRUE LABELS "mandatory;sketcher")
     set_tests_properties(zima_cpp_sketch_arc_size_ui_contract PROPERTIES
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_SKETCH_ARC_SIZE_ONLY=1"
@@ -2692,6 +3507,14 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_OFFSET_ONLY=1"
         TIMEOUT 120)
     add_executable(zima_cpp_sketch_offset_geometry_tests tests/sketch_offset_geometry_tests.cpp)
+    add_executable(zima_cpp_sketch_offset_tangent_tests tests/sketch_offset_tangent_tests.cpp)
+    target_link_libraries(zima_cpp_sketch_offset_tangent_tests PRIVATE zima_sketcher)
+    add_test(NAME zima_cpp_sketch_offset_tangent_contract COMMAND zima_cpp_sketch_offset_tangent_tests)
+    set_tests_properties(zima_cpp_sketch_offset_tangent_contract PROPERTIES LABELS "mandatory;sketcher")
+    add_executable(zima_cpp_sketch_noncircular_offset_tangent_tests tests/sketch_noncircular_offset_tangent_tests.cpp)
+    target_link_libraries(zima_cpp_sketch_noncircular_offset_tangent_tests PRIVATE zima_sketcher)
+    add_test(NAME zima_cpp_sketch_noncircular_offset_tangent_contract COMMAND zima_cpp_sketch_noncircular_offset_tangent_tests)
+    set_tests_properties(zima_cpp_sketch_noncircular_offset_tangent_contract PROPERTIES LABELS "mandatory;sketcher")
     add_executable(zima_cpp_work_plane_contract_tests tests/work_plane_contract_tests.cpp)
     target_link_libraries(zima_cpp_work_plane_contract_tests PRIVATE zima_command_host)
     target_compile_options(zima_cpp_work_plane_contract_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
@@ -2707,8 +3530,92 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_sheet_cut_wire_preview_tests COMMAND zima_cpp_sheet_cut_wire_preview_tests)
     set_tests_properties(zima_cpp_sheet_cut_wire_preview_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_executable(zima_cpp_bend_command_tests tests/bend_command_tests.cpp)
+    add_executable(zima_cpp_bend_side_attachment_tests tests/bend_side_attachment_tests.cpp)
+    target_link_libraries(zima_cpp_bend_side_attachment_tests PRIVATE zima_command_host)
+    target_compile_options(zima_cpp_bend_side_attachment_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_test(NAME zima_cpp_bend_side_attachment_tests COMMAND zima_cpp_bend_side_attachment_tests)
+    set_tests_properties(zima_cpp_bend_side_attachment_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;sheet-branches" TIMEOUT 600)
+    add_test(NAME zima_cpp_sheet_revolution_anchor_tests COMMAND zima_cpp_bend_side_attachment_tests --revolution-anchors)
+    set_tests_properties(zima_cpp_sheet_revolution_anchor_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;sheet-branches" TIMEOUT 120)
+    add_executable(zima_cpp_bending_tools_tests tests/bending_tools_tests.cpp)
+    target_link_libraries(zima_cpp_bending_tools_tests PRIVATE zima_workspace TKTopAlgo Qt6::Core)
+    target_compile_options(zima_cpp_bending_tools_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_test(NAME zima_cpp_bending_tools_tests COMMAND zima_cpp_bending_tools_tests)
+    set_tests_properties(zima_cpp_bending_tools_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;sheet-tools")
     add_executable(zima_cpp_sheet_profile_tests tests/sheet_profile_tests.cpp)
+    add_executable(zima_cpp_mech_keyway_tests tests/mech_keyway_tests.cpp)
+    add_executable(zima_cpp_mech_groove_tests tests/mech_groove_tests.cpp)
+    add_executable(zima_cpp_mech_v_pulley_tests tests/mech_v_pulley_tests.cpp)
+    add_executable(zima_cpp_native_pitch_circle_tests tests/native_pitch_circle_tests.cpp)
+    target_link_libraries(zima_cpp_native_pitch_circle_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_native_pitch_circle_tests COMMAND zima_cpp_native_pitch_circle_tests)
+    set_tests_properties(zima_cpp_native_pitch_circle_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 60)
+    target_link_libraries(zima_cpp_mech_v_pulley_tests PRIVATE zima_workspace TKTopAlgo Qt6::Core)
+    add_test(NAME zima_cpp_mech_v_pulley_tests COMMAND zima_cpp_mech_v_pulley_tests)
+    set_tests_properties(zima_cpp_mech_v_pulley_tests PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;mechanics;compatibility")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/mech-v-pulley-ui-contract")
+    add_test(NAME zima_cpp_mech_v_pulley_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/mech-v-pulley-ui-contract")
+    set_tests_properties(zima_cpp_mech_v_pulley_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_MECH_V_PULLEY_WORKSPACE=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 300 LABELS "mandatory;mechanics;gui")
+    target_link_libraries(zima_cpp_mech_groove_tests PRIVATE zima_workspace TKTopAlgo Qt6::Core)
+    add_test(NAME zima_cpp_mech_groove_tests COMMAND zima_cpp_mech_groove_tests)
+    set_tests_properties(zima_cpp_mech_groove_tests PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;mechanics")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/mech-groove-ui-contract")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/mech-spline-ui-contract")
+    add_test(NAME zima_cpp_mech_spline_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/mech-spline-ui-contract")
+    set_tests_properties(zima_cpp_mech_spline_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_MECH_SPLINE_WORKSPACE=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 240 LABELS "mandatory;mechanics;gui")
+    add_test(NAME zima_cpp_mech_groove_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/mech-groove-ui-contract")
+    set_tests_properties(zima_cpp_mech_groove_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_MECH_GROOVE_WORKSPACE=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 240 LABELS "mandatory;mechanics;gui")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/mech-gear-ui-contract")
+    add_test(NAME zima_cpp_mech_gear_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/mech-gear-ui-contract")
+    set_tests_properties(zima_cpp_mech_gear_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_MECH_GEAR_WORKSPACE=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 240 LABELS "mandatory;mechanics;gui")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/internal-gear-ui-contract")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/bevel-gear-ui-contract")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/worm-ui-contract")
+    add_test(NAME zima_cpp_worm_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/worm-ui-contract")
+    set_tests_properties(zima_cpp_worm_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_MECH_GEAR_WORKSPACE=1;ZIMA_VERIFY_WORM_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 300 LABELS "mechanics;gui")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/worm-wheel-ui-contract")
+    add_test(NAME zima_cpp_worm_wheel_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/worm-wheel-ui-contract")
+    set_tests_properties(zima_cpp_worm_wheel_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_MECH_GEAR_WORKSPACE=1;ZIMA_VERIFY_WORM_WHEEL_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 900 LABELS "mechanics;gui")
+    add_test(NAME zima_cpp_bevel_gear_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/bevel-gear-ui-contract")
+    set_tests_properties(zima_cpp_bevel_gear_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_MECH_GEAR_WORKSPACE=1;ZIMA_VERIFY_BEVEL_GEAR_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 300 LABELS "mechanics;gui")
+    add_test(NAME zima_cpp_internal_gear_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/internal-gear-ui-contract")
+    set_tests_properties(zima_cpp_internal_gear_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_MECH_GEAR_WORKSPACE=1;ZIMA_VERIFY_INTERNAL_GEAR_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 300 LABELS "mechanics;gui")
+    target_link_libraries(zima_cpp_mech_keyway_tests PRIVATE zima_workspace TKTopAlgo)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/assembly-modes-ui-contract")
+    add_test(NAME zima_cpp_assembly_modes_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/assembly-modes-ui-contract")
+    set_tests_properties(zima_cpp_assembly_modes_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_MODES=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 240 LABELS "mandatory;assembly;gui")
+    add_test(NAME zima_cpp_mech_keyway_tests COMMAND zima_cpp_mech_keyway_tests)
     target_link_libraries(zima_cpp_sheet_profile_tests PRIVATE zima_workspace)
+    target_link_options(zima_cpp_sheet_profile_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
     target_compile_options(zima_cpp_sheet_profile_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     add_test(NAME zima_cpp_sheet_profile_tests COMMAND zima_cpp_sheet_profile_tests)
     set_tests_properties(zima_cpp_sheet_profile_tests PROPERTIES
@@ -2720,6 +3627,11 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_sheet_profile_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SHEET_PROFILE_ONLY=1;ZIMA_VERIFY_HIDDEN_WINDOWS=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 180)
+    add_executable(zima_cpp_modeling_confirmation_tests tests/modeling_confirmation_tests.cpp)
+    target_link_libraries(zima_cpp_modeling_confirmation_tests PRIVATE zima_workspace)
+    target_compile_options(zima_cpp_modeling_confirmation_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_test(NAME zima_cpp_modeling_confirmation_tests COMMAND zima_cpp_modeling_confirmation_tests)
+    set_tests_properties(zima_cpp_modeling_confirmation_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;modeling")
     add_executable(zima_cpp_sheet_exchange_tests tests/sheet_exchange_tests.cpp)
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/boundary-surface-ui-contract")
     add_test(NAME zima_cpp_boundary_surface_ui_contract COMMAND zima-cad-cpp --verify-startup
@@ -2745,7 +3657,7 @@ if(ZIMA_BUILD_TESTS)
         --working-directory "${CMAKE_BINARY_DIR}/general-surface-ui-contract")
     set_tests_properties(zima_cpp_general_surface_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_GENERAL_SURFACE_ONLY=1"
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 600 RUN_SERIAL TRUE)
     target_link_libraries(zima_cpp_boundary_surface_dialog_tests PRIVATE zima_ui zima_document_core Qt6::Widgets)
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/surface-trim-ui-contract")
     add_test(NAME zima_cpp_surface_trim_ui_contract COMMAND zima-cad-cpp --verify-startup
@@ -2770,6 +3682,9 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_sheet_form_geometry_tests tests/sheet_form_geometry_tests.cpp)
     add_executable(zima_cpp_sheet_form_command_tests tests/sheet_form_command_tests.cpp)
     target_link_libraries(zima_cpp_sheet_form_command_tests PRIVATE zima_command_host)
+    # The combined fixture retains ~291 KiB before entering nested document
+    # commands. Match the application's stack reserve for those shared paths.
+    target_link_options(zima_cpp_sheet_form_command_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
     add_test(NAME zima_cpp_sheet_form_command_tests COMMAND zima_cpp_sheet_form_command_tests)
     set_tests_properties(zima_cpp_sheet_form_command_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     target_link_libraries(zima_cpp_sheet_form_geometry_tests PRIVATE zima_workspace TKOffset TKTopAlgo)
@@ -2782,7 +3697,8 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_factory_preview_context_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_sheet_form_copy_tests COMMAND zima_cpp_sheet_form_geometry_tests --copy-matrix)
     add_test(NAME zima_cpp_sheet_form_copy_after_unbend_tests COMMAND zima_cpp_sheet_form_geometry_tests --copy-after-unbend)
-    set_tests_properties(zima_cpp_sheet_form_copy_tests zima_cpp_sheet_form_copy_after_unbend_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    add_test(NAME zima_cpp_sheet_form_copy_exclusions_tests COMMAND zima_cpp_sheet_form_geometry_tests --copy-exclusions)
+    set_tests_properties(zima_cpp_sheet_form_copy_tests zima_cpp_sheet_form_copy_after_unbend_tests zima_cpp_sheet_form_copy_exclusions_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     set_tests_properties(zima_cpp_sheet_form_geometry_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." ENVIRONMENT "ZIMA_CPP_FORM_PROFILE=1")
     add_test(NAME zima_cpp_factory_dimpled_hole_tests COMMAND zima_cpp_sheet_form_geometry_tests
         --verify-dimpled-hole "config/lib/01-SHEETMETAL/01-FORM/DimpledHole.prtz")
@@ -2833,6 +3749,17 @@ if(ZIMA_BUILD_TESTS)
         target_compile_options(zima_cpp_loft_document_tests PRIVATE /utf-8)
     endif()
     add_test(NAME zima_cpp_loft_document_tests COMMAND zima_cpp_loft_document_tests)
+    add_test(NAME zima_cpp_mixed_loft_offset_document_contract COMMAND zima_cpp_loft_document_tests
+        --verify-mixed-offsets "${CMAKE_CURRENT_BINARY_DIR}/mixed-loft-offset-documents")
+    set_tests_properties(zima_cpp_mixed_loft_offset_document_contract PROPERTIES
+        TIMEOUT 900 RUN_SERIAL TRUE FIXTURES_SETUP mixed_loft_offset_documents)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/mixed-loft-offset-ui")
+    add_test(NAME zima_cpp_mixed_loft_offset_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory "${CMAKE_BINARY_DIR}/mixed-loft-offset-ui")
+    set_tests_properties(zima_cpp_mixed_loft_offset_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_LOFT_ONLY=1;ZIMA_VERIFY_MIXED_LOFT_FILE=${CMAKE_BINARY_DIR}/mixed-loft-offset-documents/mixed-solid.prtz"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 300 RUN_SERIAL TRUE
+        FIXTURES_REQUIRED mixed_loft_offset_documents)
     add_executable(zima_cpp_loft_tests tests/loft_tests.cpp)
     target_link_libraries(zima_cpp_loft_tests PRIVATE zima_kernel_occt TKTopAlgo)
     if(MSVC)
@@ -2840,6 +3767,53 @@ if(ZIMA_BUILD_TESTS)
         target_compile_options(zima_cpp_loft_tests PRIVATE /utf-8)
     endif()
     add_test(NAME zima_cpp_loft_tests COMMAND zima_cpp_loft_tests)
+    add_executable(zima_cpp_loft_offset_tests tests/loft_offset_tests.cpp)
+    add_executable(zima_cpp_directional_projection_tests
+        tests/directional_projection_tests.cpp
+        modules/kernel_occt/src/directional_projection.cpp)
+    target_link_libraries(zima_cpp_directional_projection_tests PRIVATE
+        TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo TKPrim TKBO TKBool TKShHealing)
+    target_compile_features(zima_cpp_directional_projection_tests PRIVATE cxx_std_20)
+    target_compile_options(zima_cpp_directional_projection_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_test(NAME zima_cpp_directional_projection_tests COMMAND zima_cpp_directional_projection_tests)
+    add_executable(zima_cpp_projection_history_tests tests/projection_history_tests.cpp)
+    target_link_libraries(zima_cpp_projection_history_tests PRIVATE zima_kernel_occt TKTopAlgo TKBO)
+    target_compile_options(zima_cpp_projection_history_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_test(NAME zima_cpp_projection_history_tests COMMAND zima_cpp_projection_history_tests)
+    add_executable(zima_cpp_wrapping_history_tests tests/wrapping_history_tests.cpp)
+    target_link_libraries(zima_cpp_wrapping_history_tests PRIVATE zima_kernel_occt TKPrim TKDESTEP TKTopAlgo)
+    target_link_options(zima_cpp_wrapping_history_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
+    target_compile_options(zima_cpp_wrapping_history_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_test(NAME zima_cpp_wrapping_history_tests COMMAND zima_cpp_wrapping_history_tests)
+    add_executable(zima_cpp_wrapping_document_tests tests/wrapping_document_tests.cpp)
+    target_link_libraries(zima_cpp_wrapping_document_tests PRIVATE zima_workspace zima_kernel_occt TKTopAlgo)
+    if(MSVC)
+        target_compile_options(zima_cpp_wrapping_document_tests PRIVATE /utf-8)
+        target_link_options(zima_cpp_wrapping_document_tests PRIVATE /STACK:8388608)
+    endif()
+    add_test(NAME zima_cpp_wrapping_document_tests COMMAND zima_cpp_wrapping_document_tests)
+    add_executable(zima_cpp_projection_document_tests tests/projection_document_tests.cpp)
+    target_link_libraries(zima_cpp_projection_document_tests PRIVATE zima_workspace zima_kernel_occt TKPrim TKDESTEP TKTopAlgo)
+    if(MSVC)
+        target_compile_options(zima_cpp_projection_document_tests PRIVATE /utf-8)
+        target_link_options(zima_cpp_projection_document_tests PRIVATE /STACK:8388608)
+    endif()
+    add_test(NAME zima_cpp_projection_document_tests COMMAND zima_cpp_projection_document_tests)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/projection-ui-contract")
+    add_test(NAME zima_cpp_projection_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory "${CMAKE_BINARY_DIR}/projection-ui-contract")
+    set_tests_properties(zima_cpp_projection_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_PROJECTION_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 300 RUN_SERIAL TRUE)
+    target_link_libraries(zima_cpp_loft_offset_tests PRIVATE zima_kernel_occt TKTopAlgo)
+    if(MSVC)
+        target_link_options(zima_cpp_loft_offset_tests PRIVATE /STACK:8388608)
+        target_compile_options(zima_cpp_loft_offset_tests PRIVATE /utf-8)
+    endif()
+    add_test(NAME zima_cpp_mixed_loft_thin_contract COMMAND zima_cpp_loft_offset_tests --thin)
+    add_test(NAME zima_cpp_mixed_loft_shell_contract COMMAND zima_cpp_loft_offset_tests --shell)
+    set_tests_properties(zima_cpp_mixed_loft_thin_contract zima_cpp_mixed_loft_shell_contract
+        PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
     add_executable(zima_cpp_boundary_surface_tests tests/boundary_surface_tests.cpp)
     if(MSVC)
         # Combined surface fixtures use ~832 KiB before nested OCCT calls.
@@ -2848,6 +3822,8 @@ if(ZIMA_BUILD_TESTS)
     endif()
     target_link_libraries(zima_cpp_boundary_surface_tests PRIVATE zima_workspace zima_document_core zima_kernel_occt zima_viewer TKTopAlgo TKGeomAlgo)
     add_test(NAME zima_cpp_boundary_surface_tests COMMAND zima_cpp_boundary_surface_tests)
+    add_test(NAME zima_cpp_surface_network_tests COMMAND zima_cpp_boundary_surface_tests --network)
+    set_tests_properties(zima_cpp_surface_network_tests PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
     # Isolated surface research: no GUI, OCCT, persistence or placement changes.
     add_executable(zima_cpp_transition_surface_tests tests/transition_surface_tests.cpp research/transition_surface.cpp)
     target_include_directories(zima_cpp_transition_surface_tests PRIVATE research)
@@ -2871,8 +3847,9 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_transition_attachment_tests COMMAND zima_cpp_transition_attachment_tests)
     set_tests_properties(zima_cpp_transition_attachment_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 900 ENVIRONMENT "ZIMA_CPP_EAGER_ANALYSIS=1")
     target_link_libraries(zima_cpp_sheet_transition_command_tests PRIVATE zima_workspace TKBRep TKTopAlgo)
+    target_link_options(zima_cpp_sheet_transition_command_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
     add_test(NAME zima_cpp_sheet_transition_command_tests COMMAND zima_cpp_sheet_transition_command_tests)
-    set_tests_properties(zima_cpp_sheet_transition_command_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180)
+    set_tests_properties(zima_cpp_sheet_transition_command_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180 LABELS "sheet-branch;mandatory")
     set_tests_properties(zima_cpp_sheet_transition_command_tests PROPERTIES FIXTURES_SETUP sheet_transition_fixture ENVIRONMENT "ZIMA_CPP_EAGER_ANALYSIS=1")
     add_test(NAME zima_cpp_sheet_transition_thickness_contract COMMAND zima_cpp_sheet_transition_command_tests)
     set_tests_properties(zima_cpp_sheet_transition_thickness_contract PROPERTIES
@@ -2897,7 +3874,9 @@ if(ZIMA_BUILD_TESTS)
         target_link_options(zima_cpp_sheet_exchange_tests PRIVATE /STACK:8388608)
     endif()
     add_test(NAME zima_cpp_sheet_exchange_tests COMMAND zima_cpp_sheet_exchange_tests)
-    set_tests_properties(zima_cpp_sheet_exchange_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    set_tests_properties(zima_cpp_sheet_exchange_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "sheet-branch;mandatory")
+    add_test(NAME zima_cpp_sheet_boundary_skeleton_contract COMMAND zima_cpp_sheet_exchange_tests --boundary-skeleton)
+    set_tests_properties(zima_cpp_sheet_boundary_skeleton_contract PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "sheet-branch;mandatory")
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/sheet-exchange-ui-contract")
     add_test(NAME zima_cpp_sheet_exchange_ui_contract COMMAND zima-cad-cpp --verify-startup
         --working-directory "${CMAKE_BINARY_DIR}/sheet-exchange-ui-contract")
@@ -2924,6 +3903,10 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_line_bend_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_LINE_BEND_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
+    add_executable(zima_cpp_sheet_calibration_tests tests/sheet_calibration_tests.cpp)
+    target_link_libraries(zima_cpp_sheet_calibration_tests PRIVATE zima_document_core zima_kernel_occt)
+    add_test(NAME zima_cpp_sheet_calibration_tests COMMAND zima_cpp_sheet_calibration_tests)
+    set_tests_properties(zima_cpp_sheet_calibration_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_executable(zima_cpp_sheet_state_tests tests/sheet_state_tests.cpp)
     add_executable(zima_cpp_sheet_state_cone_tests tests/sheet_state_cone_tests.cpp)
     target_link_libraries(zima_cpp_sheet_state_cone_tests PRIVATE zima_document_core zima_kernel_occt)
@@ -2954,12 +3937,58 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SOLID_STATE_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/solid-state-sweep-ui-contract")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/solid-state-failed-ui-contract")
+    add_test(NAME zima_cpp_solid_state_failed_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory "${CMAKE_BINARY_DIR}/solid-state-failed-ui-contract")
+    set_tests_properties(zima_cpp_solid_state_failed_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_SOLID_STATE_FAILED_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
     add_test(NAME zima_cpp_solid_state_sweep_ui_contract COMMAND zima-cad-cpp --verify-startup
         --working-directory "${CMAKE_BINARY_DIR}/solid-state-sweep-ui-contract")
     set_tests_properties(zima_cpp_solid_state_sweep_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SOLID_STATE_SWEEPS_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 240 RUN_SERIAL TRUE)
     add_executable(zima_cpp_flat_command_tests tests/flat_command_tests.cpp)
+    add_executable(zima_cpp_sheet_branch_tests tests/sheet_branch_tests.cpp)
+    add_executable(zima_cpp_sheet_transform_tests tests/sheet_transform_tests.cpp)
+    target_link_libraries(zima_cpp_sheet_transform_tests PRIVATE zima_command_host zima_kernel_occt)
+    target_compile_options(zima_cpp_sheet_transform_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_test(NAME zima_cpp_sheet_transform_tests COMMAND zima_cpp_sheet_transform_tests)
+    set_tests_properties(zima_cpp_sheet_transform_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
+    set_tests_properties(zima_cpp_sheet_transform_tests PROPERTIES LABELS "sheet-branch;mandatory" FIXTURES_SETUP sheet_transform_fixture TIMEOUT 120)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/sheet-transform-ui-contract" "${CMAKE_BINARY_DIR}/sketch-toolbar-ui-contract")
+    add_test(NAME zima_cpp_sheet_transform_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/sheet-transform-ui-contract")
+    set_tests_properties(zima_cpp_sheet_transform_ui_contract PROPERTIES
+        LABELS "sheet-branch;mandatory;gui" FIXTURES_REQUIRED sheet_transform_fixture RUN_SERIAL TRUE TIMEOUT 180
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_SHEET_TRANSFORM_ONLY=1")
+    add_test(NAME zima_cpp_sketch_toolbar_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/sketch-toolbar-ui-contract")
+    set_tests_properties(zima_cpp_sketch_toolbar_ui_contract PROPERTIES RUN_SERIAL TRUE TIMEOUT 180
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_SKETCH_TOOLBAR_ONLY=1")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/sketch-reference-retirement-ui-contract")
+    add_test(NAME zima_cpp_sketch_reference_retirement_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/sketch-reference-retirement-ui-contract")
+    set_tests_properties(zima_cpp_sketch_reference_retirement_ui_contract PROPERTIES RUN_SERIAL TRUE TIMEOUT 180
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_SKETCH_REFERENCE_RETIREMENT_ONLY=1")
+    target_link_libraries(zima_cpp_sheet_branch_tests PRIVATE zima_command_host zima_kernel_occt TKTopAlgo)
+    target_compile_options(zima_cpp_sheet_branch_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    foreach(contact IN ITEMS separated point-contact edge-contact face-contact overlap contained common-parent line-bend)
+        add_test(NAME zima_cpp_sheet_branch_${contact} COMMAND zima_cpp_sheet_branch_tests ${contact} "${CMAKE_CURRENT_BINARY_DIR}/sheet-branch-contract")
+        set_tests_properties(zima_cpp_sheet_branch_${contact} PROPERTIES
+            LABELS "sheet-branch;mandatory" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180)
+    endforeach()
+    set_tests_properties(zima_cpp_sheet_branch_common-parent PROPERTIES FIXTURES_SETUP sheet_branch_fixture)
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sheet-branch-ui-contract")
+    add_test(NAME zima_cpp_sheet_branch_gui COMMAND zima-cad-cpp --verify-startup
+        --working-directory "${CMAKE_CURRENT_BINARY_DIR}/sheet-branch-ui-contract")
+    set_tests_properties(zima_cpp_sheet_branch_gui PROPERTIES
+        LABELS "sheet-branch;mandatory" FIXTURES_REQUIRED sheet_branch_fixture
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 600 RUN_SERIAL TRUE
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_CUT_SHEET_ATTACHMENTS=${CMAKE_CURRENT_BINARY_DIR}/sheet-branch-contract/common-parent/fork-overlap.prtz;ZIMA_VERIFY_SHEET_BRANCH_MODE=1")
     target_link_libraries(zima_cpp_flat_command_tests PRIVATE zima_command_host zima_kernel_occt TKTopAlgo)
     target_compile_options(zima_cpp_flat_command_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     add_test(NAME zima_cpp_flat_command_tests COMMAND zima_cpp_flat_command_tests)
@@ -2967,13 +3996,33 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_cpp_bend_command_tests PRIVATE zima_command_host TKBO TKTopAlgo)
     target_compile_options(zima_cpp_bend_command_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     add_test(NAME zima_cpp_bend_arc_only_contract COMMAND zima_cpp_bend_command_tests --arc-only)
+    add_test(NAME zima_cpp_bend_end_constraints_contract COMMAND zima_cpp_bend_command_tests --verify-bend-end-constraints)
+    set_tests_properties(zima_cpp_bend_end_constraints_contract PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;sheet-branch;sketcher")
     set_tests_properties(zima_cpp_bend_arc_only_contract PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/bend-downstream-material" "${CMAKE_BINARY_DIR}/bend-downstream-material-ui")
+    add_test(NAME zima_cpp_bend_downstream_material_contract COMMAND zima_cpp_bend_command_tests
+        --verify-bend-downstream-tube "${CMAKE_BINARY_DIR}/bend-downstream-material/source.prtz")
+    set_tests_properties(zima_cpp_bend_downstream_material_contract PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;sheet-branch"
+        FIXTURES_SETUP bend-downstream-material TIMEOUT 240 RUN_SERIAL TRUE)
+    add_test(NAME zima_cpp_bend_downstream_material_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory "${CMAKE_BINARY_DIR}/bend-downstream-material-ui")
+    set_tests_properties(zima_cpp_bend_downstream_material_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ARC_ONLY_BEND=1;ZIMA_VERIFY_BEND_DOWNSTREAM_MATERIAL=${CMAKE_BINARY_DIR}/bend-downstream-material/source.prtz"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;sheet-branch"
+        FIXTURES_REQUIRED bend-downstream-material TIMEOUT 240 RUN_SERIAL TRUE)
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/bend-arc-ui-contract")
     add_test(NAME zima_cpp_bend_arc_ui_contract COMMAND zima-cad-cpp --verify-startup
         --working-directory "${CMAKE_BINARY_DIR}/bend-arc-ui-contract")
     set_tests_properties(zima_cpp_bend_arc_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ARC_ONLY_BEND=1"
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 240 RUN_SERIAL TRUE)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/sheet-revolution-anchors-ui")
+    add_test(NAME zima_cpp_sheet_revolution_anchors_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory "${CMAKE_BINARY_DIR}/sheet-revolution-anchors-ui")
+    set_tests_properties(zima_cpp_sheet_revolution_anchors_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SHEET_REVOLUTION_ANCHORS=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180 RUN_SERIAL TRUE)
     add_test(NAME zima_cpp_bend_command_tests COMMAND zima_cpp_bend_command_tests)
     add_test(NAME zima_cpp_sheet_cut_skin_to_skin_contract COMMAND zima_cpp_bend_command_tests --verify-sheet-cut-skin-to-skin)
     set_tests_properties(zima_cpp_sheet_cut_skin_to_skin_contract PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
@@ -2985,9 +4034,13 @@ if(ZIMA_BUILD_TESTS)
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
     set_tests_properties(zima_cpp_bend_command_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_executable(zima_cpp_twisted_sheet_tests tests/twisted_sheet_tests.cpp)
-    target_link_libraries(zima_cpp_twisted_sheet_tests PRIVATE zima_workspace zima_kernel_occt)
+    target_link_libraries(zima_cpp_twisted_sheet_tests PRIVATE zima_workspace zima_kernel_occt TKTopAlgo)
     target_compile_options(zima_cpp_twisted_sheet_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     add_test(NAME zima_cpp_twisted_sheet_tests COMMAND zima_cpp_twisted_sheet_tests)
+    add_test(NAME zima_cpp_twisted_sheet_axis_transport_tests COMMAND zima_cpp_twisted_sheet_tests --axis-transport)
+    add_test(NAME zima_cpp_twisted_sheet_dimension_tests COMMAND zima_cpp_twisted_sheet_tests --dimensions)
+    set_tests_properties(zima_cpp_twisted_sheet_axis_transport_tests zima_cpp_twisted_sheet_dimension_tests
+        zima_cpp_solid_state_twist_attachment_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     set_tests_properties(zima_cpp_twisted_sheet_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     target_link_libraries(zima_cpp_holes_command_tests PRIVATE zima_command_host)
     target_compile_options(zima_cpp_holes_command_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
@@ -3049,9 +4102,19 @@ if(ZIMA_BUILD_TESTS)
         Qt6::Widgets Qt6::Svg nlohmann_json::nlohmann_json)
     set_target_properties(zima_cpp_feature_type_ui_tests PROPERTIES AUTORCC ON)
     add_test(NAME zima_cpp_feature_type_ui_contract COMMAND zima_cpp_feature_type_ui_tests)
+    add_test(NAME zima_cpp_rotation_axis_controls_contract COMMAND zima_cpp_feature_type_ui_tests)
+    set_tests_properties(zima_cpp_rotation_axis_controls_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ROTATION_AXIS_CONTROLS_ONLY=1"
+        TIMEOUT 60 RUN_SERIAL TRUE)
     set_tests_properties(zima_cpp_feature_type_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}")
     add_executable(zima_cpp_feature_parameters_tests tests/feature_parameters_tests.cpp)
+    add_executable(zima_cpp_feature_rotation_axis_tests tests/feature_rotation_axis_tests.cpp)
+    target_link_libraries(zima_cpp_feature_rotation_axis_tests PRIVATE zima_document_core zima_kernel_occt)
+    add_test(NAME zima_cpp_feature_rotation_axis_tests COMMAND zima_cpp_feature_rotation_axis_tests)
+    add_executable(zima_cpp_cylindrical_wrap_tests tests/cylindrical_wrap_tests.cpp)
+    target_link_libraries(zima_cpp_cylindrical_wrap_tests PRIVATE zima_kernel_api)
+    add_test(NAME zima_cpp_cylindrical_wrap COMMAND zima_cpp_cylindrical_wrap_tests)
     add_executable(zima_cpp_feature_up_to_parameters_tests tests/feature_up_to_parameters_tests.cpp)
     target_link_libraries(zima_cpp_feature_up_to_parameters_tests PRIVATE zima_document_core)
     add_test(NAME zima_cpp_feature_up_to_parameters_tests COMMAND zima_cpp_feature_up_to_parameters_tests)
@@ -3106,10 +4169,17 @@ endif()
 
 # These focused verification tools own an isolated runtime so native library and
 # presentation checks do not replace DLLs used by the running development app.
-foreach(fastener_check_target zima_cpp_fastener_library_contract_tests zima_file_manager_ui_tests zima_cpp_ui_contract_tests zima_cpp_feature_direction_command_tests)
+foreach(fastener_check_target zima_cpp_fastener_library_contract_tests zima_file_manager_ui_tests zima_cpp_ui_contract_tests zima_cpp_feature_direction_command_tests zima_cpp_mech_keyway_tests zima_cpp_mech_groove_tests zima_cpp_modeling_confirmation_tests)
     if(TARGET ${fastener_check_target})
         set_target_properties(${fastener_check_target} PROPERTIES
             RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fastener-runtime")
+    endif()
+endforeach()
+
+foreach(controller_check_target zima_cpp_controller_input_tests zima_cpp_controller_camera_tests zima_cpp_origin_camera_tests)
+    if(TARGET ${controller_check_target})
+        set_target_properties(${controller_check_target} PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/controller-runtime")
     endif()
 endforeach()
 

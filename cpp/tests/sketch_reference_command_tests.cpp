@@ -2,10 +2,12 @@
 #include "profile_command_fixture.hpp"
 #include "broken_reference_fixture.hpp"
 #include "profile_solid_fixture.hpp"
+#include "sweep_test_support.hpp"
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/sketch_reference_operations.hpp>
 #include <zima/workspace/reference_sources.hpp>
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/sketcher/curve_geometry.hpp>
 #include <cmath>
 #include <limits>
@@ -486,6 +488,16 @@ void verify(const kernel::OcctKernel& kernel,fs::path directory) {
         auto removed=reopened;removed.remove_geometry(edge_id);
         require(removed.external_references.empty(),
             "Deleting an external edge left its derived endpoints behind");
+        auto retired=reopened;retired.retire_external_references({edge_id});
+        require(retired.external_references.size()+1==reopened.external_references.size(),
+            "Retiring one helper removed independently retained endpoint references");
+        for(const auto& reference:retired.external_references)
+            require(reference==*std::ranges::find(reopened.external_references,reference.id,&sketcher::SketchExternalReference::id),
+                "Retiring an edge changed an independently retained endpoint");
+        const auto retirement_before=retired.serialized();
+        bool rejected{};try{retired.retire_external_references({endpoints.front(),"missing-reference"});}
+        catch(const std::invalid_argument&){rejected=true;}
+        require(rejected&&retired.serialized()==retirement_before,"Invalid helper retirement partially changed the Sketch");
         auto part=document::PartDocument::create_default();
         auto feature=document::PartDocument::create_sketch_container();
         auto authored=sketch;authored.owner_container_id=feature.id;
@@ -519,7 +531,11 @@ void verify(const kernel::OcctKernel& kernel,fs::path directory) {
         const auto native_segments=sketch.segments;const auto native_dimensions=sketch.dimensions;
         for(const auto& reference:ids) {
             const auto count=sketch.external_references.size();
+            auto retired=sketch;retired.retire_external_references({reference.id});
+            require(retired.points==native_points&&retired.segments==native_segments&&retired.dimensions==native_dimensions,
+                "Temporary reference retirement changed independent dimensioned geometry");
             sketch.remove_geometry(reference.id);sketch.validate();
+            require(retired.serialized()==sketch.serialized(),"Single helper retirement left a different native definition");
             require(sketch.external_references.size()+1==count,"Broken reference was not independently removed");
             require(sketch.points==native_points&&sketch.segments==native_segments&&sketch.dimensions==native_dimensions,
                 "Removing a broken reference changed unrelated dimensioned geometry");
@@ -1228,7 +1244,10 @@ void verify(const kernel::OcctKernel& kernel,fs::path directory) {
         "Assembly lost repeated edge or endpoint reference occurrences");
 }
 }
+#include "helical_endpoint_reference_tests.inc"
 int main(){try{kernel::OcctKernel kernel;
+verify_helical_endpoint_references(kernel);
+if(std::getenv("ZIMA_VERIFY_HELICAL_ENDPOINT_ONLY"))return 0;
 if(const auto* file=std::getenv("ZIMA_FORM_SOURCE_MOTION_DOCUMENT")) {
     std::vector<kernel::BodyResult> bodies;auto part=document::PartDocument::load(file,&bodies);
     workspace::Workspace live;live.add_part(part,bodies,fs::path(file));auto* state=live.open_part(part.document_id);

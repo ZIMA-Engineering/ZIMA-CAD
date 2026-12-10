@@ -1,0 +1,10 @@
+{
+    "action": "mechInternalGearAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechInternalGearAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Vnitřní čelní ozubení",
+    "width": 171
+}

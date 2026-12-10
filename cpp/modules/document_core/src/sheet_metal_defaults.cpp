@@ -25,18 +25,20 @@ std::string text(double value) {
 }
 }
 void validate_sheet_metal_defaults(const SheetMetalDefaults& values) {
+    if(values.tooling)validate_bending_tool(*values.tooling);
     if(values.thickness_mm&&(!std::isfinite(*values.thickness_mm)||*values.thickness_mm<=0||*values.thickness_mm>1000000))
         throw std::invalid_argument("Sheet thickness must be a positive number in millimeters or unset.");
     if(!std::isfinite(values.k_factor)||values.k_factor<0||values.k_factor>1)
         throw std::invalid_argument("K factor must be a number from 0 to 1.");
 }
 SheetMetalDefaults sheet_metal_defaults(const PartDocument& part) {
-    SheetMetalDefaults result{number(part.user_parameters,thickness_key),number(part.physical_parameters,factor_key).value_or(0.5)};
+    SheetMetalDefaults result{number(part.user_parameters,thickness_key),number(part.physical_parameters,factor_key).value_or(0.5),part.bending_tool_default};
     validate_sheet_metal_defaults(result);return result;
 }
 void set_sheet_metal_defaults(PartDocument& part,const SheetMetalDefaults& values) {
     validate_sheet_metal_defaults(values);
     if(sheet_metal_defaults(part)==values)return;
+    part.bending_tool_default=values.tooling;
     // Use the native document parameter and existing material property stores.
     // Loading another material changes its K factor without replacing thickness.
     if(values.thickness_mm) {

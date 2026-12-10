@@ -44,6 +44,14 @@ void Host::register_metadata_commands() {
              catch(const std::exception& e){return Result::failure("metadata_failed",tr(e.what()));}
         });
     };
+    add({"tree.rename",tr("Přejmenovat…"),
+        {{"kind",true},{"object",true},{"name",true},{"document",false}},true},
+        [this](const auto& id,const Json& args) {
+            const auto changed=workspace::rename_tree_object(workspace_,id,
+                args.at("kind"),args.at("object"),args.at("name"));
+            return Json{{"object",args.at("object")},{"name",args.at("name")},
+                {"changed",changed},{"calculated",false}};
+        });
     add({"document.parameters.get",tr("Read ordered user parameters, shared values and language variants."),{{"document",false}},false},[this](const auto& id,const Json&){
         return Json{{"parameters",parameter_data(workspace::user_parameters(workspace_,id))}};
     });

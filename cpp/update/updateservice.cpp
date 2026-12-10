@@ -14,6 +14,15 @@
 #endif
 #include <QTimer>
 #include <QDateTime>
+#include <memory>
+
+namespace {
+QString installationError(const QString& error) {
+    if (error == "Library files changed after review. Review the update again.")
+        return QObject::tr("Library files changed after review. Review the update again.");
+    return error;
+}
+}
 
 UpdateService *UpdateService::get()
 {
@@ -38,11 +47,11 @@ UpdateService::UpdateService(QObject *parent) : QObject(parent)
         + "-result.json");
     if (!zimaInstallationRoot().isEmpty() && previousResult.open(QIODevice::ReadOnly) && previousResult.size() < 65536) {
         const auto result = QJsonDocument::fromJson(previousResult.readAll()).object();
-        if (result["status"] == "error") m_previousInstallationError = result["error"].toString();
+        if (result["status"] == "error") m_previousInstallationError = installationError(result["error"].toString());
     }
     connect(&m_process, &QProcess::readyReadStandardOutput, this, [this] {
         m_buffer += m_process.readAllStandardOutput();
-        if (m_buffer.size() > 4 * 1024 * 1024) { m_process.kill(); m_error = tr("Update response is too large."); return; }
+        if (m_buffer.size() > 32 * 1024 * 1024) { m_process.kill(); m_error = tr("Update response is too large."); return; }
         while (m_buffer.contains('\n')) {
             const auto index = m_buffer.indexOf('\n');
             const auto object = QJsonDocument::fromJson(m_buffer.left(index)).object();
@@ -66,7 +75,7 @@ UpdateService::UpdateService(QObject *parent) : QObject(parent)
         m_busy = false;
         if (m_cancelled) { m_error = tr("Aktualizace byla zrušena. Nainstalovaná verze se nezměnila."); }
         else if (code || exit != QProcess::NormalExit || m_result.isEmpty()) {
-            m_error = m_result["error"].toString();
+            m_error = installationError(m_result["error"].toString());
             if (m_error.isEmpty()) m_error = tr("The update operation failed.");
             if (m_command == "check") m_offer = {};
         } else if (m_command == "check") {
@@ -75,6 +84,8 @@ UpdateService::UpdateService(QObject *parent) : QObject(parent)
             m_lastCheck = QDateTime::currentDateTime().toString(Qt::ISODate);
         } else if (m_command == "download" && m_result["status"] == "prepared") {
             m_preparedVersion = m_result["version"].toString();
+            m_libraryChanges = m_result["libraryChanges"].toObject();
+            m_reviewToken = m_result["reviewToken"].toString(); m_libraryPolicy.clear();
             m_phase = "prepared";
         }
         emit changed();
@@ -92,17 +103,23 @@ void UpdateService::run(const QString &command, const QStringList &arguments)
     m_process.start(zimaUpdateExecutable(), args);
     emit changed();
 }
-void UpdateService::check() { if (!m_busy) { m_offer = {}; m_preparedVersion.clear(); run("check"); } }
+void UpdateService::check() { if (!m_busy) { m_offer = {}; m_preparedVersion.clear(); m_libraryChanges = {}; m_libraryPolicy.clear(); m_reviewToken.clear(); run("check"); } }
 void UpdateService::install()
 {
     if (m_busy || !m_offer["installable"].toBool()) return;
     m_previousInstallationError.clear();
     m_preparedVersion.clear();
+    m_libraryChanges = {}; m_libraryPolicy.clear(); m_reviewToken.clear();
     run("download", {"--target", m_offer["availableVersion"].toString()});
 }
 void UpdateService::restartPrepared()
 {
     if (!m_busy && !m_preparedVersion.isEmpty()) handoff(false);
+}
+void UpdateService::chooseLibraries(const QString& policy)
+{
+    if (m_busy || m_libraryChanges.isEmpty() || m_reviewToken.isEmpty() || !QStringList{"keep", "replace"}.contains(policy)) return;
+    m_libraryPolicy = policy; emit changed();
 }
 void UpdateService::handoff(bool rollback)
 {
@@ -112,6 +129,7 @@ void UpdateService::handoff(bool rollback)
     if (root.isEmpty()) { m_error = tr("Use the distribution launcher to install updates."); return; }
     QStringList args{rollback ? "rollback" : "install", "--root", root, "--apply"};
     if (!rollback) args << "--target" << m_preparedVersion;
+    if (!rollback && !m_libraryPolicy.isEmpty()) args << "--library-policy" << m_libraryPolicy << "--review" << m_reviewToken;
     m_error.clear(); m_previousInstallationError.clear();
     const auto operation = QUuid::createUuid().toString(QUuid::WithoutBraces);
     args << "--operation" << operation;
@@ -123,7 +141,15 @@ void UpdateService::handoff(bool rollback)
     if (!installer.startDetached()) { m_error = tr("The installer could not be started."); emit changed(); return; }
     m_phase = "waiting"; m_busy = true;
     auto poll = new QTimer(this);
-    connect(poll, &QTimer::timeout, this, [this, root, operation, poll] {
+    auto elapsed = std::make_shared<QElapsedTimer>(); elapsed->start();
+    auto closing = std::make_shared<bool>(false);
+    connect(poll, &QTimer::timeout, this, [this, root, operation, poll, elapsed, closing] {
+        // Full signed runtimes can contain several GiB. Slow disks must be able
+        // to finish verification and durable backups before the GUI exits.
+        if (!*closing && elapsed->elapsed() > 30 * 60 * 1000) {
+            m_busy = false; m_error = tr("The installer did not confirm readiness. The application remains open.");
+            poll->deleteLater(); emit changed(); emit showSettingsRequested(); return;
+        }
         QFile file(root + "/.updates/" +
 #ifdef Q_OS_WIN
             "windows-x64"
@@ -131,20 +157,33 @@ void UpdateService::handoff(bool rollback)
             "linux-x86_64"
 #endif
             + "-result.json");
-        if (!file.open(QIODevice::ReadOnly) || file.size() > 65536) return;
+        if (!file.open(QIODevice::ReadOnly) || file.size() > 32 * 1024 * 1024) return;
         const auto result = QJsonDocument::fromJson(file.readAll()).object();
         if (result["operation"] != operation) return;
-        m_busy = false; m_error = result["error"].toString(); m_phase = result["status"].toString();
+        if (result["status"] == "ready-to-exit") {
+            if (!*closing) {
+                const auto blocker = restartBlocker();
+                if (!blocker.isEmpty()) { m_error = blocker; emit changed(); return; }
+                *closing = true; QApplication::closeAllWindows();
+            }
+            return;
+        }
+        m_busy = false; m_error = installationError(result["error"].toString()); m_phase = result["status"].toString();
+        if (result["status"] == "review-required") {
+            m_libraryChanges = result["libraryChanges"].toObject();
+            m_reviewToken = result["reviewToken"].toString(); m_libraryPolicy.clear();
+        }
         poll->deleteLater(); emit changed();
+        if (result["status"] == "review-required" || result["status"] == "error") emit showSettingsRequested();
     });
     poll->start(1000);
     emit changed();
-    QTimer::singleShot(0, qApp, [] { QApplication::closeAllWindows(); });
 }
 void UpdateService::rollback() { if (!m_busy) handoff(true); }
 void UpdateService::cancel()
 {
     m_cancelled = true;
+    m_libraryPolicy.clear();
     if (m_process.state() != QProcess::NotRunning) m_process.kill();
 }
 void UpdateService::scheduleStartupCheck()

@@ -49,7 +49,7 @@
                 const auto chosen=pick(shell?viewer::CandidateKind::Face:viewer::CandidateKind::Edge,box.id,{});
                 verify(shell?viewer::CandidateKind::Face:viewer::CandidateKind::Edge);
                 auto* pending=dialog();
-                if(shell)check(pending->pending_value().shell.removed_faces==std::vector<kernel::FaceReference>{{chosen.owner_id,chosen.semantic_key,{}}},"Shell click did not confirm its offered face");
+                if(shell)check(pending->pending_value().shell.selected_faces==std::vector<kernel::FaceReference>{{chosen.owner_id,chosen.semantic_key,{}}},"Shell click did not confirm its offered face");
                 else {
                     const auto selected=pending->pending_value().edge_treatment.routes;
                     check(!selected.empty()&&selected.front().front().owner_id==box.id,

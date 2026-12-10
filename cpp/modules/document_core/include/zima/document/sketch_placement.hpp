@@ -10,7 +10,7 @@ namespace zima::document {
 // FRONT frame never passes through here and therefore is not migrated.
 inline void prepare_profile_plane_reference(std::size_t index,ConstructionReference& reference,
         const std::vector<ConstructionReference>& existing) {
-    if(index!=0||!reference.supports_offset)return;
+    if(index!=0||!reference.supports_offset||reference.perpendicular_distance)return;
     static_cast<void>(existing);
     // The common placement row prepares position 0 as FRONT before the
     // profile dialog sees it. FRONT maps the picked plane to local XZ, which

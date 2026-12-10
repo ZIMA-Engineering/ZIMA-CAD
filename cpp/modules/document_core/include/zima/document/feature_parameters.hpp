@@ -1,13 +1,17 @@
 #pragma once
 
 #include <zima/document/profile_parameters.hpp>
+#include <zima/document/projection_parameters.hpp>
+#include <zima/document/wrapping_parameters.hpp>
+#include <zima/document/linked_sketch_source.hpp>
+#include <zima/document/placement_types.hpp>
 #include <stdexcept>
 #include <array>
 #include <optional>
 
 namespace zima::document {
 
-enum class FeatureType { Point, Axis, Plane, Sketch, Modeling };
+enum class FeatureType { Point, Axis, Plane, Sketch, Modeling, Projection, Wrapping };
 
 enum class FeatureSideOperation { None, Extrusion, Revolution, Twist };
 enum class FeatureRotationExtent { Angle, Full, UpTo };
@@ -28,12 +32,21 @@ struct FeatureUpToParameters {
     // than volatile row numbers. Reordering never transfers a retained side
     // to another source/adjacent pair.
     std::vector<FeatureUpToPatchChoice> retained_patches;
+    bool from_target_surface{};
     [[nodiscard]] bool neutral() const;
     [[nodiscard]] std::optional<bool> retained_side(const kernel::FaceReference& source,
         const kernel::FaceReference& adjacent) const;
     void set_retained_side(const kernel::FaceReference& source,
         const kernel::FaceReference& adjacent,bool positive);
     bool operator==(const FeatureUpToParameters&) const = default;
+};
+
+struct FeatureRotationAxis {
+    ConstructionReference reference;
+    // Last valid axis in the owning feature's local frame, retained for repair.
+    kernel::Vec3 point, direction{0,0,1};
+    bool available{};
+    bool operator==(const FeatureRotationAxis&) const = default;
 };
 
 struct FeatureSideParameters {
@@ -50,6 +63,7 @@ struct FeatureSideParameters {
     bool axis_enabled{true};
     bool twist_reverse{};
     bool twist_smooth{true};
+    std::optional<FeatureRotationAxis> rotation_axis;
     bool operator==(const FeatureSideParameters&) const = default;
 };
 
@@ -67,9 +81,12 @@ struct FeatureParameters {
     // means a user-authored name. This has no geometric/reference meaning.
     std::string automatic_name;
     FeatureType type{FeatureType::Modeling};
+    ProjectionParameters projection;
+    WrappingParameters wrapping;
     std::string sketch_id;
     std::string axis_segment_id;
     ProfileSource profile_source{ProfileSource::Internal};
+    std::optional<LinkedSketchSource> linked_sketch;
     double profile_plane_offset{};
     ProfileResultType result_type{ProfileResultType::Solid};
     double thin_thickness{1};
@@ -80,6 +97,8 @@ struct FeatureParameters {
     bool origin_centerline{};
     bool centroid_centerline{};
     bool individual_centroid_centerlines{};
+    // Presentation only; the exact rotation axis remains a reference.
+    bool rotation_axis_visible{true};
     bool show_point{};
     bool show_text{};
     // UI Side 1 is End; Side 2 is Start. Order never changes with geometry.
@@ -110,6 +129,7 @@ struct FeatureParameters {
             effective_side(1).operation==FeatureSideOperation::None;
     }
     [[nodiscard]] bool sketch_only() const {
+        if(type==FeatureType::Projection||type==FeatureType::Wrapping)return false;
         return type!=FeatureType::Modeling ||
             (!planar_surface() &&
              effective_side(0).operation==FeatureSideOperation::None &&
@@ -119,9 +139,22 @@ struct FeatureParameters {
         return type==FeatureType::Sketch || (type==FeatureType::Modeling&&sketch_only());
     }
     [[nodiscard]] bool uses_sketch() const {
-        return type==FeatureType::Sketch || type==FeatureType::Modeling;
+        return type==FeatureType::Sketch || type==FeatureType::Modeling || type==FeatureType::Projection || type==FeatureType::Wrapping;
     }
     bool operator==(const FeatureParameters&) const = default;
 };
+
+// The same external target lifecycle owns Feature limits and Projection faces.
+// Stored inactive choices keep their existing native file/dependency handling.
+template<class Feature,class Visitor>
+void visit_feature_targets(Feature& feature,Visitor visitor) {
+    for(auto& side:feature.sides)for(auto& target:side.targets)visitor(target);
+    if(feature.type==FeatureType::Projection)
+        for(auto& target:feature.projection.targets)visitor(target);
+    if(feature.type==FeatureType::Wrapping) {
+        if(feature.wrapping.target)visitor(*feature.wrapping.target);
+        for(auto& target:feature.wrapping.continuations)visitor(target);
+    }
+}
 
 } // namespace zima::document

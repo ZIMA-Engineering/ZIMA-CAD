@@ -1,12 +1,19 @@
 #pragma once
+#include <zima/document/bending_tools.hpp>
 #include <cmath>
 #include <zima/document/sweep_precision.hpp>
+#include <zima/document/mech_keyway.hpp>
+#include <zima/document/mech_spline.hpp>
+#include <zima/document/mech_gear.hpp>
+#include <zima/document/mech_groove.hpp>
+#include <zima/document/mech_v_pulley.hpp>
 #include <zima/document/family_document.hpp>
 #include <zima/document/profile_parameters.hpp>
 #include <zima/document/feature_parameters.hpp>
 #include <zima/symbols/placement.hpp>
 #include <zima/document/measurement_record.hpp>
 #include <zima/document/body_properties.hpp>
+#include <zima/document/flexibility_definition.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <zima/kernel/appearance.hpp>
 #include <zima/document/section.hpp>
@@ -31,6 +38,7 @@
 #include <vector>
 
 namespace zima::document {
+class CacheStorageSources;
 
 // Opaque, already validated calculated-cache text from a native Part. A
 // DocumentSession may retain it only while it retains the exact immutable
@@ -49,7 +57,10 @@ enum class NativeCalculatedCacheReuse {
 };
 
 enum class CombineMode { Add, Subtract };
-enum class FeatureKind { Sketch, Extrusion, Revolution, Sweep3D, ImportedStep, Fillet, Chamfer, Shell, Hole, Thread, DrillPoint, ShaftThread, HelicalSweep, Sweep2D, Holes, Bend, LineBend, Flat, SheetFromBody, SheetProfile, TwistedSheet, Unbend, BendBack, DerivedCopy, SheetTransition, Feature, BoundarySurface, Straighten, RestoreShape, SurfaceSewing, GeneralSurface, SurfaceIntersection, SurfaceTrim, SurfaceThicken, SheetForm, Loft };
+enum class FeatureKind { Sketch, Extrusion, Revolution, Sweep3D, ImportedStep, Fillet, Chamfer, Shell, Hole, Thread, DrillPoint, ShaftThread, HelicalSweep, Sweep2D, Holes, Bend, LineBend, Flat, SheetFromBody, SheetProfile, TwistedSheet, Unbend, BendBack, DerivedCopy, SheetTransition, Feature, BoundarySurface, Straighten, RestoreShape, SurfaceSewing, GeneralSurface, SurfaceIntersection, SurfaceTrim, SurfaceThicken, SheetForm, Loft, MechKeyway, MechGroove, MechSpline, MechGear, MechVPulley };
+inline bool is_mechanics_compound(FeatureKind kind) {
+    return kind==FeatureKind::MechKeyway||kind==FeatureKind::MechSpline||kind==FeatureKind::MechGear;
+}
 [[nodiscard]] inline bool is_solid_state(FeatureKind kind) {
     return kind==FeatureKind::Straighten||kind==FeatureKind::RestoreShape;
 }
@@ -57,7 +68,21 @@ enum class HoleType { Plain, MetricThread, PipeThread, WhitworthThread };
 enum class ThreadStandard { Metric, Whitworth, Pipe };
 enum class ThreadSide { Automatic, Internal, External };
 enum class ConstructionKind { Point, Curve3D, Axis, Plane };
-enum class Curve3DType { Polyline, InterpolatingSpline };
+enum class Curve3DType { Polyline, InterpolatingSpline, Arc };
+inline const char* curve3d_type_key(Curve3DType type) {
+    switch(type) {
+        case Curve3DType::Polyline:return "polyline";
+        case Curve3DType::InterpolatingSpline:return "interpolating_spline";
+        case Curve3DType::Arc:return "arc";
+    }
+    throw std::runtime_error("Invalid 3D-Curve type");
+}
+inline Curve3DType curve3d_type_from_key(std::string_view key) {
+    if(key=="polyline")return Curve3DType::Polyline;
+    if(key=="interpolating_spline")return Curve3DType::InterpolatingSpline;
+    if(key=="arc")return Curve3DType::Arc;
+    throw std::runtime_error("Invalid 3D-Curve type");
+}
 enum class Curve3DTangentMode {
     Automatic,
     PositiveX,
@@ -192,6 +217,9 @@ struct ConstructionObject {
     bool curve_tangent_enabled{};
     // Curve switch and per-child-Point radius. Disabling does not erase radii.
     bool curve_rounding_enabled{};
+    // Arc chain: normal of the first entered plane in route-local coordinates.
+    // Retained on reference loss for display; it does not validate a broken input.
+    zima::kernel::Vec3 curve_start_normal{0,0,1};
     double curve_radius{};
     std::vector<ConstructionObject> curve_points;
     // Plane-kind containers only: persisted work-plane offset (mm). The JSON
@@ -228,6 +256,10 @@ struct ConstructionObject {
 // Branch identity is retained even when two intersections coincide at tangency.
 void initialize_placement_solution_branch(std::vector<ConstructionReference>&,
     const zima::kernel::ViewerReferenceGeometry&, zima::kernel::Vec3 seed);
+[[nodiscard]] bool placement_reference_supports_perpendicular_distance(
+    const ConstructionReference&,const zima::kernel::ViewerReferenceGeometry&);
+[[nodiscard]] bool set_placement_perpendicular_distance(ConstructionReference&,
+    const std::vector<ConstructionReference>&,const zima::kernel::ViewerReferenceGeometry&,zima::kernel::Vec3);
 [[nodiscard]] std::vector<Placement> placement_solution_branches(Placement,
     const zima::kernel::ViewerReferenceGeometry&);
 [[nodiscard]] bool resolve_construction(
@@ -350,7 +382,7 @@ struct EdgeTreatmentParameters {
 };
 
 struct ShellParameters {
-    std::vector<zima::kernel::FaceReference> removed_faces;
+    std::vector<zima::kernel::FaceReference> selected_faces;
     double thickness{1.0};
     std::string source_body;
     bool operator==(const ShellParameters&) const = default;
@@ -448,10 +480,12 @@ struct ImportedStepParameters {
     std::shared_ptr<const std::string> frozen_brep;
     zima::kernel::ImmutableVector<zima::kernel::StepRequest::TopologyIdentity> topology;
     std::optional<double> mesh_deflection; // Import-local display mesh choice.
+    bool allow_invalid_geometry{};
     bool operator==(const ImportedStepParameters& other) const {
         if (source_path != other.source_path ||
             component_path != other.component_path ||
-            topology != other.topology || mesh_deflection != other.mesh_deflection) return false;
+            topology != other.topology || mesh_deflection != other.mesh_deflection ||
+            allow_invalid_geometry != other.allow_invalid_geometry) return false;
         if (frozen_brep == other.frozen_brep) return true;
         return frozen_brep && other.frozen_brep &&
             *frozen_brep == *other.frozen_brep;
@@ -471,6 +505,7 @@ struct Sweep3DProfile {
     std::string sketch_serialized;
     bool incoming{};
     std::string correspondence_start_point_id;
+    bool correspondence_reversed{};
     bool operator==(const Sweep3DProfile&) const = default;
 };
 
@@ -480,7 +515,8 @@ struct Sweep3DCorrespondence {
     bool closed{true};
 };
 [[nodiscard]] Sweep3DCorrespondence sweep3d_profile_correspondence(
-    const zima::sketcher::Sketch& sketch, const std::string& start_point_id = {}, bool allow_open = false);
+    const zima::sketcher::Sketch& sketch, const std::string& start_point_id = {}, bool allow_open = false,
+    bool reversed = false);
 
 struct Sweep3DParameters {
     // A complete ordinary Curve3D is embedded in the history feature.  Its
@@ -522,6 +558,7 @@ struct HistoryContainer;
 // Sketch points and use the same correspondence contract as 3D Sweep/Loft.
 struct Sweep2DParameters {
     std::string path_sketch;
+    bool path_reversed{};
     std::optional<ConstructionReference> path_plane;
     std::vector<Sweep3DProfile> profiles;
     std::string& sketch_data(std::size_t stage) {
@@ -572,6 +609,33 @@ struct HelicalSweepParameters {
 // the under-constrained fallback.
 [[nodiscard]] std::optional<double> measure_placement_reference_offset(const ConstructionReference&,
     const zima::kernel::ViewerReferenceGeometry&, const zima::kernel::Vec3& point);
+
+struct CylindricalAngleFrame {
+    zima::kernel::Vec3 axis_origin, axis, zero, radial;
+    double radius{};
+    const ConstructionReference* cylinder{};
+    // Radius at an axial station t is radius + slope*t. Transient exact
+    // evaluation data; the native reference still names its authored surface.
+    double slope{};
+    // An axis attachment rotates the reference frame without moving its origin.
+    // Derived from the existing source reference, never persisted separately.
+    bool on_axis{};
+};
+[[nodiscard]] const ConstructionReference* placement_angle_cylinder(
+    const std::vector<ConstructionReference>&, const zima::kernel::ViewerReferenceGeometry&);
+// Uses the same exact source geometry as placement. No modeling calculation.
+[[nodiscard]] std::optional<CylindricalAngleFrame> cylindrical_angle_frame(
+    const ConstructionReference&, const std::vector<ConstructionReference>&,
+    const zima::kernel::ViewerReferenceGeometry&);
+[[nodiscard]] std::optional<double> measure_placement_reference_value(
+    const ConstructionReference&, const std::vector<ConstructionReference>&,
+    const zima::kernel::ViewerReferenceGeometry&, const zima::kernel::Vec3&);
+[[nodiscard]] std::optional<double> measure_placement_frame_angle(
+    const ConstructionReference&, const std::vector<ConstructionReference>&,
+    const zima::kernel::ViewerReferenceGeometry&, const Placement&);
+[[nodiscard]] std::optional<double> measure_placement_frame_angle(
+    const ConstructionReference&, const std::vector<ConstructionReference>&,
+    const zima::kernel::ViewerReferenceGeometry&, const ConstructionObject&);
 
 // Ordered three-point and edge/plane/point definitions establish the
 // container's complete local XY frame.  This query keeps automatic Sketch
@@ -674,6 +738,10 @@ struct SheetFromBodyChildBinding {
     bool root{};
     bool detached{};
     bool references_valid{true};
+    // Nominal attachment belongs to the conversion boundary graph. Keep the
+    // ordinary material ancestry separately from the graph reference owner.
+    std::string parent_feature_id;
+    std::vector<ConstructionReference> ordinary_attachment;
     std::vector<SheetFromBodyFaceBinding> faces;
     std::vector<SheetFromBodyEdgeBinding> edges;
     bool operator==(const SheetFromBodyChildBinding&) const = default;
@@ -688,15 +756,22 @@ struct SheetFromBodyParameters {
     // paths. Binding identity is stored independently in child_bindings.
     std::vector<std::string> generated_features;
     std::vector<SheetFromBodyChildBinding> child_bindings;
+    // Exact native reference packet (analytic supports and native endpoints),
+    // authored once per source/RIP generation, never reconstructed from pixels.
+    std::string boundary_graph;
+    // Exact source-operation fingerprint and authored RIP/frame inputs.
+    // Compact packet ordering is not a source geometry change.
+    std::string boundary_source_inputs;
     std::string source_body_id;
     SheetFromBodyFaceBinding source_face;
     // Empty keeps the complete connected-sheet behavior. Otherwise these
     // explicitly selected source supports limit conversion to the root and
     // the connecting paths required to reach the included regions.
     std::vector<SheetFromBodyFaceBinding> included_faces;
-    // Optional ordinary Sketches whose complete non-construction geometry
-    // defines conversion seams. The Sketches remain independently editable
-    // history objects; this boundary owns only their stable input references.
+    // Ordinary Sketches whose non-construction geometry defines local seams.
+    // Standalone Sketch features in the conversion Body are owned RIP inputs
+    // while children remain bound. They retain their native geometry, frames
+    // and calculation order and become ordinary Sketches on complete release.
     std::vector<std::string> rip_sketches;
     double thickness{1.0};
     bool thickness_override{};
@@ -745,6 +820,9 @@ struct SheetProfileBinding {
     std::string parent_id;
     std::string curve_id;
     bool reversed{};
+    // Null inherits the group's width. An explicit extent is measured from
+    // the driving route frame and retains the ordinary two-side contract.
+    std::optional<FeatureParameters> width;
     bool operator==(const SheetProfileBinding&) const = default;
 };
 
@@ -773,8 +851,13 @@ struct TwistedSheetParameters {
     const TwistedSheetParameters& parameters);
 
 struct BendParameters {
-    std::array<bool,2> corner{};
-    double corner_gap{0.05};
+    std::array<double,2> corner{};
+    // Conversion chooses the tangent from the adjacent analytical cylinders.
+    // Unattached/manual ends retain the ordinary signed-extension convention.
+    std::array<std::optional<bool>,2> corner_reversed{};
+    // Present only while a conversion owns the computed allowance. Native
+    // endpoint dimensions then express the user's delta from this basis.
+    std::optional<std::array<double,2>> conversion_base_extensions;
     std::string sketch_id;
     bool sheet_attachment{};
     // Path and end profile; the start profile is the ordinary owned Sketch.
@@ -786,6 +869,7 @@ struct BendParameters {
     bool thickness_override{};
     bool k_factor_override{};
     bool radius_follows_thickness{};
+    std::optional<BendingToolRecord> tooling;
     bool operator==(const BendParameters&) const = default;
 };
 
@@ -802,6 +886,7 @@ struct LineBendParameters {
     bool thickness_override{};
     bool k_factor_override{};
     int fixed_side{1};
+    std::optional<BendingToolRecord> tooling;
     bool operator==(const LineBendParameters&) const = default;
 };
 
@@ -884,6 +969,9 @@ struct LoftParameters {
     // Owned planar Sketch identities, with independent parent-local placement.
     std::vector<GeneralSurfaceBoundary> sketches;
     std::vector<std::string> profiles, guides;
+    // Authored first point keyed by owned profile Feature identity.
+    std::map<std::string,std::string> correspondence_starts;
+    std::set<std::string> correspondence_reversed;
     ProfileResultType result_type{ProfileResultType::Solid};
     ThinMode thin_mode{ThinMode::OneSide};
     double thickness{1.};
@@ -924,6 +1012,20 @@ struct HistoryContainer {
     SheetFromBodyParameters sheet_from_body;
     SheetProfileParameters sheet_profile;
     SheetProfileBinding sheet_profile_binding;
+    MechKeywayParameters mech_keyway;
+    MechGrooveParameters mech_groove;
+    MechVPulleyParameters mech_v_pulley;
+    MechSplineParameters mech_spline;
+    MechGearParameters mech_gear;
+    MechKeywayBinding mech_keyway_binding;
+    MechKeywayBinding mech_spline_binding;
+    MechKeywayBinding mech_gear_binding;
+    // One interaction/dependency contract for generated mechanics children.
+    // The existing keyway document representation remains unchanged.
+    [[nodiscard]] const MechKeywayBinding& mechanics_binding() const {
+        if(!mech_gear_binding.parent_id.empty())return mech_gear_binding;
+        return mech_spline_binding.parent_id.empty()?mech_keyway_binding:mech_spline_binding;
+    }
     TwistedSheetParameters twisted_sheet;
     SheetStateParameters sheet_state;
     SolidStateParameters solid_state;
@@ -942,6 +1044,10 @@ struct HistoryContainer {
     bool suppressed{};
     std::set<std::string> value_locks;
     [[nodiscard]] bool is_surface_result() const {
+        if(feature_kind==FeatureKind::Feature&&feature.type==FeatureType::Projection)
+            return feature.projection.output==ProjectionOutput::Surface;
+        if(feature_kind==FeatureKind::Feature&&feature.type==FeatureType::Wrapping)
+            return feature.wrapping.output==WrappingOutput::Surface;
         return feature_kind==FeatureKind::SurfaceTrim || feature_kind==FeatureKind::BoundarySurface || feature_kind==FeatureKind::SurfaceSewing || feature_kind==FeatureKind::GeneralSurface ||
             (feature_kind==FeatureKind::Shell && shell.thickness==0.) ||
             (feature_kind==FeatureKind::Sweep2D && sweep2d.result_type==ProfileResultType::Surface) ||
@@ -963,14 +1069,20 @@ struct GeneralSurfaceBoundary {
     std::optional<ConstructionObject> curve;
     std::optional<HistoryContainer> sketch_feature;
     std::string sketch_parent_id;
+    // General Surface interior constraint. Owned definition order and identity
+    // remain shared with perimeter curves and their ordinary editing lifecycle.
+    bool guide{};
     bool operator==(const GeneralSurfaceBoundary&)const=default;
 };
 
 [[nodiscard]] zima::kernel::ViewerMesh sweep3d_profiles_viewer_mesh(
     const HistoryContainer& container);
+[[nodiscard]] ConstructionObject sweep3d_display_path(const HistoryContainer&);
+[[nodiscard]] zima::kernel::ViewerMesh sweep3d_preview_mesh(const HistoryContainer&,bool include_profiles=true);
 
 class PartDocument {
 public:
+    std::optional<BendingToolRecord> bending_tool_default;
     DimensionIdentifiers dimension_identifiers;
     [[nodiscard]] std::vector<DimensionParameter> dimension_parameters() const;
     void synchronize_dimension_identifiers();
@@ -1002,6 +1114,7 @@ public:
     std::vector<zima::kernel::SavedMeasurement> measurements;
     std::vector<zima::symbols::Placement> symbol_annotations;
     std::vector<BodyProperties> body_properties;
+    std::vector<BodyFlexibilityDefinition> flexibility;
     std::vector<zima::kernel::DimensionLayoutEntry> dimension_layouts;
     // Display colour of the calculated body.  It is presentation metadata;
     // changing it never invalidates or recalculates OCCT geometry.
@@ -1017,6 +1130,9 @@ public:
     void validate_body_ownership() const;
     void validate_sheet_from_body() const;
     void validate_sheet_profiles() const;
+    void validate_mech_keyways() const;
+    void validate_mech_splines() const;
+    void validate_mech_gears() const;
     [[nodiscard]] zima::kernel::ViewerMesh place_body_mesh(zima::kernel::ViewerMesh mesh, const std::string& body_id) const;
     [[nodiscard]] const BodyHistory* body_owner_for_object(const std::string& id) const;
     // Returns the live associative owner only while the generated Flat/Bend
@@ -1108,20 +1224,30 @@ public:
         zima::kernel::ViewerReferenceGeometry source_geometry = {});
     void resolve_constructions(zima::kernel::ViewerReferenceGeometry source_geometry,
         const HistoryReferenceViews& boundary_views);
+    static void resolve_feature_rotation_axes(HistoryContainer&,const zima::kernel::ViewerReferenceGeometry&,double tolerance=1e-8);
     [[nodiscard]] std::vector<zima::kernel::ViewerEdge> extrusion_preview_edges(
         const HistoryContainer& container, double through_all_span = 1000.0,
         double through_all_reverse_span = 0.0, double draft_angle_degrees = 0.0,
-        const PartDocument* reference_document = nullptr, double up_to_path_correction = 0.0) const;
+        const PartDocument* reference_document = nullptr, double up_to_path_correction = 0.0,
+        bool from_target_surface = false) const;
     [[nodiscard]] std::vector<zima::kernel::ViewerEdge> extrusion_preview_edges(
         const HistoryContainer& container,
         const zima::kernel::ViewerMesh& through_all_input, double draft_angle_degrees = 0.0,
-        const PartDocument* reference_document = nullptr, double up_to_path_correction = 0.0) const;
+        const PartDocument* reference_document = nullptr, double up_to_path_correction = 0.0,
+        bool from_target_surface = false) const;
     // A Body-local command carrier may use the containing Part for native
     // end-reference lookup. The profile and returned wire remain Body-local.
     [[nodiscard]] std::vector<zima::kernel::ViewerEdge> feature_preview_edges(
         const HistoryContainer& container,
         const zima::kernel::ViewerMesh& through_all_input = {},
         const PartDocument* reference_document = nullptr) const;
+    // Read-only Projection display from the already calculated target packet.
+    // Includes source/result point markers; never supplies native reference data.
+    [[nodiscard]] zima::kernel::ViewerMesh wrapping_preview_mesh(
+        const HistoryContainer&,const zima::kernel::ViewerMesh&,const PartDocument* owners=nullptr,bool images=false) const;
+    [[nodiscard]] zima::kernel::ViewerMesh projection_preview_mesh(
+        const HistoryContainer& container, const zima::kernel::ViewerMesh& input,
+          const PartDocument* reference_document = nullptr, bool* incomplete = nullptr) const;
     [[nodiscard]] std::vector<zima::kernel::ViewerEdge> primitive_preview_edges(
         const HistoryContainer& container) const;
     [[nodiscard]] std::vector<zima::kernel::ViewerEdge> primitive_preview_edges(
@@ -1142,7 +1268,8 @@ public:
         std::optional<zima::kernel::ViewerAxis>* preview_axis = nullptr) const;
     [[nodiscard]] std::vector<zima::kernel::ViewerEdge> revolution_preview_edges(
         const HistoryContainer& container,
-        const ExtrusionParameters::EndTarget* target=nullptr) const;
+        const ExtrusionParameters::EndTarget* target=nullptr,
+        const zima::kernel::ViewerAxis* axis=nullptr) const;
     [[nodiscard]] static HistoryContainer create_extrusion_container(
         std::string sketch_id);
     [[nodiscard]] static HistoryContainer create_feature_container(std::string sketch_id);
@@ -1160,6 +1287,7 @@ public:
     // Preserve its physical frame while translating the Sketch-specific ROTATE.
     static void set_sweep2d_owned_path(HistoryContainer&, zima::sketcher::Sketch);
     static void reframe_sweep2d_sketches(HistoryContainer&, unsigned through_stage = 1);
+    static void reverse_sweep2d_path(HistoryContainer&);
     [[nodiscard]] static Curve3DRoute sweep2d_route(const HistoryContainer&, double tolerance = 0.001);
     static std::size_t ensure_sweep2d_profile(HistoryContainer&, const std::string& point_id, bool incoming);
     static void resolve_sweep2d_planes(HistoryContainer&, const zima::kernel::ViewerReferenceGeometry&);
@@ -1201,7 +1329,7 @@ public:
         const std::filesystem::path& path,
         std::vector<zima::kernel::BodyResult>* calculated_boundaries = nullptr,
         NativeCalculatedCachePtr* native_cache = nullptr);
-    [[nodiscard]] nlohmann::json serialized(const std::vector<zima::kernel::BodyResult>& calculated = {}, const DocumentCopyIdentity& copy = {}, bool compact_cache = false) const;
+    [[nodiscard]] nlohmann::json serialized(const std::vector<zima::kernel::BodyResult>& calculated = {}, const DocumentCopyIdentity& copy = {}, bool compact_cache = false, CacheStorageSources* cache_sources = nullptr) const;
     [[nodiscard]] static PartDocument from_serialized(const nlohmann::json&, std::vector<zima::kernel::BodyResult>* calculated = nullptr);
     void save(
         const std::filesystem::path& path,
@@ -1218,6 +1346,11 @@ public:
         NativeCalculatedCacheReuse reuse_policy =
             NativeCalculatedCacheReuse::ExactDefinition) const;
 };
+
+// Calculation-only adapter: preserve exact authored curves and compose the
+// resolved Sketch frame, owning Body and machining work frame. No solve/kernel.
+[[nodiscard]] kernel::ProjectionRequest cam_sketch_request(const sketcher::Sketch&,
+    const Placement& body_frame,const Placement& work_frame,bool bounded_region);
 
 // Bounding-box diagonal of a mesh's vertices/edges/points, matching Python's
 // `_scene_diagonal()`. Used to scale the Origin axes/planes proportionally

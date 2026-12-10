@@ -56,6 +56,7 @@ void AssemblySession::prepare_native_file_rebase(document::FileRelocationEdits& 
 
 AssemblySession::AssemblySession(AssemblyDocument document)
     : current_(std::make_shared<State>(State{std::move(document),0,false})) {
+    document::validate_render_scenes(current_->document.renders);
     current_->document.synchronize_history();
     zima::document::validate_physical_units(current_->document);
     current_->document.synchronize_dimension_identifiers();
@@ -75,7 +76,7 @@ AssemblySession::States AssemblySession::copy_states(const States& states) {
 AssemblySession::AssemblySession(const AssemblySession& other) : AssemblySession(other,true) {}
 AssemblySession AssemblySession::current_state_copy() const {return AssemblySession(*this,false);}
 AssemblySession::AssemblySession(const AssemblySession& other,bool include_history)
-    : data_generation_(other.data_generation_),current_(std::make_shared<State>(*other.current_)),
+    : data_generation_(other.data_generation_),appearance_refreshes_(other.appearance_refreshes_),current_(std::make_shared<State>(*other.current_)),
       undo_(include_history?copy_states(other.undo_):States{}),redo_(include_history?copy_states(other.redo_):States{}),next_revision_(other.next_revision_),
       saved_revision_(other.saved_revision_),saved_dimension_allocations_(other.saved_dimension_allocations_),
       saved_sketch_views_(other.saved_sketch_views_) {current_->externally_mutable=false;}
@@ -92,6 +93,8 @@ bool AssemblySession::is_dirty() const {
 bool AssemblySession::can_undo() const {return !undo_.empty();}
 bool AssemblySession::can_redo() const {return !redo_.empty();}
 void AssemblySession::replace(AssemblyDocument document) {
+    document::validate_render_scenes(document.renders);
+    document.validate_mechanisms();
     document.synchronize_history();
     zima::document::validate_physical_units(document);
     if (std::ranges::count_if(document.components, [](const auto& value) { return is_skeleton(value); }) > 1)
@@ -105,6 +108,8 @@ void AssemblySession::replace(AssemblyDocument document) {
     saved_sketch_views_=std::move(saved_views);
 }
 void AssemblySession::commit(AssemblyDocument document) {
+    document::validate_render_scenes(document.renders);
+    document.validate_mechanisms();
     document.synchronize_history();
     zima::document::validate_physical_units(document);
     const auto intercept=commit_interceptor;if(intercept&&intercept(document))return;
@@ -128,12 +133,13 @@ void AssemblySession::update_dependency_snapshots(AssemblyDocument document) {
     static_assert(std::is_nothrow_move_assignable_v<AssemblyDocument>);
     current_->document=std::move(document);current_->dependency_state_dirty=true;++data_generation_;
 }
-void AssemblySession::update_source_geometry(AssemblyDocument document) {
+void AssemblySession::update_source_geometry(AssemblyDocument document, bool geometry_unchanged) {
     // Display-only refresh preserves dirty/history state and does not evaluate
     // physical relations, dimensions, mates or body operations.
     static_assert(std::is_nothrow_move_assignable_v<AssemblyDocument>);
     refresh_symbol_contacts(document);
     current_->document=std::move(document);++data_generation_;
+    if(geometry_unchanged)++appearance_refreshes_;
 }
 bool AssemblySession::step(States& from,States& to) {
     if(from.empty())return false;

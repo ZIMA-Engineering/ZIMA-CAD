@@ -1,0 +1,430 @@
+{
+  "tests": {
+    "focused": [
+      {
+        "test": "workspace",
+        "exit_code": 0,
+        "elapsed_seconds": 59.552,
+        "isolated_desktop": true
+      }
+    ],
+    "existing": [
+      {
+        "test": "workspace",
+        "exit_code": 0,
+        "elapsed_seconds": 149.485,
+        "isolated_desktop": true
+      }
+    ]
+  },
+  "cases": [
+    {
+      "language": "cs",
+      "variant": 0,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.4431
+    },
+    {
+      "language": "cs",
+      "variant": 0,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.2874
+    },
+    {
+      "language": "cs",
+      "variant": 1,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 36.1524
+    },
+    {
+      "language": "cs",
+      "variant": 1,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.036
+    },
+    {
+      "language": "cs",
+      "variant": 2,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.299
+    },
+    {
+      "language": "cs",
+      "variant": 2,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 31.9634
+    },
+    {
+      "language": "cs",
+      "variant": 3,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 29.7836
+    },
+    {
+      "language": "cs",
+      "variant": 3,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.4539
+    },
+    {
+      "language": "cs",
+      "variant": 4,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.6372
+    },
+    {
+      "language": "cs",
+      "variant": 4,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.1754
+    },
+    {
+      "language": "en",
+      "variant": 0,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.4292
+    },
+    {
+      "language": "en",
+      "variant": 0,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.2239
+    },
+    {
+      "language": "en",
+      "variant": 1,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.006
+    },
+    {
+      "language": "en",
+      "variant": 1,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 34.1169
+    },
+    {
+      "language": "en",
+      "variant": 2,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.5964
+    },
+    {
+      "language": "en",
+      "variant": 2,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 30.7028
+    },
+    {
+      "language": "en",
+      "variant": 3,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.8112
+    },
+    {
+      "language": "en",
+      "variant": 3,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.2816
+    },
+    {
+      "language": "en",
+      "variant": 4,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.203
+    },
+    {
+      "language": "en",
+      "variant": 4,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.5572
+    },
+    {
+      "language": "de",
+      "variant": 0,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 35.1192
+    },
+    {
+      "language": "de",
+      "variant": 0,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.8545
+    },
+    {
+      "language": "de",
+      "variant": 1,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.9995
+    },
+    {
+      "language": "de",
+      "variant": 1,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.9064
+    },
+    {
+      "language": "de",
+      "variant": 2,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.087
+    },
+    {
+      "language": "de",
+      "variant": 2,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.6684
+    },
+    {
+      "language": "de",
+      "variant": 3,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 35.6441
+    },
+    {
+      "language": "de",
+      "variant": 3,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.248
+    },
+    {
+      "language": "de",
+      "variant": 4,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.2609
+    },
+    {
+      "language": "de",
+      "variant": 4,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.5273
+    },
+    {
+      "language": "fr",
+      "variant": 0,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.4164
+    },
+    {
+      "language": "fr",
+      "variant": 0,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 34.5025
+    },
+    {
+      "language": "fr",
+      "variant": 1,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.9567
+    },
+    {
+      "language": "fr",
+      "variant": 1,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.387
+    },
+    {
+      "language": "fr",
+      "variant": 2,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.2646
+    },
+    {
+      "language": "fr",
+      "variant": 2,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.6002
+    },
+    {
+      "language": "fr",
+      "variant": 3,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.3265
+    },
+    {
+      "language": "fr",
+      "variant": 3,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.6037
+    },
+    {
+      "language": "fr",
+      "variant": 4,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.5981
+    },
+    {
+      "language": "fr",
+      "variant": 4,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.8848
+    },
+    {
+      "language": "ru",
+      "variant": 0,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 31.4969
+    },
+    {
+      "language": "ru",
+      "variant": 0,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.5395
+    },
+    {
+      "language": "ru",
+      "variant": 1,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.8716
+    },
+    {
+      "language": "ru",
+      "variant": 1,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.3605
+    },
+    {
+      "language": "ru",
+      "variant": 2,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.8681
+    },
+    {
+      "language": "ru",
+      "variant": 2,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.486
+    },
+    {
+      "language": "ru",
+      "variant": 3,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 32.6188
+    },
+    {
+      "language": "ru",
+      "variant": 3,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 31.5832
+    },
+    {
+      "language": "ru",
+      "variant": 4,
+      "sign": -1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.8891
+    },
+    {
+      "language": "ru",
+      "variant": 4,
+      "sign": 1,
+      "steps": 100,
+      "dispatch_and_final_frame_ms": 33.4331
+    }
+  ],
+  "localization": {
+    "languages": [
+      "cs",
+      "en",
+      "de",
+      "fr",
+      "ru"
+    ],
+    "source_calls": 5556,
+    "keys": 6013,
+    "status": "passed"
+  },
+  "logs": [
+    {
+      "path": "build/verification/motor-gui-1209-tree/workspace.log",
+      "sha256": "d761f7b4f2532c93a8760e5c551b6112f198c47ffb9575444adb321f7979b40d",
+      "bytes": 4225
+    },
+    {
+      "path": "build/verification/motor-existing-modes-1209-settled/workspace.log",
+      "sha256": "c1bda846f59cb70ab23e004a01dca327d15163ac646ca35d6655a7cf3cef8eca",
+      "bytes": 9804
+    },
+    {
+      "path": "build/verification/motor-build-1209-tree.log",
+      "sha256": "892e5241df46b01f31630edcfda97632f7f81b9c1199d6f5c3e3371dfeefe50a",
+      "bytes": 209
+    }
+  ],
+  "executable_sha256": "574ca57b0f1fd823c4c0b38e3db05541b7ca52a29f724be390883447125521f2",
+  "reported_build_identity": {
+    "product": "ZIMA-CAD",
+    "version": "2026120904",
+    "commit": "df4c33c07b494c6e21a46c9fd25ab1ac350516eb",
+    "source_modified": true,
+    "platform": "windows-x64",
+    "qt": "6.11.0",
+    "occt": "8.0.1",
+    "compiler": "MSVC 19.51.36248.0",
+    "configuration": "Release"
+  },
+  "test_source_sha256": "1e38cf2e810bb3d8800bc0c8ee21e16c2a2089bf5e7fc5b14a7987577932ed8f",
+  "status": "passed",
+  "native_format_changed": false,
+  "windows_public_release_contains_motor": false,
+  "dispatch_and_final_frame_ms": {
+    "minimum": 29.7836,
+    "median": 32.93155,
+    "maximum": 36.1524
+  },
+  "limits": [
+    "One explicit motor per mechanism",
+    "Revolute or prismatic drive only",
+    "Existing prepared solver topology and contact support",
+    "No large-robot performance claim",
+    "Native Linux execution not run",
+    "Motor playback in an activated nested occurrence not separately exercised"
+  ]
+}

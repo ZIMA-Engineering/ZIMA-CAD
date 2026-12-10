@@ -2,8 +2,11 @@
 
 #include <zima/kernel/kernel_shape_archive.hpp>
 #include <zima/kernel/immutable_vector.hpp>
+#include <zima/kernel/indexed_value_vector.hpp>
+#include <zima/kernel/reference_path.hpp>
 #include <zima/kernel/ordered_up_to_diagnostic.hpp>
 #include <zima/kernel/appearance.hpp>
+#include <zima/kernel/worm_gear_parameters.hpp>
 
 #include <cstdint>
 #include <cmath>
@@ -17,6 +20,8 @@
 #include <variant>
 #include <optional>
 #include <memory>
+#include <functional>
+#include <mutex>
 #include <map>
 #include <set>
 #include <span>
@@ -37,7 +42,7 @@ struct Vec3 {
 // Exact analytic data captured during explicit body calculation. These are
 // measurements of the persisted source face, never topology identity.
 struct SurfaceGeometry {
-    enum class Kind { Plane, Cylinder, Cone, Torus };
+    enum class Kind { Plane, Cylinder, Cone, Torus, Sphere };
     Kind kind{Kind::Plane};
     Vec3 origin;
     Vec3 axis{0,0,1};
@@ -58,11 +63,12 @@ struct SurfaceGeometry {
 enum class SheetFaceRole { Unknown, SideA, SideB, ThicknessFace };
 enum class SheetEdgeRole { Unknown, Boundary, Thickness, Junction };
 enum class SheetOperation { None, Flat, Bend, Revolution };
+struct ExactSurfaceGeometry;
 
 struct FaceReference {
     std::string owner_id;
     std::string semantic_key;
-    std::string instance_path;
+    ReferencePath instance_path;
     std::shared_ptr<const SurfaceGeometry> surface;
     std::optional<double> measured_area; // Captured only during explicit calculation.
     bool surface_result{}; // Non-volumetric modeling surface; not part of identity.
@@ -76,9 +82,16 @@ struct FaceReference {
     // references and commands.
     std::string display_owner_id;
 
-    // Exact drawing contour support. It does not opt an unsupported surface
+    // Exact contour/Wrap support. It does not opt an unsupported surface
     // into container placement, symbols or other modeling commands.
     std::shared_ptr<const SurfaceGeometry> contour_surface;
+    // Derived membership of connected same-support faces whose common display
+    // edge was suppressed. Not topology identity: original face references and
+    // actual bounded regions remain distinct. Shared by all triangle tags.
+    std::shared_ptr<const std::string> continuation_group;
+    // Exact bounded support captured at calculation time. Shared by all tags
+    // of this face; the semantic owner/key/occurrence remain its identity.
+    std::shared_ptr<const ExactSurfaceGeometry> exact_surface;
 
     [[nodiscard]] bool valid() const {
         return !owner_id.empty() && !semantic_key.empty();
@@ -96,10 +109,25 @@ struct FaceReference {
     }
 };
 
+// Storage equivalence is deliberately stricter than topology identity. Equal
+// owner/key/path alone must never merge different measured or exact supports.
+struct SameFaceReferenceRecord {
+    bool operator()(const FaceReference& a,const FaceReference& b)const {
+        return a==b&&a.surface==b.surface&&
+            a.measured_area.has_value()==b.measured_area.has_value()&&
+            (!a.measured_area||std::bit_cast<std::uint64_t>(*a.measured_area)==std::bit_cast<std::uint64_t>(*b.measured_area))&&
+            a.surface_result==b.surface_result&&a.sheet_role==b.sheet_role&&
+            std::bit_cast<std::uint64_t>(a.sheet_thickness)==std::bit_cast<std::uint64_t>(b.sheet_thickness)&&
+            a.sheet_owner==b.sheet_owner&&a.display_owner_id==b.display_owner_id&&
+            a.contour_surface==b.contour_surface&&a.continuation_group==b.continuation_group&&a.exact_surface==b.exact_surface;
+    }
+};
+using FaceReferenceArray=IndexedValueVector<FaceReference,SameFaceReferenceRecord>;
+
 struct EdgeReference {
     std::string owner_id;
     std::string semantic_key;
-    std::string instance_path;
+    ReferencePath instance_path;
     // See FaceReference::display_owner_id.  It is deliberately excluded from
     // topology identity comparisons.
     std::string display_owner_id;
@@ -225,7 +253,7 @@ struct EdgeReference {
 struct VertexReference {
     std::string owner_id;
     std::string semantic_key;
-    std::string instance_path;
+    ReferencePath instance_path;
     [[nodiscard]] bool valid() const {
         return !owner_id.empty() && !semantic_key.empty();
     }
@@ -235,7 +263,7 @@ struct VertexReference {
 struct AxisReference {
     std::string owner_id;
     std::string semantic_key;
-    std::string instance_path;
+    ReferencePath instance_path;
     [[nodiscard]] bool valid() const {
         return !owner_id.empty() && !semantic_key.empty();
     }
@@ -282,7 +310,7 @@ inline Vec3 bspline_value(const BSplineGeometry& curve, double fraction) {
     const auto degree = curve.degree;
     const double u = curve.knots[degree] + std::clamp(fraction, 0.0, 1.0) *
         (curve.knots[n] - curve.knots[degree]);
-    const auto span = fraction >= 1.0 ? n - 1 : static_cast<std::size_t>(
+    const auto span = u >= curve.knots[n] ? n - 1 : static_cast<std::size_t>(
         std::upper_bound(curve.knots.begin() + degree, curve.knots.begin() + n + 1, u)
         - curve.knots.begin() - 1);
     std::vector<std::array<double, 4>> d(degree + 1);
@@ -464,6 +492,9 @@ struct ViewerDimension {
     // Derived Assembly hinge control; edits the same persisted angle value.
     // Presentation only, with a screen-sized radial arm and endpoint grip.
     bool rotation_handle{};
+    // Transient control limits copied from native Assembly mates, in degrees.
+    // Not document-format fields; regeneration derives them from the mate.
+    std::optional<double> motion_lower_limit,motion_upper_limit;
     // Selectable parameter annotation without measuring lines or arrows.
     bool label_only{};
     // Definition-derived linear measurement axis, independent of value or
@@ -488,7 +519,7 @@ struct ViewerConstraintMarker {
 struct ViewerReferenceGeometry {
     std::vector<Vec3> vertices;
     std::vector<std::uint32_t> triangles;
-    std::vector<FaceReference> triangle_references;
+    FaceReferenceArray triangle_references;
     std::vector<ViewerEdge> edges;
     std::vector<ViewerPoint> points;
     std::vector<ViewerAxis> axes;
@@ -500,6 +531,10 @@ struct ViewerImage {
     std::string data_base64;
     std::string format{"png"};
     double opacity{1.0};
+    // Curved decal triangle list; UV uses the same pixel top-left origin.
+    // Empty keeps the established planar artwork presentation.
+    std::vector<Vec3> surface_vertices;
+    std::vector<std::array<double,2>> surface_uv;
 };
 
 // Tight geometric envelope. Annotations, origins and construction datums never
@@ -532,7 +567,7 @@ struct ViewerMesh {
     std::vector<std::uint32_t> triangles;
     // One entry per triangle. Invalid entries are displayed but never offered
     // as persistent modeling references.
-    std::vector<FaceReference> triangle_references;
+    FaceReferenceArray triangle_references;
     std::vector<ViewerEdge> edges;
     std::vector<ViewerPoint> points;
     std::vector<ViewerAxis> axes;
@@ -542,6 +577,10 @@ struct ViewerMesh {
     std::vector<ViewerImage> images;
     // Presentation-independent, oriented geometric envelopes from resolved source data.
     std::map<ObjectEnvelopeKey,ModelEnvelope> annotation_frames;
+    // Disposable native Assembly composition evidence. Only a composed_scene
+    // BodySnapshot may expose these immutable ordered packets to composition.
+    // Ordinary/mutated meshes and persistence never use this as geometry.
+    std::vector<std::shared_ptr<const ViewerMesh>> assembly_packets;
 };
 
 
@@ -607,6 +646,9 @@ struct ExtrusionLimit {
     Vec3 origin;
     Vec3 normal{0.0, 0.0, 1.0};
     std::vector<Vec3> triangles;
+    // Resolve a native original vertex at calculation time. Its exact position
+    // defines the plane through that point with the authored sweep normal.
+    bool native_point{};
 };
 
 // Feature-local ordered limits. Shared Hole/Thread/Opening targets continue to
@@ -628,6 +670,9 @@ struct OrderedUpToLimit {
     // Along the directed operation path: mm for Extrusion, degrees for Revolution.
     double path_correction{};
     std::optional<FaceReference> primary_cap_source;
+    // Solid Extrusion: retain only the layer between the resolved support and
+    // its path-corrected copy. Both limits use the same retained patches.
+    bool from_target_surface{};
 };
 struct OrderedUpToRetainedPatch {
     FaceReference source;
@@ -728,6 +773,7 @@ struct ExtrusionRequest {
     ProfileLoop outer_profile{PolygonProfile{}};
     std::vector<ProfileLoop> inner_profiles;
     std::vector<ProfileRegion> additional_profile_regions;
+    bool merge_profile_regions{}; // Union independent filled SVG elements.
     std::optional<ProfileWall> wall;
     bool first_cap_is_start{true};
     Vec3 direction{0.0, 0.0, 10.0};
@@ -756,6 +802,16 @@ struct ExtrusionRequest {
     // choice; the native document stores the planar-surface Feature convention.
     bool planar_profile{};
     std::string open_profile_end_id;
+    bool target_is_point{};
+};
+
+// Exact coaxial bound of a rotary tool. Finite end caps are never material
+// boundaries; the kernel derives sufficient axial extent from the operand.
+struct CylindricalToolBoundary {
+    Vec3 origin;
+    Vec3 axis{0.,0.,1.};
+    double radius{};
+    bool keep_inside{true};
 };
 
 struct RevolutionRequest {
@@ -785,6 +841,7 @@ struct RevolutionRequest {
     // This is transient calculation input; the native Feature owns the target.
     std::optional<ExtrusionLimit> end_limit;
     std::optional<OrderedUpToLimit> ordered_end_limit;
+    std::optional<CylindricalToolBoundary> cylindrical_tool_boundary;
     bool mirror_end_limit{};
     // Feature physical direction is independent of its logical Start/End parent.
     bool feature_direction_reversed{};
@@ -823,9 +880,30 @@ struct StepRequest {
     // The immutable source B-Rep and its identity locators stay unplaced.
     Vec3 translation{};
     Vec3 rotation_degrees{};
+    // Explicit import opt-in. Invalid nonempty geometry remains diagnostic
+    // display/reference data; it is never certified material for analysis.
+    bool allow_invalid_geometry{};
 };
 
 struct Sweep3DRequest {
+    // Derived from a native gear's exact XY profile and signed widths. The
+    // section rotates about the authored gear axis, never its area centroid.
+    struct GearScrew {
+        Vec3 origin;
+        double positive_width{},negative_width{},radians_per_length{};
+        double tip_radius{},overrun{},surface_tolerance{};
+        bool clip_to_tip{true};
+    };
+    std::optional<GearScrew> gear_screw;
+    // Exact ZA cutter-envelope law. Adaptive bounded surface construction runs
+    // only during explicit kernel calculation, never document serialization.
+    struct WormWheel {
+        gearing::WormParameters parameters;
+        Vec3 origin{},x_axis{1,0,0},normal{0,0,1};
+        double low{-4},high{4},surface_tolerance{.00025};
+        std::string profile_id;
+    };
+    std::optional<WormWheel> worm_wheel;
     struct Twist {
         double length{100},angle_degrees{90};
         bool smooth{true};
@@ -992,7 +1070,7 @@ struct ChamferRequest {
 };
 
 struct ShellRequest {
-    std::vector<FaceReference> removed_faces;
+    std::vector<FaceReference> selected_faces;
     double thickness{1.0};
     // Zero-thickness extraction may read a preceding Body without consuming it.
     std::string source_body;
@@ -1016,6 +1094,22 @@ struct LinearPatternDirection {
     Vec3 direction{1,0,0}; // Resolved at calculation/preview from the local Origin.
     bool operator==(const LinearPatternDirection&) const = default;
 };
+struct PatternPathStation {
+    Vec3 point;
+    Vec3 tangent;
+    bool operator==(const PatternPathStation&) const = default;
+};
+struct PlanarPatternRequest {
+    double start{};
+    double spacing{20};
+    bool full_path{true};
+    bool reversed{};
+    bool follow_tangent{true};
+    // Resolved from authored Sketch geometry before geometry/preview calculation.
+    // Retained native stations preserve the last valid frame after reference loss.
+    std::vector<PatternPathStation> stations;
+    bool operator==(const PlanarPatternRequest&) const = default;
+};
 struct PatternRequest {
     bool circular{};
     unsigned count{4}; // Circular occurrences including source; computed total for validated linear requests.
@@ -1024,6 +1118,10 @@ struct PatternRequest {
     Vec3 origin;
     Vec3 axis{0,0,1};
     std::array<LinearPatternDirection,3> linear{{{0}, {}, {}}};
+    // Authored occurrence identities, not positions in the current copy list.
+    // Keep out-of-range entries so shrinking and restoring a grid retains them.
+    std::set<std::string> excluded_copies;
+    std::optional<PlanarPatternRequest> path;
     bool operator==(const PatternRequest&) const = default;
 };
 enum class BodyCombination { Separate, Add, Subtract, Intersect, Mirror, Pattern, Scale };
@@ -1064,7 +1162,9 @@ struct BodyHistoryScope {
 // Authored material coordinates of a sheet creator. They are independent of
 // OCCT face enumeration and survive cuts and later state operations.
 struct SheetMaterialDefinition {
-    enum class Kind { Plane, Cylinder, Cone, Twist, Form };
+    // Rigid is a calculation-only attachment of ordinary material. It follows
+    // its parent's state without acquiring sheet skins or a development law.
+    enum class Kind { Plane, Cylinder, Cone, Twist, Form, Rigid };
     Kind kind{Kind::Plane};
     std::string owner_id, parent_owner_id;
     // Optional owning history feature for an authored subregion of a compound sheet.
@@ -1076,6 +1176,9 @@ struct SheetMaterialDefinition {
     double thickness_sign{-1};
     bool unfolded{};
     std::string curved_source_id, continuation_source_id;
+    // Calculation-only partition derived from the complete authored attachment
+    // graph. Never stored as an additional document/reference identity.
+    std::string branch_owner_id;
     bool operator==(const SheetMaterialDefinition&) const = default;
 };
 
@@ -1089,8 +1192,8 @@ struct SheetStateRequest {
 
 // Transient Sheet-from-Body preprocessing. Every curve is the exact native
 // non-construction geometry of an explicitly selected ordinary Sketch. The
-// kernel imprints the swept curve surfaces into the source solid without
-// removing material; the conversion then treats those imprints as seams.
+// kernel imprints curves on their actual source faces without projecting them
+// through the solid; conversion uses these local face regions as seams.
 struct SheetRipCurve {
     std::string sketch_id;
     std::string source_id;
@@ -1144,6 +1247,9 @@ struct BoundarySurfaceRequest {
     // source point/curve identities use the same packet as Sketch profiles.
     std::vector<ExtrusionRequest> boundaries{4};
     std::vector<std::string> source_owners{4};
+    // Empty means all curves form the perimeter. Interior curves constrain the
+    // same smooth surface without becoming trimming edges or separate patches.
+    std::vector<bool> interior;
     // Empty means unconstrained authored curves. Otherwise one row per boundary.
     // Original source topology is resolved only during explicit calculation.
     std::vector<BoundarySurfaceConstraint> constraints;
@@ -1167,6 +1273,8 @@ struct LoftRequest {
     double thickness{1.};
     SurfaceThicknessSide thickness_side{SurfaceThicknessSide::Second};
     double tolerance{0.001};
+    bool match_profile_vertices{};
+    std::vector<std::optional<Vec3>> profile_radial_directions;
 };
 
 struct SurfaceThickenRequest {
@@ -1204,6 +1312,58 @@ struct SurfaceTrimRequest {
     static constexpr bool surface_result=true;
 };
 
+enum class ProjectionResult { Curves, Split, Surface, Relief };
+enum class ProjectionReliefDirection { Projection, SurfaceNormal };
+struct ProjectionRegionIntent {
+    FaceReference target;
+    Vec3 seed;
+    std::string expected_region_key;
+};
+struct ProjectionTargetSource {
+    FaceReference target;
+    std::shared_ptr<const OrderedUpToSource> source;
+};
+struct ProjectionRequest {
+    // Shared native planar profile curves and their authored point/curve IDs.
+    // Relief derives filled regions from the Sketch and uses its chosen depth direction.
+    std::vector<ExtrusionRequest> profiles;
+    std::vector<Vec3> display_points;
+    std::string sketch_id;
+    Vec3 sketch_origin, sketch_normal{0,0,1}, direction{0,0,1};
+    std::optional<EdgeReference> direction_reference;
+    bool reverse{};
+    // GUI normal projection chooses the nearest selected face on either side.
+    // Explicit directed requests remain available to native callers.
+    bool both_directions{};
+    std::vector<FaceReference> targets;
+    std::vector<ProjectionTargetSource> external_targets;
+    std::vector<ProjectionRegionIntent> regions;
+    ProjectionResult output{ProjectionResult::Curves};
+    ProjectionReliefDirection relief_direction{ProjectionReliefDirection::SurfaceNormal};
+    double height{1};
+    bool inward{};
+    double tolerance{0.001};
+};
+struct ResolvedProjectionRegion {
+    std::string owner_id;
+    std::size_t intent_index{}; // Transient correspondence within this calculation only.
+    std::string boundary_key;
+};
+
+enum class WrappingResult { Curves, Surface, Relief, Split };
+struct WrappingRequest {
+    std::vector<ExtrusionRequest> profiles;
+    std::vector<ViewerImage> images;
+    std::string sketch_id;
+    FaceReference target;
+    std::vector<FaceReference> continuations;
+    std::shared_ptr<const OrderedUpToSource> external_target;
+    Vec3 origin, x_axis{1,0,0}, y_axis{0,1,0}, normal{0,0,1};
+    WrappingResult output{WrappingResult::Curves};
+    double height{1},tolerance{0.001};
+    bool reverse_u{},reverse_v{},inward{};
+};
+
 struct HistoryOperation;
 // Ordinary native Body histories of an independently copied FORM definition.
 // This packet is prepared by the document; only explicit calculation evaluates
@@ -1236,7 +1396,8 @@ using PrimitiveRequest = std::variant<
     ExtrusionRequest, RevolutionRequest, FeatureGroupRequest,
     Sweep3DRequest, StepRequest, FilletRequest, ChamferRequest, ShellRequest,
     ThreadSurfaceRequest, DrillPointRequest, SheetStateRequest, SheetRipRequest, LineBendRequest, BoundarySurfaceRequest,
-    SolidStateRequest, SurfaceSewingRequest, SurfaceIntersectionRequest, SurfaceTrimRequest, SurfaceThickenRequest, SheetFormRequest, LoftRequest>;
+    SolidStateRequest, SurfaceSewingRequest, SurfaceIntersectionRequest, SurfaceTrimRequest, SurfaceThickenRequest, SheetFormRequest, LoftRequest,
+    ProjectionRequest, WrappingRequest>;
 
 // Transient material-frame transfer for a source end-section attachment.
 // No container/reference definition or native document format changes.
@@ -1302,16 +1463,57 @@ struct SheetCutRegion {
 struct BodyResult;
 // An immutable calculated revision. Copying a document/occurrence shares its
 // snapshot; a calculation or source-data update publishes a replacement value.
+struct ViewerMeshTopology {
+    std::size_t triangles{}, references{}, original_triangles{}, original_references{};
+    bool indices_valid{true}, original_indices_valid{true};
+    void append(const ViewerMeshTopology& other) {
+        triangles+=other.triangles;references+=other.references;
+        original_triangles+=other.original_triangles;original_references+=other.original_references;
+        indices_valid=indices_valid&&other.indices_valid;
+        original_indices_valid=original_indices_valid&&other.original_indices_valid;
+    }
+    bool operator==(const ViewerMeshTopology&) const = default;
+};
+inline ViewerMeshTopology viewer_mesh_topology(const ViewerMesh& mesh) {
+    return {mesh.triangles.size(),mesh.triangle_references.size(),
+        mesh.original_references.triangles.size(),mesh.original_references.triangle_references.size(),
+        std::ranges::all_of(mesh.triangles,[&](auto index){return index<mesh.vertices.size();}),
+        std::ranges::all_of(mesh.original_references.triangles,
+            [&](auto index){return index<mesh.original_references.vertices.size();})};
+}
 class BodySnapshot {
 public:
     BodySnapshot();
     BodySnapshot(BodyResult value);
-    [[nodiscard]] const BodyResult& get() const { return *value_; }
-    [[nodiscard]] const BodyResult* operator->() const { return value_.get(); }
-    operator const BodyResult&() const { return *value_; }
+    // The factory owns immutable, already calculated inputs. It may compose
+    // their presentation but must never regenerate geometry or consult a live
+    // document. Ordinary readers still receive one complete immutable result.
+    [[nodiscard]] static BodySnapshot deferred_scene(
+        BodyResult metadata, std::function<ViewerMesh()> scene,
+        std::optional<ViewerMeshTopology> topology = {});
+    // Native Assembly composition only: body_outputs and the owning
+    // occurrence hierarchy are the exact immutable component inputs, with
+    // these local authored references. A modified/Boolean packet must use
+    // the ordinary constructor and cannot inherit this disposable evidence.
+    [[nodiscard]] static BodySnapshot composed_scene(BodyResult metadata,
+        std::function<ViewerMesh()> scene,ViewerMeshTopology topology,
+        ViewerReferenceGeometry local_references);
+    [[nodiscard]] const ViewerReferenceGeometry* composed_scene_local_references() const;
+    [[nodiscard]] const BodyResult& get() const;
+    [[nodiscard]] const BodyResult* operator->() const { return &get(); }
+    operator const BodyResult&() const { return get(); }
+    // Only non-mesh fields belong to this accessor's contract. This permits
+    // dependency/physical-data traversal without composing a flattened scene.
+    // Geometry, persistence and kernel consumers must use get()/operator->.
+    [[nodiscard]] const BodyResult& scene_independent_data() const { return *value_; }
+    // Composition may publish topology evidence from its exact immutable
+    // operands. Unproven packets are inspected through the complete scene.
+    [[nodiscard]] ViewerMeshTopology scene_topology() const;
     [[nodiscard]] bool shares_with(const BodySnapshot& other) const { return value_ == other.value_; }
 private:
+    struct DeferredScene;
     std::shared_ptr<const BodyResult> value_;
+    std::shared_ptr<DeferredScene> deferred_;
 };
 
 // Exact volume integrals calculated with the solid, never from display facets.
@@ -1337,6 +1539,7 @@ using HistoryReferenceIdentity =
 struct KernelHistoryCache;
 
 struct BodyResult {
+    std::vector<ResolvedProjectionRegion> resolved_projection_regions;
     // Ephemeral result of accepted automatic patch-side seeding. The owning
     // Feature persists these choices, so this is never required native storage.
     std::vector<ResolvedOrderedUpToLimit> resolved_up_to_limits;
@@ -1355,9 +1558,12 @@ struct BodyResult {
     // immutable packets are not selectable topology and never enter mesh.
     // Native persistence retains them for reference resolution without OCCT.
     std::map<std::string,std::shared_ptr<const ViewerReferenceGeometry>> solid_state_reference_views;
-    // Failed/blocked feature owners. Geometry is the last valid input, never a
-    // successful result of these operations. Persist with calculation snapshots.
+    // Failed/blocked feature owners. Geometry is the last retained input, never
+    // a successful result of these operations. An explicitly permitted invalid
+    // STEP import retains its real source shape and the flag below for display.
+    // Persist both diagnostics and validity with calculation snapshots.
     std::map<std::string, std::string> calculation_errors;
+    bool invalid_imported_geometry{};
     // Last resolved shaft references, isolated from selectable topology.
     std::string shaft_thread_owner;
     std::array<FaceReference,4> shaft_thread_references{};
@@ -1439,6 +1645,49 @@ inline BodySnapshot::BodySnapshot() {
 }
 inline BodySnapshot::BodySnapshot(BodyResult value)
     : value_(std::make_shared<const BodyResult>(std::move(value))) {}
+
+struct BodySnapshot::DeferredScene {
+    std::once_flag once;
+    std::function<ViewerMesh()> prepare;
+    std::shared_ptr<const BodyResult> result;
+    std::optional<ViewerMeshTopology> topology;
+    std::shared_ptr<const ViewerReferenceGeometry> local_references;
+};
+inline BodySnapshot BodySnapshot::deferred_scene(
+        BodyResult metadata, std::function<ViewerMesh()> scene,
+        std::optional<ViewerMeshTopology> topology) {
+    if(!scene)throw std::invalid_argument("Deferred scene requires immutable input preparation");
+    metadata.mesh={};
+    BodySnapshot snapshot(std::move(metadata));
+    snapshot.deferred_=std::make_shared<DeferredScene>();
+    snapshot.deferred_->prepare=std::move(scene);
+    snapshot.deferred_->topology=std::move(topology);
+    return snapshot;
+}
+inline ViewerMeshTopology BodySnapshot::scene_topology() const {
+    if(deferred_&&deferred_->topology)return *deferred_->topology;
+    return viewer_mesh_topology(get().mesh);
+}
+inline BodySnapshot BodySnapshot::composed_scene(BodyResult metadata,
+        std::function<ViewerMesh()> scene,ViewerMeshTopology topology,
+        ViewerReferenceGeometry local_references) {
+    auto result=deferred_scene(std::move(metadata),std::move(scene),std::move(topology));
+    result.deferred_->local_references=std::make_shared<const ViewerReferenceGeometry>(std::move(local_references));
+    return result;
+}
+inline const ViewerReferenceGeometry* BodySnapshot::composed_scene_local_references() const {
+    return deferred_?deferred_->local_references.get():nullptr;
+}
+inline const BodyResult& BodySnapshot::get() const {
+    if(!deferred_)return *value_;
+    std::call_once(deferred_->once,[this] {
+        auto result=std::make_shared<BodyResult>(*value_);
+        result->mesh=deferred_->prepare();
+        deferred_->result=std::move(result);
+        deferred_->prepare={};
+    });
+    return *deferred_->result;
+}
 
 struct OrderedUpToSource {
     BodySnapshot body;

@@ -1,0 +1,10 @@
+{
+    "action": "projectionReliefAction",
+    "enabled": true,
+    "height": 23,
+    "image": "projectionReliefAction.png",
+    "language": "de",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Relief projizieren",
+    "width": 162
+}

@@ -1,23 +1,33 @@
 #include <zima/kernel/transition_edge_display.hpp>
 #include <zima/kernel/state_display.hpp>
 #include <zima/viewer/picking.hpp>
+#include <zima/viewer/sweep_axis_route.hpp>
 #include <zima/viewer/infinite_line.hpp>
 #include <zima/viewer/shading.hpp>
+#include <zima/viewer/shading_prefix.hpp>
+#include <zima/document/body_flexibility.hpp>
+#include "shading_reference.hpp"
+#include "inspected_face_reference.hpp"
 #include <zima/viewer/silhouette.hpp>
 #include "../app/construction_reference_candidate_policy.hpp"
 #include "../app/sketch_point_pick_priority.hpp"
 #include "../app/sketch_external_reference_kind.hpp"
 
 #include <cmath>
+#include <cstring>
+#include <limits>
 #include <iostream>
 #include <numbers>
 #include <stdexcept>
+#include <chrono>
 
 namespace {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 }
+
+#include "visible_reference_picking.inc"
 
 static void verify_infinite_reference_viewport() {
     // A planar face projects to an infinite Sketch support. Its original seed
@@ -45,6 +55,18 @@ static void verify_infinite_reference_viewport() {
 
 static void verify_treatment_surface_selection() {
     using namespace zima;using viewer::CandidateKind;
+    for(bool reverse:{false,true}) {
+        kernel::ViewerMesh mesh;
+        mesh.points={{{0,0,0},{"end-profile","point:reference:first",{}},{},true,true},
+                     {{0,0,0},{"end-profile","point:endpoint:first",{}},{},true,false}};
+        if(reverse)std::ranges::reverse(mesh.points);
+        const auto candidates=viewer::filter_candidates(
+            viewer::ordered_viewer_candidates(mesh,{0,0,10},{0,0,-1},.01),{CandidateKind::SketchPoint});
+        require(candidates.size()==2&&candidates.front().semantic_key=="point:endpoint:first",
+            "Zero-correction profile endpoint lost selection to its construction anchor");
+        require(candidates.back().semantic_key=="point:reference:first",
+            "Construction anchor disappeared from candidate cycling");
+    }
     for(const auto role:{"fillet:face:rounded-corner","chamfer:face:beveled-corner"}) {
         kernel::ViewerMesh mesh;
         mesh.vertices={{-10,-10,0},{10,-10,0},{0,10,0}};mesh.triangles={0,1,2};
@@ -81,8 +103,22 @@ static void verify_picking_acceleration() {
     mesh.triangle_references.push_back({"other","coincident","a/c"});
     mesh.triangle_references.push_back({{}, {},"unreferenced"});
     auto infinite=mesh.edges.front();infinite.reference={"infinite","axis-edge",{}};infinite.infinite=true;
-    mesh.edges.push_back(infinite);references=mesh;
+    mesh.edges.push_back(infinite);
+    mesh.points.push_back({{0,0,5},{"sketch","external_point:sketch_origin",{}}});
+    mesh.axes.push_back({{0,0,5},{1,0,0},10,{"sketch","sketch_axis:x",{}}});
+    mesh.axes.push_back({{0,0,5},{0,1,0},10,{"sketch","sketch_axis:y",{}}});
+    for(int end=0;end<2;++end) {
+        kernel::ViewerEdge ring;ring.display_owner_id="thread";
+        ring.reference={"thread",end?"thread:wire:main:end":"thread:wire:main:start","repeat-thread"};
+        for(int i=0;i<=24;++i) {
+            const auto angle=i*2*std::numbers::pi/24;
+            ring.points.push_back({std::cos(angle),end?1.:-1.,5+std::sin(angle)});
+        }
+        mesh.edges.push_back(std::move(ring));
+    }
+    references=mesh;
     const viewer::PickingIndex display(mesh),source(references);
+    const viewer::PickingMetadata metadata(mesh,references,&display,&source);
     std::size_t tested{};
     for(bool result_faces:{false,true})for(bool original_containers:{false,true})for(bool original_faces:{false,true})
         for(int i=0;i<18;++i) {
@@ -91,7 +127,8 @@ static void verify_picking_acceleration() {
             const double tolerance=i%3==0?.2:.001;
             const auto expected=viewer::ordered_viewer_candidates(mesh,references,o,d,tolerance,result_faces,original_containers,original_faces);
             const auto actual=viewer::ordered_viewer_candidates(mesh,references,o,d,tolerance,result_faces,original_containers,original_faces,&display,&source);
-            require(actual==expected,"Spatial acceleration changed exact ordered candidates or equal-depth ties");++tested;
+            const auto reused=viewer::ordered_viewer_candidates(mesh,references,o,d,tolerance,result_faces,original_containers,original_faces,&display,&source,{},&metadata);
+            require(actual==expected&&reused==expected,"Spatial/metadata acceleration changed exact ordered candidates or equal-depth ties");++tested;
         }
     require(display.triangles({.1,.1,0},{0,0,1}).size()<mesh.triangles.size()/30,
         "Spatial index did not reduce exact triangle tests");
@@ -101,7 +138,259 @@ static void verify_picking_acceleration() {
     require(viewer::ordered_viewer_candidates(mesh,references,{.1,.1,0},{0,0,1},.1,true,true,true,&changed,&source)==
         viewer::ordered_viewer_candidates(mesh,references,{.1,.1,0},{0,0,1},.1,true,true,true),
         "Rebuilt spatial index retained old source geometry");
+    // View-sized datum tails move outside their original boxes. Compare the
+    // complete candidate order against an independent unindexed traversal.
+    const auto edge_begin=mesh.edges.size(),triangle_begin=mesh.triangles.size()/3;
+    const auto vertex_begin=static_cast<std::uint32_t>(mesh.vertices.size());
+    mesh.vertices.insert(mesh.vertices.end(),{{-1,-1,3},{1,-1,3},{1,1,3},{-1,1,3}});
+    mesh.triangles.insert(mesh.triangles.end(),{vertex_begin,vertex_begin+1,vertex_begin+2,vertex_begin,vertex_begin+2,vertex_begin+3});
+    mesh.triangle_references.insert(mesh.triangle_references.end(),2,{"datum","plane","nested/source"});
+    mesh.edges.push_back({{{-1,-1,3},{1,-1,3},{1,1,3},{-1,1,3},{-1,-1,3}},{"datum","border","nested/source"}});
+    const viewer::PickingIndex scalable(mesh,edge_begin,triangle_begin);
+    const viewer::PickingMetadata scalable_metadata(mesh,references,&scalable,&source);
+    for(double scale:{.01,.5,20.,2.,-1.,1.}) {
+        const std::array<kernel::Vec3,4> corners{{{-scale,-scale,3},{scale,-scale,3},{scale,scale,3},{-scale,scale,3}}};
+        for(std::size_t i=0;i<4;++i)mesh.vertices[vertex_begin+i]=corners[i];
+        for(std::size_t i=0;i<5;++i)mesh.edges.back().points[i]=corners[i%4];
+        for(bool result_faces:{false,true})for(bool original_containers:{false,true})for(bool original_faces:{false,true})
+            for(double fraction:{-.999,-.5,0.,.5,.999,1.001,2.}) {
+                const kernel::Vec3 origin{scale*fraction,scale*.37,30},direction{0,0,-1};
+                require(viewer::ordered_viewer_candidates(mesh,references,origin,direction,.02,result_faces,original_containers,original_faces,&scalable,&source,{},&scalable_metadata)==
+                    viewer::ordered_viewer_candidates(mesh,references,origin,direction,.02,result_faces,original_containers,original_faces),
+                    "Coordinate-only tail update changed ordered picking candidates");
+                ++tested;
+            }
+    }
+    // Same geometry can acquire different source membership/occurrence identity.
+    // Only rebuilding metadata is valid; neither a matching vertex count nor a
+    // stationary camera authorizes reuse of the previous identities.
+    for(int edit=0;edit<3;++edit) {
+        references.triangle_references.front().owner_id="changed-source-"+std::to_string(edit);
+        references.triangle_references.front().instance_path=edit%2?"a/b":"a/c";
+        const viewer::PickingIndex updated_source(references);
+        const viewer::PickingMetadata updated(mesh,references,&scalable,&updated_source);
+        for(bool original:{false,true})
+            require(viewer::ordered_viewer_candidates(mesh,references,{.1,.1,30},{0,0,-1},.2,true,original,original,&scalable,&updated_source,{},&updated)==
+                viewer::ordered_viewer_candidates(mesh,references,{.1,.1,30},{0,0,-1},.2,true,original,original),
+                "Metadata rebuild retained previous native source membership");
+    }
     std::cout<<"Picking acceleration: "<<tested<<" complete candidate lists equal; changed-source rebuild passed\n";
+}
+
+#include "face_region_picking_contract.inc"
+
+static void verify_picking_tree_reuse() {
+    using namespace zima;
+    kernel::ViewerMesh initial;
+    for(int y=0;y<8;++y)for(int x=0;x<8;++x) {
+        const auto first=static_cast<std::uint32_t>(initial.vertices.size());
+        initial.vertices.insert(initial.vertices.end(),{{double(x),double(y),5},{x+.9,double(y),5},{double(x),y+.9,5}});
+        initial.triangles.insert(initial.triangles.end(),{first,first+1,first+2});
+        initial.triangle_references.push_back({"source","face:"+std::to_string(x+y*8),"nested/a"});
+        initial.edges.push_back({{{double(x),double(y),5},{x+.3,y+.3,5},{x+.9,y+.9,5}},
+            {"source","edge:"+std::to_string(x+y*8),"nested/a"}});
+    }
+    const viewer::PickingIndex previous(initial);
+    require(previous.spatial_tree_build_count()==2,"Initial picking index did not build both spatial trees");
+    std::size_t comparisons{};
+    for(int edit=0;edit<26;++edit) {
+        auto mesh=initial;
+        auto edge_begin=std::numeric_limits<std::size_t>::max(),triangle_begin=edge_begin;
+        std::size_t expected_builds{};
+        switch(edit) {
+        case 0: break;
+        case 1:
+            for(auto& face:mesh.triangle_references){face.owner_id="replacement";face.instance_path="nested/b";face.semantic_key+="-new";}
+            for(auto& edge:mesh.edges){edge.reference.owner_id="replacement";edge.reference.instance_path="nested/b";}
+            break;
+        case 2:
+            mesh.points.push_back({{.2,.2,7},{"point","point","nested/b"}});
+            mesh.axes.push_back({{.2,.2,7},{0,1,0},4,{"axis","axis","nested/b"}});break;
+        case 3:
+            // Same boxes, different exact intersections. Only broad-phase
+            // geometry is reusable, never hit results or reference metadata.
+            mesh.vertices[2].x=.6;mesh.edges[0].points[1].y=.7;break;
+        case 4: for(auto& point:mesh.vertices)point.z+=3;expected_builds=1;break;
+        case 5: for(auto& edge:mesh.edges)for(auto& point:edge.points)point.x+=3;expected_builds=1;break;
+        case 6:
+            for(auto& point:mesh.vertices)point.z+=3;
+            for(auto& edge:mesh.edges)for(auto& point:edge.points)point.x+=3;
+            expected_builds=2;break;
+        case 7:
+            for(int corner=0;corner<3;++corner)std::swap(mesh.triangles[corner],mesh.triangles[3+corner]);
+            std::swap(mesh.triangle_references[0],mesh.triangle_references[1]);expected_builds=1;break;
+        case 8: std::swap(mesh.edges[0],mesh.edges[1]);expected_builds=1;break;
+        case 9:
+            mesh.triangles.insert(mesh.triangles.end(),{0,1,2});mesh.triangle_references.push_back({"copy","face","nested/c"});
+            expected_builds=1;break;
+        case 10: mesh.triangles.resize(mesh.triangles.size()-3);mesh.triangle_references.pop_back();break;
+        case 11: mesh.triangles[3]=999999;expected_builds=1;break;
+        case 12: mesh.edges[1].infinite=true;expected_builds=1;break;
+        case 13: mesh.edges[1].points.clear();expected_builds=1;break;
+        case 14:
+        case 15: {
+            triangle_begin=64;edge_begin=64;
+            const auto first=static_cast<std::uint32_t>(mesh.vertices.size());
+            const double extent=edit==14?20.:.001;
+            mesh.vertices.insert(mesh.vertices.end(),{{-extent,-extent,8},{extent,-extent,8},{0,extent,8}});
+            mesh.triangles.insert(mesh.triangles.end(),{first,first+1,first+2});
+            mesh.triangle_references.push_back({"new-datum","plane","nested/c"});
+            mesh.edges.push_back({{{-extent,-extent,8},{extent,-extent,8},{0,extent,8}},
+                {"new-datum","border","nested/c"}});break;
+        }
+        case 16: triangle_begin=63;edge_begin=63;break;
+        case 17:
+            mesh.vertices[0].z=std::numeric_limits<double>::infinity();
+            mesh.edges[0].points[0].z=std::numeric_limits<double>::infinity();expected_builds=2;break;
+        case 18:
+            mesh.vertices[0].x=-0.;mesh.edges[0].points[0].x=-0.;expected_builds=2;break;
+        case 19:
+            mesh.triangles.resize(96);mesh.triangle_references.resize(32);mesh.edges.resize(40);break;
+        case 20:
+            mesh.triangles.clear();mesh.triangle_references.clear();mesh.edges.clear();break;
+        case 21:
+            mesh.triangles.back()=999999;mesh.edges.back().infinite=true;break;
+        case 22:
+            mesh.triangles.resize(15);mesh.triangle_references.resize(5);mesh.edges.resize(7);
+            mesh.vertices[2].z+=1;mesh.edges[3].points[1].z+=1;expected_builds=2;break;
+        case 23:
+            mesh.triangles.erase(mesh.triangles.begin(),mesh.triangles.begin()+3);
+            mesh.triangle_references.erase(mesh.triangle_references.begin());
+            mesh.edges.erase(mesh.edges.begin());expected_builds=2;break;
+        case 24:
+            triangle_begin=0;edge_begin=0;break;
+        case 25:
+            mesh.triangles.resize(15);mesh.triangle_references.resize(5);mesh.edges.resize(7);expected_builds=2;break;
+        }
+        const viewer::PickingIndex fresh(mesh,edge_begin,triangle_begin),reused(mesh,edge_begin,triangle_begin,&previous);
+        require(reused.spatial_tree_build_count()==expected_builds,"Picking tree reuse/build counts did not follow actual bounds");
+        require(reused.faces()==fresh.faces(),"Reused spatial tree retained stale face identities");
+        const viewer::PickingMetadata metadata(mesh,mesh,&reused,&reused);
+        for(const auto& origin:std::array<kernel::Vec3,2>{{{0,0,std::numeric_limits<double>::quiet_NaN()},
+                {std::numeric_limits<double>::infinity(),0,0}}}) {
+            require(reused.triangles(origin,{0,0,-1})==fresh.triangles(origin,{0,0,-1})&&
+                reused.edges(origin,{0,0,-1},.05)==fresh.edges(origin,{0,0,-1},.05),
+                "Retained prefix leaked suffix indices in nonfinite-ray fallback");
+        }
+        for(bool result:{false,true})for(bool containers:{false,true})for(bool faces:{false,true})
+            for(int ray=0;ray<24;++ray) {
+                const kernel::Vec3 origin{ray%8+.2,ray/8+.4,ray%2?12.:0.};
+                const kernel::Vec3 direction{ray%3?.0:.1,ray%5?.0:-.1,ray%2?-1.:1.};
+                const auto expected=viewer::ordered_viewer_candidates(mesh,mesh,origin,direction,.05,result,containers,faces);
+                require(viewer::ordered_viewer_candidates(mesh,mesh,origin,direction,.05,result,containers,faces,&reused,&reused,{},&metadata)==expected,
+                    "Reused spatial tree changed complete candidate identities, order or exact hit distances");
+                require(reused.triangles(origin,direction)==fresh.triangles(origin,direction)&&
+                    reused.edges(origin,direction,.05)==fresh.edges(origin,direction,.05),"Reused broad phase changed candidate indices");
+                ++comparisons;
+            }
+        // A subsequent publication must still be correct after sparse/invalid
+        // input and changed helper tails, not merely on the first update.
+        const viewer::PickingIndex restored(initial,64,64,&reused);
+        require(viewer::ordered_viewer_candidates(initial,initial,{.2,.4,12},{0,0,-1},.05,true,true,true,&restored,&restored)==
+            viewer::ordered_viewer_candidates(initial,initial,{.2,.4,12},{0,0,-1},.05,true,true,true),"Restored picking index retained a changed source");
+    }
+    std::cout<<"Picking tree reuse: 26 source/identity/tail mutations, "<<comparisons<<" complete candidate comparisons passed\n";
+
+    auto supplemented=previous;
+    std::size_t supplement_comparisons{};
+    for(const auto count:{68u,71u,70u,64u,69u,67u,0u,66u,130u,131u,129u,64u}) {
+        auto mesh=initial;
+        for(std::size_t i=64;i<count;++i) {
+            const auto first=static_cast<std::uint32_t>(mesh.vertices.size());
+            const double x=i%16,y=i/16;
+            mesh.vertices.insert(mesh.vertices.end(),{{x,y,5},{x+.9,y,5},{x,y+.9,5}});
+            mesh.triangles.insert(mesh.triangles.end(),{first,first+1,first+2});
+            mesh.triangle_references.push_back({"added","face:"+std::to_string(i),"nested/tail"});
+            mesh.edges.push_back({{{x,y,5},{x+.9,y+.9,5}},{"added","edge:"+std::to_string(i),"nested/tail"}});
+        }
+        if(!count){mesh.vertices.clear();mesh.triangles.clear();mesh.triangle_references.clear();mesh.edges.clear();}
+        if(count==67){mesh.triangles[65*3]=999999;mesh.edges[65].infinite=true;}
+        const viewer::PickingIndex fresh(mesh),next(mesh,std::numeric_limits<std::size_t>::max(),
+            std::numeric_limits<std::size_t>::max(),&supplemented);
+        require(next.faces()==fresh.faces(),"Supplement retained stale current face identities");
+        for(const auto origin:std::array<kernel::Vec3,2>{{{0,0,std::numeric_limits<double>::quiet_NaN()},
+                {std::numeric_limits<double>::infinity(),0,0}}})
+            require(next.triangles(origin,{0,0,-1})==fresh.triangles(origin,{0,0,-1})&&
+                next.edges(origin,{0,0,-1},.05)==fresh.edges(origin,{0,0,-1},.05),
+                "Supplement nonfinite fallback leaked a removed index");
+        const viewer::PickingMetadata metadata(mesh,mesh,&next,&next);
+        for(int ray=0;ray<160;++ray) {
+            const kernel::Vec3 origin{ray%16+.2,ray/16+.4,12.},direction{0,0,-1};
+            require(next.triangles(origin,direction)==fresh.triangles(origin,direction)&&
+                next.edges(origin,direction,.05)==fresh.edges(origin,direction,.05),
+                "Supplement changed broad-phase candidates or ordering");
+            require(viewer::ordered_viewer_candidates(mesh,mesh,origin,direction,.05,true,true,true,&next,&next,{},&metadata)==
+                viewer::ordered_viewer_candidates(mesh,mesh,origin,direction,.05,true,true,true),
+                "Supplement changed exact hits, identity, distance or candidate order");
+            ++supplement_comparisons;
+        }
+        if(count==68) {
+            const viewer::PickingIndex identical(mesh,std::numeric_limits<std::size_t>::max(),
+                std::numeric_limits<std::size_t>::max(),&next);
+            require(identical.spatial_tree_build_count()==0,"Unchanged base and supplement rebuilt their trees");
+            auto changed=mesh;changed.vertices[0].z+=1.;changed.edges[0].points[0].z+=1.;
+            const viewer::PickingIndex invalidated(changed,std::numeric_limits<std::size_t>::max(),
+                std::numeric_limits<std::size_t>::max(),&next);
+            require(invalidated.spatial_tree_build_count()==2,"Changed base reused a stale supplemented index");
+            const viewer::PickingIndex restored(mesh,std::numeric_limits<std::size_t>::max(),
+                std::numeric_limits<std::size_t>::max(),&invalidated);
+            require(restored.triangles({.2,.4,12},{0,0,-1})==fresh.triangles({.2,.4,12},{0,0,-1}),
+                "Restoring a changed base reused stale geometry");
+        }
+        supplemented=next;
+    }
+    require(previous.triangles({.2,.4,12},{0,0,-1})==viewer::PickingIndex(initial).triangles({.2,.4,12},{0,0,-1}),
+        "Incremental supplement mutated an immutable retained reader");
+    std::cout<<"Picking tree supplements: 12 append/shrink/sparse/clear/rebase transitions, "
+             <<supplement_comparisons<<" exact candidate comparisons passed\n";
+
+    std::size_t tail_comparisons{};
+    for(int baseline=0;baseline<4;++baseline) {
+        auto base=initial;
+        if(baseline==1)base.edges[0].infinite=true;
+        if(baseline==2){base.edges[1].points.clear();base.triangles[3]=999999;}
+        const auto dynamic=baseline==3?std::size_t{60}:std::numeric_limits<std::size_t>::max();
+        const viewer::PickingIndex retained(base,dynamic,dynamic);
+        const auto original_edges=retained.edges({.2,.4,12},{0,0,-1},.05);
+        for(const auto count:{4u,1u,7u,0u,3u}) {
+            auto mesh=base;
+            for(unsigned i=0;i<count;++i) {
+                kernel::ViewerEdge edge{{{double(i),0,8},{double(i),8,8}},
+                    {"annotation","segment:"+std::to_string(i),i%2?"repeated/a":"repeated/b"}};
+                edge.overlay=true;edge.infinite=i==2;mesh.edges.push_back(std::move(edge));
+            }
+            const auto reused=retained.with_appended_edges(count);
+            require(reused.spatial_tree_build_count()==0&&reused.faces()==retained.faces(),
+                "Appending annotation wires rebuilt material or changed face identity");
+            for(int edit=0;edit<3;++edit) {
+                for(std::size_t i=base.edges.size();i<mesh.edges.size();++i) {
+                    for(auto& point:mesh.edges[i].points){point.x+=17.*edit;point.z-=.5*edit;}
+                    mesh.edges[i].reference.owner_id="annotation-edit-"+std::to_string(edit);
+                }
+                const viewer::PickingIndex fresh(mesh,std::min(dynamic,base.edges.size()),dynamic);
+                const viewer::PickingMetadata metadata(mesh,mesh,&reused,&reused);
+                for(bool containers:{false,true})for(int ray=0;ray<24;++ray) {
+                    const kernel::Vec3 origin{ray%8+.2+17.*edit,ray/8+.4,12.};
+                    const kernel::Vec3 direction{ray%3?.0:.1,ray%5?.0:-.1,-1.};
+                    require(reused.triangles(origin,direction)==fresh.triangles(origin,direction)&&
+                        reused.edges(origin,direction,.05)==fresh.edges(origin,direction,.05),
+                        "Annotation-only index changed conservative broad-phase candidates");
+                    const auto expected=viewer::ordered_viewer_candidates(mesh,mesh,origin,direction,.05,true,containers,true);
+                    require(viewer::ordered_viewer_candidates(mesh,mesh,origin,direction,.05,true,containers,true,
+                        &reused,&reused,{},&metadata)==expected,
+                        "Annotation-only index changed exact hits, identity or candidate order");
+                    ++tail_comparisons;
+                }
+                for(const auto& origin:std::array<kernel::Vec3,2>{{{0,0,std::numeric_limits<double>::quiet_NaN()},
+                        {std::numeric_limits<double>::infinity(),0,0}}})
+                    require(reused.edges(origin,{0,0,-1},.05)==fresh.edges(origin,{0,0,-1},.05),
+                        "Annotation-only index lost nonfinite-ray fallback");
+            }
+            require(retained.edges({.2,.4,12},{0,0,-1},.05)==original_edges,
+                "Annotation-only index mutated its retained publication");
+        }
+    }
+    std::cout<<"Picking annotation suffix: "<<tail_comparisons<<" exact candidate comparisons passed\n";
 }
 
 static void verify_smooth_silhouettes() {
@@ -140,12 +429,270 @@ static void verify_smooth_silhouettes() {
         "Unreferenced faceted input lost its existing outline path");
 }
 
+static void verify_shading_group_reuse() {
+    std::size_t cases{};
+    std::size_t prefix_cases{};
+    for(int reference_mode=0;reference_mode<6;++reference_mode)
+    for(bool duplicate_vertices:{false,true})
+    for(bool reverse:{false,true})
+    for(bool invalid:{false,true})
+    for(double translation:{0.,-1879.25,1.0e6}) {
+        zima::kernel::ViewerMesh mesh;
+        constexpr std::uint32_t count=24;
+        for(std::uint32_t ring=0;ring<5;++ring)
+            for(std::uint32_t angle=0;angle<count;++angle) {
+                const double t=2*std::numbers::pi*angle/count;
+                mesh.vertices.push_back({translation+(10+ring*.3)*std::cos(t),
+                    -translation+(10+ring*.3)*std::sin(t),double(ring)});
+            }
+        for(std::uint32_t ring=0;ring<4;++ring)
+            for(std::uint32_t angle=0;angle<count;++angle) {
+                const auto a=ring*count+angle,b=ring*count+(angle+1)%count;
+                mesh.triangles.insert(mesh.triangles.end(),{a,b,b+count,a,b+count,a+count});
+                for(int half=0;half<2;++half)
+                    mesh.triangle_references.push_back({"body",reference_mode==1?"face":
+                        "face-"+std::to_string(angle/6),reference_mode==3?"occ-"+std::to_string(ring%2):"occ"});
+            }
+        if(reference_mode==0)mesh.triangle_references.clear();
+        if(reference_mode==3)mesh.triangle_references.resize(mesh.triangle_references.size()-9);
+        if(reference_mode>=4)for(std::size_t i=0;i<mesh.triangle_references.size();++i) {
+            // Alternating native owners and occurrences at shared vertices
+            // must not reuse another face's normal. Invalid references keep
+            // the independent unreferenced crease rule in the same packet.
+            auto& face=mesh.triangle_references[i];
+            face.owner_id=i%3==0?"neighbor":"body";
+            face.instance_path=i%2==0?"occ-a":"occ-b";
+            if(reference_mode==5&&i%7==0)face.semantic_key.clear();
+        }
+        if(duplicate_vertices) {
+            auto shared=std::move(mesh.vertices);
+            for(auto& index:mesh.triangles) {
+                auto point=shared[index];
+                // Distinct exact vertices can share the existing quantized
+                // display-smoothing group. Keep that contract unchanged.
+                if(mesh.vertices.size()%5==0)point.x+=1.0e-9;
+                index=static_cast<std::uint32_t>(mesh.vertices.size());mesh.vertices.push_back(point);
+            }
+        }
+        if(reverse)for(std::size_t t=0;t<mesh.triangles.size()/3;t+=3)
+            std::swap(mesh.triangles[3*t+1],mesh.triangles[3*t+2]);
+        if(invalid) {
+            mesh.triangles.insert(mesh.triangles.begin()+6,{0,0,0,0,1,999999});
+            if(!mesh.triangle_references.empty())mesh.triangle_references.insert(
+                mesh.triangle_references.begin()+2,2,mesh.triangle_references.front());
+            mesh.triangles.push_back(1); // Incomplete tail is ignored.
+            mesh.vertices.push_back({std::numeric_limits<double>::quiet_NaN(),0,0}); // Unused.
+        }
+        const auto old=zima::test::reference_shaded_triangle_vertices(mesh);
+        const auto now=zima::viewer::shaded_triangle_vertices(mesh);
+        require(old.size()==now.size()&&(old.empty()||std::memcmp(old.data(),now.data(),old.size()*sizeof(float))==0),
+            "Shading group reuse changed exact vertex/normal bytes");
+        auto indexed=mesh;indexed.triangle_references.compact();
+        const auto indexed_shading=zima::viewer::shaded_triangle_vertices(indexed);
+        require(indexed_shading.size()==old.size()&&(old.empty()||std::memcmp(old.data(),indexed_shading.data(),old.size()*sizeof(float))==0),
+            "Indexed face sharing changed exact vertex/normal bytes");
+        const auto smooth=zima::viewer::smooth_silhouette_triangles(mesh,now);
+        if(!invalid&&!smooth.empty()) {
+            auto extended=mesh;
+            extended.triangle_references.resize(extended.triangles.size()/3);
+            const auto offset=static_cast<std::uint32_t>(extended.vertices.size());
+            extended.vertices.insert(extended.vertices.end(),{{1,2,3},{4,5,6},{7,8,10}});
+            extended.triangles.insert(extended.triangles.end(),{offset,offset+1,offset+2});
+            extended.triangle_references.push_back({"appended","new-face","new-occurrence"});
+            const auto reused=zima::viewer::shaded_triangle_vertices_with_prefix(extended,mesh,smooth);
+            const auto fresh=zima::test::reference_shaded_triangle_vertices(extended);
+            require(reused&&reused->size()==fresh.size()&&std::memcmp(reused->data(),fresh.data(),fresh.size()*sizeof(float))==0,
+                "Curved/mirrored/duplicate-vertex shading prefix changed exact GPU bytes");
+            ++prefix_cases;
+        }
+        ++cases;
+    }
+    for(const std::vector<std::uint32_t> indices : {
+            std::vector<std::uint32_t>{}, {0}, {0,1}, {0,1,77}, {0,0,0}, {2,2,2,0,1,2,1,0,2}}) {
+        zima::kernel::ViewerMesh mesh;
+        mesh.vertices={{0,0,0},{1,0,0},{0,1,0},{std::numeric_limits<double>::quiet_NaN(),0,0}};
+        mesh.triangles=indices;
+        mesh.triangle_references.assign(3,{"body","face","occ"});
+        const auto old=zima::test::reference_shaded_triangle_vertices(mesh);
+        const auto now=zima::viewer::shaded_triangle_vertices(mesh);
+        require(old.size()==now.size()&&(old.empty()||std::memcmp(old.data(),now.data(),old.size()*sizeof(float))==0),
+            "Empty/invalid/degenerate shading adjacency changed exact vertex/normal bytes");
+        ++cases;
+    }
+    const zima::kernel::ViewerMesh empty;
+    for(double size:{.0001,.0005,.001}) {
+        zima::kernel::ViewerMesh mesh;
+        mesh.vertices={{0,0,0},{size,0,0},{0,size,0},{0,0,size}};
+        for(int i=0;i<80;++i)mesh.triangles.insert(mesh.triangles.end(),{0,1,2,0,3,1,0,2,3,0,2,1});
+        mesh.triangle_references.assign(mesh.triangles.size()/3,{"tiny-face","same-face","occ"});
+        mesh.triangle_references.compact();
+        const auto old=zima::test::reference_shaded_triangle_vertices(mesh);
+        const auto now=zima::viewer::shaded_triangle_vertices(mesh);
+        require(old.size()==now.size()&&std::memcmp(old.data(),now.data(),old.size()*sizeof(float))==0,
+            "Tiny triangle fallback hemispheres changed exact shading bytes");++cases;
+    }
+    require(zima::viewer::shaded_triangle_vertices(empty).empty(),"Empty shading emitted vertices");
+    std::cout<<"Shading group reuse: "<<cases<<" byte-exact matrix cases passed\n";
+    std::cout<<"Shading prefix curved matrix: "<<prefix_cases<<" byte-exact cases passed\n";
+}
+
+static void verify_shading_prefix() {
+    using namespace zima;
+    kernel::ViewerMesh base;
+    base.vertices={{0,0,0},{1,0,0},{0,1,.2},{0,-1,.3}};
+    base.triangles={0,1,2,1,0,3};
+    base.triangle_references.assign(2,{"body","face","first"});
+    const auto shaded=viewer::shaded_triangle_vertices(base);
+    const auto smooth=viewer::smooth_silhouette_triangles(base,shaded);
+    std::size_t cases{};
+    for(bool shared_vertices:{false,true})for(bool referenced:{false,true})
+    for(bool reversed:{false,true})for(bool invalid_suffix:{false,true}) {
+        auto mesh=base;
+        const auto offset=shared_vertices?0U:static_cast<unsigned>(mesh.vertices.size());
+        if(!shared_vertices)mesh.vertices.insert(mesh.vertices.end(),base.vertices.begin(),base.vertices.end());
+        mesh.triangles.insert(mesh.triangles.end(),{offset,offset+1,offset+2,offset+1,offset,offset+3});
+        if(reversed)std::swap(mesh.triangles[6],mesh.triangles[7]);
+        mesh.triangle_references.insert(mesh.triangle_references.end(),2,
+            referenced?kernel::FaceReference{"body","face","second"}:kernel::FaceReference{});
+        if(invalid_suffix){mesh.triangles.insert(mesh.triangles.end(),{0,999,1});mesh.triangles.push_back(1);}
+        const auto reused=viewer::shaded_triangle_vertices_with_prefix(mesh,base,smooth);
+        const auto fresh=test::reference_shaded_triangle_vertices(mesh);
+        require(reused&&reused->size()==fresh.size()&&std::memcmp(reused->data(),fresh.data(),fresh.size()*sizeof(float))==0,
+            "Independent shading suffix changed exact GPU bytes");
+        ++cases;
+    }
+    for(int missing_mode=0;missing_mode<4;++missing_mode)for(bool shared_vertices:{false,true})
+    for(bool referenced:{false,true}) {
+        auto mixed=base;mixed.triangle_references[0]={};
+        if(missing_mode==1)mixed.triangles.insert(mixed.triangles.end(),{0,0,0});
+        if(missing_mode==2)mixed.triangles.insert(mixed.triangles.end(),{0,99,1});
+        if(missing_mode==3)mixed.triangles.insert(mixed.triangles.end(),{1,0,2});
+        const auto mixed_shading=viewer::shaded_triangle_vertices(mixed);
+        const auto mixed_smooth=viewer::smooth_silhouette_triangles(mixed,mixed_shading);
+        auto mesh=mixed;
+        const auto offset=shared_vertices?0U:static_cast<unsigned>(mesh.vertices.size());
+        if(!shared_vertices)mesh.vertices.insert(mesh.vertices.end(),base.vertices.begin(),base.vertices.end());
+        mesh.triangle_references.resize(mesh.triangles.size()/3);
+        mesh.triangles.insert(mesh.triangles.end(),{offset,offset+3,offset+2});
+        mesh.triangle_references.push_back(referenced?kernel::FaceReference{"body","face","second"}:kernel::FaceReference{});
+        const auto reused=viewer::shaded_triangle_vertices_with_prefix(mesh,mixed,mixed_smooth);
+        const auto fresh=test::reference_shaded_triangle_vertices(mesh);
+        require(reused&&reused->size()==fresh.size()&&std::memcmp(reused->data(),fresh.data(),fresh.size()*sizeof(float))==0,
+            "Mixed referenced/faceted prefix changed exact GPU bytes");
+        ++cases;
+    }
+    auto extended=base;extended.triangles.insert(extended.triangles.end(),{0,1,3});
+    extended.triangle_references.push_back({"body","face","second"});
+    const auto reject=[&](auto mesh,const auto& previous,const auto& cache) {
+        require(!viewer::shaded_triangle_vertices_with_prefix(mesh,previous,cache),
+            "Changed shading input incorrectly reused a retained prefix");++cases;
+    };
+    auto changed=extended;changed.vertices[0].x=-0.;reject(changed,base,smooth);
+    changed=extended;changed.vertices[1].z=.01;reject(changed,base,smooth);
+    changed=extended;std::swap(changed.triangles[0],changed.triangles[1]);reject(changed,base,smooth);
+    changed=extended;changed.triangle_references[0].instance_path="different";reject(changed,base,smooth);
+    changed=extended;changed.triangle_references.back()=base.triangle_references.front();reject(changed,base,smooth);
+    changed=extended;changed.triangle_references[0]={};reject(changed,base,smooth);
+    reject(base,base,smooth);
+    auto cache=smooth;cache.pop_back();reject(extended,base,cache);
+    cache=smooth;cache[0].source_triangle=1;reject(extended,base,cache);
+    auto unreferenced=base;unreferenced.triangle_references.clear();
+    const auto unreferenced_shading=viewer::shaded_triangle_vertices(unreferenced);
+    const auto unreferenced_smooth=viewer::smooth_silhouette_triangles(unreferenced,unreferenced_shading);
+    reject(extended,unreferenced,unreferenced_smooth);
+    std::cout<<"Shading prefix: "<<cases<<" exact reuse/invalidation cases passed\n";
+}
+
 int main() {
+    if(const auto* file=std::getenv("ZIMA_VERIFY_FLEXIBLE_SHADING_FILE")) {
+        try {
+            using namespace zima;
+            std::vector<kernel::BodyResult> boundaries;
+            auto part=document::PartDocument::load(std::filesystem::u8path(file),&boundaries);
+            require(!boundaries.empty()&&!part.flexibility.empty(),"Flexible shading fixture lacks native geometry or definition");
+            document::DocumentSession session(std::move(part),std::move(boundaries));
+            document::PreparedBodyFlexibility motion(session,session.document().flexibility.front());
+            for(double value:{-25.,-12.,0.,9.,25.,0.}) {
+                require(motion.move_to(value).valid,"Flexible shading fixture rejected its legal coordinate");
+                const auto& mesh=motion.mesh();const auto begin=std::chrono::steady_clock::now();
+                const auto old=test::reference_shaded_triangle_vertices(mesh);
+                const auto middle=std::chrono::steady_clock::now();
+                const auto current=viewer::shaded_triangle_vertices(mesh);
+                const auto end=std::chrono::steady_clock::now();
+                for(std::size_t i=0;i<std::min(old.size(),current.size());++i)if(std::memcmp(&old[i],&current[i],sizeof(float))) {
+                    std::cerr<<"Shading first difference float="<<i<<" corner="<<i/6<<" component="<<i%6<<" old="<<old[i]<<" new="<<current[i]<<std::endl;break;
+                }
+                require(old.size()==current.size()&&std::memcmp(old.data(),current.data(),old.size()*sizeof(float))==0,
+                    "Deformed shading changed exact GPU vertex/normal bytes");
+                std::cout<<"Flexible shading coordinate="<<value<<" vertices="<<mesh.vertices.size()
+                    <<" triangles="<<mesh.triangle_references.size()<<" records="<<mesh.triangle_references.record_count()
+                    <<" first_key_bytes="<<mesh.triangle_references.front().semantic_key.size()
+                    <<" reference_ms="<<std::chrono::duration<double,std::milli>(middle-begin).count()
+                    <<" candidate_ms="<<std::chrono::duration<double,std::milli>(end-middle).count()<<std::endl;
+            }
+            verify_shading_group_reuse();return 0;
+        }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
+    }
+    if(std::getenv("ZIMA_VERIFY_VISIBLE_REFERENCE_PICKING")) {
+        try {verify_visible_reference_picking();return 0;}
+        catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
+    }
+    if(std::getenv("ZIMA_VERIFY_PICKING_REGION_CONTRACT")) {
+        try {verify_picking_acceleration();verify_face_region_picking();return 0;}
+        catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
+    }
     try {
+        {
+            using namespace zima;using namespace viewer;
+            const auto split=[](const std::string& owner,const std::string& key,int fragment) {
+                const auto parent=std::to_string(owner.size())+":"+owner+std::to_string(key.size())+":"+key+"0:";
+                return "boolean:subtract:split-face:from:"+std::to_string(parent.size())+":"+parent+":boundary:"+std::to_string(fragment);
+            };
+            kernel::ViewerMesh mesh;mesh.vertices={{0,0,0},{1,0,0},{0,1,0}};
+            const std::string source="native:face:with-a-long-stable-identifier";
+            const std::string fragment=split("part",source,1),nested=split("cut",fragment,2);
+            const std::array keys{source,fragment,nested,std::string("plane"),std::string("origin:plane:xy"),std::string("boolean:malformed")};
+            for(const auto path:{"","8:assembly4:part","8:assembly5:other"})
+                for(std::size_t k=0;k<keys.size();++k)for(int repeat=0;repeat<9;++repeat) {
+                    mesh.triangles.insert(mesh.triangles.end(),{0,1,2});
+                    mesh.triangle_references.push_back({k==1?"cut":k==2?"later":"part",keys[k],path});
+                }
+            mesh.original_references={mesh.vertices,mesh.triangles,mesh.triangle_references};
+            mesh.original_references.triangles.insert(mesh.original_references.triangles.end(),{0,1,2});
+            mesh.original_references.triangle_references.push_back({"original-only",source,{}});
+            mesh.original_references.triangle_references.push_back({"invalid-tail",source,{}});
+            std::vector<std::set<EdgeKey>> requests{{},{{"unrelated-origin","origin:plane:xy",{}}},
+                {{"original-only",source,{}},{"invalid-tail",source,{}}}};
+            for(std::size_t i=0;i<mesh.triangle_references.size();i+=9) {
+                const auto& face=mesh.triangle_references[i];
+                requests.push_back({{face.owner_id,face.semantic_key,face.instance_path},
+                    {"part",source,"8:assembly4:part"},{"missing","absent",{}}});
+            }
+            for(const bool stale:{false,true})for(const bool reverse:{false,true}) {
+                std::vector<ViewerCandidate> confirmations;
+                for(std::size_t i:{9u,18u,63u,117u}) {
+                    const auto& face=mesh.triangle_references[i];
+                    confirmations.push_back({CandidateKind::Face,0,i,face.owner_id,face.semantic_key,
+                        stale?"missing-occurrence":face.instance_path,CandidateGeometry::Display});
+                }
+                if(reverse)std::ranges::reverse(confirmations);
+                for(const auto& refs:requests)
+                    require(inspected_face_candidates(mesh,refs,confirmations)==
+                        test::inspected_face_candidates_reference(mesh,refs,confirmations),
+                        "Inspection lookup changed ordered fragments, ancestry, occurrence or stale-confirmation behavior");
+            }
+            std::cout<<"Inspection lookup: "<<requests.size()*4<<" full-oracle comparisons passed\n";
+        }
         verify_picking_acceleration();
+        verify_visible_reference_picking();
+        verify_picking_tree_reuse();
+        verify_face_region_picking();
+        verify_adaptive_picking_sizes();
         verify_infinite_reference_viewport();
         verify_treatment_surface_selection();
         verify_smooth_silhouettes();
+        verify_shading_group_reuse();
+        verify_shading_prefix();
         {
             using namespace zima::kernel;
             using namespace zima::viewer;
@@ -158,7 +705,18 @@ int main() {
             mesh.original_references.axes.push_back({{40,0,5},{0,1,0},10,{"straight",solid_state_child_key("source","axis:primary"),"active"}});
             mesh.original_references.axes.push_back({{60,0,5},{0,1,0},10,{"source","axis:primary","passive"}});
             mesh.points.push_back({{0,0,5},{"restore",solid_state_child_key("source","vertex"),"active"},{},false});
+            mesh.triangle_references.compact();
+            const auto prior_faces=mesh.triangle_references;
             associate_solid_state_display(mesh);
+            require(mesh.triangle_references.indexed()&&
+                std::as_const(mesh.triangle_references).front().display_owner_id=="source"&&
+                prior_faces.front().display_owner_id.empty(),
+                "State ancestry must update indexed records without changing the prior snapshot");
+            ViewerMesh ordinary;ordinary.triangle_references.append_repeated(64,{"source","face","active"});
+            const auto ordinary_faces=ordinary.triangle_references;
+            associate_solid_state_display(ordinary);
+            require(ordinary.triangle_references.storage_identity()==ordinary_faces.storage_identity(),
+                "Ordinary display association must retain unchanged shared reference storage");
             require(mesh.points.front().display_owner_id.empty(),"State topology vertex recolours with its whole container");
             const auto axes=[&](double x){return filter_candidates(ordered_viewer_candidates(mesh,{x,0,0},{0,0,1},.1),{CandidateKind::Axis});};
             const auto current=axes(0);
@@ -416,6 +974,19 @@ int main() {
             axis.instance_path="other-occurrence";
             require(!zima::viewer::candidate_recolors_wire_edge(axis,line),"Sweep highlights another occurrence's centerline");
         }
+        for(const auto* member:{"segment:source","arc:source","placement-evaluated:arc:source","curve:segment:a:b","curve:rounding:b"}) {
+            zima::kernel::ViewerEdge edge;edge.reference={"owned-path",member,"occurrence"};edge.display_owner_id="sweep";
+            std::string key=member;if(key.starts_with("placement-evaluated:"))key.erase(0,std::string("placement-evaluated:").size());
+            zima::viewer::ViewerCandidate axis;axis.kind=zima::viewer::CandidateKind::Axis;axis.owner_id="sweep";
+            axis.instance_path="occurrence";axis.semantic_key="centerline:from:"+(key.starts_with("curve:")?key:std::string("source"));
+            const auto source=zima::viewer::sweep_axis_route_source(axis,{edge});
+            require(source&&source->owner_id=="owned-path"&&source->semantic_key==key&&source->instance_path==axis.instance_path,
+                "Sweep axis whole-route offer lost its authored segment or occurrence");
+            axis.instance_path="other";
+            require(!zima::viewer::sweep_axis_route_source(axis,{edge}),"Sweep axis route crossed occurrences");
+            axis.instance_path="occurrence";axis.owner_id="other-sweep";
+            require(!zima::viewer::sweep_axis_route_source(axis,{edge}),"Sweep axis route crossed feature ownership");
+        }
         zima::kernel::ViewerMesh mesh;
         mesh.vertices = {
             {-1.0, -1.0, 5.0}, {1.0, -1.0, 5.0}, {0.0, 1.0, 5.0},
@@ -516,6 +1087,18 @@ int main() {
                     local_part_body, sketch_wire),
                 "Part Body Tree selection also recoloured Sketch geometry");
         zima::kernel::ViewerMesh cosmetic_thread_mesh;
+        for(const auto* key:{"render:marker:0","fem:mark:0"}) {
+            zima::kernel::ViewerMesh markers;
+            zima::kernel::ViewerEdge marker{{{-2,0,0},{2,0,0}},{"scene-object",key,{}}};
+            marker.overlay=true;marker.display_owner_id="scene-object";markers.edges.push_back(marker);
+            const auto picked=zima::viewer::ordered_viewer_candidates(markers,{0,0,10},{0,0,-1},.01);
+            require(std::ranges::any_of(picked,[](const auto& c){return c.kind==zima::viewer::CandidateKind::Container&&c.owner_id=="scene-object";})&&
+                std::ranges::none_of(picked,[](const auto& c){return c.kind==zima::viewer::CandidateKind::Edge;}),
+                "Render/FEM marker lost its owning object or became a model reference edge");
+            require(zima::viewer::candidate_recolors_wire_edge(
+                {zima::viewer::CandidateKind::Container,0,0,"scene-object"},marker),
+                "Render/FEM object selection did not highlight its authored marker wire");
+        }
         zima::kernel::ViewerEdge cosmetic_thread_edge;
         cosmetic_thread_edge.reference.semantic_key = "thread:wire:test:start";
         cosmetic_thread_edge.display_owner_id = "thread-container";
@@ -1084,8 +1667,10 @@ int main() {
                 "Ordinary Reference command did not retain its individual source kinds");
             require(zima::app::sketch_external_reference_candidate_kinds(true)==
                 std::vector{zima::viewer::CandidateKind::Edge,
-                    zima::viewer::CandidateKind::Face},
-                "Reference to outline stopped selecting body edges or circular faces");
+                    zima::viewer::CandidateKind::Face,
+                    zima::viewer::CandidateKind::SketchSegment,
+                    zima::viewer::CandidateKind::SketchCurve},
+                "Reference to outline lost its body or native Sketch curve selection kinds");
             for(const auto kind:{zima::viewer::CandidateKind::Edge,zima::viewer::CandidateKind::Axis,
                     zima::viewer::CandidateKind::Plane,zima::viewer::CandidateKind::Vertex,
                     zima::viewer::CandidateKind::SketchSegment,zima::viewer::CandidateKind::SketchCurve,
@@ -1098,6 +1683,38 @@ int main() {
             require(!zima::app::sketch_external_reference_has_stable_geometry(
                 {zima::viewer::CandidateKind::Edge,0,0,"anonymous-result","edge",{},zima::viewer::CandidateGeometry::Display},false),
                 "Ordinary Sketch references admitted an operational result edge");
+            {
+                zima::kernel::ViewerMesh visible;
+                zima::kernel::ViewerEdge edge;edge.reference={"extrusion","start:segment:1","nested"};
+                edge.points={{0,0,0},{10,0,0}};visible.edges.push_back(edge);
+                zima::viewer::ViewerCandidate candidate{zima::viewer::CandidateKind::Edge,0,0,
+                    edge.reference.owner_id,edge.reference.semantic_key,edge.reference.instance_path,
+                    zima::viewer::CandidateGeometry::Display};
+                require(zima::app::sketch_external_reference_has_stable_geometry(candidate,false,false,&visible),
+                    "Visible authored rim fragment was rejected by ordinary Sketch reference entry");
+                zima::app::SketchExternalReferenceGeometryCheck check_source;
+                require(!check_source(candidate,false,false,visible,0),
+                    "Sketch reference admitted a displayed edge without authored support");
+                visible.original_references.edges.push_back(edge);
+                require(check_source(candidate,false,false,visible,1)&&check_source(candidate,false,false,visible,1),
+                    "Sketch reference source index did not follow its source generation");
+                visible.original_references.edges.clear();
+                require(!check_source(candidate,false,false,visible,2),
+                    "Sketch reference retained a removed authored support");
+                require(!zima::app::sketch_external_reference_has_stable_geometry(candidate,false,true,&visible),
+                    "Ordinary visible-edge admission changed Intersection source semantics");
+                candidate.instance_path="another-occurrence";
+                require(!zima::app::sketch_external_reference_has_stable_geometry(candidate,false,false,&visible),
+                    "Visible Sketch reference accepted an identity from another occurrence");
+                candidate.instance_path=edge.reference.instance_path;candidate.geometry_index=1;
+                require(!zima::app::sketch_external_reference_has_stable_geometry(candidate,false,false,&visible),
+                    "Visible Sketch reference accepted an absent fragment");
+                zima::kernel::ViewerPoint point;point.reference={"extrusion","start:point:1","nested"};
+                visible.points.push_back(point);candidate.kind=zima::viewer::CandidateKind::Vertex;
+                candidate.geometry_index=0;candidate.semantic_key=point.reference.semantic_key;
+                require(zima::app::sketch_external_reference_has_stable_geometry(candidate,false,false,&visible),
+                    "Visible authored vertex was rejected by ordinary Sketch reference entry");
+            }
             require(zima::app::sketch_external_reference_has_stable_geometry(
                 {zima::viewer::CandidateKind::Edge,0,0,"round","fillet:edge:from:source",{},
                     zima::viewer::CandidateGeometry::Display},false)&&
@@ -1116,6 +1733,9 @@ int main() {
                 source.instance_path==offered[0].instance_path&&source.geometry_index==offered[0].geometry_index,
                 "Visible fragment reference did not follow its persisted original ancestry");
             const std::set<zima::viewer::EdgeKey> inspected{{source.owner_id,source.semantic_key,source.instance_path}};
+            require(zima::viewer::inspected_face_candidates(fragment,{}).empty()&&
+                zima::viewer::inspected_face_candidates(fragment,{},{offered[0]}).empty(),
+                "Empty reference inspection retained an unrelated confirmed face");
             auto highlights=zima::viewer::inspected_face_candidates(fragment,inspected);
             require(highlights.size()==1&&highlights[0].geometry==zima::viewer::CandidateGeometry::Display&&
                 highlights[0].semantic_key==ancestry,"Inspection fell back to an untrimmed intermediate face");

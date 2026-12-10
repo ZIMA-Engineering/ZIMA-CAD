@@ -1,0 +1,53 @@
+# Assembly
+
+## Before you start
+
+Prepare native Parts or subassemblies, then create an Assembly (`.asmz`).
+Each inserted occurrence has its own identity and placement.
+
+## Steps
+
+1. Use **Insert component** to add a Part or nested Assembly. Review its occurrence in
+   the Tree.
+2. Open the occurrence's **Properties**. Arm a component reference field,
+   select its geometry, then select the corresponding owning-Assembly reference.
+3. Choose the offered mate and value. Add independent references until the
+   intended translational and rotational freedoms remain.
+4. Inspect the placement and confirm **OK**. **Cancel** discards pending changes and restores the prior placements, including dependent components.
+5. Use **Active** to edit a component's source. A Part exposes Modeling tools;
+   a subassembly exposes its own Assembly tools. Use **Return to assembly** to return.
+
+## Sphere or cylinder against a plane
+
+Select a spherical or cylindrical face on one component and a planar face or datum plane on the
+other. The row offers **Tangent** automatically. Either the curved support or the plane
+may belong to the moving component. Use the side toggle to choose which side of
+the plane touches the curved support; the two eye controls inspect the references
+independently. Confirm with **OK**.
+
+A sphere retains five degrees of freedom. A cylinder retains four: its axis
+stays parallel to the plane at a distance equal to its radius. Tangency does not
+couple rotation to translation as rolling without slip would. It has no distance offset or
+limits. Contact is defined against the supporting plane; it does not check the
+trimmed face boundary or collisions with other geometry.
+
+![Cylinder tangent to a plane: four remaining degrees of freedom.](images/dialogs/en/tangent-cylinder.png)
+
+Cylinder tangent to a plane: four remaining degrees of freedom.
+
+![Sphere tangent to a plane: five remaining degrees of freedom.](images/dialogs/en/tangent-sphere.png)
+
+Sphere tangent to a plane: five remaining degrees of freedom.
+
+## What to check
+
+Only the immediate owning Assembly positions a component. Activate a subassembly
+before editing its internal placements. The top-level scene stays visible as
+context, and external geometry is read-only reference material.
+
+Current calculated Part geometry appears in its occurrences. **Regenerate**
+explicitly solves mates and Assembly-owned operations; switching tabs does not.
+New material features are authored in Parts, not at Assembly level.
+
+See [Assembly workflow](../USER_MANUAL.md#basic-assembly-workflow) and
+[Assembly references](../ASSEMBLY_REFERENCES.md).

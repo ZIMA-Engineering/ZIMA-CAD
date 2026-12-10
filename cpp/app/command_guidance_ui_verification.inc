@@ -21,8 +21,47 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
         kernel::OcctKernel kernel;const auto cache=kernel.evaluate_history(part.kernel_operations());
         const auto source=directory/"guidance.prtz";part.save(source,cache);
         app::AssemblyWorkspaceWindow window(QString::fromStdString(document::path_to_utf8(directory)),settings_directory.path());window.resize(1200,900);window.show();
-        check(window.open_document_path(QString::fromStdString(document::path_to_utf8(source))),"Cannot open guidance fixture");flush();
         auto* guidance=dynamic_cast<app::CommandGuidance*>(window.findChild<QWidget*>("vladimirGuidanceOverlay"));
+        const auto check_empty_guidance=[&] {
+            flush();check(guidance&&guidance->isVisible(),"Empty-workspace guidance is missing");
+            const auto position=guidance->mapTo(window.centralWidget(),QPoint{});
+            check(position.x()>=0&&position.x()<=24&&position.y()>=0&&position.y()<=24,
+                "Empty-workspace guidance is not anchored at the upper-left canvas corner");
+            check(guidance->message()==QObject::tr("Set your working directory. Then click New File or Open File."),
+                "Empty-workspace guidance does not explain working directory and New/Open");
+        };
+        for(const auto size:{QSize(800,600),QSize(2400,1300),QSize(1200,900)}) {
+            window.resize(size);check_empty_guidance();
+        }
+        for(const auto* theme:{"light","dark","light"}) {
+            auto settings=app::ApplicationSettings::load(settings_directory.path());settings.theme=theme;
+            app::apply_application_appearance(application,settings);check_empty_guidance();
+            check(window.grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string("guidance-empty-")+theme+".png")))),"Cannot capture empty-workspace guidance");
+        }
+        for(const auto* language:{"cs","en","de","fr","ru"}) {
+            {QSettings config(config_path,QSettings::IniFormat);config.setValue("Application/Language",language);config.sync();}
+            const auto settings=app::ApplicationSettings::load(settings_directory.path());
+            app::apply_application_translations(application,settings);
+            dynamic_cast<app::CommandStatusLabel*>(window.findChild<QLabel*>("workspaceState"))->setText(QObject::tr("Připraveno."));
+            check_empty_guidance();
+            check(guidance->message()==settings.qt_translations.value("Set your working directory. Then click New File or Open File."),"Startup guidance is untranslated");
+            window.grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string("guidance-empty-")+language+".png"))));
+        }
+        {QSettings config(config_path,QSettings::IniFormat);config.setValue("Application/Language","cs");config.sync();}
+        app::apply_application_translations(application,app::ApplicationSettings::load(settings_directory.path()));
+        for(const auto* theme:{"light","dark","light"}) {
+            auto settings=app::ApplicationSettings::load(settings_directory.path());settings.theme=theme;
+            app::apply_application_appearance(application,settings);
+            app::GlobalSettingsDialog dialog(settings,&window);dialog.setAttribute(Qt::WA_DeleteOnClose,false);dialog.show();flush();
+            dialog.grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string("settings-icons-")+theme+".png"))));
+            for(const auto* name:{"globalSettingsLanguage","globalApplicationTheme"}) {
+                auto* combo=dialog.findChild<QComboBox*>(name);combo->showPopup();flush();
+                combo->view()->window()->grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string(name)+"-"+theme+".png"))));
+                combo->hidePopup();flush();
+            }
+            dialog.reject();flush();
+        }
+        check(window.open_document_path(QString::fromStdString(document::path_to_utf8(source))),"Cannot open guidance fixture");flush();
         check(guidance&&guidance->isVisible(),"Initial command guidance is missing");
         const auto revision=window.execute_console_command("documents").data;
         window.findChild<QAction*>("relationsAction")->trigger();flush();
@@ -36,7 +75,7 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
             auto settings=app::ApplicationSettings::load(settings_directory.path());app::apply_application_translations(application,settings);
             app::GlobalSettingsDialog dialog(settings,&window);dialog.setAttribute(Qt::WA_DeleteOnClose,false);dialog.show();flush();
             auto* control=dialog.findChild<QCheckBox*>("globalVladimirGuidance");
-            check(control&&control->text()==settings.qt_translations.value("Show Vladimír guidance")&&control->toolTip()==settings.qt_translations.value("Show command guidance in the upper-left corner of the View."),"Global guidance control is untranslated");
+            check(control&&control->text()==settings.qt_translations.value("Show Vladimír guidance")&&control->toolTip()==settings.qt_translations.value("Show idle hints from Vladimír. Operation results and errors remain visible."),"Global guidance control is untranslated");
             control->setChecked(false);dialog.buttons()->button(QDialogButtonBox::Cancel)->click();flush();
             check(app::ApplicationSettings::load(settings_directory.path()).vladimir,"Global Settings Cancel saved the guidance toggle");
             for(const auto* theme:{"light","dark"}) {
@@ -53,10 +92,52 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
             auto* dialog=dynamic_cast<app::GlobalSettingsDialog*>(window.findChild<QDialog*>("globalSettingsDialog"));check(dialog,"Global Settings did not open");
             dialog->findChild<QCheckBox*>("globalVladimirGuidance")->setChecked(enabled);
             dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            guidance->set_message(QObject::tr("You can select an object or start a command."));flush();
             check(guidance->isVisible()==enabled,"Global Settings did not update guidance immediately");
             check(app::ApplicationSettings::load(settings_directory.path()).vladimir==enabled,"Guidance toggle did not persist");
+            guidance->set_message(QObject::tr("Dokument je uložen, ale miniaturu nelze vytvořit."),true);flush();
+            check(guidance->isVisible(),"Disabling hints hid an operation warning");
+            guidance->set_notice("<a href=\"updates\">2026120702</a>");flush();
+            check(guidance->notice_label()->isVisible(),"Update notice was lost with the bottom strip");
+            guidance->set_notice({});
         }
+        check(!window.statusBar()->isVisible(),"Bottom status strip remains visible");
+        auto* activity=ui::OperationActivity::find(&window);
+        check(activity,"Central activity is missing");
+        const auto token=activity->begin(QObject::tr("Pracuji…"),nullptr,ui::OperationActivity::Presentation::Immediate);
+        flush();
+        auto* seconds=activity->overlay()->findChild<QLabel*>();
+        auto* progress=window.findChild<QProgressBar*>("fileOperationProgress");
+        check(seconds&&seconds->isVisible()&&seconds->text()==QObject::tr("%1 s").arg(0),"Elapsed seconds were not presented centrally");
+        check(progress&&!progress->isVisible(),"Percentage progress remains visible");
+        check(!guidance->isVisible(),"Central progress duplicates the guidance message");
+        const auto nested=activity->begin(QObject::tr("Pracuji…"));flush();
+        check(seconds->isVisible()&&!progress->isVisible(),"Nested work changed the seconds-only presentation");
+        activity->end(nested);flush();
+        check(seconds->isVisible()&&activity->active(),"Nested operation retired the parent's elapsed time");
+        activity->end(token);flush();
+        check(!seconds->isVisible()&&!progress->isVisible()&&!activity->active(),"Finished activity remained visible");
+        check(guidance->isVisible(),"Finishing the activity did not restore command feedback");
+        window.findChild<QAction*>("newFileManagerTabAction")->trigger();flush();
+        guidance->set_message(QString(8,' ') + QObject::tr("Dokument je uložen, ale miniaturu nelze vytvořit.").repeated(12),true);flush();
+        auto* feedback=window.findChild<QWidget*>("workspaceFeedbackHeader");
+        auto* files=window.findChild<QWidget*>("fileManagerStack");
+        check(feedback&&feedback->isHidden()&&guidance->isHidden()&&files&&files->isVisible(),"File Manager displays Vladimir or reserves an empty feedback row");
+        guidance->set_guidance_enabled(true);window.resize(1300,800);flush();
+        check(guidance->isHidden()&&feedback->isHidden(),"Settings or resizing restored File Manager guidance");
+        guidance->set_notice("<a href=\"updates\">2026120702</a>");flush();
+        check(guidance->isHidden()&&feedback->isVisible()&&guidance->notice_label()->isVisible(),"Hiding File Manager guidance also hid its independent update notice");
+        QMetaObject::invokeMethod(guidance->notice_label(),"linkActivated",Qt::DirectConnection,Q_ARG(QString,QStringLiteral("updates")));flush();
+        auto* update_settings=window.findChild<QDialog*>("globalSettingsDialog");
+        check(update_settings&&update_settings->isVisible(),"Update notice no longer opens Settings");
+        update_settings->reject();guidance->set_notice({});flush();
         check(window.execute_console_command("documents").data==revision,"Guidance settings changed document history");
+        window.findChild<QAction*>("closeDocumentAction")->trigger();flush(); // File Manager
+        check(guidance->isVisible(),"Leaving File Manager did not restore model guidance");
+        check(window.execute_console_command("save").ok,"Cannot save private guidance fixture before closing its last tab");flush();
+        window.findChild<QAction*>("closeDocumentAction")->trigger();flush(); // Part
+        check(!window.findChild<QAction*>("closeDocumentAction")->isEnabled(),"Last tab did not close");
+        check_empty_guidance();
         std::cout<<"Workspace guidance, Relations, five languages, themes and live Settings OK/Cancel passed\n";return 0;
     } catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

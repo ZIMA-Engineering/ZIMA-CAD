@@ -1,0 +1,10 @@
+{
+    "action": "wrapSketchAction",
+    "enabled": true,
+    "height": 23,
+    "image": "wrapSketchAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Wrap sketch",
+    "width": 146
+}

@@ -30,10 +30,20 @@ class QWidget;
 namespace zima::ui {
 class ReferenceCellItem;
 }  // namespace zima::ui
+namespace zima::viewer {struct ViewerCandidate;}
 
 namespace zima::app {
 
 class FeatureParameterPanel;
+class FeatureAxisInput;
+class ProfileSketchInput;
+class ProjectionParameterPanel;
+class WrappingParameterPanel;
+class MechKeywayParameterPanel;
+class MechGrooveParameterPanel;
+class MechVPulleyParameterPanel;
+class MechSplineParameterPanel;
+class MechGearParameterPanel;
 class SheetFormPlacementSection;
 
 enum class FeatureUpToTargetDecision {
@@ -51,8 +61,28 @@ enum class FeatureUpToTargetDecision {
 class PrimitivePropertiesDialog final : public zima::ui::PropertiesSubWindow,
                                         public PlacementReferenceDialog {
 public:
+    ProfileSketchInput* profile_sketch_input()const;
+    FeatureAxisInput* rotation_axis_input(std::size_t side)const;
+    std::function<void(zima::document::HistoryContainer&)> resolve_rotation_axis_preview;
+    void set_linked_sketch(std::optional<zima::document::LinkedSketchSource>,const QString& label);
+    std::function<bool(const zima::viewer::ViewerCandidate&,bool)> profile_source_candidate;
+    ProjectionParameterPanel* projection_panel()const;
+    WrappingParameterPanel* wrapping_panel()const;
+    MechKeywayParameterPanel* mech_keyway_panel()const {return mech_keyway_panel_;}
+    MechGrooveParameterPanel* mech_groove_panel()const {return mech_groove_panel_;}
+    MechVPulleyParameterPanel* mech_v_pulley_panel()const {return mech_v_pulley_panel_;}
+    MechSplineParameterPanel* mech_spline_panel()const {return mech_spline_panel_;}
+    MechGearParameterPanel* mech_gear_panel()const {return mech_gear_panel_;}
+    void initialize_mech_keyway_placement(const zima::document::Placement&);
     void set_sheet_default_thickness(double value) { sheet_default_thickness_=value; }
-    void set_sheet_reference_geometry(zima::kernel::ViewerReferenceGeometry value) { sheet_reference_geometry_=std::move(value); }
+    void set_sheet_reference_geometry(zima::kernel::ViewerReferenceGeometry value) {
+        sheet_reference_geometry_view_=nullptr;sheet_reference_geometry_=std::move(value);
+    }
+    // The owning command keeps this immutable packet alive until this dialog's
+    // derived destructor has finished, then releases it in QObject::destroyed.
+    void borrow_sheet_reference_geometry(const zima::kernel::ViewerReferenceGeometry& value) {
+        sheet_reference_geometry_={};sheet_reference_geometry_view_=&value;
+    }
     void set_sheet_form_body_origin(std::string value) { sheet_form_body_origin_=std::move(value); }
     void set_sheet_form_draft_resolver(std::function<bool(zima::document::HistoryContainer&)> value) { sheet_form_draft_resolver_=std::move(value); }
     bool resolve_sheet_form_draft(zima::document::HistoryContainer& value) const { return sheet_form_draft_resolver_&&sheet_form_draft_resolver_(value); }
@@ -93,6 +123,7 @@ public:
         zima::kernel::Vec3 normal, std::string label = {},
         zima::document::EndTargetKind kind = zima::document::EndTargetKind::Plane);
     [[nodiscard]] bool allows_point_end_target() const;
+    [[nodiscard]] bool allows_face_end_target() const;
     [[nodiscard]] bool allows_skeleton_end_target() const;
     void set_extrusion_end_target(zima::document::ExtrusionParameters::EndTarget);
     // Side 1 owns the shared profile-operation direction and automatically
@@ -154,7 +185,8 @@ public:
         zima::document::EdgeTreatmentParameters::RouteEndMode mode);
     void set_edge_route_end_modes(
         const std::vector<std::pair<std::size_t,bool>>& route_ends,
-        zima::document::EdgeTreatmentParameters::RouteEndMode mode);
+        zima::document::EdgeTreatmentParameters::RouteEndMode mode,
+        bool initialize_only = false);
     void set_edge_route_end_choice(
         const std::vector<std::pair<std::size_t,bool>>& route_ends,
         zima::document::EdgeTreatmentParameters::RouteEndMode mode,
@@ -240,6 +272,12 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    [[nodiscard]] bool retains_unbound_treatment_ends(std::size_t route) const;
+    MechKeywayParameterPanel* mech_keyway_panel_{};
+    MechGrooveParameterPanel* mech_groove_panel_{};
+    MechVPulleyParameterPanel* mech_v_pulley_panel_{};
+    MechSplineParameterPanel* mech_spline_panel_{};
+    MechGearParameterPanel* mech_gear_panel_{};
     std::string sheet_form_body_origin_;
     std::shared_ptr<SheetFormPlacementSection> sheet_form_placement_;
     bool sheet_form_face_entry_{};
@@ -252,6 +290,10 @@ private:
     std::vector<zima::document::ExtrusionParameters::EndTarget>& profile_end_targets(bool reverse);
     const std::vector<zima::document::ExtrusionParameters::EndTarget>& profile_end_targets(bool reverse) const;
     zima::kernel::ViewerReferenceGeometry sheet_reference_geometry_;
+    const zima::kernel::ViewerReferenceGeometry* sheet_reference_geometry_view_{};
+    const zima::kernel::ViewerReferenceGeometry& sheet_reference_geometry() const {
+        return sheet_reference_geometry_view_?*sheet_reference_geometry_view_:sheet_reference_geometry_;
+    }
     std::function<bool(zima::document::HistoryContainer&)> sheet_form_draft_resolver_;
     QCheckBox* sheet_thickness_override_{};
     double sheet_default_thickness_{1};
@@ -396,6 +438,7 @@ private:
     int remaining_translation_dof_{3};
     int remaining_rotation_dof_{3};
     QLabel* error_{};
+    bool projection_region_required_{};
     QString edge_treatment_preview_error_;
     QListWidget* assembly_targets_{};
     ReferenceHighlightsChangedCallback reference_highlights_changed_;

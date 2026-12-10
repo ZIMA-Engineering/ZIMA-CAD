@@ -1,0 +1,10 @@
+{
+    "action": "featureShortcut0Action",
+    "enabled": true,
+    "height": 23,
+    "image": "featureShortcut0Action.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Point",
+    "width": 146
+}

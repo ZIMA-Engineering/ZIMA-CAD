@@ -1,5 +1,6 @@
 #include <zima/workspace/component_properties.hpp>
 #include <zima/document/metadata.hpp>
+#include <zima/workspace/modeling_confirmation.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -25,35 +26,43 @@ void validate_values(const ComponentEdit& edit,const ComponentProperties& value)
         if(i<edit.initial.references.size()&&row==edit.initial.references[i])continue;
         const bool angular=row.mate_type==assembly::MateKind::PlaneAngle;
         const bool planar=angular||row.mate_type==assembly::MateKind::PlaneCoincident;
-        if(!planar&&row.mate_type!=assembly::MateKind::AxisCoincident&&row.mate_type!=assembly::MateKind::PointCoincident)
+        const bool tangent=row.mate_type==assembly::MateKind::Tangent;
+        if(!planar&&!tangent&&row.mate_type!=assembly::MateKind::AxisCoincident&&row.mate_type!=assembly::MateKind::PointCoincident)
             throw Error("invalid_arguments","Unknown component mate type.");
-        const double limit=angular?180:1e9;
+        const double limit=1e9;
         for(auto n:{std::optional<double>(row.offset),row.lower_limit,row.upper_limit})
             if(n&&(!std::isfinite(*n)||std::abs(*n)>limit))throw Error("invalid_arguments","Component mate value is outside the supported range.");
         if((row.lower_limit&&row.offset<*row.lower_limit)||(row.upper_limit&&row.offset>*row.upper_limit))
             throw Error("invalid_arguments","Aktuální hodnota musí ležet v zadaných mezích.");
-        if(!planar&&row.offset!=0)
+        if(tangent && (row.offset!=0 || row.lower_limit || row.upper_limit))
+            throw Error("invalid_arguments","Tangency requires a sphere or cylinder and a plane, zero offset and no limits.");
+        if(!planar&&!tangent&&row.offset!=0)
             throw Error("invalid_arguments","Axis and point coincidence require a zero distance.");
     }
 }
-void validate_references(const assembly::AssemblyDocument& doc,const ComponentEdit& edit,const ComponentProperties& value) {
+void validate_references(const assembly::AssemblyDocument& doc,const ComponentEdit& edit,const ComponentProperties& value,bool geometry) {
     using namespace assembly;
     for(std::size_t i=0;i<value.references.size();++i) {
         const auto& row=value.references[i];
-        if(i<edit.initial.references.size()&&row==edit.initial.references[i])continue;
         const auto& moving=row.component_reference.instance_path.occurrence_ids;
         const auto& target=row.target_reference.instance_path.occurrence_ids;
         if(moving.empty()||moving.front()!=edit.occurrence_id||(!target.empty()&&target.front()==edit.occurrence_id))
             throw Error("invalid_reference","Place only the owning component against an independent target.");
+        if(!geometry)continue;
         const auto valid=[&](const MateReference& ref){
-            if(row.mate_type==MateKind::PointCoincident)return ref.kind==MateReferenceKind::Point&&doc.resolve_point(ref).status==MateStatus::Valid;
+            if(row.mate_type==MateKind::Tangent) {
+                if(!round_plane_pair(row.component_reference.kind,row.target_reference.kind))return false;
+                return ref.kind==MateReferenceKind::SphereFace?doc.resolve_sphere(ref).status==MateStatus::Valid:
+                    ref.kind==MateReferenceKind::CylinderFace?doc.resolve_cylinder(ref).status==MateStatus::Valid:
+                    doc.resolve_plane(ref).status==MateStatus::Valid;
+            }
+            if(row.mate_type==MateKind::PointCoincident)return is_point_reference(ref.kind)&&doc.resolve_point(ref).status==MateStatus::Valid;
             if(row.mate_type==MateKind::AxisCoincident)return is_axis_reference(ref.kind)&&doc.resolve_axis(ref).status==MateStatus::Valid;
             return ref.kind==MateReferenceKind::Face&&doc.resolve_plane(ref).status==MateStatus::Valid;
         };
         if(!valid(row.component_reference)||!valid(row.target_reference))
             throw Error("missing_reference","Select existing original geometry for both component mate references.");
     }
-    if(value.references==edit.initial.references)return;
     DependencyGraph graph;
     for(const auto& dependency:doc.dependencies)graph.add_dependency(dependency.dependent_occurrence_id,dependency.prerequisite_occurrence_id);
     for(const auto& component:doc.components)for(const auto& row:component.placement_references) {
@@ -99,8 +108,20 @@ bool commit_component_properties(Workspace& live,const ComponentEdit& edit,const
     const bool solve=value.placement!=edit.initial.placement||value.references!=edit.initial.references||value.grounded!=edit.initial.grounded||value.suppressed!=edit.initial.suppressed;
     if(solve)live.refresh_source_geometry();
     auto next=state->session.document();assign(*next.find_occurrence(edit.occurrence_id),value);
-    validate_references(next,edit,value);
-    if(solve)next.calculate_placement_references();
+    validate_references(next,edit,value,false);
+    if(solve) {
+        const auto calculate=[&](assembly::AssemblyDocument& candidate) {
+            // Suppressed occurrences are intentionally absent from reference
+            // resolution. Keep their authored mates and last placement intact.
+            if(!value.suppressed)validate_references(candidate,edit,value,true);
+            candidate.calculate_placement_references();
+            if(!value.suppressed&&!candidate.find_occurrence(edit.occurrence_id)->placement_valid)
+                throw Error("missing_reference","Select existing original geometry for both component mate references.");
+        };
+        auto* attempt=ModelingConfirmationAttempt::current();
+        if(attempt&&attempt->applies(next))attempt->validate_component_placement(next,edit.occurrence_id,calculate);
+        else calculate(next);
+    }
     state->session.commit(std::move(next));return true;
 }
 } // namespace zima::workspace

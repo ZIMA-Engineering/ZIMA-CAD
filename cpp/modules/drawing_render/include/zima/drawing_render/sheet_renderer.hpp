@@ -21,6 +21,8 @@ public:
     void set_view_description_contexts(std::map<std::string,drawing::TitleBlockContext> contexts) {view_description_contexts_=std::move(contexts);}
     void set_view_description_context(const std::string& id,drawing::TitleBlockContext context) {view_description_contexts_[id]=std::move(context);}
     void set_native_text_output(bool enabled) {native_text_output_=enabled;}
+    // Export metadata follows the authored visibility, not pen color/dashing.
+    void set_hidden_edge_output(std::function<void(bool)> output) {hidden_edge_output_=std::move(output);}
     void paint_sheet(QPainter&,double zoom,QPointF origin,bool printing);
 protected:
     enum class AnnotationKind { Caption, SectionLabel, Dimension, SectionEnd, Model, Balloon, View, Text, DetailLabel, Symbol };
@@ -57,6 +59,7 @@ protected:
     };
     std::map<std::string,StrokeCache> stroke_cache_;
     bool native_text_output_{};
+    std::function<void(bool)> hidden_edge_output_;
     bool show_paper_border_{true};
     std::string selected_;
     std::string hovered_;

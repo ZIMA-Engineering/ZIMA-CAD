@@ -13,6 +13,228 @@ is delivered with paired temperature/displacement measurements. Combined heating
 force and pressure and persistent distance measurements are also delivered. Native Linux verification
 remains separate. This update supersedes the older FEM planning entries below.
 
+## Future work proposals
+
+### Shared guide organization (agreed, 2026-12-01)
+
+The user explicitly added this reorganization to the current work before commit
+and push. Reorganize the shared CAD/File Manager and website guides under the
+same top-level hierarchy: Program, File Manager,
+Part, Assembly, Drawings, and Work Examples. Maintain one content source and all
+five supported languages; preserve existing links and native example assets.
+
+- Program introduces menus/toolbars, icons, tabs, Tree, View, application modes,
+  commands, Vladimir, the information/status bar, progress feedback, navigation,
+  file basics and settings.
+- File Manager is a separate primary section covering directories and files,
+  previews, metadata, directory prototypes, metadata templates and library/guide
+  access.
+- Part groups Sketcher, solid modeling, surfaces, sheet metal and gearing, with
+  individual commands within those groups.
+- Assembly covers insertion, placement, mates, activation and derived copies.
+- Drawings covers sheets, views, sections, dimensions, BOM, printing and export.
+- Work Examples contains complete projects and links to the same native command
+  examples also offered beside their specific guides.
+
+Keep a consistent command guide sequence: purpose, procedure, options, openable
+example. First classify the existing content and preserve links; filling all
+documentation gaps is later work. The initial organization is implemented and
+verified: six shared entry sections, nine Part groups, cross-category command
+search and category breadcrumbs retain every canonical guide/native example URL.
+The File Manager uses its existing directory filter policy; following a local
+guide link now navigates the owning directory and refreshes Files, and a native
+example link opens through the ordinary CAD callback. Five-language hidden GUI
+and desktop/mobile website checks passed. Detailed missing overview topics remain
+future documentation work; see `doc/verification/20261202-website-guides-support.md`.
+
+### Public developer identity and support (2026-12-02)
+
+Before the current commit/push, the user requested visible developer/business
+details, a separate Contact page, and Sponsorship with individual support and
+corporate annual tiers. These are implemented in all five website languages.
+The supplied bank account/IBAN/BIC generate a verified amount-free QR Platba;
+corporate tiers are Bronze CZK 10,000, Silver 25,000, Gold 50,000, Platinum
+100,000 per year excluding VAT, and Main Partner by individual agreement.
+Actual sponsor logos will be ordered by tier, with larger placement at higher
+levels. No invented sponsors are published. Publication is part of the final
+delivery; the current local implementation is verified.
+
+### Curve Pattern (requested, 2026-12-01)
+
+The user requested a separate Pattern-along-curve mode alongside the existing
+linear and circular modes. Existing multiple linear directions already form
+the Cartesian product, including 2D and 3D grids; preserve that behavior.
+Use the exact authored path and arc length for spacing, with retained source
+orientation or tangent-following orientation. Preserve stable occurrence
+identity, path attachment and orientation through edits, regeneration, native
+save/reopen and Undo/Redo. Closed paths and inflection points require explicit
+frame and seam checks. This request is added to the active delivery scope;
+implementation and native/GUI verification are not yet complete.
+
+Individual occurrence suppression is explicitly requested for linear and
+circular Patterns and should be shared with the curve mode. During Pattern
+editing, use the existing point-marker presentation: purple means enabled,
+white means suppressed, with a contrasting outline in the Light theme.
+Clicking toggles that occurrence. The handle belongs to the occurrence, so
+source features such as Fillet do not require a separate construction Point.
+Suppression is keyed by stable occurrence identity and survives parameter edits,
+native save/reopen and Undo/Redo. It must not delete the source definition.
+
+Curve-mode discussion covers both open/closed and planar/spatial paths. Proposed
+controls are source group, exact path, starting station, direction, count or
+arc-length spacing, and retained or tangent-following orientation. A closed
+path must not duplicate its first occurrence at its seam. Tank-track examples
+expose a separate rigid-link requirement: pin-to-pin chord distance differs
+from arc-length spacing. A two-pin link/closure solver is under discussion,
+not an implemented mechanism or an automatically approved extension to this mode.
+Part mode repeats history features/Bodies; Assembly mode owns placements of
+occurrences of unchanged source Parts or subassemblies. The user highlighted
+that an Assembly track link needs both pin centers on the path. The proposed
+two-point mode solves the next forward path intersection with a sphere centered
+at the previous pin, whose radius is the rigid pin spacing. A selected branch
+and a roll reference are needed; a closed path needs an explicit closure residual.
+Do not let the path depend on its own generated occurrences or silently deform
+rigid links to close a loop. Kinematic joints remain a separate mechanism task.
+
+The user explicitly limited the first delivery to a single planar 2D Sketch
+path, open or closed. Its plane may be oriented arbitrarily in space. Two-path
+guidance, rigid two-pin track placement and loop closure are deferred; do not
+include them in the current implementation. Both Part and Assembly should offer creation of an owned path Sketch
+or selection of an existing independent Sketch. Assembly creation should accept
+an already placed source component or allow positioning the initial component
+as part of the command, using the same existing placement contract. Reuse an
+independent layout across multiple Patterns without creating dependency cycles.
+Spatial paths are outside the current delivery scope. These workflows are
+agreed design, not verified features.
+The owned Sketch must use the existing Feature Sketch placement and editing
+workflow, including shared reference entry, offsets and orientation. Selecting
+an existing Sketch consumes that Sketch's current frame without modifying its
+source placement. Do not introduce a separate Pattern-specific placement solver.
+Keep the Feature dialog arrangement: XYZ placement fields, the Sketch action
+beside them, and Offset below. The first face/plane reference defines the Sketch
+normal; remaining shared references constrain its position and in-plane
+orientation. Offset follows that normal with the existing side semantics.
+
+### Optional modeling Trail and guided video replay (TODO, 2026-12-01)
+
+- Record an optional, replayable sequence while the user models. The primary
+  requested workflow is: the user authors a model, then the assistant uses the
+  recording to prepare a clear tutorial or promotional video in ZIMA-CAD.
+- Replay through the graphical application, including command dialogs, semantic
+  reference selection, parameter changes, confirmation and optional camera moves.
+  Prefer stable CAD actions and identities over screen-coordinate mouse macros.
+- Provide Record/Stop, Play/Pause, single-step playback and adjustable pacing.
+  Playback must wait for actual geometry calculations and show their outcome;
+  speed controls adjust pauses and presentation, not geometric precision.
+- Support assistant-controlled replay, camera framing, explanatory pauses and
+  later video capture. Existing model history alone does not reconstruct every
+  intermediate interaction. Define replay/version boundaries during design.
+- Start with a short creation/fillet example and verify that GUI replay produces
+  the same native model. Selected permanent examples under Guides should also
+  become regression fixtures for editing, regeneration and native reopening.
+- The user explicitly deferred implementation to TODO. No Trail recording,
+  playback, video export or native-format change is implemented by this entry.
+
+### Native Blender geometry import (TODO, 2026-11-24)
+
+- Load geometry directly from native Blender `.blend` files. The user confirmed
+  geometry-only import as the first scope; materials, animation and other scene
+  data are possible later extensions.
+- Define supported geometry and Blender versions during implementation. Preserve
+  object placement, units and handedness, and store the imported result in the
+  native CAD document. Do not imply reconstruction of a CAD feature history.
+- This item is planned, not implemented; it does not change a document format.
+
+### Direct 3D curve editing and reconstruction (TODO, 2026-11-24)
+
+- Support shaping curves by dragging points in 3D, with an interaction inspired
+  by Blender. The intended output is native mathematical spline geometry usable
+  by CAD surface and solid operations, not only displaced mesh vertices.
+- Preserve applicable constraints, reference identity, editable dimensions,
+  Undo/Redo and native save/reopen. Reuse existing native curve editing where it
+  applies; define any additional freeform controls separately.
+- For polygonal imports, reconstruct curves and surfaces against an explicit
+  fitting tolerance and report the measured deviation. Mesh samples alone do not
+  uniquely identify the original exact curves. This remains future work.
+
+### 3Dconnexion 3D mouse support (TODO, 2026-11-23)
+
+- Add support for 3Dconnexion SpaceMouse devices for simultaneous model-view
+  translation, rotation and zoom. Requested by the user on 2026-11-23.
+- Reuse the shared camera/navigation behavior, with sensitivity and axis
+  direction settings. Preserve ordinary mouse interaction and active commands.
+- Keep shared navigation logic for Windows and Linux; isolate only the required
+  device/driver integration. Select the supported integration and verify it with
+  physical hardware during implementation. This item is planned, not implemented.
+
+### Render Body and camera (proposal, 2026-11-22)
+
+- Add a dedicated **Render Body**, following the FEM Body organization pattern.
+- Allow a special placed camera point inside it: its position and viewing
+  direction define the rendered view, following the user's Blender analogy.
+- Allow a placed light/sun object to define scene illumination.
+- Keep the existing View background for the first version. The goal is a
+  high-quality rendered image of a Body; rendering technology remains to be
+  evaluated during implementation planning.
+- The [proposed first delivery](doc/RENDER_BODY_DESIGN.md) defines the workflow,
+  native-storage scope, implementation boundaries and acceptance matrix.
+  Product implementation has not started. The user
+  authorized autonomous delivery after the current Sketcher repair release,
+  including verification, documentation, commit/push and another Windows release.
+  The user also approved the native-format scope and verification plan on
+  2026-11-22. No runtime text or persisted format is changed by recording this
+  proposal.
+
+### CAM Body (proposal, 2026-11-22)
+
+Add a dedicated **CAM Body**, following the FEM Body organization pattern.
+Include a separate **Vise / workholding** command to define where and how the
+workpiece is clamped, with interaction analogous to FEM condition entry.
+The vise is collision geometry for the tool and holder during cutting and
+traverse moves. Detect and flag collisions before NC output.
+Support creating or selecting a **stock Body** representing the starting
+material, distinct from the target part and workholding geometry. The user
+explicitly clarified that the source Body means this initial stock.
+Selecting an existing modeled Body is the preferred initial workflow.
+Keep the target result Body and define clamping locations with Sketches on
+the initial stock. These regions complement the vise collision geometry.
+Provide a CAM tool list with type, dimensions, stick-out and holder geometry;
+operations select a tool, and collision checks consume its actual envelope.
+The initial version defines tools and their properties internally in CAM.
+Users can create, name and save new tools with their shape, dimensions and
+cutting conditions, including spindle speed and feed.
+Custom tools use an authored axial profile revolved about their axis, with an
+explicit cutting region. The user confirmed the tool Origin at the boundary
+between cutting region and shank, marking the maximum working engagement.
+The shank and holder are non-cutting collision geometry. This is the authored
+tool convention; machine/postprocessor coordinate mapping remains to be designed.
+Place the revolved cutting profile on one side of the Origin and the revolved
+non-cutting shank on the opposite side, sharing the same axis.
+Tool-library integration is a possible later extension.
+Select the machine and machining operation: mill or lathe, axis configuration
+and kinematics, including proposed 3/4/5-axis milling. The supported first
+delivery must be scoped separately, with matching NC postprocessors.
+Generate toolpaths from the selected operation, target Body, stock, machine
+and specific tool shape, dimensions, cutting length and cutting conditions.
+Include cutting passes and traverses, with preview, material-removal checking
+and collision verification before NC output.
+Provide an NC-code panel beside the View. Stepping or playback highlights the
+active line and synchronizes the tool position with the corresponding code.
+Support manually authored paths as well as generated paths. Organize machining
+as ordered blocks, each with its tool, path and parameters, linked to the
+corresponding NC lines. The confirmed example is a first cutting loop, safe
+retract and rapid traverse, then a second cutting loop. Manual paths require
+the same collision and machine-capability checks as generated paths.
+One native document can contain multiple machining setups and independent NC
+programs, for example opposite sides after reclamping. Each setup needs its own
+workpiece orientation, workholding, work origin and machining blocks.
+The actual machined result of one CAM Body can become the initial stock of a
+subsequent CAM Body, preserving residual material between setups.
+Provide simulation of tool motion and progressive material removal, with pause,
+NC-linked stepping and collision checks against workholding, shank and holder.
+Machining operations, toolpaths and output scope remain to be agreed. This is
+a future-work proposal, with no implementation or persisted-format change yet.
+
 ## Earlier release and planning context
 
 The 2026-11-12 release candidate completes Tree protection and branch-aware
@@ -952,6 +1174,56 @@ These follow-ups do not make the existing Sheet Metal application "planned".
     avoid full scene/tree/highlight rebuilds, improve Assembly opening and tab
     switching, and measure memory use with deeply nested Assemblies on a
     representative production model
+    - Follow-up after the current Part work, requested on 2026-12-02: use the
+      user's approximately 150 MB machine STEP exported from Pro/ENGINEER as a
+      representative benchmark. The user identified its test-project directory:
+      `C:/Users/vladi/Prace/ZIMA-Engineering/03-CAD/01-ACTIVE_PROJECTS/ZE-CAD-01`.
+      Preserve originals and perform benchmarks/experiments on separate copies.
+      Measure STEP import, native opening/closing/saving/reopening, first display,
+      Hide/Show, tab switching, orbit/pan frame times and memory separately.
+      Attribute each complete operation to file I/O, geometry/dependency work,
+      Tree/selection updates, scene preparation and drawing. Compare Pro/ENGINEER
+      on the same machine and model where available; do not infer performance
+      from file size. The user subsequently reported approximately 330 MB for the
+      complete project versus approximately 150 MB for the original STEP and
+      considered the storage size satisfactory. The initial measured inventory
+      separates approximately 165 MiB of native/settings files from the original
+      approximately 153 MiB STEP. A verified private copy contains 235 files,
+      233 distinct source dependencies and 20 Assemblies without cuts.
+      The reported import display-mesh deflection was 10 mm; retain this setting
+      with each benchmark record, and measure actual triangle/edge counts rather
+      than inferring rendering load from the file size or deflection alone.
+      Audit residual Assembly material/cut processing for unnecessary work in
+      imported model-only Assemblies, especially with no authored cuts. Ordinary
+      display, Hide/Show, navigation and tab changes must not run material
+      calculation. Preserve explicit regeneration of existing stored Assembly
+      cuts under the established ownership contract; new material authoring has
+      already been restricted to Parts.
+      The first investigation measured 1,228,282 displayed triangles and found
+      redundant presentation classification and hidden-point work during orbit,
+      with no body calculation or base geometry GPU upload. Targeted equivalent
+      predicates and presentation indices reduced mean orbit frame cost from
+      313.648 to 60.570 ms with edges, and from 270.995 to 39.832 ms shaded.
+      Full-frame comparisons and native rendering/reference regressions passed.
+      A separate zoom measurement found 1,692.89 ms in rebuilding reference data
+      per step. Updating only scale-dependent datum helpers reduced complete
+      zoom steps from 1,758.03 to 48.245 ms, within the declared one-channel-level
+      framebuffer tolerance and with zero full
+      reference builds. Native picking and GUI fresh-reference comparisons passed.
+      Opening still takes several minutes. Lifecycle timing exposed expensive
+      visibility/tab packet rebuilds and a missing camera snapshot when opening
+      another document. The camera fix passed 44 focused GUI actions and the
+      real-fixture lifecycle, including repeated tab returns and Close. Hide/Show
+      still takes 19/30 seconds, tab return 30–32 seconds and changed Save
+      218 seconds (unchanged Save 154 ms). Redundant GL line-edge copies were
+      removed and source-refresh/Tree/appearance stages are measured separately.
+      Closing plus deferred retirement still takes about 27 seconds; these timings are
+      not presented as solved large-Assembly responsiveness.
+      See `doc/verification/20261202-assembly-navigation.md` for measured
+      scope, fixture protection and platform gaps. No Pro/ENGINEER comparison
+      has been measured.
+      Evaluate a large-Assembly workflow from those measurements, preserving
+      exact reference geometry, component identities and editing behavior.
   - extend real-project verification of the implemented STEP/IGES/DXF workflows
   - add diagnostics and recovery for invalid, conflicting and redundant mates
   - extend stable semantic topology IDs to the remaining unsupported geometry

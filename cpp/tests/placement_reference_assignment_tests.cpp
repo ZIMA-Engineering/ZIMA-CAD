@@ -2,9 +2,12 @@
 #include <zima/document/placement_json.hpp>
 #include <zima/document/placement_orientation.hpp>
 #include <zima/document/placement_surface.hpp>
+#include <zima/kernel/exact_surface.hpp>
 #include <zima/ui/container_placement_section.hpp>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QPushButton>
@@ -17,6 +20,27 @@ namespace {
 void require(bool value,const char* text){if(!value)throw std::runtime_error(text);}
 void near(double value,double expected,const char* text){if(!std::isfinite(value)||std::abs(value-expected)>1e-9)throw std::runtime_error(text);}
 ConstructionReference plane(std::string owner,std::string path={}) {ConstructionReference r;r.owner_id=std::move(owner);r.instance_path=std::move(path);r.semantic_key="plane";r.supports_offset=true;return r;}
+#include "cylindrical_angle_placement_tests.inc"
+#include "axis_angle_placement_tests.inc"
+void whole_origin_row_order() {
+    for(bool oriented:{false,true})for(const auto& path:{std::string{},std::string{"parent/child"}}) {
+        QWidget owner;auto* layout=new QVBoxLayout(&owner);ui::ContainerPlacementSection section(&owner,layout,oriented);
+        std::vector<ConstructionReference> refs;
+        for(const auto* key:{"plane:xz","plane:xy","plane:yz"}) {
+            auto ref=plane("origin",path);ref.semantic_key=key;ref.offset=2.5*(refs.size()+1);
+            ref.orientation_drives_rotation=oriented&&refs.size()<2;
+            ref.orientation_role=refs.empty()?"front":refs.size()==1?"top":"position_only";
+            ref.flip=refs.empty();ref.offset_locked=refs.size()==1;refs.push_back(ref);
+        }
+        section.initialize_from_references(refs,{});int changes=0;section.set_changed_callback([&]{++changes;});
+        section.order_whole_origin_rows();
+        require(section.references()==std::vector{refs[1],refs[0],refs[2]}&&changes==1,
+            "Whole Origin row ordering changed geometry, side, identity, offset or orientation roles");
+        section.order_whole_origin_rows();require(changes==1,"Repeated row ordering changed the draft");
+        const auto saved=nlohmann::json(section.combined_references(3)).get<std::vector<ConstructionReference>>();
+        section.initialize_from_references(saved,{});require(section.references()==saved,"XY-first rows did not survive persistence");
+    }
+}
 void model() {
     std::vector<ConstructionReference> position,orientation;std::array<bool,3> locks{};
     const auto assign=[&](std::size_t i,ConstructionReference ref,bool automatic=true,bool oriented=true){return document::assign_placement_reference({position,orientation,locks},oriented,i,std::move(ref),automatic);};
@@ -38,6 +62,7 @@ void model() {
 void widget() {
     QWidget owner;auto* layout=new QVBoxLayout(&owner);ui::ContainerPlacementSection section(&owner,layout,true);QString error;int changed=0;
     section.set_changed_callback([&]{++changed;});auto first=plane("A");first.offset_locked=true;first.offset=2;
+    first.orientation_drives_rotation=true;first.orientation_role="front";
     section.initialize_from_references({first},{});auto replacement=plane("B");replacement.measured_offset=6;
     require(section.set_reference(0,replacement,QStringLiteral("Face B"),&error)&&error.isEmpty()&&changed==1,"GUI reference assignment or callback failed");
     require(section.references()[0].offset==6&&section.references()[0].offset_locked&&section.orientation_references()[0].orientation_only,"GUI lost shared lock or orientation state");
@@ -66,12 +91,15 @@ void position_orientation_column() {
     require(check(0)->isChecked()&&!check(1)->isChecked(),
         "The first direction did not own the default orientation");
     check(1)->click();
-    require(!check(0)->isChecked()&&check(1)->isChecked() &&
-            section.references()[0].owner_id=="First"&&section.references()[1].owner_id=="Second",
-        "Switching orientation modified the position references");
+    require(check(0)->isChecked()&&check(1)->isChecked() &&
+            section.references()[0].owner_id=="First"&&section.references()[1].owner_id=="Second"&&
+            section.references()[0].orientation_role=="front"&&section.references()[1].orientation_role=="top",
+        "Adding TOP modified the position references or the existing FRONT");
     require(section.set_reference(1,plane("Replacement"),{},nullptr)&&check(1)->isChecked(),
         "Replacement lost the row's orientation selection");
     check(1)->click();
+    require(check(0)->isChecked(),"Disabling TOP also disabled FRONT");
+    check(0)->click();
     auto saved=nlohmann::json(section.combined_references(3)).get<std::vector<ConstructionReference>>();
     document::normalize_container_front_references(saved);
     section.initialize_from_references(saved,{});
@@ -165,6 +193,17 @@ void removal_widget() {
     callbacks.clear();click(section.reference_table(),2);
     require(callbacks==std::vector<std::size_t>{99,88,2}&&section.references().size()==2&&section.references()[1]==second,
         "GUI did not remove trailing position while retaining the earlier hole");
+    callbacks.clear();click(section.reference_table(),1);
+    require(callbacks==std::vector<std::size_t>{99,88,0}&&section.combined_references(3).empty()&&section.reference_table()->rowCount()==1,
+        "Deleting the final nonzero row did not restart input in the first visible field");
+    // A user may leave only an independent TOP reference before clearing it.
+    section.initialize_from_references({top},{});section.refresh_reference_table();section.refresh_orientation_table();
+    callbacks.clear();click(section.orientation_table(),1);
+    require(callbacks==std::vector<std::size_t>{99,88,0}&&section.combined_references(3).empty(),
+        "Deleting the last orientation reference did not restart position input");
+    require(section.set_reference(0,first,"First replacement",nullptr,false),"Cannot enter a new reference after clearing all");
+    require(section.references().size()==1&&section.references()[0].owner_id==first.owner_id,
+        "Fresh reference was assigned to an invisible former row");
 }
 void final_removal_preserves_frame() {
     QWidget owner;auto* layout=new QVBoxLayout(&owner);ui::ContainerPlacementSection section(&owner,layout,true,true);
@@ -222,8 +261,15 @@ void mesh_capture() {
     kernel::ViewerReferenceGeometry geometry;
     geometry.vertices={{0,0,0},{10,0,0},{0,10,0},{10,10,5}};
     geometry.triangles={0,1,2,1,3,2};geometry.triangle_references={{"mesh","face",{}},{"mesh","face",{}}};
+    auto support=std::make_shared<kernel::ExactSurface>();
+    support->kind=kernel::ExactSurface::Kind::Spline;
+    support->u_degree=support->v_degree=1;support->u_count=support->v_count=2;
+    support->u_knots=support->v_knots={0,0,1,1};
+    support->poles={{0,0,0},{0,10,0},{10,0,0},{10,10,5}};support->weights={1,1,1,1};
+    auto exact=std::make_shared<kernel::ExactSurfaceGeometry>();exact->support=std::move(support);exact->validate();
+    for(auto& face:geometry.triangle_references)face.exact_surface=exact;
     section.set_branch_geometry_resolver([&]() -> const kernel::ViewerReferenceGeometry& {return geometry;});
-    auto first=plane("mesh");first.semantic_key="face";first.picked_position=std::array{2.,3.,0.};
+    auto first=plane("mesh");first.semantic_key="face";first.picked_position=std::array{2.,3.,.3};
     require(section.set_reference(0,first,QStringLiteral("Mesh"),nullptr),"General face input failed");
     auto* first_lock=section.reference_table()->cellWidget(1,3)->findChild<QToolButton*>("numericValueLockButton");
     require(first_lock&&first_lock->isChecked(),"General curved face did not visibly activate its next capture lock");
@@ -471,5 +517,39 @@ void repeated_source() {
     require(document::assign_placement_reference({position,orientation,locks},true,0,first).error==Error::None,"Replacement of own row failed");
     require(orientation[1].owner_id.empty(),"Replacing a position reference with itself duplicated its automatic FRONT into TOP");
 }
+void orientation_poles() {
+    for(bool front:{false,true})for(double sign:{-1.,1.})for(double manual:{0.,17.,-32.})
+    for(double correction:{0.,11.})for(double a:{-1e-15,1e-15})for(double b:{-1e-15,1e-15}) {
+        const auto resolve=[&](bool rounded) {
+            document::Placement placement;placement.absolute_rotation_y=front?manual:0.;
+            placement.absolute_rotation_z=front?0.:manual;placement.rotation_offset_x=correction;
+            auto ref=plane("pole");ref.orientation_drives_rotation=true;ref.orientation_role=front?"front":"top";
+            placement.references={ref};kernel::ViewerReferenceGeometry geometry;
+            auto surface=std::make_shared<kernel::SurfaceGeometry>();surface->kind=kernel::SurfaceGeometry::Kind::Plane;
+            surface->axis=front?kernel::Vec3{rounded?a:0.,rounded?b:0.,sign}:kernel::Vec3{rounded?a:0.,sign,rounded?b:0.};
+            geometry.triangle_references.push_back({ref.owner_id,ref.semantic_key,{},surface});
+            require(document::resolve_placement(placement,geometry),"Polar reference did not resolve");
+            require(document::orientation_constraint_state(placement.references,geometry,true).remaining_dof==1,"Polar reference consumed the free rotation");
+            const auto stored=nlohmann::json(placement).dump();
+            auto reopened=nlohmann::json::parse(stored).get<document::Placement>();
+            require(reopened==placement,"Polar placement round trip changed its authored values");
+            for(int repeat=0;repeat<3;++repeat) {
+                require(document::resolve_placement(reopened,geometry),"Reopened polar placement did not resolve");
+                near(reopened.rotation_x,placement.rotation_x,"Polar RX drifted after regeneration");
+                near(reopened.rotation_y,placement.rotation_y,"Polar RY drifted after regeneration");
+                near(reopened.rotation_z,placement.rotation_z,"Polar RZ drifted after regeneration");
+            }
+            return placement;
+        };
+        const auto exact=resolve(false),rounded=resolve(true);
+        const auto matrix=[](const auto& p) {
+            const double k=std::acos(-1.)/180.;
+            const double cx=std::cos(p.rotation_x*k),sx=std::sin(p.rotation_x*k),cy=std::cos(p.rotation_y*k),sy=std::sin(p.rotation_y*k),cz=std::cos(p.rotation_z*k),sz=std::sin(p.rotation_z*k);
+            return std::array{cz*cy,cz*sy*sx-sz*cx,cz*sy*cx+sz*sx,sz*cy,sz*sy*sx+cz*cx,sz*sy*cx-cz*sx,-sy,cy*sx,cy*cx};
+        };
+        const auto ideal=matrix(exact),actual=matrix(rounded);
+        for(std::size_t i=0;i<ideal.size();++i)near(actual[i],ideal[i],"Near-polar reference introduced arbitrary twist");
+    }
 }
-int main(int argc,char** argv){QApplication app(argc,argv);try{model();widget();position_orientation_column();repeated_source();removal_model();removal_widget();final_removal_preserves_frame();mesh_capture();analytic_curved_capture();planar_face_capture();std::cout<<"Placement reference rows, exact occurrences, locks, orientation and GUI adapter passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+}
+int main(int argc,char** argv){QApplication app(argc,argv);try{whole_origin_row_order();if(argc==2&&std::string(argv[1])=="--origin-order"){std::cout<<"Whole Origin XY-first rows preserve all reference fields\n";return 0;}axis_angle_model();axis_angle_widget();cylindrical_angle_model();cylindrical_angle_widget();if(argc==2&&std::string(argv[1])=="--cylindrical-angle"){std::cout<<"Plane-relative cylindrical angle model and widget passed\n";return 0;}orientation_poles();model();widget();position_orientation_column();repeated_source();removal_model();removal_widget();final_removal_preserves_frame();mesh_capture();analytic_curved_capture();planar_face_capture();std::cout<<"Placement reference rows, exact occurrences, locks, orientation and GUI adapter passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

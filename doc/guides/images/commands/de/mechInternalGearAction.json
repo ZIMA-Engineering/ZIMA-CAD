@@ -1,0 +1,10 @@
+{
+    "action": "mechInternalGearAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechInternalGearAction.png",
+    "language": "de",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Innenverzahnung",
+    "width": 185
+}

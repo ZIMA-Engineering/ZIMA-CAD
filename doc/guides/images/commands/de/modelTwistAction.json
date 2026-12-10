@@ -1,0 +1,10 @@
+{
+    "action": "modelTwistAction",
+    "enabled": true,
+    "height": 23,
+    "image": "modelTwistAction.png",
+    "language": "de",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Verdrehen",
+    "width": 162
+}

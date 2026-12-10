@@ -1,0 +1,10 @@
+{
+    "action": "mechBevelGearAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechBevelGearAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Přímé kuželové ozubení",
+    "width": 171
+}

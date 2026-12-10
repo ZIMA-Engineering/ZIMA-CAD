@@ -1,0 +1,332 @@
+{
+  "sketch": {
+    "image": "sketch.png",
+    "alt": "ZIMA-CAD Sketcher displaying a circle with a 9 mm radius dimension, the geometry tree, view controls, and OK and Cancel actions.",
+    "markers": [
+      {
+        "x": 63.3,
+        "y": 49.9,
+        "title": "Circle and centre",
+        "body": "The white circle is the sketch curve. Its white centre point is separate from the brown sketch origin at the lower left."
+      },
+      {
+        "x": 77.1,
+        "y": 48.7,
+        "title": "Edit the radius",
+        "body": "Double-click the displayed R9mm dimension to open its value editor. The same radius dimension is listed under Dimensions in the tree."
+      },
+      {
+        "x": 92.9,
+        "y": 40.1,
+        "title": "Look normal to the sketch",
+        "body": "Normal view aligns the camera with the Sketch plane. The two following controls both read Flip: the first switches front/back, the second rotates the view in 90° steps."
+      },
+      {
+        "x": 91.5,
+        "y": 27.8,
+        "title": "Finish the edit",
+        "body": "OK finishes Sketch editing. An embedded Sketch returns its draft to the owning operation's Properties, which also need confirmation. Cancel below discards this session's edits."
+      }
+    ]
+  },
+  "feature": {
+    "image": "feature.png",
+    "alt": "ZIMA-CAD Feature Properties for an extrusion with empty placement references, XY plane, Sketch, Add and Subtract, and OK and Cancel.",
+    "markers": [
+      {
+        "x": 26.62,
+        "y": 17.7,
+        "title": "Place the feature",
+        "body": "Click the reference field to arm geometry selection. The eye in the same row is a separate inspection control. This capture has no placement reference entered."
+      },
+      {
+        "x": 87.41,
+        "y": 49.85,
+        "title": "Define the profile",
+        "body": "Click Sketch to edit the feature profile. XY is currently selected in the plane controls to the left; the plane offset reads 0,000 mm."
+      },
+      {
+        "x": 41.01,
+        "y": 63.06,
+        "title": "Choose the material operation",
+        "body": "Add adds material; Subtract removes it. Add is selected here, with Body as the result type."
+      },
+      {
+        "x": 75.9,
+        "y": 97.96,
+        "title": "Confirm the complete definition",
+        "body": "After defining the profile and limits, click OK to validate and calculate the feature. Cancel discards the pending dialog changes. The capture shows the initial dialog, not a completed solid."
+      }
+    ]
+  },
+  "fillet-chamfer": {
+    "image": "fillet-chamfer.png",
+    "alt": "ZIMA-CAD solid Fillet Properties with a 1 mm constant radius, three selected input-body edges and their cyan wire feedback.",
+    "markers": [
+      {
+        "x": 80,
+        "y": 13.9,
+        "title": "Set the radius",
+        "body": "Edit Radius R to set the fillet radius. The displayed definition uses the Constant type and a radius of 1,000 mm."
+      },
+      {
+        "x": 60.5,
+        "y": 33.1,
+        "title": "Add an edge reference",
+        "body": "Click Select reference, then select an input edge in the view. Three references are already listed; each red cross removes its corresponding list item."
+      },
+      {
+        "x": 48,
+        "y": 68,
+        "title": "Check the selected edges",
+        "body": "Cyan wire feedback identifies the selected edges on the real input part. The dialog is still open, so this view must not be read as the committed final fillet result."
+      },
+      {
+        "x": 90.5,
+        "y": 44.9,
+        "title": "Calculate and confirm",
+        "body": "Click OK to calculate and confirm the pending fillet. Cancel closes the dialog without committing its changes."
+      }
+    ]
+  },
+  "sheet-metal": {
+    "image": "sheet-metal.png",
+    "alt": "ZIMA-CAD Sheet Metal workspace showing a sheet with a formed ventilation opening, its Body history, and the sheet-metal command toolbar.",
+    "markers": [
+      {
+        "x": 82,
+        "y": 11.7,
+        "title": "Open Sheet Metal tools",
+        "body": "Click Sheet Metal to show the sheet-metal command set. It is selected in this capture; the right-hand toolbar contains Sheet, Bend, Profile and Form."
+      },
+      {
+        "x": 5.3,
+        "y": 22.1,
+        "title": "Read the Body history",
+        "body": "The green B01 row identifies the active Body. Its history includes initial sheet F01, its Sketch S01 and the later forming operation that creates the opening."
+      },
+      {
+        "x": 52.5,
+        "y": 57.6,
+        "title": "Inspect the formed geometry",
+        "body": "The narrow raised opening is the calculated forming result. The brown planes and coloured axes around it belong to the displayed Body origin."
+      },
+      {
+        "x": 92,
+        "y": 51.1,
+        "title": "Find the unfolding controls",
+        "body": "Unbend is the unfold command. Bend Back is directly below it, followed by DXF export. This capture shows the folded model, not an exported flat pattern."
+      }
+    ]
+  },
+  "fem": {
+    "image": "fem.png",
+    "alt": "ZIMA-CAD FEM showing a meshed rod, active Body B2, restraint C1, force C2 = 100 N and a von Mises stress scale in MPa.",
+    "markers": [
+      {
+        "x": 5.2,
+        "y": 27.5,
+        "title": "Read the analysis definition",
+        "body": "B2 is the active analysis Body and B1 is its source. The tree under B2 lists restraint C1 and force C2."
+      },
+      {
+        "x": 53.6,
+        "y": 33.8,
+        "title": "Check loads and restraints",
+        "body": "The yellow markers show C2 = 100 N and restraint C1 with UX=0, UY=0, UZ=0. These are the loads and restraints of this linear-statics example."
+      },
+      {
+        "x": 81,
+        "y": 30.5,
+        "title": "Read the result scale",
+        "body": "The Von Mises stress [MPa] legend shows element-average stress. Blue marks the lower end and red the upper end; the displayed maximum is approximately 0.93978 MPa."
+      },
+      {
+        "x": 94,
+        "y": 50.8,
+        "title": "Choose a result display",
+        "body": "Choose Displacement [mm] or Von Mises stress [MPa] on the right. Show deformation toggles result visibility. The lower-left label reports magnification ×1 and a static result."
+      }
+    ]
+  },
+  "cam": {
+    "image": "cam.png",
+    "alt": "ZIMA-CAD Generic NC program inspector with a selected linear motion, motion stepping controls, stock-result toggle, and the corresponding tool position over a workpiece.",
+    "markers": [
+      {
+        "x": 75.8,
+        "y": 22.3,
+        "title": "Select a motion",
+        "body": "Click a motion row to show its tool position. Row 8, LINEAR X0 Y-2 Z2, is selected here. The header identifies this as generic NC that requires controller postprocessing."
+      },
+      {
+        "x": 66.7,
+        "y": 41.8,
+        "title": "Step through the program",
+        "body": "Next motion and Previous motion move between motions. The slider on their right interpolates the tool position within the selected motion; it does not scan the whole program."
+      },
+      {
+        "x": 57.7,
+        "y": 44.6,
+        "title": "Show calculated remaining stock",
+        "body": "Toggle Show calculated remaining stock to inspect the calculated remaining stock. The box is unchecked in this screenshot."
+      },
+      {
+        "x": 51.7,
+        "y": 45.6,
+        "title": "Relate the program to the view",
+        "body": "The model view places the displayed tool over the workpiece at the selected program motion. Keep this view and the selected NC row together when checking the path."
+      }
+    ]
+  },
+  "getting-started": {
+    "image": "getting-started.png",
+    "alt": "ZIMA-CAD New Document dialog with Part selected, the name model, the Modeling environment, and OK and Cancel.",
+    "markers": [
+      {
+        "x": 60.3,
+        "y": 17.7,
+        "title": "Name the document",
+        "body": "Enter the document name in File name. This example uses model, a user-defined name."
+      },
+      {
+        "x": 15.2,
+        "y": 29.7,
+        "title": "Choose a Part",
+        "body": "Select Part for a Part document. Assembly creates an Assembly and Drawing creates a Drawing; their radio buttons are below."
+      },
+      {
+        "x": 73.3,
+        "y": 30.2,
+        "title": "Select the Part environment",
+        "body": "Choose the Part environment beside Part. Modeling is selected here for ordinary Part modeling."
+      },
+      {
+        "x": 68.2,
+        "y": 94.7,
+        "title": "Create the selected document",
+        "body": "Click OK after checking the name, document type and environment. This screenshot shows the creation dialog before a document has been created."
+      }
+    ]
+  },
+  "sweep": {
+    "image": "sweep.png",
+    "alt": "ZIMA-CAD initial 2D Sweep Properties dialog with XY selected, the Path Sketch button, two profile stations and empty placement references.",
+    "markers": [
+      {
+        "x": 3.18,
+        "y": 51.6,
+        "title": "Choose the path plane",
+        "body": "Click XY, XZ or YZ to choose the container plane for the path sketch. XY is selected in this capture."
+      },
+      {
+        "x": 92.06,
+        "y": 51.66,
+        "title": "Define the path sketch",
+        "body": "Click Path sketch… to edit the sweep path. The placement reference table above is empty in this initial definition."
+      },
+      {
+        "x": 42.56,
+        "y": 65.01,
+        "title": "Define station profiles",
+        "body": "Click Sketch in the station row to edit its profile. The first row is 1 — start and the second is 1 — end. Both currently request the first profile with Fill in the first profile."
+      },
+      {
+        "x": 77.59,
+        "y": 97.79,
+        "title": "Confirm a complete sweep",
+        "body": "After defining the path and required profiles, click OK to validate and calculate the sweep. Cancel discards pending changes. This capture shows setup controls, not a calculated sweep result."
+      }
+    ]
+  },
+  "assembly": {
+    "image": "assembly.png",
+    "alt": "ZIMA-CAD Component Properties in an Assembly, showing a source Part, three paired origin planes at zero offset, independent inspection eyes and zero remaining degrees of freedom.",
+    "markers": [
+      {
+        "x": 58.5,
+        "y": 8.0,
+        "title": "Check the source Part",
+        "body": "The Source field identifies component-reference.prtz as this occurrence’s source. The Assembly tree contains two occurrences of that Part."
+      },
+      {
+        "x": 57.7,
+        "y": 23.8,
+        "title": "Read the placement pairs",
+        "body": "The This part and Target columns pair the component and target references. XY, YZ and XZ are paired here, each with the Face type and a 0,000 mm offset."
+      },
+      {
+        "x": 89.7,
+        "y": 23.8,
+        "title": "Inspect each reference independently",
+        "body": "Click the eye under Show part to inspect the component reference, or the neighbouring eye under Show target to inspect the target reference."
+      },
+      {
+        "x": 47.5,
+        "y": 47.6,
+        "title": "Check the remaining freedom",
+        "body": "Remaining degrees of freedom: 0 reports no remaining degrees of freedom for these three plane pairs. Click OK at the lower right to confirm the pending placement; Cancel discards its changes."
+      }
+    ]
+  },
+  "drawings": {
+    "image": "drawings.png",
+    "alt": "ZIMA-CAD Drawing View Properties showing the source model, view label rows, custom orientation, visible-edge mode, scale 0.500 and sheet position.",
+    "markers": [
+      {
+        "x": 44.6,
+        "y": 12.1,
+        "title": "Choose the source model",
+        "body": "Open Source to select the view source, or click File to choose a file. The current source is Drawing source — Native (generic)."
+      },
+      {
+        "x": 49.9,
+        "y": 44.6,
+        "title": "Set the projection orientation",
+        "body": "Open Standard view: to choose a base view. Custom orientation is selected here, with horizontal 17°, vertical −23° and in-plane 31° angles in the fields below."
+      },
+      {
+        "x": 35.8,
+        "y": 70.5,
+        "title": "Set the drawing scale",
+        "body": "The Scale: selector is Custom and Value is 0,500, corresponding to the M1:2 label above. The X and Y fields below position the view on the sheet in millimetres."
+      },
+      {
+        "x": 83.3,
+        "y": 98.0,
+        "title": "Confirm the view properties",
+        "body": "Click OK to confirm the view settings or Cancel to discard pending changes. This capture shows the view definition dialog; the projected sheet geometry is outside the screenshot."
+      }
+    ]
+  },
+  "render": {
+    "image": "render.png",
+    "alt": "ZIMA-CAD spotlight Properties in a Render Body, showing the selected light in the tree, placement controls, white colour, 1000 lm luminous flux and a 45-degree cone with its scene glyph.",
+    "markers": [
+      {
+        "x": 8.1,
+        "y": 29.3,
+        "title": "Identify the scene light",
+        "body": "Spotlight 1 is selected under Render Body 1, alongside Camera 1 and Sun 1. The open Properties edit the spotlight."
+      },
+      {
+        "x": 76.6,
+        "y": 48.2,
+        "title": "Set colour and luminous flux",
+        "body": "Edit Color (#RRGGBB) for the light colour and Luminous power for luminous flux. This example uses #ffffff and 1000 lm, with Light enabled checked."
+      },
+      {
+        "x": 76.0,
+        "y": 53.6,
+        "title": "Set the spotlight cone",
+        "body": "Edit Cone angle to change the cone angle; it reads 45° here. Light radius is 5 mm and Edge softness is 0,25 in the neighbouring fields."
+      },
+      {
+        "x": 51.6,
+        "y": 60.7,
+        "title": "Relate the light to the scene",
+        "body": "The cyan cone in the model view is the spotlight glyph. Show marker in View is checked in the dialog. Click OK at the bottom right to confirm the pending light settings."
+      }
+    ]
+  }
+}

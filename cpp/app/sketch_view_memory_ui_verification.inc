@@ -3,7 +3,22 @@ static int verify_sketch_view_memory_ui(QApplication& application,
     using namespace zima;
     const auto check=[](bool ok,const char* text){if(!ok)throw std::runtime_error(text);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
-    const auto settle=[&]{QEventLoop loop;QTimer::singleShot(950,&loop,&QEventLoop::quit);loop.exec();flush();};
+    const auto settle=[&]{
+        // Wait for the real transition, including a deferred start after a
+        // window/viewport update. A fixed wall-clock delay can observe the
+        // last animation frame while Windows is dispatching resize events.
+        QElapsedTimer elapsed;elapsed.start();
+        for(;;) {
+            QEventLoop loop;QTimer::singleShot(50,&loop,&QEventLoop::quit);loop.exec();flush();
+            bool running=false;
+            for(auto* widget:QApplication::allWidgets())
+                if(auto* view=dynamic_cast<viewer::MeshView*>(widget))
+                    for(auto* animation:view->findChildren<QVariantAnimation*>())
+                        running|=animation->state()==QAbstractAnimation::Running;
+            if(!running)break;
+            check(elapsed.elapsed()<5000,"Sketch camera transition did not finish");
+        }
+    };
     const auto run=[&](app::AssemblyWorkspaceWindow& window,const char* command,commands::Json args=commands::Json::object()) {
         const auto result=window.execute_console_command(QString::fromStdString(
             commands::Json{{"command",command},{"arguments",std::move(args)}}.dump()));
@@ -56,7 +71,7 @@ static int verify_sketch_view_memory_ui(QApplication& application,
         unsigned cases{};
         for(bool in_assembly:{false,true})for(bool back:{false,true})for(int turn=0;turn<4;++turn) {
             std::array<std::string,2> sketches;
-            std::array<std::array<float,8>,2> cameras;
+            std::array<std::array<float,11>,2> cameras;
             const auto file=directory/("sketch-view-memory-"+std::to_string(cases)+(in_assembly?".asmz":".prtz"));
             {
                 app::AssemblyWorkspaceWindow window(QString::fromStdString(directory.string()));window.setAttribute(Qt::WA_DontShowOnScreen);window.resize(1200,900);window.show();flush();
@@ -92,6 +107,11 @@ static int verify_sketch_view_memory_ui(QApplication& application,
                     enter(reopened,sketches[i]);
                     const auto camera=dynamic_cast<viewer::MeshView*>(reopened.findChild<QOpenGLWidget*>())->camera_state();
                     double dot{};for(int q=0;q<4;++q)dot+=camera[q]*cameras[i][q];
+                    if(std::abs(std::abs(dot)-1)>=1e-5) {
+                        std::cerr<<"Camera case="<<cases<<" assembly="<<in_assembly<<" back="<<back<<" turn="<<turn<<" sketch="<<i<<" dot="<<dot<<" old/new=";
+                        for(int q=0;q<4;++q)std::cerr<<cameras[i][q]<<'/'<<camera[q]<<' ';
+                        std::cerr<<'\n';
+                    }
                     check(std::abs(std::abs(dot)-1)<1e-5,"Sketch lost its relative camera after application/document reopen");
                     finish(reopened);
                 }

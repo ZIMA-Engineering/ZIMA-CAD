@@ -3,6 +3,7 @@
 #include <zima/drawing/dimension_text.hpp>
 #include <zima/drawing/view_breaks.hpp>
 #include <mutex>
+#include <map>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -18,6 +19,7 @@
 #include <zima/drawing/model_annotations.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <zima/kernel/boolean_face_ancestry.hpp>
+#include "cylinder_measurement.hpp"
 namespace zima::drawing {
 namespace {
 constexpr double pi = std::numbers::pi;
@@ -92,7 +94,7 @@ std::optional<kernel::EdgeReference> inherited_parent(const kernel::EdgeReferenc
     const std::string_view marker=point?":vertex:from:":":split-edge:from:";
     if(role_end==key.npos||key.substr(role_end,marker.size())!=marker)return {};
     std::size_t offset=role_end+marker.size();
-    const auto read=[&](std::string& value) {
+    const auto read=[&](auto& value) {
         const auto end=key.find(':',offset);if(end==key.npos)return false;
         std::size_t count{};const auto parsed=std::from_chars(key.data()+offset,key.data()+end,count);
         if(parsed.ec!=std::errc{}||parsed.ptr!=key.data()+end||count>key.size()-end-1)return false;
@@ -115,6 +117,39 @@ bool inherited_edge(const kernel::EdgeReference& child,const kernel::EdgeReferen
     return false;
 }
 auto key(const kernel::EdgeReference &r) { return std::tuple{r.owner_id, r.semantic_key, r.instance_path}; }
+std::optional<kernel::EdgeReference> opposite_contour(const kernel::EdgeReference& ref) {
+    std::string_view text=ref.semantic_key;
+    const std::string_view prefix=text.starts_with(detail::cylinder_diameter_prefix)?detail::cylinder_diameter_prefix:"drawing-contour:";
+    if(!text.starts_with(prefix))return {};
+    text.remove_prefix(prefix.size());const auto separator=text.find(':');
+    if(separator==text.npos)return {};
+    std::size_t size{};const auto parsed=std::from_chars(text.data(),text.data()+separator,size);
+    if(parsed.ec!=std::errc{}||parsed.ptr!=text.data()+separator||size==0)return {};
+    text.remove_prefix(separator+1);if(size>text.size())return {};
+    const auto side=text.substr(size);
+    if(side!=":side:1"&&side!=":side:-1")return {};
+    auto result=ref;result.semantic_key.resize(ref.semantic_key.size()-side.size());
+    result.semantic_key+=side==":side:1"?":side:-1":":side:1";
+    return result;
+}
+std::optional<Point2> cylinder_diameter_offset(const MeasurementCurve& first,
+    const MeasurementCurve& second,const ProjectionCamera& camera) {
+    // These references are emitted only for exact rotational surface contours.
+    // Parallel, separated 3D generators of the same face certify a cylinder;
+    // cone generators converge and torus contours are curved. Never infer a
+    // diameter from arbitrary parallel drawing lines or triangle silhouettes.
+    if(!first.line||!second.line||first.points.size()<2||second.points.size()<2)return {};
+    const auto a=kernel::dimension_unit(kernel::dimension_sub(first.points.back(),first.points.front()));
+    const auto b=kernel::dimension_unit(kernel::dimension_sub(second.points.back(),second.points.front()));
+    const auto cross=kernel::dimension_cross(a,b);
+    if(kernel::dimension_dot(a,a)<.5||kernel::dimension_dot(b,b)<.5||kernel::dimension_dot(cross,cross)>1e-24)return {};
+    const auto delta=kernel::dimension_sub(second.points.front(),first.points.front());
+    const auto offset=kernel::dimension_sub(delta,kernel::dimension_scale(a,kernel::dimension_dot(delta,a)));
+    const double diameter=std::sqrt(kernel::dimension_dot(offset,offset));
+    if(diameter<1e-9||length(project(a,camera))<1e-9||
+        std::abs(kernel::dimension_dot(offset,camera.depth))>diameter*1e-10)return {};
+    return project(offset,camera);
+}
 std::optional<MeasurementCircle> circle_geometry(const std::vector<kernel::Vec3> &points) {
     if (points.size() < 5)
         return {};
@@ -407,6 +442,19 @@ std::optional<AxisCrossStroke> measurement_axis_cross_stroke(const kernel::EdgeR
 std::optional<std::pair<Point2,Point2>> measurement_line_support(const ProjectedMeasurementCurve& curve) {
     return straight_support(&curve);
 }
+DrawingDimensionKind automatic_dimension_kind(const DrawingView& view,const DimensionAttachment& first,
+                                               const DimensionAttachment* second) {
+    const auto curves=projected_measurement_curves(view);
+    const auto* a=find_curve(curves,first.reference);
+    if(!second&&first.kind==DimensionAttachmentKind::CurvePoint&&a&&a->circular&&!straight_support(a))
+        return std::abs(a->sweep)>=2*pi-1e-7?DrawingDimensionKind::Diameter:DrawingDimensionKind::Radius;
+    if(second&&first.kind==DimensionAttachmentKind::Line&&second->kind==DimensionAttachmentKind::Line) {
+        const auto* b=find_curve(curves,second->reference);
+        if(straight_support(a)&&straight_support(b)&&std::abs(cross(straight_direction(a),straight_direction(b)))>1e-9)
+            return DrawingDimensionKind::Angular;
+    }
+    return DrawingDimensionKind::Linear;
+}
 std::shared_ptr<const MeasurementGeometry> share_measurement_geometry(MeasurementGeometry data) {
     static std::mutex mutex;
     static std::vector<std::weak_ptr<const MeasurementGeometry>> shared;
@@ -525,16 +573,32 @@ kernel::ViewerMesh drawing_profile_mesh(const kernel::ViewerMesh& mesh,const Pro
         const double alignment=std::abs(kernel::dimension_dot(surface.axis,camera.depth));
         if(cylinder?kernel::dimension_dot(kernel::dimension_cross(surface.axis,camera.depth),
             kernel::dimension_cross(surface.axis,camera.depth))<=1e-24:alignment>1e-9)continue;
+        if(cylinder&&surface.radius>1e-9&&surface.axial_max-surface.axial_min>1e-9) {
+            // A trimmed cylinder may not have two complete circular rims.
+            // Preserve its exact line supports for diameter and linear dimensions;
+            // these are not display edges or selectable endpoints. The projection
+            // binds only actual silhouette fragments of this same analytic face.
+            const auto transverse=kernel::dimension_unit(kernel::dimension_cross(surface.axis,camera.depth));
+            for(const int side:{1,-1}) {
+                kernel::ViewerEdge support;support.reference=detail::cylinder_diameter_reference(face,side);
+                support.edge_treatment_side_references={face};
+                for(const double t:{surface.axial_min,surface.axial_max})support.points.push_back(kernel::dimension_add(surface.origin,
+                    kernel::dimension_add(kernel::dimension_scale(transverse,side*surface.radius),kernel::dimension_scale(surface.axis,t))));
+                result.original_references.edges.push_back(std::move(support));
+            }
+        }
         const double slope=surface.kind==kernel::SurfaceGeometry::Kind::Cone?std::tan(surface.semi_angle):0.;
         if(torus&&(!surface.complete_profile||surface.radius<=surface.minor_radius||
             std::floor((surface.v_min+pi/2+1e-9)/pi)!=std::floor((surface.v_max+pi/2-1e-9)/pi)))continue;
         std::vector<std::pair<kernel::Vec3,kernel::Vec3>> clipping_planes;
         std::optional<double> cone_angle_origin;
         double cone_angle_min=0,cone_angle_max=0;
+        double profile_min=surface.axial_min,profile_max=surface.axial_max;
         if(!torus) {
             // Only a complete rotational band bounded by its two exact circular
             // rims is rectangular in parameter space. Reject cut/holed bands.
             std::set<decltype(key(reference))> seen_edges;unsigned rings=0;bool complete=true;
+            std::vector<double> rim_positions;
             for(const auto* pointer:boundaries[face_key(face)]) {
                 const auto& edge=*pointer;
                 if(!edge.reference.valid()){complete=false;continue;}
@@ -546,10 +610,18 @@ kernel::ViewerMesh drawing_profile_mesh(const kernel::ViewerMesh& mesh,const Pro
                     const auto delta=kernel::dimension_sub(circle->center,surface.origin);
                     const double axial=kernel::dimension_dot(delta,surface.axis);
                     const auto off=kernel::dimension_sub(delta,kernel::dimension_scale(surface.axis,axial));
-                    if(kernel::dimension_dot(off,off)>1e-14||std::abs(circle->radius-surface.radius-axial*slope)>1e-7||
-                        std::min(std::abs(axial-surface.axial_min),std::abs(axial-surface.axial_max))>1e-7)complete=false;
+                    if(kernel::dimension_dot(off,off)>1e-14||std::abs(circle->radius-surface.radius-axial*slope)>1e-7)complete=false;
+                    rim_positions.push_back(axial);
                 }
                 ++rings;
+            }
+            if(complete&&rings==2&&rim_positions.size()==2) {
+                // The current circular trimming rims own the finite band.
+                // A support inherited from the pre-Fillet cylinder can retain
+                // its original axial range, including after native reopening.
+                profile_min=std::min(rim_positions[0],rim_positions[1]);
+                profile_max=std::max(rim_positions[0],rim_positions[1]);
+                complete=profile_max-profile_min>1e-9;
             }
             if(!complete||rings!=2) {
                 // A convex planar trim (for example a hexagonal bolt head)
@@ -644,7 +716,7 @@ kernel::ViewerMesh drawing_profile_mesh(const kernel::ViewerMesh& mesh,const Pro
             }else {
                 const auto start=kernel::dimension_add(surface.origin,kernel::dimension_scale(radial,surface.radius));
                 const auto direction=kernel::dimension_add(surface.axis,kernel::dimension_scale(radial,slope));
-                double low=surface.axial_min,high=surface.axial_max;
+                double low=profile_min,high=profile_max;
                 for(const auto& [origin,normal]:clipping_planes) {
                     const double value=kernel::dimension_dot(kernel::dimension_sub(start,origin),normal);
                     const double rate=kernel::dimension_dot(direction,normal);
@@ -698,10 +770,16 @@ void capture_measurement_geometry(DrawingView &view, const kernel::ViewerMesh &m
 }
 std::vector<ProjectedMeasurementCurve> projected_measurement_curves(const DrawingView &view) {
     std::vector<ProjectedMeasurementCurve> result;
+    std::map<decltype(key(kernel::EdgeReference{})),const MeasurementCurve*> contours;
+    for(const auto& curve:view.measurement_geometry->curves)
+        if(curve.line&&(curve.source.semantic_key.starts_with("drawing-contour:")||curve.source.semantic_key.starts_with(detail::cylinder_diameter_prefix)))contours.emplace(key(curve.source),&curve);
     for (const auto &curve : view.measurement_geometry->curves) {
         ProjectedMeasurementCurve c;
         c.source = curve.source;
         c.line = curve.line;
+        if(curve.line)if(const auto opposite=opposite_contour(curve.source))
+            if(const auto found=contours.find(key(*opposite));found!=contours.end())
+                c.diameter_offset=cylinder_diameter_offset(curve,*found->second,view.camera);
         double total = 0;
         c.parameters.push_back(0);
         for (std::size_t i = 0; i < curve.points.size(); ++i) {
@@ -735,15 +813,31 @@ std::vector<ProjectedMeasurementCurve> projected_measurement_curves(const Drawin
         result.push_back(std::move(c));
     }
     for (const auto &item : view.model_annotations) {
-        if (origin_annotation(item.source) || item.kind != ModelAnnotationKind::Axis || !item.model_axis || item.unresolved)
+        if(circular_axis_annotation(item)&&!item.unresolved) {
+            const auto& d=*item.model_dimension;
+            ProjectedMeasurementCurve c;c.source={item.source.owner_id,item.source.semantic_id,item.source.instance_path};
+            if(find_curve(result,c.source))continue;
+            const auto u=kernel::dimension_unit(kernel::dimension_sub(d.witness_second,d.witness_first));
+            const auto v=kernel::dimension_unit(kernel::dimension_cross(d.plane_normal,u));
+            c.axis=true;c.center=project(d.witness_first,view.camera);c.sweep=2*pi;
+            c.cosine_axis=mul(project(u,view.camera),d.value/2);
+            c.sine_axis=mul(project(v,view.camera),d.value/2);
+            c.circular=std::abs(kernel::dimension_dot(kernel::dimension_unit(d.plane_normal),view.camera.depth))>1-1e-7;
+            const auto displayed=axis_annotation_geometry(view,item);
+            if(displayed.curves.empty())continue;c.points=displayed.curves.front();
+            for(std::size_t i=0;i<c.points.size();++i)c.parameters.push_back(double(i)/(c.points.size()-1));
+            result.push_back(std::move(c));continue;
+        }
+        const auto axis=pitch_line_annotation(item)?pitch_line_endpoints(view,item):item.model_axis;
+        if (origin_annotation(item.source) || item.kind != ModelAnnotationKind::Axis || !axis || item.unresolved)
             continue;
         ProjectedMeasurementCurve c;
         c.source = {item.source.owner_id, item.source.semantic_id, item.source.instance_path};
         if (!c.source.valid() || find_curve(result, c.source))
             continue;
         c.axis = true;
-        c.points = {project((*item.model_axis)[0], view.camera),
-                    project((*item.model_axis)[1], view.camera)};
+        c.points = {project((*axis)[0], view.camera),
+                    project((*axis)[1], view.camera)};
         c.parameters = {0, 1};
         c.center = mul(add(c.points.front(), c.points.back()), .5);
         const auto displayed=axis_annotation_geometry(view,item);
@@ -774,11 +868,11 @@ std::vector<std::vector<Point2>> reference_geometry(
     if (!ref.valid())
         return result;
     for (const auto &entry : edges) {const auto& edge=value(entry);
-        if (inherited_edge(edge.source, ref) && !edge.hatch && (!edge.silhouette||edge.thread) && drawing_edge_visible(view, edge))
+        if (inherited_edge(edge.source, ref) && !edge.hatch && (!edge.silhouette||edge.thread||ref.semantic_key.starts_with(detail::cylinder_diameter_prefix)) && drawing_edge_visible(view, edge))
             result.push_back(edge.points);
     }
     for (const auto &entry : annotations) {const auto& item=value(entry);
-        if (!origin_annotation(item.source) && item.kind == ModelAnnotationKind::Axis && item.model_axis && item.visible && !item.unresolved &&
+        if (!origin_annotation(item.source) && item.kind == ModelAnnotationKind::Axis && (item.model_axis||circular_axis_annotation(item)||pitch_line_annotation(item)) && item.visible && !item.unresolved &&
             kernel::EdgeReference{item.source.owner_id, item.source.semantic_id, item.source.instance_path} == ref)
             for (auto &curve : axis_annotation_geometry(view, item).curves)
                 result.push_back(std::move(curve));
@@ -930,6 +1024,7 @@ void resize_dimension_segments(DrawingDimension &d) {
     d.segments.resize(size);
 }
 void extend_dimension_chain(DrawingDimension &d, bool at_first, DimensionAttachment a) {
+    if(d.symmetry_axis)throw std::invalid_argument("Neplatná výkresová kóta.");
     if (d.kind != DrawingDimensionKind::Linear && d.kind != DrawingDimensionKind::Chain)
         throw std::invalid_argument("Řetězec lze rozšířit z lineární kóty.");
     d.kind = DrawingDimensionKind::Chain;
@@ -954,6 +1049,9 @@ void extend_dimension_chain(DrawingDimension &d, bool at_first, DimensionAttachm
     }
 }
 void validate_drawing_dimension(const DrawingDimension &d) {
+    if(d.symmetry_axis&&((d.kind!=DrawingDimensionKind::Linear&&d.kind!=DrawingDimensionKind::Angular)||
+        d.direction!=DimensionDirection::Automatic))
+        throw std::invalid_argument("Neplatná výkresová kóta.");
     static_cast<void>(kernel::dimension_annotation_scale(d.style.value_unit,d.kind==DrawingDimensionKind::Angular?kernel::ViewerDimensionKind::Angular:kernel::ViewerDimensionKind::Linear));
     if(d.chain_direction&&(!std::isfinite(d.chain_direction->x)||!std::isfinite(d.chain_direction->y)||length(*d.chain_direction)<1e-9))
         throw std::invalid_argument("Neplatná výkresová kóta.");
@@ -1127,16 +1225,23 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
         if (distance > tolerance || break_hidden(view,point))
             return;
         // Interactive strokes carry depth instead of pre-split visibility.
-        // Test only the offered point; never prepare a whole vector view on
-        // hover. Hidden-edge mode deliberately allows either depth layer.
+        // A whole line is picked at the cursor, even when its persisted witness
+        // anchor is covered. Point targets still test their exact contact.
+        // Never prepare a vector view on hover. Hidden-edge mode allows either layer.
         if(view.output_source&&view.display_style!=DisplayStyle::HiddenEdges) {
-            std::optional<double> depth;Point2 tested=point;double closest=std::numeric_limits<double>::infinity();
+            const bool whole_line=a.kind==DimensionAttachmentKind::Line;
+            const Point2 hit=whole_line?cursor:point;
+            std::optional<double> depth;Point2 tested=hit;double closest=std::numeric_limits<double>::infinity();
             for(const auto& stored:view.measurement_geometry->points)if(stored.source==a.reference){depth=kernel::dimension_dot(stored.position,view.camera.depth);break;}
             if(!depth)for(const auto& edge:view.projected_edges)if(edge.source==a.reference&&edge.vertex_depths.size()==edge.points.size())
                 for(std::size_t i=1;i<edge.points.size();++i) {
                     const auto start=edge.points[i-1],delta=sub(edge.points[i],start);const double den=dot(delta,delta);
-                    const double t=den>0?std::clamp(dot(sub(point,start),delta)/den,0.,1.):0.;const auto p=add(start,mul(delta,t));const double d=length(sub(point,p));
-                    if(d<closest){closest=d;tested=p;depth=edge.vertex_depths[i-1]+(edge.vertex_depths[i]-edge.vertex_depths[i-1])*t;}
+                    const double t=den>0?std::clamp(dot(sub(hit,start),delta)/den,0.,1.):0.;const auto p=add(start,mul(delta,t));const double d=length(sub(hit,p));
+                    const double z=edge.vertex_depths[i-1]+(edge.vertex_depths[i]-edge.vertex_depths[i-1])*t;
+                    // An edge-on circular rim projects both halves onto the
+                    // same support. Its visible front half owns that screen hit.
+                    const bool same_hit=whole_line&&depth&&length(sub(p,tested))<1e-9;
+                    if(same_hit?z>*depth:d<closest){closest=d;tested=p;depth=z;}
                 }
             if(depth)for(const auto& triangle:view.projected_triangles) {
                 if(triangle.source.semantic_key.starts_with("thread:surface:"))continue;
@@ -1200,6 +1305,10 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
     } else for(std::size_t i=0;i<curves.size();++i)nearby.push_back(i);
     for (const auto index : nearby) {
         const auto& curve=curves[index];
+        const bool cylinder_support=curve.source.semantic_key.starts_with(detail::cylinder_diameter_prefix);
+        if(cylinder_support&&!(request.circles_only&&request.cylinder_diameters)&&
+            (request.circles_only||request.intersection_first.valid()||
+             !(request.lines_only||request.mode<0||request.mode==int(DimensionAttachmentKind::Line))))continue;
         const bool cross_stroke=measurement_axis_cross_stroke(curve.source).has_value();
         // Offer the displayed child geometry, then canonicalize its reference.
         // Do not offer the removed endpoints/midpoint of an untrimmed parent.
@@ -1208,7 +1317,8 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
         if (request.lines_only && !straight_support(&curve))
             continue;
         const bool thread=curve.source.semantic_key.starts_with("thread:boundary:");
-        if (request.circles_only && (!curve.center || (!curve.circular&&!thread)))
+        if (request.circles_only && !(request.cylinder_diameters&&curve.diameter_offset) &&
+            (!curve.center || (!curve.circular&&!thread)))
             continue;
         double distance = std::numeric_limits<double>::infinity();
         const auto local_fragments = prepared ? std::vector<std::vector<Point2>>{} : measurement_reference_geometry(view, curve.source);
@@ -1272,7 +1382,10 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
             add_candidate(a, point_at(curve, a.parameter), distance);
             continue;
         }
-        if (curve.axis && !cross_stroke && (mode < 0 || mode == int(DimensionAttachmentKind::Point))) {
+        // A circular datum has the same exact contacts and automatic diameter
+        // behavior as a physical circle. Point mode still selects its centre;
+        // straight axes and end-on crosses keep their established contract.
+        if (curve.axis && !cross_stroke && (std::abs(curve.sweep)<1e-12||mode==int(DimensionAttachmentKind::Point)) && (mode < 0 || mode == int(DimensionAttachmentKind::Point))) {
             a.kind = DimensionAttachmentKind::Center;
             a.parameter = .5;
             const double center_distance = length(sub(cursor, *curve.center));
@@ -1280,7 +1393,9 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
             if (mode == int(DimensionAttachmentKind::Point) || !curve.line)
                 continue;
         }
-        if (!curve.axis && (mode < 0 || mode == int(DimensionAttachmentKind::Point) ||
+        // Section supports can span disconnected intervals of one planar face.
+        // Their tessellation nodes and overall midpoint are not source vertices.
+        if (!curve.axis && !cylinder_support && !curve.source.semantic_key.starts_with("drawing-section-line:") && (mode < 0 || mode == int(DimensionAttachmentKind::Point) ||
             mode == int(DimensionAttachmentKind::CurvePoint))) {
             std::vector<double> parameters{0.,.5,1.};
             if(!curve.line)if(const auto support=straight_support(&curve))
@@ -1306,6 +1421,11 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
         }
         if (mode == int(DimensionAttachmentKind::Point))
             continue;
+        if(request.automatic_dimension&&curve.circular&&curve.center&&!straight_support(&curve)) {
+            a.kind=DimensionAttachmentKind::CurvePoint;
+            add_candidate(a,point_at(curve,a.parameter),distance);
+            continue;
+        }
         if(mode<0&&curve.center&&!straight_support(&curve)) {
             for(const int side:{1,-1}) {
                 a.kind=DimensionAttachmentKind::Tangent;a.side=side;
@@ -1315,7 +1435,7 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
             continue;
         }
         a.parameter = parameter_at(curve, cursor);
-        if(request.curve_contacts) {
+        if(request.curve_contacts&&!cylinder_support) {
             a.parameter=contact_parameter(curve,cursor);
             a.kind=DimensionAttachmentKind::CurvePoint;
             add_candidate(a,point_at(curve,a.parameter),distance);
@@ -1326,7 +1446,7 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
                 continue;
             a.kind = DimensionAttachmentKind::Line;
             const auto support=*straight_support(&curve);
-            a.parameter = curve.line?.5:parameter_at(curve,mul(add(support.first,support.second),.5));
+            if(!cylinder_support)a.parameter = curve.line?.5:parameter_at(curve,mul(add(support.first,support.second),.5));
             add_candidate(a, point_at(curve, a.parameter), distance + .05 * tolerance);
         }
     }
@@ -1353,6 +1473,50 @@ bool measurement_candidate_precedes(const MeasurementCandidate& a,const Measurem
     if(a.point_target!=b.point_target)return a.point_target;
     return a.distance<b.distance;
 }
+namespace {
+bool symmetric_supports(const std::vector<ProjectedMeasurementCurve>& curves,const DrawingDimension& d) {
+    if(!d.symmetry_axis||d.attachments.size()!=2)return false;
+    const auto* axis=find_curve(curves,*d.symmetry_axis);
+    const auto* first=find_curve(curves,d.attachments[0].reference);
+    const auto* second=find_curve(curves,d.attachments[1].reference);
+    const auto a=straight_support(axis),f=straight_support(first),s=straight_support(second);
+    if(!a||!axis->axis||!f||!s||first->source==second->source||first->source==axis->source||second->source==axis->source||
+        d.attachments[0].kind!=DimensionAttachmentKind::Line||d.attachments[1].kind!=DimensionAttachmentKind::Line)return false;
+    const auto u=unit(sub(a->second,a->first)),n=perp(u),v=unit(sub(s->second,s->first));
+    const auto reflect=[&](Point2 p){return sub(p,mul(n,2*dot(p,n)));};
+    const auto reflected_direction=reflect(unit(sub(f->second,f->first)));
+    const auto reflected_point=add(a->first,reflect(sub(f->first,a->first)));
+    const double tolerance=1e-7+1e-10*std::max(length(sub(f->second,f->first)),length(sub(s->second,s->first)));
+    if(std::abs(cross(reflected_direction,v))>1e-9||std::abs(cross(sub(reflected_point,s->first),v))>tolerance)return false;
+    if(d.kind==DrawingDimensionKind::Angular)
+        return dot(mul(reflected_direction,d.attachments[0].side),mul(v,d.attachments[1].side))>1-1e-9;
+    return d.kind==DrawingDimensionKind::Linear&&std::abs(cross(u,v))<1e-9&&
+        std::abs(dot(sub(f->first,a->first),n))>tolerance;
+}
+}
+bool dimension_ends_on_axis(const DrawingView& view,const DrawingDimension& d) {
+    if(d.symmetry_axis||d.attachments.size()!=2||
+        (d.kind!=DrawingDimensionKind::Linear&&d.kind!=DrawingDimensionKind::Angular)||
+        d.attachments[0].kind!=DimensionAttachmentKind::Line||d.attachments[1].kind!=DimensionAttachmentKind::Line)return false;
+    const auto curves=projected_measurement_curves(view);
+    const auto* axis=find_curve(curves,d.attachments[1].reference);
+    const auto* first=find_curve(curves,d.attachments[0].reference);
+    return axis&&axis->axis&&straight_support(axis)&&straight_support(first)&&!first->axis;
+}
+std::optional<DrawingDimension> make_symmetric_dimension(const DrawingView& view,const DrawingDimension& half,
+                                                         const DimensionAttachment& opposite) {
+    if(!dimension_ends_on_axis(view,half)||opposite.kind!=DimensionAttachmentKind::Line)return {};
+    auto full=half;full.symmetry_axis=half.attachments[1].reference;full.attachments[1]=opposite;
+    full.kind=automatic_dimension_kind(view,full.attachments[0],&full.attachments[1]);
+    full.direction=DimensionDirection::Automatic;full.parallel_reference={};
+    if(full.kind==DrawingDimensionKind::Angular) {
+        const auto curves=projected_measurement_curves(view);
+        if(!symmetric_supports(curves,full))full.attachments[1].side*=-1;
+    }
+    if(!symmetric_supports(projected_measurement_curves(view),full))return {};
+    for(auto& segment:full.segments){segment.layout={};segment.last_presentation.reset();segment.last_angular_leaders=false;}
+    return full;
+}
 DimensionEvaluation evaluate_drawing_dimension(const DrawingView &view, const DrawingDimension &d) {
     DimensionEvaluation result;
     result.resolved_attachments.resize(d.attachments.size(), false);
@@ -1371,10 +1535,17 @@ DimensionEvaluation evaluate_drawing_dimension(const DrawingView &view, const Dr
     };
     if (d.view_id != view.id || d.attachments.empty())
         return missing("Vyberte geometrické vazby kóty.");
+    if(std::ranges::any_of(d.attachments,[&](const auto& a){return a.reference.semantic_key.starts_with(detail::cylinder_diameter_prefix)&&
+        d.kind!=DrawingDimensionKind::Diameter&& !((d.kind==DrawingDimensionKind::Linear||d.kind==DrawingDimensionKind::Chain||d.kind==DrawingDimensionKind::Angular)&&a.kind==DimensionAttachmentKind::Line);}))
+        return missing("Vyberte geometrické vazby kóty.");
     for(std::size_t i=0;i<d.attachments.size();++i)if(!(d.chain_datum_only&&d.chain_direction&&i!=d.anchor_attachment))if(auto p=resolve_dimension_attachment(view,d.attachments[i]);p&&break_hidden(view,*p)) {
         result.state=MeasurementState::Hidden;result.message="Reference kóty je skrytá přerušením pohledu.";return result;
     }
     const auto curves = projected_measurement_curves(view);
+    if(d.symmetry_axis) {
+        result.direction_resolved=symmetric_supports(curves,d);
+        if(!result.direction_resolved)return missing("The selected outlines are not symmetric about the axis, or a reference is missing.");
+    }
     auto datum_direction=d.chain_direction;
     if(d.chain_datum_only&&d.attachments.size()>1&&d.attachments[1].reference.valid()) {
         if(d.direction==DimensionDirection::Horizontal)datum_direction=Point2{1,0};
@@ -1406,6 +1577,31 @@ DimensionEvaluation evaluate_drawing_dimension(const DrawingView &view, const Dr
     const bool radial = d.kind == DrawingDimensionKind::Radius || d.kind == DrawingDimensionKind::Diameter;
     if (radial) {
         const auto *curve = find_curve(curves, d.attachments[0].reference);
+        if(curve&&curve->diameter_offset&&d.kind==DrawingDimensionKind::Diameter&&!d.segments.empty()) {
+            auto a=point_at(*curve,d.attachments[0].parameter),b=add(a,*curve->diameter_offset);
+            if(break_hidden(view,b)) {
+                result.state=MeasurementState::Hidden;result.message="Reference kóty je skrytá přerušením pohledu.";return result;
+            }
+            auto direction=unit(sub(b,a));
+            if((std::abs(direction.x)>=std::abs(direction.y)?direction.x:direction.y)<0) {
+                std::swap(a,b);direction=mul(direction,-1);
+            }
+            const auto outward=perp(direction);const auto& layout=d.segments[0].layout;
+            const auto shift=mul(outward,8/view.scale+layout.line_offset);
+            const auto start=add(a,shift),end=add(b,shift);
+            const auto label=add(mul(add(start,end),.5),add(mul(direction,layout.text_along),mul(outward,layout.text_outward)));
+            kernel::ViewerDimension value;value.kind=kernel::ViewerDimensionKind::Linear;
+            value.witness_first={a.x,a.y,0};value.witness_second={b.x,b.y,0};
+            value.line_first={start.x,start.y,0};value.line_second={end.x,end.y,0};
+            value.label_position=kernel::Vec3{label.x,label.y,0};
+            value.measurement_direction={direction.x,direction.y,0};
+            value.value=length(*curve->diameter_offset);value.label_prefix="⌀";value.driving=false;
+            value.arrows_reversed=layout.arrows_reversed;
+            result.resolved_attachments[0]=true;result.presentations={value};
+            result.state=MeasurementState::Resolved;return result;
+        }
+        if(d.attachments[0].reference.semantic_key.starts_with(detail::cylinder_diameter_prefix))
+            return missing("Některá vazba není dostupná. Vyberte její náhradu.");
         if (!curve || !curve->center || d.segments.empty())
             return missing("Vyberte kružnici nebo kruhový oblouk.");
         result.resolved_attachments[0] = true;
@@ -1573,7 +1769,8 @@ DimensionEvaluation evaluate_drawing_dimension(const DrawingView &view, const Dr
         const auto line_point = [&](Point2 p) {
             return add(mul(direction, dot(p, direction)), mul(outward, base + (chain ? d.segments[anchor].layout.line_offset : layout.line_offset)));
         };
-        const auto start = line_point(a), end = line_point(b), middle = mul(add(start, end), .5);
+        const auto start = line_point(a), end = line_point(b);
+        const auto middle = d.symmetry_axis?add(mul(start,.75),mul(end,.25)):mul(add(start,end),.5);
         const auto text =
             chain ? add(end,mul(outward,layout.text_outward)) :
             add(middle, add(mul(direction, layout.text_along), mul(outward, layout.text_outward)));
@@ -1672,7 +1869,11 @@ std::string drawing_dimension_text(const DrawingDimension &d, const kernel::View
     static_cast<void>(unresolved);
     auto style=sheet_dimension_style(d.style);
     if(style.text_override.empty()&&!value.display_text_override.empty())style.text_override=value.display_text_override;
-    return kernel::dimension_text(value, style,true);
+    if(d.kind==DrawingDimensionKind::Diameter&&value.kind==kernel::ViewerDimensionKind::Linear) {
+        auto nominal=value;nominal.kind=kernel::ViewerDimensionKind::Diameter;
+        return sheet_dimension_text(nominal,style);
+    }
+    return sheet_dimension_text(value,style);
 }
 void drag_drawing_dimension(const DrawingView &view, DrawingDimension &d, std::size_t index, int handle,
                             Point2 delta) {
@@ -1724,6 +1925,15 @@ void drag_drawing_dimension(const DrawingView &view, DrawingDimension &d, std::s
         } else layout.line_offset += dot(delta, perp(direction));
         if (handle == 0)
             layout.text_along += dot(delta, direction);
+        if(d.symmetry_axis) {
+            // Keep the label on the displayed half. It may move outside the
+            // first witness, but must not be stranded past the clipped end.
+            const auto next=evaluate_drawing_dimension(view,d).presentations[index];
+            const Point2 normal=unit({next.line_second.x-next.line_first.x,next.line_second.y-next.line_first.y});
+            const Point2 center{(next.line_first.x+next.line_second.x)*.5,(next.line_first.y+next.line_second.y)*.5};
+            const double excess=dot(sub({next.label_position->x,next.label_position->y},center),normal)+2/view.scale;
+            if(excess>0)layout.text_along-=excess/dot(direction,normal);
+        }
     }
     refresh_drawing_dimension(view, d);
 }
@@ -1740,6 +1950,7 @@ void place_drawing_dimension(const DrawingView &view, DrawingDimension &d, std::
                 const auto u=unit(sub(support1.second,support1.first)),v=unit(sub(support2.second,support2.first));
                 bool chosen=false;
                 for(int a:{1,-1})for(int b:{1,-1})if(!chosen) {
+                    if(d.symmetry_axis&&a*d.attachments[0].side!=b*d.attachments[1].side)continue;
                     const auto r1=mul(u,a),r2=mul(v,b);const double sweep=std::atan2(cross(r1,r2),dot(r1,r2)),t=std::atan2(cross(r1,requested),dot(r1,requested));
                     if((sweep>=0?t>=-1e-9&&t<=sweep+1e-9:t<=1e-9&&t>=sweep-1e-9)){d.attachments[0].side=a;d.attachments[1].side=b;chosen=true;}
                 }
@@ -1793,6 +2004,7 @@ std::string serialize_drawing_dimensions(const std::vector<DrawingDimension> &di
                {"parallel_reference", ref_json(d.parallel_reference)},
                {"style", document::dimension_text_style_json(d.style)}};
         if(d.chain_direction)j["chain_direction"]={d.chain_direction->x,d.chain_direction->y};
+        if(d.symmetry_axis)j["symmetry_axis"]=ref_json(*d.symmetry_axis);
         if(d.chain_datum_only)j["chain_datum_only"]=true;
         if(!d.chain_group.empty())j["chain_group"]=d.chain_group;
         j["attachments"] = json::array();
@@ -1830,6 +2042,7 @@ std::vector<DrawingDimension> deserialize_drawing_dimensions(const std::string &
         d.kind = DrawingDimensionKind(j.at("kind").get<int>());
         d.direction = DimensionDirection(j.at("direction").get<int>());
         d.parallel_reference = ref_from(j.at("parallel_reference"));
+        if(j.contains("symmetry_axis"))d.symmetry_axis=ref_from(j.at("symmetry_axis"));
         if(j.contains("chain_direction"))d.chain_direction=Point2{j.at("chain_direction").at(0),j.at("chain_direction").at(1)};
         d.chain_datum_only=j.value("chain_datum_only",false);
         d.chain_group=j.value("chain_group",std::string{});

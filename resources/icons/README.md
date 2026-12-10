@@ -45,6 +45,12 @@ Document icons share one semantic set across tabs, trees, New Document, and Qt f
 Basic GUI: `new.svg`, `open.svg`, `save.svg`, `undo.svg`, `redo.svg`,
 `delete.svg`, `view-fit.svg`, `measure.svg`, `settings.svg`.
 
+Feature extent controls use `extent-length.svg`, `extent-angle.svg`,
+`extent-up-to.svg` and `extent-through-all.svg`. `swap-sides.svg` identifies
+the side exchange button. Result/type choices reuse the existing body, surface,
+shell, extrusion, revolution, twist and inactive-operation icons. These assets
+decorate the existing translated labels without changing their values or order.
+
 Sketcher uses `sketch-common-tangent.svg`: two curves, their common tangent
 segment, and two green contact points. It represents creation of new parametric
 geometry, not the standalone Tangent constraint.

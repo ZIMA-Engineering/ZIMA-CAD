@@ -4,6 +4,7 @@
 #include <QVector3D>
 #include <algorithm>
 #include <array>
+#include <span>
 #include <cmath>
 #include <unordered_map>
 #include <utility>
@@ -36,38 +37,71 @@ inline std::vector<float> shaded_triangle_vertices(const kernel::ViewerMesh& mes
     };
     // This index is only queried by position, never iterated. Keep each
     // adjacency list in original triangle order so normal sums stay identical.
-    std::unordered_map<NormalPointKey, std::vector<std::pair<std::size_t,float>>, NormalPointHash> triangles_at_point;
+    std::unordered_map<NormalPointKey, std::size_t, NormalPointHash> triangles_at_point;
     triangles_at_point.reserve(std::min(mesh.vertices.size(), mesh.triangles.size()));
-    for (std::size_t triangle = 0; triangle < triangle_count; ++triangle) {
-        const auto a = mesh.triangles[triangle * 3];
-        const auto b = mesh.triangles[triangle * 3 + 1];
-        const auto c = mesh.triangles[triangle * 3 + 2];
-        if (a >= mesh.vertices.size() || b >= mesh.vertices.size() ||
-            c >= mesh.vertices.size()) continue;
-        const auto& pa = mesh.vertices[a];
-        const auto& pb = mesh.vertices[b];
-        const auto& pc = mesh.vertices[c];
-        QVector3D normal = QVector3D::crossProduct(
-            QVector3D(pb.x - pa.x, pb.y - pa.y, pb.z - pa.z),
-            QVector3D(pc.x - pa.x, pc.y - pa.y, pc.z - pa.z));
-        if (normal.lengthSquared() > 1.0e-12F) normal.normalize();
-        triangle_normals[triangle] = normal;
+    // Count each valid corner first, then store all adjacency lists in one
+    // contiguous allocation. Prefix ranges and original corner insertion order
+    // preserve the exact weighted sums without one growing vector per point.
+    std::vector<std::size_t> group_counts;
+    group_counts.reserve(std::min(mesh.vertices.size(), mesh.triangles.size()));
+    const auto unassigned=static_cast<std::size_t>(-1);
+    // Unused and invalid-triangle vertices retain the previous lazy lookup:
+    // do not round their coordinates or assign a smoothing group.
+    std::vector<std::size_t> point_groups(mesh.vertices.size(),unassigned);
+    for (std::size_t triangle=0;triangle<triangle_count;++triangle) {
+        const auto a=mesh.triangles[triangle*3],b=mesh.triangles[triangle*3+1],c=mesh.triangles[triangle*3+2];
+        if(a>=mesh.vertices.size()||b>=mesh.vertices.size()||c>=mesh.vertices.size())continue;
+        for(const auto index:{a,b,c}) {
+            auto& group=point_groups[index];
+            if(group==unassigned) {
+                const auto [found,inserted]=triangles_at_point.emplace(normal_point_key(mesh.vertices[index]),group_counts.size());
+                if(inserted)group_counts.push_back(0);
+                group=found->second;
+            }
+            ++group_counts[group];
+        }
+    }
+    std::vector<std::size_t> offsets(group_counts.size()+1);
+    for(std::size_t group=0;group<group_counts.size();++group)offsets[group+1]=offsets[group]+group_counts[group];
+    std::vector<std::pair<std::size_t,float>> adjacency(offsets.back());
+    auto cursor=offsets;
+    for (std::size_t triangle=0;triangle<triangle_count;++triangle) {
+        const auto a=mesh.triangles[triangle*3],b=mesh.triangles[triangle*3+1],c=mesh.triangles[triangle*3+2];
+        if(a>=mesh.vertices.size()||b>=mesh.vertices.size()||c>=mesh.vertices.size())continue;
+        const auto& pa=mesh.vertices[a];const auto& pb=mesh.vertices[b];const auto& pc=mesh.vertices[c];
+        QVector3D normal=QVector3D::crossProduct(
+            QVector3D(pb.x-pa.x,pb.y-pa.y,pb.z-pa.z),
+            QVector3D(pc.x-pa.x,pc.y-pa.y,pc.z-pa.z));
+        if(normal.lengthSquared()>1.0e-12F)normal.normalize();
+        triangle_normals[triangle]=normal;
         const std::array indices{a,b,c};
-        for (std::size_t corner=0;corner<indices.size();++corner) {
-            const auto index=indices[corner];
-            const auto& point=mesh.vertices[index];
+        for(std::size_t corner=0;corner<indices.size();++corner) {
+            const auto index=indices[corner];const auto& point=mesh.vertices[index];
             const auto& next=mesh.vertices[indices[(corner+1)%3]];
             const auto& previous=mesh.vertices[indices[(corner+2)%3]];
             const QVector3D u(next.x-point.x,next.y-point.y,next.z-point.z);
             const QVector3D v(previous.x-point.x,previous.y-point.y,previous.z-point.z);
             const float angle=std::atan2(QVector3D::crossProduct(u,v).length(),QVector3D::dotProduct(u,v));
-            triangles_at_point[normal_point_key(mesh.vertices[index])]
-                .emplace_back(triangle,angle);
+            adjacency[cursor[point_groups[index]]++]={triangle,angle};
         }
     }
     std::vector<float> vertex_data;
     vertex_data.reserve(mesh.triangles.size() * 6);
+    // A referenced face uses the same hemisphere and ordered weighted fan at
+    // every corner in this geometric-position group. Reuse its normalized
+    // result only inside this upload and for the exact face/occurrence identity.
+    // Unreferenced crease normals and degenerate fallbacks remain per triangle.
+    struct SharedNormal {
+        const kernel::FaceReference* face{};
+        QVector3D normal;
+    };
+    std::vector<SharedNormal> shared_normals;
+    if(std::ranges::any_of(mesh.triangle_references,[](const auto& face){return face.valid();}))
+        shared_normals.resize(group_counts.size());
     constexpr float smooth_crease_cosine = 0.75F;
+    const auto same_face=[](const kernel::FaceReference& a,const kernel::FaceReference& b) {
+        return &a==&b||a==b;
+    };
     for (std::size_t triangle = 0; triangle < triangle_count; ++triangle) {
         const std::size_t offset = triangle * 3;
         const auto a = mesh.triangles[offset];
@@ -77,24 +111,35 @@ inline std::vector<float> shaded_triangle_vertices(const kernel::ViewerMesh& mes
             c < mesh.vertices.size()) {
             for (const auto index : {a, b, c}) {
                 const auto& point = mesh.vertices[index];
+                const auto adjacent_triangles=std::span(adjacency).subspan(offsets[point_groups[index]],group_counts[point_groups[index]]);
                 const QVector3D face_normal = triangle_normals[triangle];
                 const bool referenced = triangle < mesh.triangle_references.size() &&
                     mesh.triangle_references[triangle].valid();
+                if(referenced) {
+                    const auto& shared=shared_normals[point_groups[index]];
+                    if(shared.face&&same_face(*shared.face,mesh.triangle_references[triangle])) {
+                        vertex_data.insert(vertex_data.end(), {
+                            static_cast<float>(point.x), static_cast<float>(point.y),
+                            static_cast<float>(point.z), shared.normal.x(), shared.normal.y(), shared.normal.z()});
+                        continue;
+                    }
+                }
                 auto orientation_normal=face_normal;
+                bool shared_orientation=false;
                 if(referenced) {
                     // Use one hemisphere for this whole same-face vertex fan.
                     // A triangle-local angular cutoff gives shared vertices
                     // different normals on coarsely triangulated small radii.
-                    for(const auto& [adjacent_triangle,angle]:triangles_at_point[normal_point_key(point)]) {
+                    for(const auto& [adjacent_triangle,angle]:adjacent_triangles) {
                         if(adjacent_triangle<mesh.triangle_references.size()&&
-                           mesh.triangle_references[triangle]==mesh.triangle_references[adjacent_triangle]&&
+                           same_face(mesh.triangle_references[triangle],mesh.triangle_references[adjacent_triangle])&&
                            triangle_normals[adjacent_triangle].lengthSquared()>1.0e-12F) {
-                            orientation_normal=triangle_normals[adjacent_triangle];break;
+                            orientation_normal=triangle_normals[adjacent_triangle];shared_orientation=true;break;
                         }
                     }
                 }
                 QVector3D normal;
-                for (const auto& [adjacent_triangle,corner_angle] : triangles_at_point[normal_point_key(point)]) {
+                for (const auto& [adjacent_triangle,corner_angle] : adjacent_triangles) {
                     // Referenced meshes can duplicate seam vertices, so match
                     // the persisted face and exact occurrence at this position.
                     // Result bodies have no selectable face references; their
@@ -104,7 +149,7 @@ inline std::vector<float> shaded_triangle_vertices(const kernel::ViewerMesh& mes
                             mesh.triangle_references[adjacent_triangle].valid();
                         if (referenced != adjacent_referenced) continue;
                         if (referenced) {
-                            if (!(mesh.triangle_references[triangle] ==
+                            if (!same_face(mesh.triangle_references[triangle],
                                   mesh.triangle_references[adjacent_triangle])) continue;
                         } else {
                             const auto adjacent_offset = adjacent_triangle * 3;
@@ -124,7 +169,13 @@ inline std::vector<float> shaded_triangle_vertices(const kernel::ViewerMesh& mes
                     // it contains more triangles around this vertex.
                     normal += adjacent*corner_angle;
                 }
-                if (normal.lengthSquared() > 1.0e-12F) normal.normalize();
+                if (normal.lengthSquared() > 1.0e-12F) {
+                    normal.normalize();
+                    // A fan of tiny triangles can exceed the sum threshold
+                    // while each individual triangle still uses its own
+                    // fallback hemisphere. Such normals are not shareable.
+                    if(referenced&&shared_orientation)shared_normals[point_groups[index]]={&mesh.triangle_references[triangle],normal};
+                }
                 else normal = face_normal;
                 vertex_data.insert(vertex_data.end(), {
                     static_cast<float>(point.x), static_cast<float>(point.y),

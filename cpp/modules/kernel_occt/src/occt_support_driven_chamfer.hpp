@@ -117,7 +117,8 @@ inline Chart chart(const TopoDS_Face& face,const gp_Pnt& middle) {
 }
 struct Sample {gp_Pnt source;std::array<gp_Pnt,2> contacts;std::array<gp_Pnt2d,2> flat;std::array<std::size_t,2> charts;};
 inline Result build(const std::vector<TopoDS_Edge>& ordered,
-        std::vector<std::array<TopoDS_Face,2>> faces,double first,double second,std::optional<double> angle={}) {
+        std::vector<std::array<TopoDS_Face,2>> faces,double first,double second,
+        std::optional<double> angle={},bool closed=true) {
     for(std::size_t i=1;i<faces.size();++i) {
         TopoDS_Vertex start,end;TopExp::Vertices(ordered[i],start,end,true);
         const auto p=BRep_Tool::Pnt(start);
@@ -128,8 +129,23 @@ inline Result build(const std::vector<TopoDS_Edge>& ordered,
 
     std::vector<std::pair<TopoDS_Edge,TopoDS_Face>> contacts_on_faces;
     std::vector<TopoDS_Face> treatment_faces;
+    std::vector<TopoDS_Face> caps;
+    std::array<TopoDS_Face,2> common_planes;
+    std::array<std::vector<TopoDS_Edge>,2> common_contacts;
+    std::array<std::array<TopoDS_Edge,2>,2> cap_sides;
+    if(!closed)for(std::size_t side=0;side<2;++side) {
+        const auto& candidate=faces.front()[side];
+        if(BRepAdaptor_Surface(candidate).GetType()==GeomAbs_Plane&&
+           std::ranges::all_of(faces,[&](const auto& pair){return pair[side].IsSame(candidate);}))
+            common_planes[side]=candidate;
+    }
     std::vector<std::pair<gp_Pnt,gp_Vec>> material_probes;
     std::vector<TopoDS_Vertex> vertices;
+    if(!closed)for(const auto& edge:ordered) {
+        TopoDS_Vertex a,b;TopExp::Vertices(edge,a,b,true);
+        if(!a.IsNull())vertices.push_back(a);
+        if(!b.IsNull())vertices.push_back(b);
+    }
     const auto vertex=[&](const gp_Pnt& p){for(const auto& v:vertices)if(BRep_Tool::Pnt(v).Distance(p)<5.e-7)return v;auto v=BRepBuilderAPI_MakeVertex(p).Vertex();vertices.push_back(v);return v;};
     const auto at=[&](std::size_t index,double fraction) {
         BRepAdaptor_Curve curve(ordered[index]);
@@ -142,7 +158,9 @@ inline Result build(const std::vector<TopoDS_Edge>& ordered,
     // Keep the preceding and following turns of the closed strip. An offset
     // near the authored seam may cross it; modulo-indexing one development
     // would incorrectly jump by the strip's accumulated rigid displacement.
-    for(std::size_t side=0;side<2;++side)for(std::size_t step=0;step<3*ordered.size();++step) {
+    const std::size_t own_offset=closed?ordered.size():0;
+    const std::size_t chart_count=(closed?3:1)*ordered.size();
+    for(std::size_t side=0;side<2;++side)for(std::size_t step=0;step<chart_count;++step) {
         const auto i=step%ordered.size();
         auto current=chart(faces[i][side],at(i,.5).first);
         if(step) {
@@ -162,7 +180,7 @@ inline Result build(const std::vector<TopoDS_Edge>& ordered,
         std::array<double,2> signs;
         gp_Vec material_direction;
         for(std::size_t side=0;side<2;++side) {
-            const auto [p,d]=at(i,.5);const auto& chart=charts[side][ordered.size()+i];
+            const auto [p,d]=at(i,.5);const auto& chart=charts[side][own_offset+i];
             auto t=chart.tangent(p,d).Normalized();gp_Vec2d left(-t.Y(),t.X());
             const auto q=chart.map(p);
             bool found=false;
@@ -183,13 +201,13 @@ inline Result build(const std::vector<TopoDS_Edge>& ordered,
             if(const auto found=samples.find(fraction);found!=samples.end())return found->second;
             const auto [point,direction]=at(i,fraction);Sample value;value.source=point;
             for(std::size_t side=0;side<2;++side) {
-                const auto& own=charts[side][ordered.size()+i];
+                const auto& own=charts[side][own_offset+i];
                 const auto tangent=own.tangent(point,direction).Normalized();
                 const auto target=own.map(point).Translated(gp_Vec2d(-tangent.Y(),tangent.X())*((side?second:first)*signs[side]));
                 value.flat[side]=target;
                 bool found=false;
                 for(std::size_t shift=0;shift<charts[side].size();++shift) {
-                    const auto k=(ordered.size()+i+shift)%charts[side].size();const auto candidate=charts[side][k].lift(target);
+                    const auto k=(own_offset+i+shift)%charts[side].size();const auto candidate=charts[side][k].lift(target);
                     // A development can overlap itself after several turns.
                     // The contact's chord cannot exceed its authored intrinsic
                     // distance; reject remote layers of the same flat chart.
@@ -208,7 +226,7 @@ inline Result build(const std::vector<TopoDS_Edge>& ordered,
                 const auto& first_chart=charts[0][value.charts[0]];
                 const auto a=value.contacts[0];
                 const auto oriented_normal=normal(first_chart.face,a);
-                const auto& own=charts[0][ordered.size()+i];
+                const auto& own=charts[0][own_offset+i];
                 // Parallel curves in a developed support have parallel
                 // tangents. Their speed changes, but their direction does
                 // not require differentiating the source approximation twice.
@@ -244,6 +262,35 @@ inline Result build(const std::vector<TopoDS_Edge>& ordered,
             samples.emplace(fraction,value);
             return value;
         };
+        // Open strips have real end sections. On planar terminal rails the
+        // two support contacts and the source endpoint define the exact
+        // triangular section. Split both support bands with its side edges;
+        // otherwise SplitShape retains an entire unsplit terminal support.
+        // The caller subsequently extends/trims these rails using the same
+        // authored terminal contract as the ordinary swept route.
+        if(!closed)for(const bool finish:{false,true}) {
+            if((finish&&i+1!=ordered.size())||(!finish&&i!=0))continue;
+            const auto sample=evaluate(finish?1.:0.);
+            const auto source=vertex(sample.source);
+            std::array<TopoDS_Edge,2> sides;
+            for(std::size_t side=0;side<2;++side) {
+                const auto& face=charts[side][sample.charts[side]].face;
+                if(BRepAdaptor_Surface(face).GetType()!=GeomAbs_Plane||
+                        !same_support(face,faces[i][side],sample.source,1.e-7))
+                    throw std::runtime_error("Open chamfer cap requires its planar terminal supports");
+                sides[side]=BRepBuilderAPI_MakeEdge(source,vertex(sample.contacts[side])).Edge();
+                cap_sides[finish?1:0][side]=sides[side];
+                if(common_planes[side].IsNull())contacts_on_faces.emplace_back(sides[side],face);
+            }
+            BRepBuilderAPI_MakeWire cap;
+            cap.Add(sides[0]);
+            cap.Add(BRepBuilderAPI_MakeEdge(vertex(sample.contacts[0]),vertex(sample.contacts[1])).Edge());
+            cap.Add(TopoDS::Edge(sides[1].Reversed()));
+            if(!cap.IsDone())throw std::runtime_error("Open chamfer cap wire failed");
+            BRepBuilderAPI_MakeFace face(cap.Wire(),true);
+            if(!face.IsDone())throw std::runtime_error("Open chamfer cap failed");
+            caps.push_back(face.Face());
+        }
         std::vector<double> cuts{0.,1.};
         auto previous=evaluate(0.);
         for(int sample=1;sample<=128;++sample) {
@@ -324,7 +371,8 @@ inline Result build(const std::vector<TopoDS_Edge>& ordered,
                 if(!edge.IsDone())throw std::runtime_error("Contact edge failed");
                 contact[side]=edge.Edge();
                 if(!BRepLib::BuildCurve3d(contact[side],1.e-7))throw std::runtime_error("Contact 3D curve failed");
-                contacts_on_faces.push_back({contact[side],face});
+                if(!common_planes[side].IsNull())common_contacts[side].push_back(contact[side]);
+                else contacts_on_faces.push_back({contact[side],face});
             }
             const auto treatment=BRepFill::Face(contact[0],contact[1]);
             if(treatment.IsNull())throw std::runtime_error("Ruled treatment face failed");
@@ -334,23 +382,58 @@ inline Result build(const std::vector<TopoDS_Edge>& ordered,
     }
     BRep_Builder band_builder;TopoDS_Compound supports;band_builder.MakeCompound(supports);
     NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> unique_supports;
-    for(const auto& pair:faces)for(const auto& face:pair)unique_supports.Add(face);
+    for(const auto& pair:faces)for(std::size_t side=0;side<2;++side)
+        if(common_planes[side].IsNull())unique_supports.Add(pair[side]);
     for(const auto& face:unique_supports)band_builder.Add(supports,face);
     BRepFeat_SplitShape split(supports);
     for(const auto& [edge,face]:contacts_on_faces)split.Add(edge,face);
     split.Build();
     if(!split.IsDone())throw std::runtime_error("Support contact split failed");
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> source_fragments;
+    for(const auto& source:ordered) {
+        source_fragments.Add(source);
+        for(const auto& fragment:split.Modified(source))
+            if(fragment.ShapeType()==TopAbs_EDGE)source_fragments.Add(fragment);
+    }
     std::vector<TopoDS_Face> bands;
+    // A plane shared by the complete open route has an explicit closed band:
+    // source chain, finish connector, reversed contact chain, start connector.
+    // Construct it directly from those exact curves. Splitting the original
+    // trimmed face loses this band when a contact coincides with its inner rim
+    // (for example a weld bevel reaching the thickness of a hollow section).
+    for(std::size_t side=0;side<2;++side) {
+        if(common_planes[side].IsNull())continue;
+        BRepBuilderAPI_MakeWire wire;
+        for(const auto& edge:ordered)wire.Add(edge);
+        wire.Add(cap_sides[1][side]);
+        for(auto edge=common_contacts[side].rbegin();edge!=common_contacts[side].rend();++edge)
+            wire.Add(TopoDS::Edge(edge->Reversed()));
+        wire.Add(TopoDS::Edge(cap_sides[0][side].Reversed()));
+        if(!wire.IsDone())throw std::runtime_error("Support contact split failed");
+        BRepBuilderAPI_MakeFace face(BRep_Tool::Surface(common_planes[side]),wire.Wire(),true);
+        if(!face.IsDone())throw std::runtime_error("Support contact split failed");
+        bands.push_back(face.Face());
+    }
     for(TopExp_Explorer item(split.Shape(),TopAbs_FACE);item.More();item.Next()) {
         const auto face=TopoDS::Face(item.Current());bool band=false;
         for(TopExp_Explorer edge(face,TopAbs_EDGE);edge.More();edge.Next())
-            for(const auto& source:ordered)if(edge.Current().IsSame(source))band=true;
+            if(source_fragments.Contains(edge.Current()))band=true;
         if(band)bands.push_back(face);
     }
     BRepBuilderAPI_Sewing sewing(1.e-6);
     for(const auto& face:bands)sewing.Add(face);
     for(const auto& face:treatment_faces)sewing.Add(face);
+    for(const auto& face:caps)sewing.Add(face);
     sewing.Perform();
+    if(std::getenv("ZIMA_CPP_CHAMFER_ROUTE_PROFILE")) {
+        std::fprintf(stderr,"Chamfer strip closed=%d bands=%zu patches=%zu caps=%zu free=%d multiple=%d\n",
+            closed?1:0,bands.size(),treatment_faces.size(),caps.size(),sewing.NbFreeEdges(),sewing.NbMultipleEdges());
+        for(int index=1;index<=sewing.NbFreeEdges();++index) {
+            const BRepAdaptor_Curve edge(sewing.FreeEdge(index));
+            const auto a=edge.Value(edge.FirstParameter()),b=edge.Value(edge.LastParameter());
+            std::fprintf(stderr,"  free (%g,%g,%g) -> (%g,%g,%g)\n",a.X(),a.Y(),a.Z(),b.X(),b.Y(),b.Z());
+        }
+    }
     if(sewing.NbFreeEdges()||sewing.NbMultipleEdges()||sewing.SewedShape().ShapeType()!=TopAbs_SHELL)throw std::runtime_error("Chamfer band is not closed");
     auto tool=BRepBuilderAPI_MakeSolid(TopoDS::Shell(sewing.SewedShape())).Solid();
     if(!BRepLib::OrientClosedSolid(tool)||!BRepCheck_Analyzer(tool).IsValid())throw std::runtime_error("Chamfer band is not a solid");

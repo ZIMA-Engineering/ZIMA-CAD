@@ -25,7 +25,9 @@ QJsonObject check(const QString &root, const Progress &progress = {});
 QJsonObject download(const QString &root, const QJsonObject &offer, const Progress &progress = {});
 bool trustedInstallation(const QString &root);
 QJsonObject status(const QString &root);
-QJsonObject activate(const QString &root, const QString &version, const Progress &progress = {});
+QJsonObject reviewLibraries(const QString &root, const QString &version);
+QJsonObject activate(const QString &root, const QString &version, const Progress &progress = {},
+                     const QString &libraryPolicy = {}, const QString &reviewToken = {});
 QJsonObject rollback(const QString &root, const Progress &progress = {});
 int launch(const QString &root, bool recoverOnly = false);
 QJsonObject prepare(const QString &root, const QString &archive, const QByteArray &manifest,

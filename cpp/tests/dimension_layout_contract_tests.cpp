@@ -29,6 +29,7 @@
 #include <zima/viewer/dimension_presentation.hpp>
 #include <zima/viewer/mesh_view.hpp>
 using namespace zima;
+#include "object_envelope_contract.inc"
 void require(bool b, const char *m) {
     if (!b)
         throw std::runtime_error(m);
@@ -469,9 +470,64 @@ void verify_annotation_units() {
     require(fields.value().value_unit=="deg"&&fields.findChild<QLabel*>("dimensionAnnotationUnits")->text()==QString::fromUtf8("°"),"Changing dimension kind retained length units");
     fields.close();
 }
+void verify_axial_diameter() {
+    for(double sign:{-1.,1.})for(bool vertical:{false,true})for(double scale:{.25,1.,3.}) {
+        drawing::DrawingView view;view.id="axial-view";view.name="Axial";view.source_document_id="source";
+        view.camera.horizontal={1,0,0};view.camera.vertical={0,1,0};view.scale=scale;
+        kernel::ViewerDimension source;source.kind=kernel::ViewerDimensionKind::Diameter;
+        source.reference={"hole","diameter",{}};source.value=30;
+        source.plane_normal=vertical?kernel::Vec3{sign,0,0}:kernel::Vec3{0,sign,0};
+        source.witness_first={5,7,9};source.witness_second=kernel::dimension_add(source.witness_first,{0,0,15});
+        source.line_first=source.witness_first;source.line_second=source.witness_second;
+        drawing::ModelAnnotation item;item.source={"source","hole","diameter",{}};
+        item.kind=drawing::ModelAnnotationKind::Dimension;item.model_dimension=source;
+        const auto original=document::dimension_geometry_json(source);
+        auto shown=drawing::drawing_model_dimension(view,item);
+        require(shown.kind==kernel::ViewerDimensionKind::Linear,"Axial diameter did not enter sheet-plane layout");
+        near(shown.plane_normal.z,1);
+        near(std::sqrt(kernel::dimension_dot(kernel::dimension_sub(shown.witness_second,shown.witness_first),kernel::dimension_sub(shown.witness_second,shown.witness_first))),30);
+        for(int handle:{0,1,2})for(double offset:{12.,-18.,25.}) {
+            const auto before=shown;const auto layout=item.view_layout.value_or(kernel::DimensionLayout{});
+            item.view_layout=kernel::dragged_dimension_layout(shown,{},layout,handle,0,offset);
+            shown=drawing::drawing_model_dimension(view,item);
+            near(shown.value,30);near(shown.line_first.z,9);near(shown.line_second.z,9);
+            require(shown.witness_first==before.witness_first&&shown.witness_second==before.witness_second,
+                "Axial diameter drag moved its silhouette witnesses");
+            require(shown.line_first!=before.line_first,"Axial diameter grip cannot extend its witness lines");
+            const auto projected=drawing::project_model_annotation(view,item);
+            require(projected.text=="⌀30"&&projected.curves.size()==3,"Axial diameter lost its symbol or two extensions");
+            require(document::dimension_geometry_json(*item.model_dimension)==original,"Sheet layout changed the source parameter");
+            const auto saved=drawing::serialize_model_annotations({item});
+            const auto reopened=drawing::deserialize_model_annotations(saved).front();
+            require(reopened.source==item.source&&reopened.view_layout==item.view_layout,"Axial layout or identity did not reopen");
+        }
+        item.model_dimension->value=40;item.model_dimension->witness_second.z=29;
+        shown=drawing::drawing_model_dimension(view,item);
+        near(shown.value,40);
+        near(std::sqrt(kernel::dimension_dot(kernel::dimension_sub(shown.witness_second,shown.witness_first),kernel::dimension_sub(shown.witness_second,shown.witness_first))),40);
+        require(drawing::project_model_annotation(view,item).text=="⌀40","Axial dimension stopped following the model value");
+        item.model_dimension->plane_normal={0,0,1};
+        require(drawing::drawing_model_dimension(view,item).kind==kernel::ViewerDimensionKind::Diameter,"Face-on diameter was converted");
+        item.model_dimension->plane_normal={0,.7071067811865475,.7071067811865475};
+        require(drawing::drawing_model_dimension(view,item).kind==kernel::ViewerDimensionKind::Diameter,"Oblique diameter was treated as an axial view");
+    }
+    std::cout<<"Axial diameters: orientation, scale, three grips, repeated offsets, parameter updates and reopen passed\n";
+}
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     try {
+        for(bool paper:{false,true})for(auto kind:{kernel::ViewerDimensionKind::Linear,kernel::ViewerDimensionKind::Angular,kernel::ViewerDimensionKind::Radius}) {
+            kernel::ViewerDimension dimension;dimension.kind=kind;
+            kernel::DimensionLayout exact;exact.line_offset=-18.09999999999999;
+            exact.text_along=.123456789;exact.text_outward=9.87654321;exact.radius_rotation_degrees=12.3456789;
+            app::DimensionPlacementFields fields(dimension,exact,nullptr,paper);
+            require(fields.value()==exact,"Unchanged placement fields rounded the stored layout");
+            auto* input=fields.findChild<QDoubleSpinBox*>("dimensionTextAlong");input->setValue(input->value()+1);
+            auto changed=exact;changed.text_along=input->value();
+            require(fields.value()==changed,"Placement edit changed untouched precise coordinates");
+            fields.set_value(exact);require(fields.value()==exact,"Reset placement lost exact stored values");
+        }
+        verify_axial_diameter();
         {
             viewer::MeshView view;view.resize(640,480);view.show();app.processEvents();
             for(const auto projection:{viewer::ProjectionMode::Orthographic,viewer::ProjectionMode::Perspective}) {
@@ -536,6 +592,7 @@ int main(int argc, char **argv) {
         }
         verify_annotation_units();
         verify_converted_tolerance_layout();
+        object_envelope_contract::verify();
         verify_occurrence_bounds();
         verify_drawing_angular_clearance();
         verify_model_dimension_units();
@@ -591,6 +648,33 @@ int main(int argc, char **argv) {
             require(qGray(proof.pixel(qRound(border.center().x()),qRound(border.top())))<128,"Basic rectangle was not painted");
         }
         verify_vertical_dimension_clearance();
+        {
+            // Signed manufacturing deviations must agree in inline, stacked,
+            // Drawing and Sketch presentation; default unsigned magnitudes
+            // retain their established upper-plus/lower-minus interpretation.
+            kernel::ViewerDimension dimension;dimension.value=38.3;
+            kernel::DimensionTextStyle style;style.suffix.clear();style.tolerance_mode="deviations";
+            const std::array<std::array<const char*,5>,5> cases{{
+                {{"+0.2","+0.1","38,3 +0,2 /+0,1","+0,2","+0,1"}},
+                {{"0","-0.2","38,3 +0 /-0,2","0","-0,2"}},
+                {{"-0.1","-0.2","38,3 -0,1 /-0,2","-0,1","-0,2"}},
+                {{"0.2","0.1","38,3 +0,2 /-0,1","+0,2","-0,1"}},
+                {{"+0.2","0","38,3 +0,2 /-0","+0,2","0"}}
+            }};
+            for(const auto& row:cases){
+                style.upper_tolerance=row[0];style.lower_tolerance=row[1];
+                const auto text=QString::fromStdString(kernel::dimension_text(dimension,style));
+                require(text==row[2],"Signed deviation acquired an extra or reversed sign");
+                app.setProperty("zimaStackedTolerances",false);
+                require(viewer::dimension_render_text(style,text)==text,"Inline signed tolerance changed");
+                app.setProperty("zimaStackedTolerances",true);
+                const auto stacked=viewer::dimension_render_text(style,text).split(QChar(0x1f));
+                require(stacked.size()==3&&stacked[1]==row[3]&&stacked[2]==row[4],"Stacked signed tolerance changed");
+            }
+            style.text_override="literal +0 /--0.2";
+            const auto literal=QString::fromStdString(kernel::dimension_text(dimension,style));
+            require(viewer::dimension_render_text(style,literal)==literal,"Signed tolerance formatting changed authored text");
+        }
         {
             kernel::DimensionTextStyle style;style.tolerance_mode="deviations";style.suffix.clear();
             style.upper_tolerance="0.2";style.lower_tolerance="0.15";
@@ -864,6 +948,16 @@ int main(int argc, char **argv) {
                 require(drawing::project_model_annotation(drawing_view,styled).text=="20","Model dimension layout leaked millimetres into the drawing");
                 style.text_override="20 mm REF";styled.model_layout.text_style=style;
                 require(drawing::project_model_annotation(drawing_view,styled).text=="20 mm REF","Drawing changed authored dimension text");
+                styled.model_dimension->value=-20;
+                style.text_override.clear();style.tolerance_mode="deviations";
+                style.upper_tolerance="0.1";style.lower_tolerance="0.2";
+                styled.model_layout.text_style=style;
+                const auto signed_source=drawing::project_model_annotation(drawing_view,styled);
+                require(signed_source.text=="20 +0,1 /-0,2"&&signed_source.value==-20&&
+                    signed_source.model_dimension->value==-20,"The sheet did not preserve the signed source and deviations behind a positive callout");
+                style.text_override="-20 REF";styled.model_layout.text_style=style;
+                require(drawing::project_model_annotation(drawing_view,styled).text=="-20 REF",
+                    "Drawing changed a literal callout override");
             }
             const auto paper = app::model_annotation_layout(drawing_view, annotation, {}, 12.5);
             const auto expected = viewer::dimension_presentation(
@@ -985,9 +1079,30 @@ int main(int argc, char **argv) {
             for(double zoom:{0.1,1.0,20.0}) {
                 const auto project=[&](kernel::Vec3 p){return QPointF(p.x*zoom,p.y*zoom);};
                 const auto layout=viewer::dimension_presentation(handle,project,40);
-                require(layout.valid && layout.curves.size()==1 && layout.arrows.empty(),"Hinge control is not one radial arm");
-                near(QLineF(layout.curves.front().front(),layout.handles[0]).length(),70);
-                near(QLineF(layout.curves.front().front(),project(handle.witness_first)).length(),0);
+                require(layout.valid && layout.curves.size()==65 && layout.arrows.empty(),"Unbounded hinge control must have one ring and one radial arm");
+                near(QLineF(layout.curves.back().front(),layout.handles[0]).length(),140);
+                near(QLineF(layout.curves.back().front(),project(handle.witness_first)).length(),0);
+                for(const auto& stroke:layout.curves)if(&stroke!=&layout.curves.back())for(auto p:stroke)
+                    near(QLineF(p,project(handle.witness_first)).length(),140);
+                for(double span:{0.,90.,180.,359.,360.,720.,1440.}) {
+                    auto bounded=handle;bounded.value=450;bounded.motion_lower_limit=410;bounded.motion_upper_limit=410+span;
+                    const auto path=viewer::dimension_presentation(bounded,project,40);
+                    const int segments=std::max(1,int(std::ceil(64*std::min(span,360.)/360.)));
+                    // Conversion of two degree limits can put an exact segment
+                    // count just above an integer. One additional segment is
+                    // valid; the independent endpoint equations define extent.
+                    require(path.valid&&path.curves.size()>=segments+1&&path.curves.size()<=segments+2,"Bounded arc/circle generated the wrong extent");
+                    near(QLineF(path.handles[0],layout.handles[0]).length(),0);
+                    if(span<360) {
+                        const double angle=-40*std::numbers::pi/180.;const QPointF radial(30,40),side(-40,30);
+                        const auto expected=project(handle.witness_first)+(radial*std::cos(angle)+side*std::sin(angle))*(140./50.);
+                        near(QLineF(path.curves.front().front(),expected).length(),0);
+                        const double end=angle+span*std::numbers::pi/180.;
+                        const auto expected_end=project(handle.witness_first)+(radial*std::cos(end)+side*std::sin(end))*(140./50.);
+                        near(QLineF(path.curves[path.curves.size()-2].back(),expected_end).length(),0);
+                    }
+                    require(bounded.value==450,"Control rendering reduced the authored turn count");
+                }
             }
         }
         bounds.include({0, 0, 0});

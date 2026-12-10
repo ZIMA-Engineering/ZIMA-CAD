@@ -27,8 +27,11 @@ inline ViewerMesh scaled_body_mesh(ViewerMesh mesh,double factor,Vec3 center,con
         if(ref.semantic_key!="container:display")ref.semantic_key=std::string(derivation)+":from:"+std::to_string(ref.owner_id.size())+":"+ref.owner_id+ref.semantic_key;
         ref.owner_id=owner;ref.instance_path.clear();
     };
+    ExactSurfaceTransformCache exact_surfaces;
     const auto face=[&](FaceReference& ref){
         reference(ref);ref.display_owner_id=owner;
+        exact_surfaces.apply(ref.exact_surface,[&](Vec3 v){return scaled_body_point(v,factor,center);},
+            [&](Vec3 v){return Vec3{v.x*factor,v.y*factor,v.z*factor};});
         if(ref.measured_area)*ref.measured_area*=factor*factor;
         ref.sheet_thickness*=factor;
         if(!ref.sheet_owner.empty())ref.sheet_owner=std::string(derivation)+":from:"+std::to_string(ref.sheet_owner.size())+":"+ref.sheet_owner+"sheet";
@@ -50,11 +53,16 @@ inline ViewerMesh scaled_body_mesh(ViewerMesh mesh,double factor,Vec3 center,con
             for(auto& ref:edge.edge_treatment_side_references)face(ref);
             for(auto& ref:edge.edge_treatment_endpoint_references)reference(ref);
         }
-        for(auto& p:value.points){point(p.position);reference(p.reference);}
-        for(auto& axis:value.axes){point(axis.point);reference(axis.reference);}
+        for(auto& p:value.points){point(p.position);reference(p.reference);p.display_owner_id=owner;}
+        for(auto& axis:value.axes){point(axis.point);axis.display_length*=factor;reference(axis.reference);}
     };
     // Positive uniform scaling preserves normals, winding and geometric sides.
     geometry(mesh);geometry(mesh.original_references);mark_copy_display(mesh,owner);
+    for(auto& image:mesh.images) {
+        reference(image.reference);
+        for(auto& p:image.corners)point(p);
+        for(auto& p:image.surface_vertices)point(p);
+    }
     mesh.annotation_frames.clear();mesh.dimensions.clear();mesh.constraint_markers.clear();
     return mesh;
 }

@@ -1,3 +1,4 @@
+#include <zima/document/v_pulley_parameters.hpp>
 #include <zima/document/dimension_identifiers.hpp>
 #include <zima/document/part_document.hpp>
 #include <zima/document/pattern_dimensions.hpp>
@@ -132,21 +133,32 @@ void append_dimension_parameters(std::vector<DimensionParameter>& out,
                 name=="side0_up_to_angle_correction"||name=="side1_up_to_angle_correction"||
                 name=="drill_point_angle"||name=="chamfer_angle"||name=="end_rx"||name=="end_ry"||name=="end_rz"||
                 (feature.feature_kind==FeatureKind::Revolution&&name=="length_reverse");
-            const auto quantity=name=="runout_pitch_factor"||name=="direction"?DimensionQuantity::Scalar:
+            const auto quantity=name=="runout_pitch_factor"||name=="direction"||name=="twist_direction"?DimensionQuantity::Scalar:
                 angular?DimensionQuantity::Angle:DimensionQuantity::Length;
             out.push_back({feature.id, std::string("parameter:") + key, feature.name,quantity});
         }
     };
     // Enumerate parameter slots, never visible dimensions or nonzero values.
     // Names are the existing semantic keys used by the feature editors.
+    if(feature.feature_kind==FeatureKind::SheetProfile||!feature.sheet_profile_binding.parent_id.empty())
+        add({"side0_length","side1_length","direction","side0_up_to_length_correction","side1_up_to_length_correction"});
     switch (feature.feature_kind) {
+    case FeatureKind::MechVPulley:
+        for(const auto& p:v_pulley_parameter_values(feature))out.push_back({feature.id,"parameter:"+p.key,feature.name,p.quantity});
+        break;
+    case FeatureKind::MechGear:
+        for(const auto& p:gear_parameter_values(feature))out.push_back({feature.id,"parameter:"+p.key,feature.name,p.quantity});
+        break;
     case FeatureKind::DerivedCopy:
         append_pattern_dimension_parameters(out,feature.id,feature.name,feature.derived_copy);break;
     case FeatureKind::Sketch:
         add({"profile_offset"}); break;
     case FeatureKind::Feature:
         add({"profile_offset", "side0_length", "side1_length", "side0_angle", "side1_angle", "thin_thickness", "side0_draft_angle", "side1_draft_angle", "direction",
-            "side0_up_to_length_correction","side1_up_to_length_correction","side0_up_to_angle_correction","side1_up_to_angle_correction"}); break;
+            "side0_up_to_length_correction","side1_up_to_length_correction","side0_up_to_angle_correction","side1_up_to_angle_correction"});
+        if((feature.feature.type==FeatureType::Projection&&feature.feature.projection.output==ProjectionOutput::Relief)||
+           (feature.feature.type==FeatureType::Wrapping&&feature.feature.wrapping.output==WrappingOutput::Relief))add({"relief_depth"});
+        break;
     case FeatureKind::Extrusion:
         add({"profile_offset", "length_forward", "length_reverse", "thin_thickness"}); break;
     case FeatureKind::Revolution:
@@ -203,6 +215,8 @@ void append_dimension_parameters(std::vector<DimensionParameter>& out,
         if(feature.sheet_transition.thickness_override)add({"thickness"});
         for(const auto& sketch:feature.sheet_transition.sketches)embedded_sketch(out,sketch);
         break;
+    case FeatureKind::TwistedSheet:
+        add({"length","angle","twist_direction"});break;
     case FeatureKind::HelicalSweep:
         add({"pitch"});
         for (const auto& sketch : feature.helical.sketches) embedded_sketch(out, sketch);
@@ -231,6 +245,10 @@ std::vector<DimensionParameter> PartDocument::dimension_parameters() const {
     }
     for (const auto& feature : history) append_dimension_parameters(result, feature);
     for (const auto& object : constructions) append_dimension_parameters(result, object);
+    for(const auto& definition:flexibility) {
+        result.push_back({definition.id,"parameter:flexibility_lower",definition.name});
+        result.push_back({definition.id,"parameter:flexibility_upper",definition.name});
+    }
     for(const auto& body:body_history.bodies())if(body.derived_copy)
         append_pattern_dimension_parameters(result,body.scope.id,body.name,*body.derived_copy);
     // An owned sketch can also be present in its feature's persisted input.

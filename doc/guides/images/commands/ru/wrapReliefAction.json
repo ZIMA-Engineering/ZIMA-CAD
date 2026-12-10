@@ -1,0 +1,10 @@
+{
+    "action": "wrapReliefAction",
+    "enabled": true,
+    "height": 23,
+    "image": "wrapReliefAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Обернуть рельеф",
+    "width": 187
+}

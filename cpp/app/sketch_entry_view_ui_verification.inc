@@ -79,6 +79,11 @@ int verify_sketch_entry_view_ui(QApplication& application,const std::filesystem:
             auto* view=dynamic_cast<viewer::MeshView*>(
                 window.findChild<QOpenGLWidget*>());
             check(view,"Empty Sketch View missing");
+            const auto entry_animations=view->findChildren<QVariantAnimation*>();
+            check(std::ranges::any_of(entry_animations,[](const auto* animation) {
+                return animation->state()==QAbstractAnimation::Running&&animation->duration()==850&&
+                    animation->easingCurve().type()==QEasingCurve::InOutCubic;
+            }),"Sketch entry lost its original 850 ms eased camera transition");
             const auto body_origin=body+":origin";
             check(std::ranges::any_of(view->mesh().points,[&](const auto& point) {
                     return point.reference.owner_id==body_origin&&
@@ -182,7 +187,9 @@ int verify_sketch_entry_view_ui(QApplication& application,const std::filesystem:
             for(auto* child:window.findChildren<QDialog*>())
                 if(auto* dialog=dynamic_cast<app::SketchPropertiesDialog*>(child);
                     dialog&&dialog->isVisible()) {
-                    dialog->buttons()->button(QDialogButtonBox::Cancel)->click();
+                    // Finish returns to the private creation draft. Only OK
+                    // inserts that Sketch; Cancel intentionally discards it.
+                    dialog->buttons()->button(QDialogButtonBox::Ok)->click();
                     flush();break;
                 }
             auto* tree=window.findChild<QTreeWidget*>("documentTree");

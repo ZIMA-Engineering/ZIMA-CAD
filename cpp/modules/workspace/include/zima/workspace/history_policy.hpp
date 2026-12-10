@@ -55,15 +55,67 @@ struct HistoryDependencyCollector {
     }
     void feature(const document::HistoryContainer& feature) {
         const auto& root=feature.id;
+        if(!feature.mechanics_binding().parent_id.empty())
+            use(root,feature.mechanics_binding().parent_id);
         for (const auto& ref : feature.placement.references) reference(root,ref);
         const auto targets=[&](document::EndCondition condition,const auto& values) {
             if (condition==document::EndCondition::UpTo)
                 for (const auto& value : values) reference(root,value.reference);
         };
+        const auto width_targets=[&](const auto& width) {
+            for(std::size_t side=0;side<2;++side) {
+                const auto value=width.effective_side(side);
+                if(value.operation==document::FeatureSideOperation::Extrusion)
+                    targets(value.extrusion_extent,value.targets);
+            }
+        };
+        if(feature.sheet_profile_binding.width)width_targets(*feature.sheet_profile_binding.width);
         using document::FeatureKind;
         switch(feature.feature_kind) {
+        case FeatureKind::DerivedCopy:
+            for(const auto& source:feature.derived_copy.source_ids)use(root,source);
+            reference(root,feature.derived_copy.reference);
+            if(feature.derived_copy.pattern&&feature.derived_copy.pattern->path) {
+                if(feature.derived_copy.path_plane)reference(root,*feature.derived_copy.path_plane);
+                if(!feature.derived_copy.path_sketch.empty()) {
+                    auto owned=sketcher::Sketch::from_serialized(feature.derived_copy.path_sketch);
+                    owned.plane_reference_owner_id.clear();sketch(owned,root);
+                }
+            }
+            break;
+        case FeatureKind::MechSpline:
+        case FeatureKind::MechGear:
+            for(std::size_t side=0;side<2;++side) {
+                const auto value=feature.feature.effective_side(side);
+                if(value.operation==document::FeatureSideOperation::Extrusion)
+                    targets(value.extrusion_extent,value.targets);
+                else if(value.operation==document::FeatureSideOperation::Revolution&&
+                        value.rotation_extent==document::FeatureRotationExtent::UpTo)
+                    for(const auto& target:value.targets)reference(root,target.reference);
+            }
+            break;
+        case FeatureKind::MechGroove:
+            reference(root,feature.mech_groove.support);
+            break;
+        case FeatureKind::MechKeyway:
+            reference(root,feature.mech_keyway.support);
+            if(feature.mech_keyway.position==document::KeywayPosition::TwoSided)
+                for(const auto& limit:feature.mech_keyway.limits)
+                    if(limit.termination==document::KeywayTermination::UpTo)reference(root,limit.reference);
+            break;
         case FeatureKind::Feature:
             use(root,feature.feature.sketch_id);
+              if(feature.feature.type==document::FeatureType::Wrapping) {
+                  if(feature.feature.wrapping.target)reference(root,feature.feature.wrapping.target->reference);
+                  for(const auto& target:feature.feature.wrapping.continuations)reference(root,target.reference);
+                  break;
+              }
+            if(feature.feature.type==document::FeatureType::Projection) {
+                for(const auto& target:feature.feature.projection.targets)reference(root,target.reference);
+                if(feature.feature.projection.direction==document::ProjectionDirection::Reference)
+                    reference(root,feature.feature.projection.direction_reference);
+                break;
+            }
             for(std::size_t side=0;side<2;++side) {
                 const auto& value=feature.feature.effective_side(side);
                 if(value.operation==document::FeatureSideOperation::Extrusion)
@@ -95,7 +147,7 @@ struct HistoryDependencyCollector {
             for (const auto& ref : feature.edge_treatment.route_start_vertices) reference(root,ref);
             break;
         case FeatureKind::Shell:
-            for (const auto& ref : feature.shell.removed_faces) reference(root,ref);
+            for (const auto& ref : feature.shell.selected_faces) reference(root,ref);
             break;
         case FeatureKind::DrillPoint:
             for (const auto& ref : feature.drill_point.bottom_faces) reference(root,ref);
@@ -152,6 +204,7 @@ struct HistoryDependencyCollector {
             break;
         case FeatureKind::SheetProfile:
             use(root,feature.sheet_profile.sketch_id);
+            width_targets(feature.sheet_profile.width);
             break;
         default:break;
         }
@@ -189,6 +242,10 @@ inline HistoryDependencyCollector part_history_dependency_graph(const document::
     for (const auto& sketch : document.sketches)
         graph.alias(sketch.id,sketch.owner_container_id.empty() ? sketch.id : sketch.owner_container_id);
     for (const auto& feature : document.history) graph.feature(feature);
+    for(const auto& feature:document.history)
+        if(feature.feature_kind==document::FeatureKind::SheetFromBody)
+            for(const auto& binding:feature.sheet_from_body.child_bindings)
+                if(!binding.detached)graph.use(binding.feature_id,binding.parent_feature_id);
     for (const auto& object : document.constructions) graph.construction(object,object.id);
     for (const auto& sketch : document.sketches)
         graph.sketch(sketch,sketch.owner_container_id.empty() ? sketch.id : sketch.owner_container_id);
@@ -318,6 +375,17 @@ inline HistoryDependencies assembly_component_dependencies(const assembly::Assem
     for (const auto& component : document.components)
         for (const auto& row : component.placement_references)
             reference(component.occurrence_id,row.target_reference.owner_id,row.target_reference.instance_path);
+    for(const auto& component:document.components)if(component.derived_copy) {
+        const auto& copy=*component.derived_copy;
+        for(const auto& source:copy.source_ids)graph.use(component.occurrence_id,source);
+        const auto collect=[&](const auto& ref){reference(component.occurrence_id,ref.owner_id,assembly::InstancePath::decode(ref.instance_path));};
+        collect(copy.reference);
+        if(copy.pattern&&copy.pattern->path) {
+            if(copy.path_plane)collect(*copy.path_plane);
+            if(!copy.path_sketch.empty())for(const auto& ref:sketcher::Sketch::from_serialized(copy.path_sketch).external_references)
+                reference(component.occurrence_id,ref.source_owner_id,assembly::InstancePath::decode(ref.source_instance_path));
+        }
+    }
     // Include chains through Assembly datum containers, not just direct mates.
     auto edges=graph.edges;
     for (;;) {

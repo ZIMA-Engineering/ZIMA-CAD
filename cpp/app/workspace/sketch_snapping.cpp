@@ -18,7 +18,7 @@ std::optional<SketchPointAlignment> AssemblyWorkspaceWindow::sketch_point_alignm
         (sketch_elliptical_arc_active_ && pending_elliptical_arc_major_)) return std::nullopt;
 
     if (!(sketch_point_active_ || sketch_segment_active_ || sketch_rectangle_active_ || sketch_slot_active_ || sketch_polygon_active_ ||
-          sketch_circle_active_ || sketch_arc_active_ || sketch_ellipse_active_ || sketch_elliptical_arc_active_ || sketch_bspline_active_)) return std::nullopt;
+          sketch_circle_active_ || sketch_arc_active_ || sketch_ellipse_active_ || sketch_elliptical_arc_active_ || sketch_bspline_active_ || template_image_anchor_)) return std::nullopt;
     const auto position=sketch->intersect_ray(origin,direction);
     if (!position) return std::nullopt;
     return infer_sketch_point_alignment(*sketch,*position,viewer_->world_tolerance_for_pixels(2.0*viewer_->devicePixelRatioF()),sketch_inference_settings_);
@@ -468,12 +468,13 @@ bool AssemblyWorkspaceWindow::accept_sketch_external_snap(
     if (!(sketch_point_active_ || sketch_segment_active_ ||
           sketch_rectangle_active_ || sketch_slot_active_ || sketch_polygon_active_ ||
           sketch_circle_active_ || sketch_arc_active_ || sketch_ellipse_active_ ||
-          sketch_elliptical_arc_active_ || sketch_bspline_active_)) return false;
+          sketch_elliptical_arc_active_ || sketch_bspline_active_ || template_image_anchor_)) return false;
     const auto snap = sketch_candidate_snap_ray(candidate, origin, direction);
     if (!snap) return false;
     pending_sketch_snap_geometry_id_ = snap->support_geometry_id;
     pending_sketch_snap_kind_ = snap->relation;
     const bool accepted =
+        template_image_ray(snap->origin, snap->direction) ||
         accept_sketch_point_ray(snap->origin, snap->direction) ||
         accept_sketch_segment_ray(snap->origin, snap->direction) ||
         accept_sketch_rectangle_ray(snap->origin, snap->direction) ||
@@ -595,8 +596,12 @@ bool AssemblyWorkspaceWindow::accept_sketch_segment_ray(
             pending_segment_start_snap_geometry_id_.find("||")==std::string::npos&&
             end_snap_geometry_id.find("||")==std::string::npos;
         const bool keep_offered_line_relation=sketch_endpoint_inference_cycle_||
-            line_contact_pair||!offered_equal_reference.empty();
-        // C owns the exact endpoint while RMB, a pair of sliding contacts, or
+            line_contact_pair||!offered_equal_reference.empty()||
+            (*end_snap_kind==zima::sketcher::ConstraintKind::PointOnLine&&
+             end_snap_geometry_id.find("||")==std::string::npos&&
+             !offered_parallel_reference.empty());
+        // C on a single line leaves its sliding freedom for Parallel. RMB,
+        // a pair of sliding contacts, or
         // Equal may still own an independent direction relation. Preserve that
         // compatible relation, but never persist a merely nearby automatic
         // offer at a fixed composite intersection. Parallel remains first.
@@ -872,8 +877,9 @@ bool AssemblyWorkspaceWindow::accept_sketch_segment_ray(
                     throw std::runtime_error(
                         "Tangent polyline arc has no connected start geometry");
                 }
+                const auto connected_start_id = start->id;
                 created_geometry_id = target.add_tangent_arc(
-                    start->id, confirmed_position[0], confirmed_position[1],
+                    connected_start_id, confirmed_position[0], confirmed_position[1],
                     pending_polyline_tangent_geometry_id_);
                 const auto created_arc = std::ranges::find_if(
                     target.arcs, [&](const auto& value) {
@@ -883,29 +889,35 @@ bool AssemblyWorkspaceWindow::accept_sketch_segment_ray(
                     throw std::runtime_error(
                         "Created tangent arc cannot be resolved");
                 }
+                // Arcs are stored counterclockwise. In a clockwise gesture
+                // the clicked finish is the canonical start, not end. Copy
+                // the identities before a constraint replaces target storage.
+                const auto center_id = created_arc->center_point_id;
+                const auto finish_id = created_arc->start_point_id == connected_start_id
+                    ? created_arc->end_point_id : created_arc->start_point_id;
                 if (polyline_arc_center_snap) {
                     static_cast<void>(target.add_point_on_line_constraint(
-                        created_arc->center_point_id,
+                        center_id,
                         polyline_arc_center_snap->axis_id));
                 }
                 if (polyline_arc_point_alignment && direction_inference) {
                     static_cast<void>(target.add_point_pair_constraint(
                         inferred_end.reference_point_id,
-                        created_arc->end_point_id, *direction_inference));
+                        finish_id, *direction_inference));
                 }
                 if (end_snap_kind && !end_snap_geometry_id.empty()) {
                     if (*end_snap_kind ==
                             zima::sketcher::ConstraintKind::PointOnLine) {
                         static_cast<void>(target.add_point_on_line_constraint(
-                            created_arc->end_point_id, end_snap_geometry_id));
+                            finish_id, end_snap_geometry_id));
                     } else if (*end_snap_kind ==
                             zima::sketcher::ConstraintKind::PointOnCircle) {
                         static_cast<void>(target.add_point_on_circle_constraint(
-                            created_arc->end_point_id, end_snap_geometry_id));
+                            finish_id, end_snap_geometry_id));
                     } else if (*end_snap_kind ==
                             zima::sketcher::ConstraintKind::Midpoint) {
                         static_cast<void>(target.add_midpoint_constraint(
-                            created_arc->end_point_id, end_snap_geometry_id));
+                            finish_id, end_snap_geometry_id));
                     }
                     // Coincident K reuses the exact persisted point in
                     // add_arc(), so no duplicate C relation is required.
@@ -1271,33 +1283,35 @@ AssemblyWorkspaceWindow::inferred_sketch_segment_end(
                 {vertical_reference->position, zima::sketcher::ConstraintKind::Vertical,
                  vertical_reference->point_id}});
         }
+        const auto offer_symmetry = [&](const std::string& axis_id,
+                std::array<double, 2> origin, std::array<double, 2> direction) {
+            const double squared = direction[0]*direction[0]+direction[1]*direction[1];
+            if (squared <= 1.0e-18) return;
+            const double t = (((*pending_segment_start_)[0]-origin[0])*direction[0]+
+                ((*pending_segment_start_)[1]-origin[1])*direction[1])/squared;
+            const std::array mirrored{
+                2.0*(origin[0]+t*direction[0])-(*pending_segment_start_)[0],
+                2.0*(origin[1]+t*direction[1])-(*pending_segment_start_)[1]};
+            // A start on the axis cannot create two distinct mirrored points.
+            if (std::hypot(mirrored[0]-(*pending_segment_start_)[0],
+                    mirrored[1]-(*pending_segment_start_)[1]) <= 1.0e-9) return;
+            const double dx = position[0]-mirrored[0], dy = position[1]-mirrored[1];
+            if (std::abs(dx) <= direction_tolerance && std::abs(dy) <= direction_tolerance) {
+                SketchSegmentInference candidate{mirrored, std::nullopt, {}};
+                candidate.symmetry_axis_id = axis_id;
+                symmetries.push_back({std::hypot(dx,dy),std::move(candidate)});
+            }
+        };
+        if (sketch_segment_construction_) {
+            offer_symmetry("sketch_axis:x",{0.,0.},{1.,0.});
+            offer_symmetry("sketch_axis:y",{0.,0.},{0.,1.});
+        }
         for (const auto& axis : sketch->segments) {
             if (!axis.construction) continue;
             const auto* first = sketch->find_point(axis.first_point_id);
             const auto* second = sketch->find_point(axis.second_point_id);
-            if (first == nullptr || second == nullptr) continue;
-            const double ax = second->x - first->x;
-            const double ay = second->y - first->y;
-            const double length_squared = ax * ax + ay * ay;
-            if (length_squared <= 1.0e-18) continue;
-            const double parameter =
-                (((*pending_segment_start_)[0] - first->x) * ax +
-                 ((*pending_segment_start_)[1] - first->y) * ay) /
-                length_squared;
-            const double foot_x = first->x + parameter * ax;
-            const double foot_y = first->y + parameter * ay;
-            const std::array mirrored{
-                2.0 * foot_x - (*pending_segment_start_)[0],
-                2.0 * foot_y - (*pending_segment_start_)[1]};
-            const double difference_x = std::abs(position[0] - mirrored[0]);
-            const double difference_y = std::abs(position[1] - mirrored[1]);
-            if (difference_x <= direction_tolerance &&
-                difference_y <= direction_tolerance) {
-                const double distance = std::hypot(difference_x, difference_y);
-                SketchSegmentInference candidate{mirrored, std::nullopt, {}};
-                candidate.symmetry_axis_id = axis.id;
-                symmetries.push_back({distance, std::move(candidate)});
-            }
+            if (first && second) offer_symmetry(axis.id,{first->x,first->y},
+                {second->x-first->x,second->y-first->y});
         }
         const double cursor_x = position[0] - (*pending_segment_start_)[0];
         const double cursor_y = position[1] - (*pending_segment_start_)[1];
@@ -1467,8 +1481,7 @@ AssemblyWorkspaceWindow::inferred_sketch_segment_end(
     };
     std::vector<SketchSegmentInference> variants;
     const auto* current_sketch = active_sketch();
-    if(current_sketch&&!sketch_polyline_arc_mode_&&zima::viewer::matches_selection_filter(
-        {zima::viewer::CandidateKind::SketchExternalReference,0,0,active_sketch_id_,"external_point:contact"},viewer_->selection_filter())) {
+    if(current_sketch&&!sketch_polyline_arc_mode_) {
         for(const auto& contact:infer_external_point_contacts(*current_sketch,*pending_segment_start_,position,tolerance,sketch_inference_settings_)) {
             SketchSegmentInference candidate{contact.end,std::nullopt,{}};
             candidate.external_point_reference_id=contact.reference_id;candidate.external_point_midpoint=contact.midpoint;
@@ -1480,6 +1493,12 @@ AssemblyWorkspaceWindow::inferred_sketch_segment_end(
         parallels.size() + midpoint_lines.size() +
         (current_sketch == nullptr ? 0 : current_sketch->segments.size()) *
             (directions.size() + 1) + 1);
+    // Construction lines crossing an axis prefer the two endpoint equations
+    // of symmetry. Midpoint-on-line remains available through inference cycling.
+    if (sketch_segment_construction_) {
+        for (auto& candidate : symmetries) variants.push_back(std::move(candidate.second));
+        symmetries.clear();
+    }
     for (auto& candidate : tangencies) {
         variants.push_back(std::move(candidate));
     }

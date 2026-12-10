@@ -1,0 +1,10 @@
+{
+    "action": "shellAction",
+    "enabled": false,
+    "height": 23,
+    "image": "shellAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Coque",
+    "width": 165
+}

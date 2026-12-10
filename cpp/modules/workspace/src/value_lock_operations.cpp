@@ -1,3 +1,4 @@
+#include <zima/document/v_pulley_parameters.hpp>
 #include <zima/workspace/value_lock_operations.hpp>
 #include <algorithm>
 #include <type_traits>
@@ -41,13 +42,17 @@ template<bool Const,class Set,class References> void placement(std::vector<Field
         bool editable=true;
         if constexpr(requires{ref.supports_offset;})editable=ref.supports_offset;
         else editable=!ref.component_reference.owner_id.empty()&&!ref.target_reference.owner_id.empty()&&
-            ref.mate_type!=assembly::MateKind::AxisCoincident&&ref.mate_type!=assembly::MateKind::PointCoincident;
+            ref.mate_type!=assembly::MateKind::AxisCoincident&&ref.mate_type!=assembly::MateKind::PointCoincident&&ref.mate_type!=assembly::MateKind::Tangent;
         out.push_back({"placement:reference_offset:"+std::to_string(index++),{},nullptr,&ref.offset_locked,editable});
     }
 }
 template<bool Const,class Parameters> void derived_numbers(std::vector<Field<Const>>& out,Parameters& parameters) {
     if(!parameters||!parameters->pattern)return;
     number(out,parameters->value_locks,"pattern:angle");
+    if(parameters->pattern->path) {
+        number(out,parameters->value_locks,"pattern:path:start");
+        number(out,parameters->value_locks,"pattern:path:spacing");
+    }
     for(std::size_t i=0;i<3;++i)number(out,parameters->value_locks,"pattern:spacing:"+std::to_string(i));
 }
 template<class Document> auto fields(Document& doc,const std::string& owner) {
@@ -70,6 +75,12 @@ template<class Document> auto fields(Document& doc,const std::string& owner) {
             // The numeric slots actually exposed by the shared Properties
             // dialogs. Catalog selections and derived values are not locks.
             switch(object.feature_kind) {
+            case Kind::MechVPulley:
+                for(const auto& parameter:document::v_pulley_parameter_values(object))if(parameter.writable)number(out,object.value_locks,parameter.key);
+                break;
+            case Kind::MechGear:
+                for(const auto& parameter:document::gear_parameter_values(object))if(parameter.writable)number(out,object.value_locks,parameter.key);
+                break;
             case Kind::Feature:add({"profile_offset","side0_length","side1_length","side0_angle","side1_angle","thin_thickness","side0_draft_angle","side1_draft_angle","direction",
                 "side0_up_to_length_correction","side1_up_to_length_correction","side0_up_to_angle_correction","side1_up_to_angle_correction"});break;
             case Kind::Sketch:number(out,object.placement.value_locks,"profile_offset");break;

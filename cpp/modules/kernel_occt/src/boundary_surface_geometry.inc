@@ -8,17 +8,18 @@ PrimitiveData make_boundary_surface_data(const BoundarySurfaceRequest& request,c
         !std::isfinite(request.angular_tolerance)||request.angular_tolerance<=0||
         !std::isfinite(request.curvature_tolerance)||request.curvature_tolerance<=0)
         throw std::runtime_error("Invalid boundary surface definition.");
-    const auto count=request.boundaries.size();
-    if(count<2||request.source_owners.size()!=count)
-        throw std::runtime_error("Boundary surface requires at least two boundaries.");
-    if(!request.constraints.empty()&&request.constraints.size()!=count)throw std::runtime_error("Invalid boundary surface definition.");
+    const auto input_count=request.boundaries.size();
+    if(input_count==0||request.source_owners.size()!=input_count)
+        throw std::runtime_error("Invalid boundary surface definition.");
+    if((!request.constraints.empty()&&request.constraints.size()!=input_count)||
+       (!request.interior.empty()&&request.interior.size()!=input_count))throw std::runtime_error("Invalid boundary surface definition.");
     struct Input {TopoDS_Edge edge;std::string key,first_key,last_key;TopoDS_Face support;SurfaceContinuity continuity{SurfaceContinuity::G0};};
-    std::vector<std::vector<Input>> chains(count);
-    std::vector<std::pair<gp_Pnt,gp_Pnt>> ends(count);
+    std::vector<std::vector<Input>> chains(input_count);
+    std::vector<std::pair<gp_Pnt,gp_Pnt>> ends(input_count);
     std::set<std::string> edge_keys;
     struct SupportCopy {TopoDS_Face original;std::unique_ptr<BRepBuilderAPI_Copy> copy;};
     std::vector<SupportCopy> support_copies;
-    for(std::size_t i=0;i<count;++i) {
+    for(std::size_t i=0;i<input_count;++i) {
         const auto& input=request.boundaries[i];
         if(request.source_owners[i].empty())throw std::runtime_error("Invalid boundary surface definition.");
         const BoundarySurfaceConstraint constraint=request.constraints.empty()?BoundarySurfaceConstraint{}:request.constraints[i];
@@ -78,31 +79,45 @@ PrimitiveData make_boundary_surface_data(const BoundarySurfaceRequest& request,c
             if(constraint.support_reversed&&!support.IsNull())support.Reverse();
             chains[i].push_back({edge,key,first_key,last_key,support,constraint.continuity});
             ends[i]={BRep_Tool::Pnt(first),BRep_Tool::Pnt(last)};
-            if(ends[i].first.Distance(ends[i].second)<=tolerance)
-                throw std::runtime_error("Each boundary must be one nonempty open curve chain.");
             continue;
         }
         if(constraint.continuity!=SurfaceContinuity::G0)throw std::runtime_error("G1 and G2 require an original edge and its supporting face.");
-        const auto* curves=std::get_if<ExtrusionRequest::CurvedProfile>(&input.outer_profile);
-        if(!curves||curves->curves.empty()||input.outer_edge_source_ids.size()!=curves->curves.size()||
-            input.outer_vertex_source_ids.size()!=curves->curves.size()||input.open_profile_end_id.empty())
-            throw std::runtime_error("Each boundary must be one nonempty open curve chain.");
         std::vector<TopoDS_Edge> edges;
         make_profile_wire(input.outer_profile,input.direction,std::nullopt,&edges);
-        if(edges.size()!=curves->curves.size())throw std::runtime_error("Boundary curve identity could not be resolved.");
+        const bool periodic=std::holds_alternative<ExtrusionRequest::CircleProfile>(input.outer_profile)||
+            std::holds_alternative<ExtrusionRequest::EllipseProfile>(input.outer_profile);
+        auto vertices=input.outer_vertex_source_ids;
+        // A periodic authored circle/ellipse has one derived topological seam,
+        // not an authored Sketch point. Its identity belongs to that curve.
+        if(periodic&&vertices.empty()&&input.outer_edge_source_ids.size()==1)
+            vertices={"seam:from:"+input.outer_edge_source_ids.front()};
+        if(edges.empty()||edges.size()!=input.outer_edge_source_ids.size()||vertices.size()!=edges.size())
+            throw std::runtime_error("Boundary curve identity could not be resolved.");
         for(std::size_t j=0;j<edges.size();++j) {
             const auto prefix="boundary:source:"+request.source_owners[i]+":";
-            const auto last=j+1<edges.size()?input.outer_vertex_source_ids[j+1]:input.open_profile_end_id;
-            if(input.outer_edge_source_ids[j].empty()||input.outer_vertex_source_ids[j].empty()||
+            const auto last=j+1<edges.size()?vertices[j+1]:input.open_profile_end_id.empty()?vertices.front():input.open_profile_end_id;
+            if(input.outer_edge_source_ids[j].empty()||vertices[j].empty()||
                 !edge_keys.insert(prefix+"edge:from:"+input.outer_edge_source_ids[j]).second)
                 throw std::runtime_error("Invalid boundary surface definition.");
             chains[i].push_back({edges[j],prefix+"edge:from:"+input.outer_edge_source_ids[j],
-                prefix+"vertex:from:"+input.outer_vertex_source_ids[j],prefix+"vertex:from:"+last});
+                prefix+"vertex:from:"+vertices[j],prefix+"vertex:from:"+last});
         }
         ends[i]={BRep_Tool::Pnt(TopExp::FirstVertex(edges.front(),true)),BRep_Tool::Pnt(TopExp::LastVertex(edges.back(),true))};
-        if(ends[i].first.Distance(ends[i].second)<=tolerance)
-            throw std::runtime_error("Each boundary must be one nonempty open curve chain.");
     }
+    std::vector<Input> guides;
+    if(!request.interior.empty()) {
+        std::vector<std::vector<Input>> perimeter;
+        std::vector<std::pair<gp_Pnt,gp_Pnt>> perimeter_ends;
+        for(std::size_t i=0;i<input_count;++i) {
+            if(request.interior[i])for(auto& input:chains[i])guides.push_back(std::move(input));
+            else {perimeter.push_back(std::move(chains[i]));perimeter_ends.push_back(ends[i]);}
+        }
+        chains=std::move(perimeter);ends=std::move(perimeter_ends);
+    }
+    const auto count=chains.size();
+    if(count==0)throw std::runtime_error("Invalid boundary surface definition.");
+    if(count>1&&std::ranges::any_of(ends,[&](const auto& pair){return pair.first.Distance(pair.second)<=tolerance;}))
+        throw std::runtime_error("The boundaries must join in perimeter order without gaps.");
     // Two orientation states per chain keep this linear in boundary count,
     // including ambiguous tolerance-level joins, rather than trying 2^N masks.
     const auto start=[&](std::size_t i,int reversed){return reversed?ends[i].second:ends[i].first;};
@@ -176,9 +191,16 @@ PrimitiveData make_boundary_surface_data(const BoundarySurfaceRequest& request,c
             if(!endpoint(inputs[i].edge,distance.PointOnShape1(solution))||!endpoint(inputs[j].edge,distance.PointOnShape2(solution)))
                 throw std::runtime_error("Boundary curves must not cross or overlap.");
     }
-    const bool g2=std::ranges::any_of(inputs,[](const auto& input){return input.continuity==SurfaceContinuity::G2;});
+    std::vector<const Input*> constraints;
+    for(const auto& input:inputs)constraints.push_back(&input);
+    for(const auto& guide:guides)constraints.push_back(&guide);
+    const bool g2=std::ranges::any_of(constraints,[](const auto* input){return input->continuity==SurfaceContinuity::G2;});
     const auto build_fill=[&](int degree,int segments) {
-        auto fill=std::make_unique<BRepOffsetAPI_MakeFilling>(g2?4:3,25,3,false,1e-7,tolerance/4,request.angular_tolerance/4,request.curvature_tolerance/4,degree,segments);
+        // Interior curve derivatives are inherited from their exact authored
+        // positions. Resolve the plate more tightly so final approximation does
+        // not turn a small positional error into a visible tangent deviation.
+        auto fill=std::make_unique<BRepOffsetAPI_MakeFilling>(g2?4:3,guides.empty()?25:49,3,false,1e-7,
+            tolerance/(guides.empty()?4:64),request.angular_tolerance/4,request.curvature_tolerance/4,degree,segments);
         // A shared support already provides a suitable initial parametric surface.
         // Starting from it avoids solving an unnecessary plane-to-curved fit.
         if(!inputs.front().support.IsNull()&&std::ranges::all_of(inputs,[&](const auto& input){return !input.support.IsNull()&&input.support.IsSame(inputs.front().support);}))
@@ -192,6 +214,11 @@ PrimitiveData make_boundary_surface_data(const BoundarySurfaceRequest& request,c
                 static_assert(static_cast<int>(GeomAbs_C1)==2);
                 fill->Add(input.edge,input.support,input.continuity==SurfaceContinuity::G1?GeomAbs_G1:GeomAbs_C1);
             }
+        }
+        for(const auto& guide:guides) {
+            if(guide.continuity==SurfaceContinuity::G0)fill->Add(guide.edge,GeomAbs_C0,false);
+            else fill->Add(guide.edge,guide.support,
+                guide.continuity==SurfaceContinuity::G1?GeomAbs_G1:GeomAbs_C1,false);
         }
         fill->Build();return fill;
     };
@@ -214,7 +241,59 @@ PrimitiveData make_boundary_surface_data(const BoundarySurfaceRequest& request,c
         }
         BRep_Builder builder;
         for(const auto& [edge,required]:checked)if(required>BRep_Tool::Tolerance(edge))builder.UpdateEdge(edge,required);
-        return BRepCheck_Analyzer(shape,true,false,true).IsValid();
+        if(!BRepCheck_Analyzer(shape,true,false,true).IsValid())return false;
+        for(const auto& guide:guides) {
+            // Work on a private edge: calculating a Surface must never alter
+            // the authored guide or a preceding feature's cached topology.
+            const auto edge=TopoDS::Edge(BRepBuilderAPI_Copy(guide.edge,true,false).Shape());
+            ShapeFix_Edge project;
+            project.FixAddPCurve(edge,face,false,tolerance/4);
+            double first,last;const auto pc=BRep_Tool::CurveOnSurface(edge,face,first,last);
+            if(pc.IsNull())return false;
+            BRepLib_CheckCurveOnSurface check(edge,face);check.Perform();
+            if(!check.IsDone()||!std::isfinite(check.MaxDistance())||check.MaxDistance()>tolerance)return false;
+            // Positional guide constraints do not prescribe a support normal.
+            // Their tangent must nevertheless lie in the fitted tangent plane:
+            // enforce a 1 mrad approximation budget, independently of the much
+            // tighter explicit G1/G2 support-normal contract below. A failure
+            // requests the existing bounded higher-order approximation retry.
+            constexpr double guide_tangent_tolerance=1e-3;
+            double curve_first,curve_last;const auto exact_curve=BRep_Tool::Curve(edge,curve_first,curve_last);
+            const auto exact_surface=BRep_Tool::Surface(face);
+            if(!exact_surface->IsCNu(1)||!exact_surface->IsCNv(1))return false;
+            for(unsigned sample=0;sample<=64;++sample) {
+                const double t=first+(last-first)*(1-std::cos(std::numbers::pi*sample/64))/2;
+                gp_Pnt point;gp_Vec tangent;exact_curve->D1(t,point,tangent);
+                const auto uv=pc->Value(t);GeomLProp_SLProps properties(exact_surface,uv.X(),uv.Y(),1,1e-10);
+                if(!properties.IsNormalDefined()||tangent.SquareMagnitude()<=1e-20||
+                    std::abs(tangent.Normalized().Dot(gp_Vec(properties.Normal())))>std::sin(guide_tangent_tolerance))return false;
+            }
+            // Classify every interval separated by exact UV intersections with
+            // the trim. Endpoints or a sparse 3D sample do not prove containment.
+            const BRepAdaptor_Surface surface(face);
+            const double uv_tolerance=std::max(1e-12,std::min(surface.UResolution(tolerance),surface.VResolution(tolerance)));
+            const Handle(Geom2d_Curve) path=new Geom2d_TrimmedCurve(pc,first,last);
+            std::vector<double> stations{first,last};
+            for(TopExp_Explorer it(face,TopAbs_EDGE);it.More();it.Next()) {
+                double a,b;const auto boundary=BRep_Tool::CurveOnSurface(TopoDS::Edge(it.Current()),face,a,b);
+                if(boundary.IsNull())return false;
+                Geom2dAPI_InterCurveCurve intersections(path,new Geom2d_TrimmedCurve(boundary,a,b),uv_tolerance);
+                const auto& exact=intersections.Intersector();if(!exact.IsDone())return false;
+                for(int i=1;i<=exact.NbPoints();++i)stations.push_back(exact.Point(i).ParamOnFirst());
+                for(int i=1;i<=exact.NbSegments();++i) {
+                    const auto& segment=exact.Segment(i);
+                    if(segment.HasFirstPoint())stations.push_back(segment.FirstPoint().ParamOnFirst());
+                    if(segment.HasLastPoint())stations.push_back(segment.LastPoint().ParamOnFirst());
+                }
+            }
+            std::ranges::sort(stations);
+            for(std::size_t i=0;i<stations.size();++i) {
+                const auto inside=[&](double t){const auto state=BRepClass_FaceClassifier(face,pc->Value(std::clamp(t,first,last)),uv_tolerance).State();
+                    return state==TopAbs_IN||state==TopAbs_ON;};
+                if(!inside(stations[i])||(i&&!inside((stations[i-1]+stations[i])*.5)))return false;
+            }
+        }
+        return true;
     };
     // Preserve the established cheap fit for already precise surfaces. A
     // difficult boundary gets at most two bounded approximation retries;
@@ -233,7 +312,7 @@ PrimitiveData make_boundary_surface_data(const BoundarySurfaceRequest& request,c
     // OCCT adapts the point count per constraint during fitting. Its indexed
     // error accessors allocate only the initial point count and can overrun
     // those arrays. Use the maxima already evaluated by the fitting algorithm.
-    const bool g1=std::ranges::any_of(inputs,[](const auto& input){return input.continuity!=SurfaceContinuity::G0;});
+    const bool g1=std::ranges::any_of(constraints,[](const auto* input){return input->continuity!=SurfaceContinuity::G0;});
     if(g1&&(!std::isfinite(fill.G1Error())||fill.G1Error()>request.angular_tolerance))
         throw std::runtime_error("Fill surface does not satisfy the requested G1 continuity.");
     if(g2&&(!std::isfinite(fill.G2Error())||fill.G2Error()>request.curvature_tolerance))
@@ -244,7 +323,8 @@ PrimitiveData make_boundary_surface_data(const BoundarySurfaceRequest& request,c
     // matching only the two curvature magnitudes would miss a rotated saddle.
     if(g1) {
         const auto output=BRep_Tool::Surface(TopoDS::Face(fill.Shape()));
-        for(const auto& input:inputs) {
+        for(const auto* constraint:constraints) {
+            const auto& input=*constraint;
             if(input.continuity==SurfaceContinuity::G0)continue;
             double first,last;const auto curve=BRep_Tool::CurveOnSurface(input.edge,input.support,first,last);
             const auto support=BRep_Tool::Surface(input.support);

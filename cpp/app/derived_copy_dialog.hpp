@@ -1,6 +1,9 @@
 #pragma once
 #include "sweep_placement_dialog.hpp"
 #include "tool_button_style.hpp"
+#include "work_plane_selection.hpp"
+#include "sketch_button_style.hpp"
+#include <zima/document/sketch_placement.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include <zima/ui/reference_cell.hpp>
 #include <QButtonGroup>
@@ -13,6 +16,7 @@
 #include <QSpinBox>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QTimer>
 #include <array>
 #include <map>
 #include <set>
@@ -23,8 +27,13 @@ public:
     static constexpr int plane_field=0;
     static constexpr int first_source_field=1;
     static constexpr int first_axis_field=100;
+    static constexpr int path_field=200;
+    static constexpr int path_plane_field=201;
     document::DerivedCopyParameters derived_copy;
     std::function<void(int)> request_input;
+    std::function<void()> occurrences_changed;
+    std::function<void()> placement_entry_finished;
+    std::function<QString(const document::ConstructionReference&)> path_plane_label;
     DerivedCopyDialog(document::HistoryContainer value,
         document::DerivedCopyParameters parameters,
         std::function<void(document::HistoryContainer,
@@ -47,14 +56,41 @@ public:
         install_reference_selector();
         install_source_table();
         if(derived_copy.pattern)install_linear_directions();
+        if(derived_copy.pattern)install_path_controls();
         auto* help=new QLabel(tr("Kopie přebírají geometrii zdrojů. Rozměry a vlastnosti geometrie se upravují u zdrojových prvků."),this);
         help->setWordWrap(true);content_layout()->addWidget(help);
+        if(derived_copy.pattern) {
+            auto* occurrence_help=new QLabel(tr("Kliknutím na bod kopii vypnete nebo zapnete. Fialová: zapnuto. Bílá: vypnuto. Zdroj zůstává zachován."),this);
+            occurrence_help->setObjectName("patternOccurrenceHelp");
+            occurrence_help->setWordWrap(true);content_layout()->addWidget(occurrence_help);
+        }
         status_=new QLabel(this);status_->setWordWrap(true);
         content_layout()->addWidget(status_);
         refresh_fields();refresh_pattern();
     }
     void set_status(const QString& text) override{status_->setText(text);}
-    void set_sketch(unsigned,const sketcher::Sketch&) override{}
+    void set_sketch(unsigned,const sketcher::Sketch& sketch) override {
+        const auto old=derived_copy.path_sketch.empty()?std::string{}:
+            sketcher::Sketch::from_serialized(derived_copy.path_sketch).id;
+        derived_copy.path_sketch=sketch.serialized();
+        if(old!=sketch.id)derived_copy.reference={};
+        refresh_fields();notify();
+    }
+    bool path_mode() const{return derived_copy.pattern&&derived_copy.pattern->path.has_value();}
+    void refresh_path_reference_fields(){refresh_fields();}
+    document::ConstructionReference prepare_reference_candidate(std::size_t index,
+            document::ConstructionReference reference) const override {
+        if(path_mode()&&!derived_copy.path_sketch.empty()&&!derived_copy.path_plane&&!entering_whole_origin())
+            document::prepare_profile_plane_reference(index,reference,pending.placement.references);
+        return reference;
+    }
+    bool set_reference(std::size_t index,document::ConstructionReference reference,const QString& label) override {
+        return SweepPlacementDialog::set_reference(index,prepare_reference_candidate(index,std::move(reference)),label);
+    }
+    void set_path_plane(document::ConstructionReference reference) {
+        reference.orientation_drives_rotation=false;reference.orientation_only=false;reference.orientation_role.clear();
+        derived_copy.path_plane=std::move(reference);active_=-1;refresh_fields();notify();
+    }
     void set_plane(document::ConstructionReference ref,QString label) {
         derived_copy.reference=std::move(ref);reference_label_=std::move(label);
         active_=-1;refresh_fields();notify();
@@ -106,10 +142,13 @@ public:
             result.push_back(first_source_field+row);
         if(derived_copy.pattern)for(int row=0;row<3;++row)
             result.push_back(first_axis_field+row);
+        if(path_mode()){result.push_back(path_field);result.push_back(path_plane_field);}
         return result;
     }
     document::ConstructionReference input_reference(int field) const {
         if(field==plane_field)return derived_copy.reference;
+        if(field==path_field)return derived_copy.reference;
+        if(field==path_plane_field)return derived_copy.path_plane.value_or(document::ConstructionReference{});
         if(!is_axis_input(field))return {};
         const auto axis=derived_copy.pattern->linear.at(axis_row(field)).local_axis;
         return axis<0?document::ConstructionReference{}:
@@ -117,8 +156,16 @@ public:
                 "origin:axis:"+std::string(1,"xyz"[axis])};
     }
     int active_input() const{return active_;}
+    void toggle_occurrence(const std::string& id) {
+        if(!derived_copy.pattern)return;
+        auto& excluded=derived_copy.pattern->excluded_copies;
+        if(!excluded.erase(id))excluded.insert(id);
+        pending.derived_copy=derived_copy;
+        if(occurrences_changed)occurrences_changed();else notify();
+    }
     bool inspected(int field) const {
         if(field==plane_field)return false;
+        if(field==path_field)return path_inspected_;
         if(is_axis_input(field))return axis_inspected_.at(axis_row(field));
         if(is_source_input(field)) {
             const int row=source_row(field);
@@ -128,18 +175,26 @@ public:
         return false;
     }
     void arm(int field) {
+        placement_input_.reset();
         SweepPlacementDialog::set_active_reference_index(std::nullopt);
         active_=field;refresh_fields();
     }
     void end_input() {
-        active_=-1;axis_inspected_={};
+        active_=-1;axis_inspected_={};path_inspected_=false;
         inspected_sources_.clear();refresh_fields();
     }
     void set_active_reference_index(std::optional<std::size_t> i) override {
+        const bool ended=placement_input_.has_value()&&!i;
+        placement_input_=i;
         if(i)end_input();SweepPlacementDialog::set_active_reference_index(i);
+        // The shared entry handler restores its dimension contract after this
+        // callback. Resume command-local grips only once that transition ends.
+        if(ended)QTimer::singleShot(0,this,[this]{
+            if(!placement_input_&&placement_entry_finished)placement_entry_finished();
+        });
     }
     void clear_reference_highlights() override {
-        axis_inspected_={};
+        axis_inspected_={};path_inspected_=false;
         inspected_sources_.clear();refresh_fields();
         SweepPlacementDialog::clear_reference_highlights();
     }
@@ -182,12 +237,24 @@ private:
     std::array<QToolButton*,3> axis_eyes_{};
     std::array<bool,3> axis_inspected_{};
     QLabel* status_{};int active_{-1};
+    std::optional<std::size_t> placement_input_;
+    QWidget* path_settings_{};QWidget* path_own_controls_{};
+    QTableWidget* path_table_{};ui::ReferenceCellItem* path_input_{};
+    QToolButton* path_eye_{};QComboBox* path_plane_{};
+    QDoubleSpinBox* path_spacing_{};QDoubleSpinBox* path_offset_{};
+    QCheckBox* path_full_{};bool path_inspected_{};
+    std::string owned_path_backup_;
+    std::optional<kernel::PlanarPatternRequest> path_backup_;
+    document::ConstructionReference path_reference_backup_;
+    std::string mode_sketch_backup_;
+    std::optional<document::ConstructionReference> mode_plane_backup_;
+    std::optional<document::ConstructionReference> owned_plane_backup_;
     void notify(){if(changed)changed();}
     void install_pattern_mode() {
         auto* form=new QFormLayout;
         auto* mode=new QComboBox(this);mode->setObjectName("patternMode");
-        mode->addItems({tr("Lineární"),tr("Kruhové")});
-        mode->setCurrentIndex(derived_copy.pattern->circular?1:0);
+        mode->addItems({tr("Lineární"),tr("Kruhové"),tr("Along Sketch")});
+        mode->setCurrentIndex(path_mode()?2:derived_copy.pattern->circular?1:0);
         form->addRow(tr("Druh Pole"),mode);content_layout()->addLayout(form);
         circular_settings_=new QWidget(this);
         auto* circular_form=new QFormLayout(circular_settings_);
@@ -206,6 +273,18 @@ private:
         circular_form->addRow(tr("Úhel mezi výskyty"),angle_);
         content_layout()->addWidget(circular_settings_);
         connect(mode,&QComboBox::currentIndexChanged,this,[this](int index) {
+            if(path_mode()) {
+                path_backup_=derived_copy.pattern->path;path_reference_backup_=derived_copy.reference;
+                mode_sketch_backup_=derived_copy.path_sketch;mode_plane_backup_=derived_copy.path_plane;
+            }
+            derived_copy.pattern->path=index==2?path_backup_.value_or(kernel::PlanarPatternRequest{}):std::optional<kernel::PlanarPatternRequest>{};
+            if(index==2) {
+                derived_copy.reference=path_reference_backup_;
+                derived_copy.path_sketch=mode_sketch_backup_;derived_copy.path_plane=mode_plane_backup_;
+                if(derived_copy.path_sketch.empty()&&derived_copy.reference.owner_id.empty())
+                    derived_copy.path_sketch=sketcher::Sketch::create_default().serialized();
+            }else if(path_backup_){derived_copy.reference={};derived_copy.path_sketch.clear();derived_copy.path_plane.reset();}
+            reference_label_.clear();
             derived_copy.pattern->circular=index==1;end_input();
             refresh_pattern();notify();
         });
@@ -218,6 +297,59 @@ private:
         connect(full_circle_,&QCheckBox::toggled,this,[this](bool checked) {
             derived_copy.pattern->full_circle=checked;refresh_pattern();notify();
         });
+    }
+    void install_path_controls() {
+        path_settings_=new QWidget(this);auto* form=new QFormLayout(path_settings_);
+        auto* source=new QComboBox(path_settings_);source->setObjectName("patternPathSource");
+        source->addItems({tr("Owned Sketch"),tr("Existing Sketch")});
+        source->setCurrentIndex(path_mode()&&derived_copy.path_sketch.empty()?1:0);
+        form->addRow(tr("Path"),source);
+        path_own_controls_=new QWidget(path_settings_);auto* own=new QVBoxLayout(path_own_controls_);own->setContentsMargins(0,0,0,0);
+        auto* row=new QHBoxLayout;
+        path_plane_=new QComboBox(path_own_controls_);path_plane_->setObjectName("patternPathPlane");
+        path_plane_->addItem("XY","origin:plane:xy");path_plane_->addItem("XZ","origin:plane:xz");path_plane_->addItem("YZ","origin:plane:yz");
+        row->addWidget(compact_work_plane_selector(path_plane_,[this]{if(request_input)request_input(path_plane_field);}),1);
+        auto* sketch=new QPushButton(tr("Skica dráhy…"),path_own_controls_);sketch->setObjectName("patternPathSketch");style_sketch_button(sketch);
+        connect(sketch,&QPushButton::clicked,this,[this]{if(edit_sketch)edit_sketch(0);});row->addWidget(sketch);own->addLayout(row);
+        path_offset_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,path_own_controls_);path_offset_->setObjectName("patternPathPlaneOffset");path_offset_->setRange(-1e6,1e6);
+        auto* offsets=new QFormLayout;offsets->addRow(tr("Odsazení roviny"),path_offset_);own->addLayout(offsets);form->addRow(path_own_controls_);
+        path_table_=new QTableWidget(1,3,path_settings_);path_table_->setObjectName("patternPathReference");path_table_->setFixedHeight(36);
+        path_table_->horizontalHeader()->hide();path_table_->verticalHeader()->show();path_table_->verticalHeader()->setDefaultSectionSize(32);
+        path_table_->setColumnWidth(0,32);path_table_->setColumnWidth(2,32);path_table_->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);
+        path_table_->setSelectionMode(QAbstractItemView::NoSelection);path_table_->setEditTriggers(QAbstractItemView::NoEditTriggers);ui::install_reference_cell_delegate(path_table_);
+        auto* indicator=ui::centered_cell_widget(ui::build_reference_row_indicator({}));indicator->setAttribute(Qt::WA_TransparentForMouseEvents);path_table_->setCellWidget(0,0,indicator);
+        path_input_=new ui::ReferenceCellItem;path_table_->setItem(0,1,path_input_);
+        path_eye_=ui::build_reference_inspection_button(false,false,[this](bool checked){path_inspected_=checked;refresh_fields();notify();});
+        path_table_->setCellWidget(0,2,ui::centered_cell_widget(path_eye_));form->addRow(path_table_);
+        connect(path_table_,&QTableWidget::cellClicked,this,[this](int,int column){if(column<2&&request_input)request_input(path_field);});
+        auto* count=new QSpinBox(path_settings_);count->setObjectName("patternPathCount");count->setRange(2,1000);count->setValue(derived_copy.pattern->count);form->addRow(tr("Počet včetně zdroje"),count);
+        auto* start=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,path_settings_);start->setObjectName("patternPathStart");start->setRange(0,1e6);form->addRow(tr("Start distance"),start);
+        path_full_=new QCheckBox(tr("Full path"),path_settings_);path_full_->setObjectName("patternFullPath");form->addRow(path_full_);
+        path_spacing_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,path_settings_);path_spacing_->setObjectName("patternPathSpacing");path_spacing_->setRange(.001,1e6);form->addRow(tr("Rozteč"),path_spacing_);
+        auto* reverse=new QCheckBox(tr("Obrátit směr"),path_settings_);reverse->setObjectName("patternPathReverse");form->addRow(reverse);
+        auto* follow=new QCheckBox(tr("Follow tangent"),path_settings_);follow->setObjectName("patternFollowTangent");form->addRow(follow);
+        const auto initial=derived_copy.pattern->path.value_or(kernel::PlanarPatternRequest{});
+        start->setValue(initial.start);path_spacing_->setValue(initial.spacing);path_full_->setChecked(initial.full_path);reverse->setChecked(initial.reversed);follow->setChecked(initial.follow_tangent);
+        ui::bind_numeric_value_lock(start,"pattern:path:start",derived_copy.value_locks,[this]{notify();});
+        ui::bind_numeric_value_lock(path_spacing_,"pattern:path:spacing",derived_copy.value_locks,[this]{notify();});
+        connect(source,&QComboBox::currentIndexChanged,this,[this](int i){
+            end_input();derived_copy.reference={};
+            if(i==1){owned_path_backup_=derived_copy.path_sketch;owned_plane_backup_=derived_copy.path_plane;derived_copy.path_sketch.clear();derived_copy.path_plane.reset();}
+            else {derived_copy.path_sketch=owned_path_backup_.empty()?sketcher::Sketch::create_default().serialized():owned_path_backup_;derived_copy.path_plane=owned_plane_backup_;}
+            refresh_pattern();refresh_fields();notify();
+        });
+        connect(path_plane_,&QComboBox::currentIndexChanged,this,[this](int i){if(i>=0&&i<3)set_path_plane({{},pending.container_origin.id,path_plane_->itemData(i).toString().toStdString()});});
+        connect(path_offset_,&QDoubleSpinBox::valueChanged,this,[this](double v){
+            if(!derived_copy.path_plane)derived_copy.path_plane=document::ConstructionReference{{},pending.container_origin.id,path_plane_->currentData().toString().toStdString()};
+            derived_copy.path_plane->offset=v;notify();
+        });
+        connect(count,&QSpinBox::valueChanged,this,[this](int v){derived_copy.pattern->count=v;notify();});
+        connect(start,&QDoubleSpinBox::valueChanged,this,[this](double v){if(path_mode()){derived_copy.pattern->path->start=v;notify();}});
+        connect(path_spacing_,&QDoubleSpinBox::valueChanged,this,[this](double v){if(path_mode()){derived_copy.pattern->path->spacing=v;notify();}});
+        connect(path_full_,&QCheckBox::toggled,this,[this](bool v){if(path_mode()){derived_copy.pattern->path->full_path=v;refresh_pattern();notify();}});
+        connect(reverse,&QCheckBox::toggled,this,[this](bool v){if(path_mode()){derived_copy.pattern->path->reversed=v;notify();}});
+        connect(follow,&QCheckBox::toggled,this,[this](bool v){if(path_mode()){derived_copy.pattern->path->follow_tangent=v;notify();}});
+        content_layout()->addWidget(path_settings_);
     }
     void install_reference_selector() {
         reference_selector_=new QWidget(this);
@@ -266,11 +398,12 @@ private:
         // replaceable. Keep the shared entry arrow instead of exposing a
         // remove action that would leave the command incomplete.
         reference_indicator_=ui::build_reference_row_indicator({});
-        reference_table_->setCellWidget(0,0,
-            ui::centered_cell_widget(reference_indicator_));
+        auto* indicator_cell=ui::centered_cell_widget(reference_indicator_);
+        indicator_cell->setAttribute(Qt::WA_TransparentForMouseEvents);
+        reference_table_->setCellWidget(0,0,indicator_cell);
         connect(reference_table_,&QTableWidget::cellClicked,this,
             [this](int,int column) {
-                if(column==1&&request_input)request_input(plane_field);
+                if((column==0||column==1)&&request_input)request_input(plane_field);
             });
         row->addWidget(reference_table_,1);content_layout()->addWidget(reference_selector_);
     }
@@ -419,13 +552,28 @@ private:
     void refresh_pattern() {
         if(!derived_copy.pattern)return;
         const bool circular=derived_copy.pattern->circular;
+        const bool path=path_mode();
         const QSignalBlocker angle_block(angle_);
         angle_->setValue(derived_copy.pattern->full_circle?
             360.0/derived_copy.pattern->count:
             derived_copy.pattern->angle_degrees);
         reference_selector_->setVisible(circular);
         circular_settings_->setVisible(circular);
-        linear_table_->setVisible(!circular);linear_help_->setVisible(!circular);
+        linear_table_->setVisible(!circular&&!path);linear_help_->setVisible(!circular&&!path);
+        path_settings_->setVisible(path);path_own_controls_->setVisible(!derived_copy.path_sketch.empty());
+        path_spacing_->setEnabled(path&&!derived_copy.pattern->path->full_path);
+        for(const auto* name:{"patternCircularCount","patternPathCount"})if(auto* count=findChild<QSpinBox*>(name)) {
+            const QSignalBlocker block(count);count->setValue(derived_copy.pattern->count);
+        }
+        if(path) {
+            const auto& p=*derived_copy.pattern->path;
+            auto* start=findChild<QDoubleSpinBox*>("patternPathStart");auto* source=findChild<QComboBox*>("patternPathSource");
+            const QSignalBlocker a(start),b(path_spacing_),c(path_full_),d(source);
+            start->setValue(p.start);path_spacing_->setValue(p.spacing);path_full_->setChecked(p.full_path);source->setCurrentIndex(derived_copy.path_sketch.empty()?1:0);
+            for(const auto& [name,value]:std::array<std::pair<const char*,bool>,2>{{{"patternPathReverse",p.reversed},{"patternFollowTangent",p.follow_tangent}}}) {
+                auto* field=findChild<QCheckBox*>(name);const QSignalBlocker block(field);field->setChecked(value);
+            }
+        }
         angle_->setEnabled(!derived_copy.pattern->full_circle);
         for(int row=0;row<3;++row) {
             const auto& direction=derived_copy.pattern->linear[row];
@@ -445,6 +593,35 @@ private:
     }
     void refresh_fields() {
         if(!reference_field_)return;
+        if(path_input_) {
+            const auto& ref=derived_copy.reference;const bool populated=path_mode()&&!ref.owner_id.empty();
+            if(populated){path_input_->set_reference(QString::fromStdString(ref.owner_id+ref.semantic_key));path_input_->setText(tr("Celá dráha"));}
+            else{path_input_->clear_reference();path_input_->setText(tr("Select a planar Sketch path…"));}
+            path_input_->set_active_input(active_==path_field);path_input_->set_inspected(path_inspected_);
+            const QSignalBlocker eye_block(path_eye_);path_eye_->setEnabled(populated);path_eye_->setChecked(populated&&path_inspected_);
+            const QSignalBlocker plane_block(path_plane_);const QSignalBlocker offset_block(path_offset_);
+            const auto& plane=derived_copy.path_plane;
+            while(path_plane_->count()>3)path_plane_->removeItem(3);
+            int index=plane&&plane->owner_id!=pending.container_origin.id?-1:plane?path_plane_->findData(QString::fromStdString(plane->semantic_key)):0;
+            if(!plane&&!derived_copy.path_sketch.empty()) {
+                const auto sketch=sketcher::Sketch::from_serialized(derived_copy.path_sketch);
+                index=sketch.plane==sketcher::SketchPlane::XY?0:sketch.plane==sketcher::SketchPlane::XZ?1:2;
+            }
+            const auto label=plane&&plane->semantic_key.starts_with("origin:plane:")
+                ?tr("Rovina %1").arg(QString::fromStdString(plane->semantic_key.substr(13)).toUpper())
+                :plane&&path_plane_label?path_plane_label(*plane):tr("Rovina");
+            if(index<0){path_plane_->addItem(label);index=3;}
+            path_plane_->setCurrentIndex(index);path_offset_->setValue(plane?plane->offset:0);
+            if(auto* table=path_plane_->parentWidget()->findChild<QTableWidget*>("patternPathPlaneView"))
+                if(auto* field=dynamic_cast<ui::ReferenceCellItem*>(table->item(0,1))) {
+                    if(index==3){field->set_reference(QString::fromStdString(plane->owner_id+":"+plane->semantic_key));field->setText(label);}
+                    else{field->clear_reference();field->setText(tr("Ve View…"));}
+                }
+            if(auto* selector=dynamic_cast<WorkPlaneSelector*>(path_plane_->parentWidget()))
+                selector->set_entry_active(active_==path_plane_field);
+            sync_compact_work_plane_selector(path_plane_);
+            path_table_->viewport()->update();
+        }
         const auto& reference=derived_copy.reference;
         const auto reference_value=reference.owner_id+reference.semantic_key;
         if(reference_value.empty()) {

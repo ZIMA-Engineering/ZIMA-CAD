@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/ui/reference_cell.hpp>
 #include <zima/drawing/balloon.hpp>
@@ -102,7 +103,7 @@ protected:
     }
 private:
     const drawing::DrawingView* find_view()const {const auto it=std::ranges::find(sheet_.views,view_,&drawing::DrawingView::id);return it==sheet_.views.end()?nullptr:&*it;}
-    QDoubleSpinBox* number(const char* name,double low,double high,double initial){auto* f=new QDoubleSpinBox(this);f->setObjectName(name);f->setDecimals(ui::numeric_decimal_places(this));f->setRange(low,high);f->setValue(initial);f->setSuffix(" mm");return f;}
+    QDoubleSpinBox* number(const char* name,double low,double high,double initial){auto* f=new ui::DecimalDoubleSpinBox(this);f->setObjectName(name);f->setDecimals(ui::numeric_decimal_places(this));f->setRange(low,high);f->setValue(initial);f->setSuffix(" mm");return f;}
     void publish(bool fields=true){
         const auto* v=find_view();const auto* b=selected_balloon();
         for(int row=0;row<2;++row){

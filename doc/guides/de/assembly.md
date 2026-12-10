@@ -1,0 +1,60 @@
+# Baugruppe
+
+## Bevor Sie beginnen
+
+Bereiten Sie native Bauteile oder Unterbaugruppen vor und erstellen Sie dann eine
+Baugruppe (`.asmz`). Jedes eingefügte Vorkommen besitzt eine eigene Identität
+und Platzierung.
+
+## Schritte
+
+1. Fügen Sie mit **Komponente einfügen** ein Bauteil oder eine verschachtelte Baugruppe
+   hinzu. Prüfen Sie das Vorkommen im Baum.
+2. Öffnen Sie die **Eigenschaften** des Vorkommens. Aktivieren Sie ein
+   Komponentenreferenzfeld zur Auswahl, wählen Sie seine Geometrie und danach
+   die entsprechende Referenz der unmittelbar zugehörigen Baugruppe aus.
+3. Wählen Sie die angebotene Verknüpfung und den Wert. Fügen Sie unabhängige
+   Referenzen hinzu, bis die vorgesehenen translatorischen und rotatorischen
+   Freiheitsgrade verbleiben.
+4. Prüfen Sie die Platzierung und bestätigen Sie mit **OK**. **Abbrechen** nimmt
+   die ausstehenden Änderungen einschließlich abhängiger Platzierungen zurück.
+5. Verwenden Sie **Aktiv**, um die Quelle einer Komponente zu bearbeiten. Ein
+   Bauteil bietet Modellierungswerkzeuge; eine Unterbaugruppe bietet ihre eigenen
+   Baugruppenwerkzeuge. Kehren Sie mit **Zurück zur Baugruppe** zurück.
+
+## Kugel oder Zylinder an einer Ebene
+
+Wählen Sie eine Kugel- oder Zylinderfläche einer Komponente und eine ebene Fläche oder
+Bezugsebene der anderen. Die Zeile bietet automatisch **Tangential** an. Sowohl
+die gekrümmte Fläche als auch die Ebene kann zur beweglichen Komponente gehören. Wählen Sie
+mit dem Seitenschalter die Berührungsseite; die beiden Augensymbole prüfen die
+Referenzen unabhängig voneinander. Bestätigen Sie mit **OK**.
+
+Eine Kugel behält fünf Freiheitsgrade. Ein Zylinder behält vier: Seine Achse liegt
+parallel zur Ebene im Abstand seines Radius. Die Tangentialverknüpfung koppelt
+Drehung und Verschiebung nicht wie beim Rollen ohne Schlupf. Sie hat keinen Versatz
+und keine Grenzen. Der Kontakt bezieht sich auf die Trägerebene; die Begrenzung
+der getrimmten Fläche und Kollisionen mit anderer Geometrie werden nicht geprüft.
+
+![Zylinder tangential zu einer Ebene: vier verbleibende Freiheitsgrade.](../images/dialogs/de/tangent-cylinder.png)
+
+Zylinder tangential zu einer Ebene: vier verbleibende Freiheitsgrade.
+
+![Kugel tangential zu einer Ebene: fünf verbleibende Freiheitsgrade.](../images/dialogs/de/tangent-sphere.png)
+
+Kugel tangential zu einer Ebene: fünf verbleibende Freiheitsgrade.
+
+## Was Sie prüfen sollten
+
+Nur die unmittelbar zugehörige Baugruppe positioniert eine Komponente.
+Aktivieren Sie eine Unterbaugruppe, bevor Sie deren interne Platzierungen
+bearbeiten. Die übergeordnete Gesamtszene bleibt als Kontext sichtbar, und
+externe Geometrie dient als schreibgeschütztes Referenzmaterial.
+
+Die aktuell berechnete Bauteilgeometrie erscheint in ihren Vorkommen.
+**Regenerieren** löst Verknüpfungen und baugruppeneigene Operationen
+ausdrücklich neu; das Wechseln zwischen Registerkarten tut dies nicht.
+Neue Material-Features werden in Bauteilen erstellt, nicht auf Baugruppenebene.
+
+Siehe [Baugruppenablauf](../../USER_MANUAL.md#basic-assembly-workflow) und
+[Baugruppenreferenzen](../../ASSEMBLY_REFERENCES.md).

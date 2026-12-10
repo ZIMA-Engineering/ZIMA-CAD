@@ -1,4 +1,5 @@
 #include <zima/workspace/history_deletion.hpp>
+#include <zima/document/sheet_from_body.hpp>
 #include <zima/workspace/history_policy.hpp>
 #include <zima/workspace/sketch_operations.hpp>
 #include <zima/workspace/solid_state_operations.hpp>
@@ -89,6 +90,11 @@ HistoryDeletionPlan plan_history_deletion(const document::PartDocument& doc,cons
     HistoryDeletionPlan plan;plan.removed.insert(id);
     if(const auto* body=doc.body_history.find(id))for(const auto& entry:body->entries)plan.removed.insert(entry.id);
     if(const auto* selected=doc.find_container(id)) {
+        if(!selected->mechanics_binding().parent_id.empty())
+            throw std::invalid_argument("Decompose the MECH feature before editing its children");
+        if(document::is_mechanics_compound(selected->feature_kind))
+            for(const auto& feature:doc.history)
+                if(feature.mechanics_binding().parent_id==selected->id)plan.removed.insert(feature.id);
         if(!selected->sheet_profile_binding.parent_id.empty())
             throw std::invalid_argument(
                 "Edit or delete this generated feature through its parent Profile.");
@@ -99,10 +105,14 @@ HistoryDeletionPlan plan_history_deletion(const document::PartDocument& doc,cons
             for(const auto& feature:doc.history)
                 if(feature.sheet_profile_binding.parent_id==selected->id)
                     plan.removed.insert(feature.id);
-        if(selected->feature_kind==document::FeatureKind::SheetFromBody)
+        if(selected->feature_kind==document::FeatureKind::SheetFromBody) {
             for(const auto& binding:selected->sheet_from_body.child_bindings)
                 if(!binding.detached)
                     plan.removed.insert(binding.feature_id);
+            for(const auto& sketch:doc.sketches)
+                if(document::sheet_from_body_rip_owner(doc,sketch.id)==selected)
+                    plan.removed.insert(sketch.owner_container_id);
+        }
     }
     const auto graph=dependencies(doc,true);
     const auto root_owner=[&](const std::string& owner) -> const std::string& {
@@ -230,7 +240,7 @@ void detach_deleted_history_references(document::PartDocument& doc,const History
                         f.edge_treatment.route_end_faces.erase(
                             f.edge_treatment.route_end_faces.begin()+i);
                 }
-        refs(f.shell.removed_faces);
+        refs(f.shell.selected_faces);
         if(!f.shell.source_body.empty()&&lost(f.shell.source_body))
             f.shell.source_body.clear();
         refs(f.drill_point.bottom_faces);refs(f.surface_sewing.faces);

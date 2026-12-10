@@ -1,0 +1,18 @@
+{
+  "release": "ZIMA-CAD-2026120901",
+  "commit": "0a65c62d85a78bd437adfec2126f9d5427b8ac50",
+  "fixtures": [
+    {
+      "file": "START_PART_mm.prtz",
+      "source": "config/templates/START_PART_mm.prtz",
+      "bytes": 6182,
+      "sha256": "953429b18e1dcb3e4160750de599b682a90b492a18d5358f543a97dcca1a8a2b"
+    },
+    {
+      "file": "HHB-ISO4014-M12x060.prtz",
+      "source": "config/lib/03-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD/01-GRADE-AB/HHB-ISO4014-M12x060.prtz",
+      "bytes": 184860,
+      "sha256": "83c4532a4eda890a18d57594c80a423bde7c1911a6d8287c05f2b86e04cf844c"
+    }
+  ]
+}

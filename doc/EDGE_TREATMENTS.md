@@ -292,3 +292,28 @@ metadata without a format change. Arbitrary freeform blends, all varying-angle
 open Chamfer routes and all radius values are not claimed. See the
 [verification matrix and limitations](verification/20261117-support-driven-edge-blends.md)
 and [terminal matrix](verification/20261117-treatment-material-terminals.md).
+
+## Planar spline rims (2026-12-01)
+
+ZIMA constant-radius Fillet and Chamfer now support an individual curved
+B-spline rim between a planar cap and the side of a right extrusion. The
+section follows the exact authored curve with the cap normal as its fixed
+binormal; inflections do not reverse the section. Fillet uses a circular
+normal section. Chamfer uses the authored A x A, A x B or A plus angle section,
+including Flip. Canonical section traversal is independent of support ordering.
+
+Automatic ends continue along the exact endpoint tangent to the applicable
+planar Body cap. Explicit planar end faces remain authoritative; NoCut retains
+the perpendicular endpoint section. The positive-weight spline convex hull is
+checked before using a global planar terminal clip. Returning curves crossing
+that terminal plane and nonplanar terminal extensions are outside this new
+construction. Existing straight spline, line/circle and connected-route paths
+remain in place.
+
+The reported sweep approximation error is checked against the requested
+numerical tolerance. Final results
+must also have a valid closed manifold boundary and retain generated-face
+ancestry. This extends the explicit **ZIMA** method; existing **OCCT** definitions
+are not silently switched. No document format, placement contract, Properties
+controls or preview calculation lifecycle changed. See the
+[geometry and interaction verification](verification/20261201-planar-spline-treatments.md).

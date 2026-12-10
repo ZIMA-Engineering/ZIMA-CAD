@@ -16,6 +16,10 @@ void write(const QString& path, const QByteArray& bytes) {
     require(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size(), "fixture write failed");
 }
 QByteArray read(const QString& path) { QFile f(path); require(f.open(QIODevice::ReadOnly), "fixture read failed"); return f.readAll(); }
+QString native_test_path(const QString& path) {
+    const auto value=std::filesystem::weakly_canonical(std::filesystem::u8path(path.toUtf8().toStdString())).generic_u8string();
+    return QString::fromUtf8(reinterpret_cast<const char*>(value.data()),qsizetype(value.size()));
+}
 #include "portable_factory_sources_contract.hpp"
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
@@ -30,7 +34,7 @@ int main(int argc, char** argv) {
         require(zima::DocumentNaming{true,false,false}.normalize(QString::fromUtf8("Čelní díl"))==QString::fromUtf8("ČELNÍ DÍL"),"Independent uppercase option failed");
         require(zima::DocumentNaming{false,false,true}.normalize("  front   part  ")=="front_part","Independent whitespace option failed");
         QTemporaryDir temporary; require(temporary.isValid(), "temporary directory unavailable");
-        const auto root = QFileInfo(temporary.path()).canonicalFilePath() + "/portable space";
+        const auto root = native_test_path(temporary.path()) + "/portable space";
 #ifdef _WIN32
         const auto platform = QStringLiteral("windows"); const auto executable_name = QStringLiteral("/zima-cad-cpp.exe");
 #else
@@ -40,6 +44,11 @@ int main(int argc, char** argv) {
         const auto exe = runtime + executable_name;
         const auto factory = runtime + "/config/config.ini";
         write(root + "/launcher.ini", "[launcher]\n"); write(runtime + "/version.json", "{}\n"); write(exe, "fixture");
+        write(factory, "[Application]\nTheme=light\n");
+        QDir().mkpath(root + "/Projects");
+        require(zima::app::ApplicationSettings{}.language=="en"&&
+            zima::app::ApplicationSettings::load(root+"/Projects",exe).language=="en",
+            "First launch without a language must default to English");
         const QByteArray factory_bytes("[Application]\nLanguage=en\n[Paths]\nTemplates=templates\n[Units]\nLength=mm\n[SheetMetal]\nCutTolerance=0.05\n");
         write(factory, factory_bytes);
         write(root + "/config/config.ini", "[Application]\nLanguage=de\n[Units]\nLength=cm\n[SheetMetal]\nCutTolerance=0.025\n");
@@ -58,6 +67,20 @@ int main(int argc, char** argv) {
         require(settings.language == "de" && settings.units["Length"] == "cm", "common overrides lost");
         require(QDir::cleanPath(settings.resolved_paths["Templates"]) == root + "/config/my-templates", "platform-relative path wrong");
         require(settings.resolved_paths["WorkingDirectory"] == root + "/Projects", "portable project default wrong");
+        require(settings.resolved_paths["CamTools"].endsWith("/config/lib/05-CAM/Tools"),"CAM library default lost its factory configuration anchor");
+        {
+            QSettings config(root+"/config/"+platform+"/config.ini",QSettings::IniFormat);
+            config.setValue("CAM/ToolsDirectory","../custom-tools");config.sync();
+            auto cam=zima::app::ApplicationSettings::load(root+"/Projects",exe);
+            require(QDir::cleanPath(cam.resolved_paths["CamTools"])==root+"/config/custom-tools","CAM library override is not relative to its configuration");
+            cam.configured_paths["CamTools"]="../shared-tools";QString error;
+            require(cam.save(&error),"CAM library path save failed");
+            auto reopened=zima::app::ApplicationSettings::load(root+"/Projects",exe);
+            require(QDir::cleanPath(reopened.resolved_paths["CamTools"])==root+"/shared-tools","CAM library path changed after reopen");
+            QSettings saved_cam(root+"/config/"+platform+"/config.ini",QSettings::IniFormat);
+            require(saved_cam.contains("CAM/ToolsDirectory")&&!saved_cam.contains("Paths/CamTools"),"CAM path was saved outside its section");
+            saved_cam.remove("CAM/ToolsDirectory");saved_cam.sync();
+        }
         // Release factory config resolves the receiving user's home, not the build host.
         write(factory, factory_bytes + "[Paths]\nWorkingDirectory=~\n");
         require(zima::app::ApplicationSettings::load(root + "/Projects", exe).resolved_paths["WorkingDirectory"] == QDir::homePath(), "release home default wrong");
@@ -95,12 +118,17 @@ int main(int argc, char** argv) {
         require(settings.sheet_cut_tolerance==.025&&cli.documents.templates.sheet_cut_tolerance==.025,
             "GUI/CLI Sheet Cut default layers differ");
         const auto platform_before = read(root + "/config/" + platform + "/config.ini");
+        require(settings.sheet_flat_variant_suffix=="_flat","Missing flat variant suffix default");
+        settings.sheet_flat_variant_suffix="_developed";
         settings.language = "fr";settings.sheet_cut_tolerance=.075;settings.vladimir=false; QString error;
         require(settings.drawing_view_style=="hidden_edges"&&settings.drawing_pdf_directory=="pdf"&&settings.drawing_dxf_directory=="export","Drawing defaults are missing");
         settings.drawing_pdf_directory="output/pdf";settings.drawing_dxf_directory="output/dxf";settings.drawing_view_style="shaded_with_edges";
+        settings.drawing_template="custom-start.drwz";settings.drawing_view_orientation="top";
+        settings.drawing_tangent_edges="thin";settings.drawing_view_properties_after_placement=false;
         if (!settings.save(&error)) throw std::runtime_error("portable save failed: " + error.toStdString());
         require(read(factory) == factory_bytes, "save modified factory defaults");
-        require(read(root + "/config/config.ini.1").contains("Language=de"), "previous user configuration was not backed up");
+        require(QDir(root+"/config").entryList({"config.ini.*"},QDir::Files).isEmpty(),
+            "Saving configuration created a numbered backup");
         require(read(root + "/config/" + platform + "/config.ini") == platform_before, "unchanged paths were materialized");
         QSettings saved(root + "/config/config.ini", QSettings::IniFormat);
         require(saved.value("Application/Language") == "fr" && !saved.contains("Paths/Localization"), "save pinned version paths");
@@ -109,6 +137,38 @@ int main(int argc, char** argv) {
         require(saved.value("SweepPrecision/Sweep2D").toDouble()==.001&&saved.value("SweepPrecision/HelicalSweep").toDouble()==.1,
             "Sweep defaults were not saved");
         const auto drawing_settings=zima::app::ApplicationSettings::load(root+"/Projects",exe);
+        require(drawing_settings.sheet_flat_variant_suffix=="_developed","Flat variant suffix did not survive save/reload");
+        {
+            require(zima::browser::official_url()=="https://zima-cad.org","Factory browser home is not zima-cad.org");
+            require(settings.browser.home==zima::browser::default_home(),"Missing home did not use Sponsorship");
+            for(const auto* language:{"cs","en","de","fr","ru"}) {
+                auto preferences=settings.browser;preferences.language=language;
+                require(zima::browser::home_url(preferences).toString()==QString("https://zima-cad.org/0500-support/0000-index/index_%1.html").arg(language),
+                    "Factory home did not follow the application language");
+                preferences.home="https://example.invalid/custom";
+                require(zima::browser::home_url(preferences).toString()==preferences.home,"Custom home was replaced");
+                preferences.home.clear();
+                require(zima::browser::home_url(preferences).toString()=="about:blank","Blank home was replaced");
+            }
+            const auto project_b=root+"/ProjectB",without_config=root+"/WithoutConfig";
+            require(QDir().mkpath(project_b)&&QDir().mkpath(without_config),"Cannot create project configuration fixtures");
+            QSettings local(project_b+"/config.ini",QSettings::IniFormat);
+            local.setValue("SheetMetal/FlatVariantSuffix","_laser");
+            local.setValue("Drawing/ViewOrientation","back");local.setValue("Browser/HomePage","https://example.invalid/custom");local.sync();
+            const auto b=zima::app::ApplicationSettings::load(project_b,exe);
+            const auto fallback=zima::app::ApplicationSettings::load(without_config,exe);
+            require(b.sheet_flat_variant_suffix=="_laser"&&fallback.sheet_flat_variant_suffix=="_developed",
+                "Flat variant suffix did not follow project override/global fallback");
+            require(b.drawing_view_orientation=="back"&&b.drawing_tangent_edges==settings.drawing_tangent_edges&&
+                b.browser.home=="https://example.invalid/custom","Project configuration did not override and inherit global values");
+            require(fallback.drawing_view_orientation==settings.drawing_view_orientation&&
+                fallback.browser.home==settings.browser.home,"Missing project config did not restore global values");
+        }
+        require(drawing_settings.drawing_template=="custom-start.drwz"&&drawing_settings.drawing_view_orientation=="top"&&
+            drawing_settings.drawing_tangent_edges=="thin"&&!drawing_settings.drawing_view_properties_after_placement,
+            "Drawing template and first-view preferences did not survive reload");
+        require(zima::cli::load_settings(std::filesystem::u8path(exe.toStdString()),std::filesystem::u8path((root+"/Projects").toStdString()),{}).documents.templates.drawing_template=="custom-start.drwz",
+            "GUI and CLI use different Drawing templates");
         require(drawing_settings.drawing_pdf_directory=="output/pdf"&&drawing_settings.drawing_dxf_directory=="output/dxf"&&drawing_settings.drawing_view_style=="shaded_with_edges","Drawing settings did not survive reload");
         auto invalid_directory=settings;invalid_directory.drawing_pdf_directory=root;
         const auto before_invalid_directory=read(settings.config_path);
@@ -119,6 +179,10 @@ int main(int argc, char** argv) {
             "Invalid Sheet Cut default modified configuration");
         settings.configured_paths["Templates"] = "new-templates";
         require(settings.save(&error), "platform save failed");
+        require(settings.save(&error), "repeated configuration save failed");
+        require(QDir(root+"/config").entryList({"config.ini.*"},QDir::Files).isEmpty()&&
+            QDir(root+"/config/"+platform).entryList({"config.ini.*"},QDir::Files).isEmpty(),
+            "Repeated common/platform configuration saves created backups");
         settings = zima::app::ApplicationSettings::load(root + "/Projects", exe);
         require(QDir::cleanPath(settings.resolved_paths["Templates"]) == root + "/config/new-templates", "edited path moved after save");
         auto failing = settings;
@@ -129,10 +193,23 @@ int main(int argc, char** argv) {
         require(!failing.save(&error), "invalid common target unexpectedly saved");
         require(read(failing.platform_config_path) == before_failure, "failed OK left a partial path edit");
         // Switching to another complete version must use its own inherited resources.
+        const auto personal_title = root + "/config/personal-formats/My-Title.tblz";
+        write(personal_title, "User title block must survive a version switch");
+        settings.configured_paths["Formats"] = "personal-formats";
+        require(settings.save(&error), "Custom formats path could not be saved");
+        const auto user_config_before_switch = read(root + "/config/config.ini");
+        const auto user_paths_before_switch = read(root + "/config/" + platform + "/config.ini");
         const auto newer = root + "/" + platform + "/2026091502";
         write(newer + "/version.json", "{}\n"); write(newer + executable_name, "fixture"); write(newer + "/config/config.ini", factory_bytes);
         auto switched = zima::app::ApplicationSettings::load(root + "/Projects", newer + executable_name);
         require(switched.language == "fr", "switch lost user language");
+        require(QDir::cleanPath(switched.resolved_paths["Formats"]) == root + "/config/personal-formats"
+            && read(switched.resolved_paths["Formats"] + "/My-Title.tblz") == "User title block must survive a version switch",
+            "Version switch lost the user's custom title-block path or bytes");
+        require(read(root + "/config/config.ini") == user_config_before_switch
+            && read(root + "/config/" + platform + "/config.ini") == user_paths_before_switch,
+            "Loading a new version rewrote user configuration");
+        require(switched.drawing_template == "custom-start.drwz", "Version switch replaced the user's drawing template");
         require(QDir::cleanPath(switched.resolved_paths["Localization"]) == newer + "/config/localization", "switch kept previous factory resource path");
         const auto form_path=QStringLiteral("/config/lib/01-SHEETMETAL/01-FORM/CornerGusset90.prtz");
         write(runtime+form_path,"old factory FORM");write(newer+form_path,"new native-format FORM");

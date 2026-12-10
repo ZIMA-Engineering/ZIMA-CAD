@@ -51,18 +51,34 @@ private:
 };
 
 const QStringList path_keys{
+    QStringLiteral("Bending"),
     QStringLiteral("Materials"), QStringLiteral("Templates"),
     QStringLiteral("Formats"), QStringLiteral("Symbols"), QStringLiteral("Forms"), QStringLiteral("Localization"),
-    QStringLiteral("WorkingDirectory")};
+    QStringLiteral("WorkingDirectory"), QStringLiteral("CamMachines"), QStringLiteral("CamTools"), QStringLiteral("CamFixtures"),
+    QStringLiteral("DirectoryPrototypes"),QStringLiteral("MetadataPrototypes")};
+
+QString path_setting_key(const QString& key) {
+    if(key=="CamMachines")return "CAM/MachinesDirectory";
+    if(key=="CamTools")return "CAM/ToolsDirectory";
+    if(key=="CamFixtures")return "CAM/FixturesDirectory";
+    if(key=="DirectoryPrototypes"||key=="MetadataPrototypes")return "FileManager/"+key;
+    return "Paths/"+key;
+}
 
 const QMap<QString, QString> path_defaults{
+    {QStringLiteral("Bending"), QStringLiteral("lib/01-SHEETMETAL/02-BENDING")},
     {QStringLiteral("Materials"), QStringLiteral("materials")},
     {QStringLiteral("Templates"), QStringLiteral("templates")},
     {QStringLiteral("Formats"), QStringLiteral("formats")},
     {QStringLiteral("Symbols"), QStringLiteral("symbols")},
     {QStringLiteral("Forms"), QStringLiteral("lib/01-SHEETMETAL/01-FORM")},
     {QStringLiteral("Localization"), QStringLiteral("localization")},
-    {QStringLiteral("WorkingDirectory"), QStringLiteral("../Projects")}};
+    {QStringLiteral("WorkingDirectory"), QStringLiteral("../Projects")},
+    {QStringLiteral("CamMachines"), QStringLiteral("lib/05-CAM/Machines")},
+    {QStringLiteral("CamTools"), QStringLiteral("lib/05-CAM/Tools")},
+    {QStringLiteral("CamFixtures"), QStringLiteral("lib/05-CAM/Fixtures")},
+    {QStringLiteral("DirectoryPrototypes"),QStringLiteral("file-manager/directory-prototypes")},
+    {QStringLiteral("MetadataPrototypes"),QStringLiteral("file-manager/metadata-prototypes")}};
 
 const QMap<QString, QString> unit_defaults{
     {QStringLiteral("Length"), QStringLiteral("mm")},
@@ -92,15 +108,6 @@ QString resolved_path(const QString& config_path, const QString& value) {
     if (portable == "~") return QDir::homePath();
     if (QDir::isAbsolutePath(portable)) return QDir::cleanPath(portable);
     return QDir(QFileInfo(config_path).absolutePath()).absoluteFilePath(portable);
-}
-
-QString next_archive_path(const QString& target) {
-    int version = 1;
-    QString archive;
-    do {
-        archive = QStringLiteral("%1.%2").arg(target).arg(version++);
-    } while (QFileInfo::exists(archive));
-    return archive;
 }
 
 }  // namespace
@@ -148,8 +155,10 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
         if (origin) *origin = result.base_config_path;
         return fallback;
     };
-    result.language = value("Application/Language", "cs");
-    result.browser.home=value("Browser/HomePage",browser::official_url()).trimmed();
+    result.language = value("Application/Language", "en");
+    result.controllers=controller::decode(value("Controllers/Preferences",QString{}));
+    result.browser.home=value("Browser/HomePage",browser::default_home()).trimmed();
+    result.browser.language=result.language;
     result.browser.open_on_start=value("Browser/OpenOnStartup","false").toLower()=="true";
     result.browser.ask_download_path=value("Browser/AskDownloadPath","false").toLower()=="true";
     result.browser.block_third_party_cookies=value("Browser/BlockThirdPartyCookies","true").toLower()=="true";
@@ -165,6 +174,10 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     result.edit_new_sketch_dimension =
         value("Sketcher/EditNewDimension", "true").compare("false", Qt::CaseInsensitive) != 0;
     result.vladimir = value("Application/Vladimir", "YES").compare("NO", Qt::CaseInsensitive) != 0;
+    result.sketch_view_confirmation = value("Sketcher/ViewConfirmation", "true").compare("false", Qt::CaseInsensitive) != 0;
+    result.sheet_flat_variant_suffix=value("SheetMetal/FlatVariantSuffix","_flat");
+    result.bending_tables_enabled=value("SheetMetal/UseBendingTables","false")=="true";
+    result.bending_material_group=value("SheetMetal/BendingMaterialGroup","");
     try {
         result.sheet_cut_tolerance=zima::document::sheet_cut_tolerance({
             {"sheet_cut_tolerance",value("SheetMetal/CutTolerance","0.05").toStdString()}});
@@ -181,7 +194,7 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     for (const auto& key : path_keys) {
         QString origin;
         const auto fallback = installed && key == "WorkingDirectory" ? qpath(installed->root / "Projects") : path_defaults.value(key);
-        const auto configured = value("Paths/" + key, fallback, &origin);
+        const auto configured = value(path_setting_key(key), fallback, &origin);
         const auto resolved = resolved_path(origin, configured);
         result.resolved_paths.insert(key, resolved);
         // Display relative paths against the writable config, not a hidden lower layer.
@@ -195,6 +208,7 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     result.part_template = value("Templates/Part", result.units.value("Length")=="in"?"START_PART_in.prtz":"START_PART_mm.prtz");
     result.assembly_template = value("Templates/Assembly", result.units.value("Length")=="in"?"START_ASSEMBLY_in.asmz":"START_ASSEMBLY_mm.asmz");
     result.skeleton_template = value("Templates/Skeleton", result.units.value("Length")=="in"?"START_SKELETON_in.prtz":"START_SKELETON_mm.prtz");
+    result.drawing_template = value("Templates/Drawing", "START_DRAWING_"+result.language+".drwz");
     for(auto* selected:{&result.part_template,&result.assembly_template,&result.skeleton_template})
         *selected=qpath(distribution::updated_factory_template(
             std::filesystem::u8path(result.resolved_paths.value("Templates").toUtf8().toStdString()),
@@ -202,6 +216,12 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     result.drawing_pdf_directory=value("Drawing/PdfDirectory","pdf");
     result.drawing_dxf_directory=value("Drawing/DxfDirectory","export");
     result.drawing_view_style=value("Drawing/ViewDisplayStyle","hidden_edges");
+    result.drawing_view_orientation=value("Drawing/ViewOrientation","isometric");
+    if(!QStringList{"front","back","left","right","top","bottom","isometric"}.contains(result.drawing_view_orientation))
+        result.drawing_view_orientation="isometric";
+    result.drawing_tangent_edges=value("Drawing/TangentEdges","hidden");
+    if(!QStringList{"visible","thin","hidden"}.contains(result.drawing_tangent_edges))result.drawing_tangent_edges="hidden";
+    result.drawing_view_properties_after_placement=value("Drawing/PropertiesAfterPlacement","true")=="true";
     if (!QStringList{"visible_edges", "hidden_edges", "shaded_with_edges", "shaded"}.contains(result.drawing_view_style))
         result.drawing_view_style = "hidden_edges";
     QFile translations(QDir(result.resolved_paths.value("Localization"))
@@ -258,8 +278,13 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
         QStringLiteral("lib/01-SHEETMETAL"), QDir(factory_directory).absoluteFilePath("lib/01-SHEETMETAL"));
     add_factory_source("native", QStringLiteral("Nativní knihovna ZIMA-CAD"),
         QStringLiteral("lib/02-NATIVE"), QDir(factory_directory).absoluteFilePath("lib/02-NATIVE"));
+    add_factory_source("manufacturers", QStringLiteral("Manufacturer libraries"),
+        QStringLiteral("lib/04-MANUFACTURERS"), QDir(factory_directory).absoluteFilePath("lib/04-MANUFACTURERS"));
     add_factory_source("engineering_tables", QStringLiteral("Strojírenské tabulky"),
         QStringLiteral("lib/03-ENGINEERING-TABLES"), QDir(factory_directory).absoluteFilePath("lib/03-ENGINEERING-TABLES"));
+    add_factory_source("documentation", QStringLiteral("Guides"),
+        QStringLiteral("../www/0300-documentation"),
+        QDir::cleanPath(QDir(factory_directory).absoluteFilePath("../www/0300-documentation")));
     const QString encoded_sources = value("FileManager/Sources", QString{});
     if (!encoded_sources.isEmpty()) {
         const auto array = QJsonDocument::fromJson(encoded_sources.toUtf8()).array();
@@ -390,24 +415,10 @@ static bool save_values(const QString& config_path, const QMap<QString, QVariant
         return false;
     }
 
-    QString archive_path;
-    if (QFileInfo::exists(config_path)) {
-        archive_path = next_archive_path(config_path);
-        if (!QFile::copy(config_path, archive_path)) {
-            if (error != nullptr) {
-                *error = QObject::tr("Nelze vytvořit zálohu konfigurace: %1")
-                             .arg(archive_path);
-            }
-            QFile::remove(temporary_path);
-            return false;
-        }
-    }
-
     QSaveFile replacement(config_path);
     if (!replacement.open(QIODevice::WriteOnly) ||
         replacement.write(contents) != contents.size() ||
         !replacement.commit()) {
-        if (!archive_path.isEmpty()) QFile::remove(archive_path);
         QFile::remove(temporary_path);
         if (error != nullptr) {
             *error = QObject::tr("Konfiguraci nelze atomicky uložit: %1")
@@ -436,9 +447,13 @@ bool ApplicationSettings::save(QString* error) const {
         file_manager_sources.push_back(object);
     }
     QMap<QString, QVariant> common{
+        {"Controllers/Preferences",controller::encode(controllers)},
         {"Drawing/PdfDirectory",drawing_pdf_directory},
         {"Drawing/DxfDirectory",drawing_dxf_directory},
         {"Drawing/ViewDisplayStyle",drawing_view_style},
+        {"Drawing/ViewOrientation",drawing_view_orientation},
+        {"Drawing/TangentEdges",drawing_tangent_edges},
+        {"Drawing/PropertiesAfterPlacement",drawing_view_properties_after_placement?"true":"false"},
         {"Application/Language", language}, {"Application/Theme", theme=="dark"?"dark":"light"},
         {"Browser/HomePage",browser.home},{"Browser/OpenOnStartup",browser.open_on_start},
         {"Browser/AskDownloadPath",browser.ask_download_path},
@@ -456,15 +471,19 @@ bool ApplicationSettings::save(QString* error) const {
         {"Application/Vladimir", vladimir ? "YES" : "NO"},
         {"Dimensions/ToleranceLayout", stacked_tolerances ? "stacked" : "inline"},
         {"Sketcher/EditNewDimension", edit_new_sketch_dimension},
+        {"Sketcher/ViewConfirmation", sketch_view_confirmation},
         {"DocumentNames/Uppercase", document_naming.uppercase},
         {"DocumentNames/RemoveDiacritics", document_naming.remove_diacritics},
         {"DocumentNames/ReplaceSpaces", document_naming.replace_spaces},
         {"SheetMetal/CutTolerance",sheet_cut_tolerance},
+        {"SheetMetal/FlatVariantSuffix",sheet_flat_variant_suffix},
+        {"SheetMetal/UseBendingTables",bending_tables_enabled},
+        {"SheetMetal/BendingMaterialGroup",bending_material_group},
         {"SweepPrecision/Sweep2D",sweep_precision_defaults.sweep2d},
         {"SweepPrecision/Sweep3D",sweep_precision_defaults.sweep3d},
         {"SweepPrecision/HelicalSweep",sweep_precision_defaults.helical},
         {"Templates/Part", part_template}, {"Templates/Assembly", assembly_template},
-        {"Templates/Skeleton", skeleton_template}};
+        {"Templates/Skeleton", skeleton_template}, {"Templates/Drawing", drawing_template}};
     for (auto it = units.cbegin(); it != units.cend(); ++it) common.insert("Units/" + it.key(), it.value());
     QMap<QString, QVariant> paths;
     for (auto it = configured_paths.cbegin(); it != configured_paths.cend(); ++it) {
@@ -472,7 +491,7 @@ bool ApplicationSettings::save(QString* error) const {
         auto path = QDir::fromNativeSeparators(it.value().trimmed());
         if (!platform_config_path.isEmpty() && !path.isEmpty() && !QDir::isAbsolutePath(path))
             path = QDir(QFileInfo(platform_config_path).absolutePath()).relativeFilePath(resolved_path(config_path, path));
-        paths.insert("Paths/" + it.key(), path);
+        paths.insert(path_setting_key(it.key()), path);
     }
     if (platform_config_path.isEmpty()) common.insert(paths);
     if (platform_config_path.isEmpty() || paths.isEmpty()) return save_values(config_path, common, error);
@@ -548,7 +567,8 @@ void apply_application_appearance(QApplication& application,const ApplicationSet
     // Reapply the existing rules so open strips and Properties adopt the theme.
     for(auto* widget:application.allWidgets())
         if(!widget->styleSheet().isEmpty()&&
-           (qobject_cast<QToolBar*>(widget)||widget->property("zimaPropertiesSubWindow").toBool()))
+           (qobject_cast<QToolBar*>(widget)||widget->property("zimaPropertiesSubWindow").toBool()||
+            widget->objectName()==QStringLiteral("applicationModeSelector")))
             widget->setStyleSheet(widget->styleSheet());
 }
 

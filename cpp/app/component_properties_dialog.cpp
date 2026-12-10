@@ -1,4 +1,5 @@
 #include <zima/ui/numeric_value_lock.hpp>
+#include <zima/ui/numeric_placement_toggle.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include "component_properties_dialog.hpp"
 #include "resource_icon.hpp"
@@ -30,28 +31,54 @@ namespace zima::app {
 
 namespace {
 
+// Direction is the existing exact, locked zero-angle relation. Keep the
+// persisted angle/Flip representation so published native readers retain its
+// mathematical meaning; no second constraint or storage flag is needed.
+constexpr int direction_type = 100;
+bool direction_reference(const zima::assembly::ComponentPlacementReference& row) {
+    return row.mate_type==zima::assembly::MateKind::PlaneAngle &&
+        row.offset==0. && row.offset_locked && !row.lower_limit && !row.upper_limit;
+}
+
+void fixed_assembly_step(ui::UnitDoubleSpinBox* field) {
+    // Assembly placement steps are one canonical mm/degree in either direction,
+    // including zero. Text entry and display units retain their full precision.
+    field->setProperty("zimaFixedNumericStep",true);
+    field->setSingleStep(1./field->native_per_unit());
+}
+
 const char* mate_type_label(zima::assembly::MateKind kind) {
     switch (kind) {
-    case zima::assembly::MateKind::PlaneCoincident: return QT_TR_NOOP("Plocha");
+    case zima::assembly::MateKind::PlaneCoincident: return QT_TR_NOOP("Vzdálenost");
     case zima::assembly::MateKind::AxisCoincident: return QT_TR_NOOP("Osa");
     case zima::assembly::MateKind::PointCoincident: return QT_TR_NOOP("Bod");
     case zima::assembly::MateKind::PlaneAngle: return QT_TR_NOOP("Úhel ploch");
+    case zima::assembly::MateKind::Tangent: return QT_TR_NOOP("Tečná");
     }
-    return QT_TR_NOOP("Plocha");
+    return QT_TR_NOOP("Vzdálenost");
 }
 
 bool mate_type_accepts(zima::assembly::MateKind type, zima::assembly::MateReferenceKind kind) {
     using namespace zima::assembly;
-    if (kind == MateReferenceKind::Point) return type == MateKind::PointCoincident;
+    if(type==MateKind::Tangent)return is_round_surface_reference(kind) || kind==MateReferenceKind::Face;
+    if (is_point_reference(kind)) return type == MateKind::PointCoincident;
     if (is_axis_reference(kind)) return type == MateKind::AxisCoincident;
     return type == MateKind::PlaneCoincident || type == MateKind::PlaneAngle;
 }
 
 void match_reference_type(zima::assembly::ComponentPlacementReference& row) {
     using namespace zima::assembly;
+    if(!row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty() &&
+        round_plane_pair(row.component_reference.kind,row.target_reference.kind)) {
+        if(row.mate_type!=MateKind::Tangent)row.flip=false;
+        row.mate_type=MateKind::Tangent;row.offset=0;row.offset_locked=true;
+        row.lower_limit.reset();row.upper_limit.reset();return;
+    }
     const auto& source = row.component_reference.owner_id.empty() ? row.target_reference : row.component_reference;
-    if (source.owner_id.empty() || mate_type_accepts(row.mate_type, source.kind)) return;
-    row.mate_type = source.kind == MateReferenceKind::Point ? MateKind::PointCoincident :
+    const bool complete=!row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty();
+    if (source.owner_id.empty() || (mate_type_accepts(row.mate_type, source.kind) &&
+        !(complete && row.mate_type==MateKind::Tangent))) return;
+    row.mate_type = is_point_reference(source.kind) ? MateKind::PointCoincident :
         is_axis_reference(source.kind) ? MateKind::AxisCoincident : MateKind::PlaneCoincident;
     row.offset = 0; row.offset_locked=false; row.lower_limit.reset(); row.upper_limit.reset(); row.flip = false;
 }
@@ -59,6 +86,37 @@ void match_reference_type(zima::assembly::ComponentPlacementReference& row) {
 bool mate_type_is_angular(zima::assembly::MateKind kind) {
     return kind == zima::assembly::MateKind::PlaneAngle;
 }
+
+// The lower-stop control grows toward the negative side with its up arrow.
+// This command-local convention must not reverse other numeric fields.
+class MateLowerLimitSpinBox final : public ui::UnitDoubleSpinBox {
+public:
+    using ui::UnitDoubleSpinBox::UnitDoubleSpinBox;
+    void setValue(double number) { negative_zero_=std::signbit(number);ui::UnitDoubleSpinBox::setValue(number);refresh_text(); }
+    double value()const {const auto number=ui::UnitDoubleSpinBox::value();return number==0.&&negative_zero_?-0.:number;}
+protected:
+    QString textFromValue(double number)const override {
+        auto text=ui::UnitDoubleSpinBox::textFromValue(number);
+        if(number==0.&&negative_zero_&&!text.startsWith(locale().negativeSign()))text.prepend(locale().negativeSign());
+        return text;
+    }
+    double valueFromText(const QString& text)const override {
+        negative_zero_=without_units(text).startsWith(locale().negativeSign());
+        const auto number=ui::UnitDoubleSpinBox::valueFromText(text);
+        return number==0.&&negative_zero_?-0.:number;
+    }
+    void stepBy(int steps)override {
+        if(!steps||isReadOnly()||!hasAcceptableInput())return;
+        interpretText();const double before=value(),next=before-static_cast<double>(steps);
+        setValue(next==0.?std::copysign(0.,before):next);selectAll();
+    }
+    StepEnabled stepEnabled()const override {
+        if(isReadOnly())return StepNone;
+        StepEnabled result=StepNone;if(value()>minimum())result|=StepUpEnabled;if(value()<maximum())result|=StepDownEnabled;return result;
+    }
+private:
+    mutable bool negative_zero_{true};
+};
 
 class MateLimitsDialog final : public zima::ui::PropertiesSubWindow {
 public:
@@ -74,14 +132,14 @@ public:
         auto* form = new QFormLayout;
         current_ = new ui::UnitDoubleSpinBox(quantity,this);
         lower_enabled_ = new QCheckBox(this);
-        lower_ = new ui::UnitDoubleSpinBox(quantity,this);
+        lower_ = new MateLowerLimitSpinBox(quantity,this);
         upper_enabled_ = new QCheckBox(this);
         upper_ = new ui::UnitDoubleSpinBox(quantity,this);
-        for (auto* field : {current_, lower_, upper_}) {
+        for (auto* field : {current_, static_cast<QDoubleSpinBox*>(lower_), upper_}) {
+            fixed_assembly_step(static_cast<ui::UnitDoubleSpinBox*>(field));
             field->setObjectName(field == current_ ? "mateCurrentValue" :
                 field == lower_ ? "mateLowerLimit" : "mateUpperLimit");
-            field->setRange(angular ? -180.0 : -1'000'000'000.0,
-                angular ? 180.0 : 1'000'000'000.0);
+            field->setRange(-1'000'000'000.0,1'000'000'000.0);
         }
         current_->setValue(row.offset);
         current_->setReadOnly(true);
@@ -89,7 +147,8 @@ public:
         lower_enabled_->setObjectName("mateLowerEnabled");
         upper_enabled_->setObjectName("mateUpperEnabled");
         lower_enabled_->setChecked(row.lower_limit.has_value());
-        lower_->setValue(row.lower_limit.value_or(row.offset));
+        lower_->setValue(row.lower_limit.value_or(-0.));
+        lower_->setToolTip(tr("Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje."));
         lower_->setEnabled(lower_enabled_->isChecked());
         upper_enabled_->setChecked(row.upper_limit.has_value());
         upper_->setValue(row.upper_limit.value_or(row.offset));
@@ -99,8 +158,8 @@ public:
         connect(upper_enabled_, &QCheckBox::toggled, upper_,
             &QDoubleSpinBox::setEnabled);
         form->addRow(tr("Hodnota"), current_);
-        form->addRow(tr("Dolní mez"), limit_row(lower_enabled_, lower_));
         form->addRow(tr("Horní mez"), limit_row(upper_enabled_, upper_));
+        form->addRow(tr("Dolní mez"), limit_row(lower_enabled_, lower_));
         error_ = new QLabel(this);
     error_->setObjectName("componentPlacementError");
     error_->setWordWrap(true);
@@ -144,7 +203,7 @@ private:
     Commit commit_;
     QDoubleSpinBox* current_{};
     QCheckBox* lower_enabled_{};
-    QDoubleSpinBox* lower_{};
+    MateLowerLimitSpinBox* lower_{};
     QCheckBox* upper_enabled_{};
     QDoubleSpinBox* upper_{};
     QLabel* error_{};
@@ -205,7 +264,7 @@ ComponentPropertiesDialog::ComponentPropertiesDialog(
         auto* field = new ui::UnitDoubleSpinBox(angular?ui::InputQuantity::Angle:ui::InputQuantity::Length,this);
         field->setRange(angular ? -180.0 : -1'000'000.0,
                         angular ? 180.0 : 1'000'000.0);
-        field->setSingleStep(1.0);
+        fixed_assembly_step(field);
         field->setValue(value);
         field->setObjectName(
             angular ? "componentRotation" : "componentTranslation");
@@ -239,6 +298,12 @@ ComponentPropertiesDialog::ComponentPropertiesDialog(
     heading_font.setBold(true);
     heading->setFont(heading_font);
     content_layout()->addWidget(heading);
+    auto* default_origin = new QPushButton(resource_icon("origin-document"), tr("Default Origin"), this);
+    default_origin->setObjectName("componentDefaultOriginButton");
+    default_origin->setIconSize(QSize(18,18));
+    connect(default_origin, &QPushButton::clicked, this, [this] {
+        if (default_origin_request_) default_origin_request_();
+    });
 
     placement_table_ = new QTableWidget(0, 9, this);
     placement_table_->setObjectName("componentPlacementTable");
@@ -285,7 +350,10 @@ ComponentPropertiesDialog::ComponentPropertiesDialog(
             }
         });
 
-    auto* coordinates = new QHBoxLayout;
+    auto* numeric_panel=new QWidget(this);
+    numeric_panel->setObjectName("componentPlacementNumericPanel");
+    auto* coordinates = new QHBoxLayout(numeric_panel);
+    coordinates->setContentsMargins(0,0,0,0);
     auto* position_column = new QVBoxLayout;
     auto* position_heading = new QLabel(tr("Poloha"), this);
     position_heading->setFont(heading_font);
@@ -311,7 +379,13 @@ ComponentPropertiesDialog::ComponentPropertiesDialog(
     orientation_form->addRow(tr("RZ"), rotation_[2]);
     orientation_column->addLayout(orientation_form);
     coordinates->addLayout(orientation_column, 1);
-    content_layout()->addLayout(coordinates);
+    auto* placement_controls=new QHBoxLayout;
+    placement_controls->addWidget(ui::create_numeric_placement_toggle(numeric_panel));
+    placement_controls->addStretch();
+    placement_controls->addWidget(default_origin);
+    placement_controls->addWidget(ui::create_origin_selection_button(this));
+    content_layout()->addLayout(placement_controls);
+    content_layout()->addWidget(numeric_panel);
     freedom_ = new QLabel(this);
     freedom_->setObjectName("componentDegreesOfFreedom");
     content_layout()->addWidget(freedom_);
@@ -370,6 +444,17 @@ void ComponentPropertiesDialog::set_pending_placement(
     notify_preview();
 }
 
+void ComponentPropertiesDialog::set_pending_motion(const zima::assembly::PartOccurrence& occurrence) {
+    if(occurrence.occurrence_id!=initial_.occurrence_id||occurrence.placement_references.size()!=placement_references_.size())return;
+    for(std::size_t i=0;i<placement_references_.size();++i)
+        if(occurrence.placement_references[i].id!=placement_references_[i].id)return;
+    for(std::size_t i=0;i<placement_references_.size();++i) {
+        placement_references_[i].offset=occurrence.placement_references[i].offset;
+        if(auto* field=offset_fields_[i]){const QSignalBlocker blocked(field);field->setValue(placement_references_[i].offset);}
+    }
+    set_pending_placement(occurrence.placement);
+}
+
 bool ComponentPropertiesDialog::set_inline_placement_value(
         const std::string& key, double value) {
     const std::array keys{
@@ -396,15 +481,15 @@ void ComponentPropertiesDialog::set_preview_callback(PreviewCallback callback) {
     notify_preview();
 }
 
-void ComponentPropertiesDialog::set_placement_reference(
+bool ComponentPropertiesDialog::set_placement_reference(
     std::size_t index, bool component_side,
     zima::assembly::MateReference reference, const QString& label,
     std::optional<bool> initial_flip) {
-    if (index >= 3) return;
+    if (index >= 3) return false;
+    const auto previous=placement_references_;
     if (placement_references_.size() <= index) {
         placement_references_.resize(index + 1);
     }
-    const auto previous=placement_references_;
     auto& row = placement_references_[index];
     if (component_side) {
         row.component_reference = std::move(reference);
@@ -419,17 +504,18 @@ void ComponentPropertiesDialog::set_placement_reference(
     if (initial_flip && row.mate_type != zima::assembly::MateKind::PlaneAngle) row.flip = *initial_flip;
     const bool complete=!row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty();
     if(complete) {
-        if(row.mate_type==zima::assembly::MateKind::AxisCoincident || row.mate_type==zima::assembly::MateKind::PointCoincident) {
+        if(row.mate_type==zima::assembly::MateKind::AxisCoincident || row.mate_type==zima::assembly::MateKind::PointCoincident || row.mate_type==zima::assembly::MateKind::Tangent) {
             row.offset=0;row.offset_locked=true;capture_reference_value_[index]=false;
         } else if(capture_reference_value_[index] || row.offset_locked) {
             const auto measured=measure_reference_?measure_reference_(current_value(),row):std::nullopt;
-            if(!measured){placement_references_=previous;error_->setText(tr("Současnou hodnotu mezi referencemi nelze určit."));return;}
+            if(!measured){placement_references_=previous;error_->setText(tr("Současnou hodnotu mezi referencemi nelze určit."));return false;}
             row.offset=*measured;capture_reference_value_[index]=false;
         }
     }
     refresh_placement_table();
     notify_preview();
     static_cast<void>(label);
+    return true;
 }
 
 void ComponentPropertiesDialog::set_placement_references(
@@ -629,14 +715,24 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         for (const auto kind : {zima::assembly::MateKind::PlaneCoincident,
                 zima::assembly::MateKind::AxisCoincident,
                 zima::assembly::MateKind::PointCoincident,
-                zima::assembly::MateKind::PlaneAngle}) {
+                zima::assembly::MateKind::PlaneAngle,
+                zima::assembly::MateKind::Tangent}) {
             const auto& reference = row.component_reference.owner_id.empty()
                 ? row.target_reference : row.component_reference;
-            if (reference.owner_id.empty() || mate_type_accepts(kind, reference.kind))
-                mate_type->addItem(tr(mate_type_label(kind)), static_cast<int>(kind));
+            const bool pair_complete=!row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty();
+            const bool tangent_pair=pair_complete && zima::assembly::round_plane_pair(row.component_reference.kind,row.target_reference.kind);
+            if ((!pair_complete || tangent_pair==(kind==zima::assembly::MateKind::Tangent)) &&
+                (reference.owner_id.empty() || mate_type_accepts(kind, reference.kind)))
+                mate_type->addItem(tr(reference.kind==zima::assembly::MateReferenceKind::SphereFace && kind==zima::assembly::MateKind::PointCoincident ? "Koule" : mate_type_label(kind)), static_cast<int>(kind));
         }
         mate_type->setCurrentIndex(mate_type->findData(
             static_cast<int>(row.mate_type)));
+        const auto& direction_source=row.component_reference.owner_id.empty()
+            ?row.target_reference:row.component_reference;
+        if(direction_source.owner_id.empty() || direction_source.kind==zima::assembly::MateReferenceKind::Face) {
+            mate_type->addItem(tr("Směr"),direction_type);
+            if(direction_reference(row))mate_type->setCurrentIndex(mate_type->findData(direction_type));
+        }
         mate_type->setEnabled(populated);
         mate_type_combos_[index] = mate_type;
         placement_table_->setCellWidget(static_cast<int>(index), 3, mate_type);
@@ -644,38 +740,48 @@ void ComponentPropertiesDialog::refresh_placement_table() {
             [this, index, mate_type] {
                 if (index >= placement_references_.size()) return;
                 auto& row = placement_references_[index];
-                const auto next = static_cast<zima::assembly::MateKind>(
-                    mate_type->currentData().toInt());
+                const bool direction=mate_type->currentData().toInt()==direction_type;
+                const bool was_direction=direction_reference(row);
+                const auto next = direction?zima::assembly::MateKind::PlaneAngle:
+                    static_cast<zima::assembly::MateKind>(mate_type->currentData().toInt());
                 if (mate_type_is_angular(row.mate_type) !=
                     mate_type_is_angular(next)) {
                     row.lower_limit.reset();
                     row.upper_limit.reset();
                 }
                 row.mate_type = next;
+                if(direction) {
+                    row.offset=0.;row.offset_locked=true;row.lower_limit.reset();row.upper_limit.reset();
+                } else if(was_direction)row.offset_locked=false;
+                if(next==zima::assembly::MateKind::Tangent) {
+                    row.offset=0;row.offset_locked=true;row.lower_limit.reset();row.upper_limit.reset();
+                }
                 if (auto* field = offset_fields_[index]) {
                     const QSignalBlocker blocked(field);
                     const bool angular = mate_type_is_angular(next);
-                    field->setRange(angular ? -180.0 : -1'000'000'000.0,
-                        angular ? 180.0 : 1'000'000'000.0);
+                    field->setRange(-1'000'000'000.0,1'000'000'000.0);
                     static_cast<ui::UnitDoubleSpinBox*>(field)->set_quantity(angular?ui::InputQuantity::Angle:ui::InputQuantity::Length);
+                    fixed_assembly_step(static_cast<ui::UnitDoubleSpinBox*>(field));
                     field->setValue(row.offset);
                 }
-                notify_preview();
+                refresh_placement_table();notify_preview();
             });
 
         const bool angular = mate_type_is_angular(row.mate_type);
         auto* offset = new ui::UnitDoubleSpinBox(angular?ui::InputQuantity::Angle:ui::InputQuantity::Length,placement_table_);
-        offset->setRange(angular ? -180.0 : -1'000'000'000.0,
-            angular ? 180.0 : 1'000'000'000.0);
+        fixed_assembly_step(offset);
+        offset->setRange(-1'000'000'000.0,1'000'000'000.0);
         offset->setValue(row.offset);
         const bool missing=component_item->is_missing()||target_item->is_missing();
         if(component_item->is_missing())inspected_reference_cells_.erase({index,true});
         if(target_item->is_missing())inspected_reference_cells_.erase({index,false});
         const bool complete=populated && !missing && !row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty();
-        const bool coincidence=row.mate_type==zima::assembly::MateKind::AxisCoincident || row.mate_type==zima::assembly::MateKind::PointCoincident;
-        offset->setEnabled(!missing && (!complete || !coincidence));
+        const bool tangent=row.mate_type==zima::assembly::MateKind::Tangent;
+        const bool direction=direction_reference(row);
+        const bool coincidence=row.mate_type==zima::assembly::MateKind::AxisCoincident || row.mate_type==zima::assembly::MateKind::PointCoincident || tangent;
+        offset->setEnabled(!missing && !direction && (!complete || !coincidence));
         offset->setReadOnly(!complete);
-        zima::ui::bind_numeric_value_lock(offset,"placement:reference_offset:"+std::to_string(index),complete?row.offset_locked:capture_reference_value_[index],[this,index,complete](bool locked){if(complete)placement_references_[index].offset_locked=locked;else capture_reference_value_[index]=locked;notify_preview();},complete);
+        zima::ui::bind_numeric_value_lock(offset,"placement:reference_offset:"+std::to_string(index),complete?row.offset_locked:capture_reference_value_[index],[this,index,complete](bool locked){if(complete)placement_references_[index].offset_locked=locked;else capture_reference_value_[index]=locked;notify_preview();},complete&&!tangent&&!direction);
         offset_fields_[index] = offset;
         placement_table_->setCellWidget(static_cast<int>(index), 4, offset);
         connect(offset, &QDoubleSpinBox::valueChanged, this,
@@ -697,7 +803,7 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         // coincident or angle -- all of them resolve a direction/normal);
         // PointCoincident carries the field but it is always a no-op there,
         // matching ConstructionReference::flip's semantics.
-        const bool flip_enabled = populated;
+        const bool flip_enabled = populated && (tangent || (row.component_reference.kind!=zima::assembly::MateReferenceKind::SphereFace && row.target_reference.kind!=zima::assembly::MateReferenceKind::SphereFace));
         auto* flip_button = zima::ui::build_reference_row_flip_button(
             flip_enabled, row.flip,
             [this, index](bool value) {
@@ -707,6 +813,7 @@ void ComponentPropertiesDialog::refresh_placement_table() {
                 }
             });
         flip_buttons_[index] = flip_button;
+        if(tangent)flip_button->setToolTip(tr("Přepnout stranu tečného dotyku s rovinou"));
         placement_table_->setCellWidget(static_cast<int>(index), 5,
             zima::ui::centered_cell_widget(flip_button));
 
@@ -719,7 +826,7 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         limit_button->setAutoRaise(true);
         limit_button->setProperty("limitsEnabled",
             row.lower_limit.has_value() || row.upper_limit.has_value());
-        limit_button->setEnabled(populated);
+        limit_button->setEnabled(populated&&!tangent&&!direction);
         limit_buttons_[index] = limit_button;
         placement_table_->setCellWidget(static_cast<int>(index), 6,
             zima::ui::centered_cell_widget(limit_button));

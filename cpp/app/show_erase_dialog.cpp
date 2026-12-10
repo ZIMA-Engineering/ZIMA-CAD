@@ -155,6 +155,9 @@ void ShowEraseDialog::rebuild() {
       if(id.semantic_id.starts_with("sketch_axis:"))label=tr("Osa skici %1").arg(QString::fromStdString(id.semantic_id.substr(12)).toUpper());
       else if(id.semantic_id.starts_with("origin:axis:"))label=tr("Osa počátku %1").arg(QString::fromStdString(id.semantic_id.substr(12)).toUpper());
       else if(id.semantic_id=="axis:primary" || id.semantic_id.starts_with("axis:profile:"))label=tr("Osa válce");
+      else if(id.semantic_id=="mirror:symmetry")label=tr("Osa zrcadlení");
+      else if(id.semantic_id=="gear:pitch-circle")label=tr("Gear pitch circle");
+      else if(drawing::pitch_line_annotation(*item))label=tr("Gear pitch line %1").arg(id.semantic_id=="gear:pitch-cylinder:first"?1:2);
     }
     row->setText(0, label);
     row->setText(1, QString::fromStdString(id.instance_path));

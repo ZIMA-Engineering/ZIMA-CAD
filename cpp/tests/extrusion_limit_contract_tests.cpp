@@ -2,12 +2,14 @@
 #include <zima/document/part_document.hpp>
 #include <zima/document/profile_targets.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/ordered_up_to_diagnostic.hpp>
 #include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <numbers>
 #include <set>
 #include <cstdlib>
+#include <filesystem>
 using namespace zima;
 namespace {
 void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
@@ -25,6 +27,7 @@ kernel::ExtrusionRequest& extrusion(std::vector<kernel::HistoryOperation>& opera
     throw std::runtime_error("Missing fixture extrusion");
 }
 std::set<std::string> faces(const kernel::BodyResult& body){std::set<std::string> result;for(const auto& ref:body.mesh.original_references.triangle_references)result.insert(ref.semantic_key);return result;}
+#include "extrusion_native_point_limits.inc"
 void limits(const kernel::OcctKernel& kernel) {
     auto operations=profile();auto& request=extrusion(operations);
     request.start_offset=-2;request.direction={0,0,12};
@@ -129,11 +132,39 @@ void coarse_target_classification() {
     const auto curved=document::resolve_profile_target(requested,packet);
     check(curved && curved->kind==document::EndTargetKind::Face && curved->fallback_triangles.size()==3,
         "A coarse original face was guessed to be planar from its rendering");
-    packet.triangle_references.front().surface=std::make_shared<kernel::SurfaceGeometry>();
+    auto support=std::make_shared<kernel::SurfaceGeometry>();support->origin={0,0,5};
+    packet.triangle_references.front().surface=support;
     const auto plane=document::resolve_profile_target(requested,packet);
     check(plane && plane->kind==document::EndTargetKind::Plane && plane->fallback_triangles.empty(),"Persisted analytic plane was not resolved");
     requested.reference.semantic_key="plane";packet.triangle_references={requested.reference};
     check(document::resolve_profile_target(requested,packet)->kind==document::EndTargetKind::Plane,"Native datum plane requires no OCCT metadata");
+}
+void analytic_target_plane() {
+    for(unsigned orientation=0;orientation<3;++orientation)for(bool reverse:{false,true})for(double side:{-1.,1.}) {
+        kernel::ViewerReferenceGeometry packet;auto support=std::make_shared<kernel::SurfaceGeometry>();
+        const std::array<kernel::Vec3,3> normals{{{1,0,0},{0,1,0},{1./3,2./3,2./3}}};
+        const auto n=normals[orientation];support->axis=n;support->reversed=reverse;
+        support->origin={5*side*n.x,5*side*n.y,5*side*n.z};
+        // Coarse, shifted, nearly degenerate display data deliberately differs
+        // from the exact authored support, which must define the cap.
+        packet.vertices={{101,202,303},{102,202,303},{101,202+1e-14,303+1e-14}};
+        packet.triangles={0,1,2};packet.triangle_references={{"source","analytic-plane",{}}};
+        packet.triangle_references.front().surface=support;
+        document::ExtrusionParameters::EndTarget requested;requested.reference=packet.triangle_references.front();
+        const auto target=document::resolve_profile_target(requested,packet);
+        check(target&&target->kind==document::EndTargetKind::Plane&&target->fallback_triangles.empty(),"Exact plane depended on a display triangle");
+        const auto p=target->fallback_origin,a=target->fallback_normal;const double sign=reverse?-1.:1.;
+        check(std::hypot(p.x-support->origin.x,p.y-support->origin.y,p.z-support->origin.z)<1e-12&&
+            std::hypot(a.x-sign*n.x,a.y-sign*n.y,a.z-sign*n.z)<1e-12,"Exact target plane lost its frame or orientation");
+        const auto distance=document::axis_target_distance({}, {side*n.x,side*n.y,side*n.z},*target);
+        check(distance&&std::abs(*distance-5)<1e-12,"Exact target distance changed with display tessellation");
+        auto conflicting=std::make_shared<kernel::SurfaceGeometry>(*support);conflicting->origin.x+=n.x;
+        conflicting->origin.y+=n.y;conflicting->origin.z+=n.z;
+        packet.triangles.insert(packet.triangles.end(),{0,1,2});packet.triangle_references.push_back(packet.triangle_references.front());
+        packet.triangle_references.back().surface=conflicting;
+        bool rejected=false;try{static_cast<void>(document::resolve_profile_target(requested,packet));}catch(const std::runtime_error&){rejected=true;}
+        check(rejected,"Conflicting exact planes with one reference identity were accepted");
+    }
 }
 void original_body_targets(const kernel::OcctKernel& kernel) {
     zima::test::ProfilePrism stock;stock.length=stock.width=stock.height=20;stock.translation={-10,-10,0};
@@ -342,6 +373,77 @@ void collapsed_rounded_thin(const kernel::OcctKernel& kernel) {
     std::cout<<"Exact-radius Thin corner collapse: both windings and directions, Extrusion/Sweep volume, stable identities, continued valid offset and inradius rejection passed\n";
 }
 
+void split_cylinder_limits(const kernel::OcctKernel& kernel) {
+    for(int mode=0;mode<3;++mode)for(double radius:{10.,12.})for(double side:{-1.,1.}) {
+        auto part=document::PartDocument::create_default();
+        auto sketch=sketcher::Sketch::create_default();sketch.plane_auto=false;static_cast<void>(sketch.add_circle(0,0,radius));
+        auto source=document::PartDocument::create_feature_container(sketch.id);sketch.owner_container_id=source.id;
+        source.feature.symmetric=mode==1;source.feature.sides[0].length=20;
+        if(mode==2){source.feature.sides[1].operation=document::FeatureSideOperation::Extrusion;source.feature.sides[1].length=30;}
+        part.history={source};part.sketches={sketch};
+        document::BodyHistoryGraph graph;static_cast<void>(graph.create_body("Cylinder"));
+        graph.insert({document::PartHistoryKind::Feature,source.id});part.set_body_history(graph);part.resolve_constructions();
+        auto operations=part.kernel_operations();const auto stock=kernel.evaluate_history(operations).back();
+        const auto& packet=stock.mesh.original_references;
+        kernel::FaceReference target;
+        for(std::size_t i=0;i<packet.triangle_references.size();++i) {
+            const auto& face=packet.triangle_references[i];
+            if(face.surface&&face.surface->kind==kernel::SurfaceGeometry::Kind::Cylinder){target=face;break;}
+        }
+        check(target.valid(),"Split cylinder fixture has no requested half");
+        kernel::ExtrusionRequest request;request.outer_profile=kernel::ExtrusionRequest::PolygonProfile{
+            {{-2,side*20,-5},{2,side*20,-5},{2,side*20,5},{-2,side*20,5}}};
+        request.direction={0,-side*20,0};request.extent=kernel::ExtrusionRequest::Extent::UpToSurface;
+        request.target_face=target;request.target_is_datum=false;
+        request.profile_region_id="cross-seam";request.outer_boundary_id="rim";
+        request.outer_edge_source_ids={"a","b","c","d"};request.outer_vertex_source_ids={"p","q","r","s"};
+        // Keep the actual selected half's display packet: the exact supporting
+        // surface, rather than these triangles, must determine both ends.
+        for(std::size_t i=0;i<packet.triangle_references.size();++i)if(packet.triangle_references[i]==target)
+            for(std::size_t j=0;j<3;++j)request.target_surface_triangles.push_back(packet.vertices[packet.triangles[i*3+j]]);
+        const auto z=std::ranges::minmax(request.target_surface_triangles,{},&kernel::Vec3::z);
+        check(z.min.z>=-1e-8||z.max.z<=1e-8,"Cylinder fixture does not exercise a one-sided trimmed support");
+        for(double correction:{0.,-2.,1.25}) {
+        auto corrected=request;
+        if(correction!=0) {
+            corrected.extent=kernel::ExtrusionRequest::Extent::Blind;
+            corrected.ordered_end_limit.emplace();corrected.ordered_end_limit->path_correction=correction;
+            kernel::OrderedUpToPatch patch;patch.source_reference=target;
+            patch.target={false,target,false,{},{},request.target_surface_triangles};
+            corrected.ordered_end_limit->patches={patch};
+        }
+        kernel::FeatureGroupRequest preview_group;preview_group.children.push_back(corrected);
+        const auto preview=kernel.calculate_feature_preview({"cross-seam",preview_group},stock);
+        check(!preview.empty(),"Cylindrical limit produced no exact preview");
+        bool contact=false,start=false;
+        for(const auto& edge:preview) {
+            check(edge.reference.owner_id=="cross-seam"&&!edge.parameter_seam,
+                "Cylindrical preview contains stock edges or a parameter seam");
+            for(const auto p:edge.points) {
+                check(p.x>=-2-1e-6&&p.x<=2+1e-6&&p.z>=-5-1e-6&&p.z<=5+1e-6,
+                    "Cylindrical preview exceeds its authored profile");
+                const bool on_start=std::abs(p.y-side*20)<1e-5;
+                const double y=p.y+side*correction;
+                const bool on_contact=std::abs(p.x*p.x+y*y-radius*radius)<1e-5&&y*side>0;
+                check(on_start||on_contact,"Preview endpoint misses the independent cylinder equation");
+                start|=on_start;contact|=on_contact;
+            }
+        }
+        check(start&&contact,"Cylindrical preview omits a start or contact boundary");
+        kernel::HistoryOperation dependent{"cross-seam",corrected,kernel::BooleanOperation::Add};dependent.body.id="dependent";
+        operations.push_back(dependent);
+        const auto result=kernel.evaluate_history(operations).back();
+        const double integral=2*std::sqrt(radius*radius-4)+radius*radius*std::asin(2/radius);
+        near(result.volume,stock.volume+10*(80-integral)+40*correction);
+        check(result.calculation_errors.empty(),"Extrusion across the cylinder split failed");
+        const auto repeated=kernel.evaluate_history(operations).back();
+        near(repeated.volume,result.volume);check(faces(repeated)==faces(result),"Cylinder limit changed face identities");
+        operations.pop_back();
+        }
+    }
+    std::cout<<"Cylinder limits: one-sided, symmetric and unequal two-sided source; both contact sides, radius edits, positive/negative corrections, exact preview equations, analytical volume and stable identities passed\n";
+}
+
 void supplied_extrusion(const kernel::OcctKernel& kernel,const char* source) {
     const auto part=document::PartDocument::load(std::filesystem::u8path(source));
     const auto unchanged=part.serialized();
@@ -357,8 +459,8 @@ void supplied_extrusion(const kernel::OcctKernel& kernel,const char* source) {
     check(faces(cold.back())==faces(result.back()),"Supplied extrusion changed face identities after reopen");
     check(reopened.history==part.history,"Supplied extrusion round trip changed history");
     std::filesystem::remove(copy);
-    std::cout<<"Supplied skeleton: unchanged authored history, final Thin extrusion, save/reopen, cold volume and face identities passed; volume="<<result.back().volume<<std::endl;
+    std::cout<<"Supplied extrusion document: unchanged authored history, regeneration, save/reopen, cold volume and face identities passed; volume="<<result.back().volume<<std::endl;
 }
 
 }
-int main(int argc,char**){try{kernel::OcctKernel kernel;if(const auto* source=std::getenv("ZIMA_VERIFY_EXTRUSION_FILE")){supplied_extrusion(kernel,source);return 0;}if(argc>1){zero_corner_limits(kernel);return 0;}mirrored_rounded_thin(kernel);collapsed_rounded_thin(kernel);limits(kernel);cuts(kernel);native_limits(kernel);coarse_target_classification();original_body_targets(kernel);curved_body_target(kernel);zero_corner_limits(kernel);std::cout<<"Independent extrusion limits, inclined planes, Thin, identity and cache passed\n";return 0;}catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}
+int main(int argc,char**){try{kernel::OcctKernel kernel;if(const auto* source=std::getenv("ZIMA_VERIFY_EXTRUSION_FILE")){supplied_extrusion(kernel,source);return 0;}if(std::getenv("ZIMA_VERIFY_NATIVE_POINT_LIMITS_ONLY")){native_point_limits(kernel);return 0;}if(argc>1){zero_corner_limits(kernel);return 0;}native_point_limits(kernel);split_cylinder_limits(kernel);mirrored_rounded_thin(kernel);collapsed_rounded_thin(kernel);limits(kernel);cuts(kernel);native_limits(kernel);coarse_target_classification();analytic_target_plane();original_body_targets(kernel);curved_body_target(kernel);zero_corner_limits(kernel);std::cout<<"Independent extrusion limits, inclined planes, Thin, identity and cache passed\n";return 0;}catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

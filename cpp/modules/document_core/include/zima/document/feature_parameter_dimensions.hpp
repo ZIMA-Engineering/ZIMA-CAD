@@ -7,8 +7,8 @@ namespace zima::document {
 // Read-only parameter annotations shared by modeling inspection and Drawings.
 // Consume resolved placement data without solving references or bodies.
 inline bool has_primitive_parameter_dimensions(FeatureKind kind) {
-    return kind==FeatureKind::Hole||kind==FeatureKind::Thread||
-        kind==FeatureKind::Loft;
+        return kind==FeatureKind::MechVPulley||kind==FeatureKind::MechGear||kind==FeatureKind::Hole||kind==FeatureKind::Thread||
+        kind==FeatureKind::Loft||kind==FeatureKind::TwistedSheet;
 }
 inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer& feature) {
     kernel::ViewerMesh mesh;
@@ -116,6 +116,106 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                         zima::kernel::ViewerDimensionKind::Radius;
                 };
                 using zima::document::FeatureKind;
+                if(container->feature_kind==FeatureKind::MechVPulley) {
+                    v_pulley_geometry::Dimensions d;
+                    try{d=v_pulley_geometry::dimensions(container->mech_v_pulley);}catch(const std::exception&){return mesh;}
+                    const auto diameter=[&](const char* key,double radius,double angle,bool driving) {
+                        if(radius<=0)return;
+                        const auto rim=local(radius*std::cos(angle),radius*std::sin(angle),0);
+                        kernel::ViewerDimension value{origin,rim,origin,rim,2*radius,{container->id,std::string("parameter:")+key,{}},""};
+                        value.kind=kernel::ViewerDimensionKind::Diameter;value.label_prefix="⌀ ";
+                        value.plane_normal=local_vector({0,0,1});value.driving=driving&&!container->value_locks.contains(key);
+                        if(driving)value.value_lock_key=key;
+                        mesh.dimensions.push_back(std::move(value));
+                    };
+                    diameter("pulley_datum_diameter",d.datum_radius,2.4,true);
+                    diameter("pulley_bore_diameter",d.bore_radius,.5,true);
+                    diameter("pulley_outer_diameter",d.outer_radius,3.8,false);
+                    linear("pulley_width","",local(d.outer_radius,0,0),local(d.outer_radius,0,d.width),{8,0,0},d.width);
+                    mesh.dimensions.back().driving=false;
+                }
+                if(container->feature_kind==FeatureKind::MechGear) {
+                    const auto values=gear_parameter_values(*container);
+                    const auto value=[&](const char* key){const auto found=std::ranges::find(values,std::string(key),&GearParameterValue::key);return found==values.end()?0.:found->value;};
+                    const double r=value("gear_reference_diameter")/2;
+                    unsigned index=0;
+                    for(const auto* key:{"gear_tip_diameter","gear_reference_diameter","gear_base_diameter","gear_root_diameter"}) {
+                        const double d=value(key),a=(135.+30.*index++)*std::numbers::pi/180.;
+                        if(d<=0)continue;
+                        const auto rim=local(d*.5*std::cos(a),d*.5*std::sin(a),0);
+                        kernel::ViewerDimension dimension{origin,rim,origin,rim,d,{container->id,std::string("parameter:")+key,{}},""};
+                        dimension.kind=kernel::ViewerDimensionKind::Diameter;dimension.label_prefix="⌀ ";
+                        dimension.plane_normal=local_vector({0,0,1});dimension.driving=false;
+                        mesh.dimensions.push_back(std::move(dimension));
+                    }
+                    for(unsigned side=0;side<2;++side) {
+                        const char* key=side?"side1_length":"side0_length";const double width=value(key);
+                        if(width<=0)continue;
+                        const double radial=side?-r:r;
+                        linear(key,"",local(radial,0,0),local(radial,0,side?-width:width),{side?-8.:8.,0,0},width);
+                        mesh.dimensions.back().value_lock_key=key;
+                    }
+                    const double degrees=container->mech_gear.pressure_degrees,alpha=degrees*std::numbers::pi/180.;
+                    const double beta=container->mech_gear.helix_degrees*std::numbers::pi/180.;
+                    const double cb=std::cos(beta),sb=std::sin(beta);
+                    const double arm=std::max(3.,r*.3);const auto pitch=local(r,0,0);
+                    // The authored pressure angle is normal to the tooth's
+                    // pitch-cylinder helix, not the transverse XY angle.
+                    kernel::ViewerDimension angle{pitch,pitch,local(r,arm*cb,-arm*sb),
+                        local(r+arm*std::sin(alpha),arm*std::cos(alpha)*cb,-arm*std::cos(alpha)*sb),degrees,
+                        {container->id,"parameter:gear_pressure_angle",{}},"","°"};
+                    angle.kind=kernel::ViewerDimensionKind::Angular;angle.sweep_degrees=degrees;
+                    angle.plane_normal=local_vector({0,-sb,-cb});angle.driving=false;
+                    if(container->mech_gear.kind==gear_geometry::Kind::Bevel) {
+                        const double delta=value("gear_pitch_cone_angle")*std::numbers::pi/180.;
+                        // Normal pressure plane at the pitch-cone generator.
+                        angle.line_second=local(r+arm*std::sin(alpha)*std::cos(delta),arm*std::cos(alpha),-arm*std::sin(alpha)*std::sin(delta));
+                        angle.plane_normal=local_vector({-std::sin(delta),0,-std::cos(delta)});
+                    }
+                    if(container->mech_gear.kind==gear_geometry::Kind::Worm) {
+                        // ZA worm pressure angle belongs to the axial section.
+                        angle.line_first=local(r,0,arm);
+                        angle.line_second=local(r+arm*std::sin(alpha),0,arm*std::cos(alpha));
+                        angle.plane_normal=local_vector({0,1,0});
+                    }
+                    if(beta!=0)angle.label_prefix="αₙ ";
+                    mesh.dimensions.push_back(std::move(angle));
+                    if(beta!=0){
+                        kernel::ViewerDimension helix{pitch,pitch,local(r,0,arm),local(r,arm*sb,arm*cb),
+                            container->mech_gear.helix_degrees,{container->id,"parameter:gear_helix_angle",{}},"","°"};
+                        helix.kind=kernel::ViewerDimensionKind::Angular;helix.sweep_degrees=container->mech_gear.helix_degrees;
+                        helix.plane_normal=local_vector({-1,0,0});helix.driving=false;helix.label_prefix="β ";
+                        mesh.dimensions.push_back(std::move(helix));
+                    }
+                }
+                if(container->feature_kind==FeatureKind::TwistedSheet) {
+                    const auto& p=container->twisted_sheet;
+                    const double width_sign=p.sheet_attachment&&container->placement.references.size()>=3&&
+                        container->placement.references[2].flip?-1.:1.;
+                    const kernel::Vec3 center=p.sheet_attachment?kernel::Vec3{-p.attachment_material_side*p.thickness/2,width_sign*p.width/2,0}:kernel::Vec3{};
+                    const kernel::Vec3 radial=p.sheet_attachment?kernel::Vec3{0,width_sign,0}:kernel::Vec3{1,0,0};
+                    const kernel::Vec3 across=p.sheet_attachment?kernel::Vec3{-static_cast<double>(p.attachment_material_side),0,0}:kernel::Vec3{0,1,0};
+                    const auto start=local(center.x,center.y,0),end=local(center.x,center.y,p.length);
+                    const double arm=p.width/2+12;
+                    linear("length","",start,end,kernel::dimension_scale(radial,arm),p.length);
+                    const double sign=p.reverse?-1.:1.;
+                    const double radians=sign*p.angle_degrees*std::numbers::pi/180.;
+                    const auto ray=local_vector(kernel::dimension_scale(radial,arm));
+                    const auto turned=local_vector(kernel::dimension_scale(kernel::dimension_add(
+                        kernel::dimension_scale(radial,std::cos(radians)),kernel::dimension_scale(across,std::sin(radians))),arm));
+                    kernel::ViewerDimension angle{end,end,kernel::dimension_add(end,ray),kernel::dimension_add(end,turned),
+                        p.angle_degrees,{container->id,"parameter:angle",{}},"","°"};
+                    angle.kind=kernel::ViewerDimensionKind::Angular;
+                    angle.plane_normal=local_vector(kernel::dimension_scale(kernel::dimension_cross(radial,across),sign));
+                    angle.sweep_degrees=p.angle_degrees;angle.value_lock_key="angle";
+                    mesh.dimensions.push_back(std::move(angle));
+                    const auto anchor=local(center.x-radial.x*arm,center.y-radial.y*arm,p.length/2);
+                    kernel::ViewerDimension direction{anchor,anchor,anchor,anchor,p.reverse?1.:0.,
+                        {container->id,"parameter:twist_direction",{}},"",""};
+                    direction.label_only=true;direction.label_position=anchor;
+                    direction.display_text_override=p.reverse?"L":"R";
+                    mesh.dimensions.push_back(std::move(direction));
+                }
                 if(container->feature_kind==FeatureKind::Loft&&container->loft.result_type==ProfileResultType::Thin)
                     linear("thickness","t = ",local(0,0,0),local(container->loft.thickness,0,0),{0,8,0},container->loft.thickness);
                 if (container->feature_kind == FeatureKind::Thread) {
@@ -126,7 +226,7 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                         container->placement.references.end(),
                         [](const auto& reference) {
                             return !reference.orientation_only &&
-                                reference.supports_offset &&
+                                reference.supports_offset && !reference.perpendicular_distance &&
                                 !reference.owner_id.empty();
                         });
                     const auto axial = [&](double distance) {
@@ -237,7 +337,7 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                             container->placement.references.end(),
                             [](const auto& reference) {
                                 return !reference.orientation_only &&
-                                    reference.supports_offset &&
+                                    reference.supports_offset && !reference.perpendicular_distance &&
                                     !reference.owner_id.empty();
                             });
                     const auto axial = [&](double distance) {

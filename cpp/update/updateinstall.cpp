@@ -149,6 +149,95 @@ void verifyTree(const QString &root, const QString &directory, const QJsonObject
         if (a != b) throw QString("Modified installed file: ") + directory + '/' + it.key();
     }
 }
+// Only authored native library documents may differ from publisher files.
+// Scripts, plugins, executables, configuration and source remain strictly signed.
+bool libraryDocument(const QString &name)
+{
+    if (!safeRelativePath(name)) return false;
+    const auto parts = name.split('/');
+    if (parts.size() < 3 || parts[0] != "config"
+        || !QStringList{"formats", "templates", "symbols", "materials", "lib"}.contains(parts[1])) return false;
+    return QStringList{"prtz", "asmz", "drwz", "tblz", "frmz", "symz", "matz"}
+        .contains(QFileInfo(name).suffix().toLower());
+}
+bool inventoryEqual(QJsonValue actual, QJsonValue expected)
+{
+    if (actual.isUndefined() || actual.isNull()) return expected.isUndefined() || expected.isNull();
+    if (!actual.isObject() || !expected.isObject()) return false;
+    auto a = actual.toObject(), b = expected.toObject();
+#ifdef Q_OS_WIN
+    a["executable"] = b["executable"];
+#endif
+    return a == b;
+}
+QJsonObject changedLibraries(const QString &root, const QString &directory, const QJsonObject &expected)
+{
+    const auto actual = filesIn(child(root, directory));
+    QSet<QString> names;
+    for (const auto &name : expected.keys()) names.insert(name);
+    for (const auto &name : actual.keys()) names.insert(name);
+    QJsonObject changes;
+    for (const auto &name : names) {
+        if (inventoryEqual(actual.value(name), expected.value(name))) continue;
+        if (!libraryDocument(name)) throw QString("Modified installed file: ") + directory + '/' + name;
+        changes[name] = actual.contains(name) ? actual.value(name) : QJsonValue(QJsonValue::Null);
+    }
+    return changes;
+}
+QJsonObject withLibraries(QJsonObject expected, const QJsonObject &overrides)
+{
+    for (auto it = overrides.begin(); it != overrides.end(); ++it) {
+        if (!libraryDocument(it.key())) throw QString("Unsafe installation path");
+        if (it.value().isNull()) expected.remove(it.key());
+        else {
+            const auto row = it.value().toObject();
+            if (row.size() != 3 || row["size"].toInteger(-1) < 0 || row["executable"].toBool(true)
+                || !QRegularExpression("^[0-9a-f]{64}$").match(row["sha256"].toString()).hasMatch())
+                throw QString("Invalid update metadata: library overrides");
+            expected[it.key()] = row;
+        }
+    }
+    return expected;
+}
+void verifyRuntime(const QString &root, const QString &version, const QJsonObject &record)
+{
+    verifyTree(root, platformDirectory() + '/' + version,
+        withLibraries(record["runtimeFiles"].toObject(), record["libraryOverrides"].toObject()));
+}
+void copyLibrary(const QString &root, const QString &from, const QString &to, const QJsonObject &expected)
+{
+    const auto source = child(root, from), destination = child(root, to);
+    QFile input(source);
+    if (!input.open(QIODevice::ReadOnly) || input.size() != expected["size"].toInteger())
+        throw QString("Cannot read file: ") + source;
+    makeDirectory(root, QFileInfo(to).path());
+    QSaveFile output(destination);
+    if (!output.open(QIODevice::WriteOnly)) throw QString("Cannot write update file: ") + destination;
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    while (!input.atEnd()) {
+        const auto bytes = input.read(1024 * 1024);
+        if (bytes.isEmpty() || output.write(bytes) != bytes.size()) throw QString("Cannot write update file: ") + destination;
+        hash.addData(bytes);
+    }
+    if (QString::fromLatin1(hash.result().toHex()) != expected["sha256"].toString())
+        throw QString("Library files changed after review. Review the update again.");
+    if (!output.commit()) throw QString("Cannot write update file: ") + destination;
+}
+QString preserveLibraries(const QString &root, const QString &previous, const QString &token, const QJsonObject &changes)
+{
+    const auto backup = "config/update-backups/" + previous + '/' + token.left(16);
+    for (auto it = changes.begin(); it != changes.end(); ++it) {
+        if (it.value().isNull()) continue;
+        const auto relative = backup + '/' + it.key().mid(7);
+        if (QFileInfo::exists(child(root, relative))) {
+            if (hashFile(child(root, relative)) != it.value().toObject()["sha256"].toString())
+                throw QString("Modified installed file: ") + relative;
+        } else copyLibrary(root, platformDirectory() + '/' + previous + '/' + it.key(), relative, it.value().toObject());
+    }
+    makeDirectory(root, backup);
+    writeJson(child(root, backup + "/inventory.json"), {{"previous", previous}, {"review", token}, {"files", changes}});
+    return backup;
+}
 void waitForInstances(const QString &root, int milliseconds)
 {
 #ifdef ZIMA_UPDATE_TESTING
@@ -260,12 +349,38 @@ bool startCandidate(const QString &root, const QString &version, bool &stillRunn
     stillRunning = running(pid);
     return false;
 }
+bool configurationReferencesVersion(const QString &root, const QString &version)
+{
+    // User settings can deliberately pin a library/template in an older
+    // runtime. Retain that version rather than rewriting the user's paths.
+    // Match conservatively inside lists/serialized settings as well as paths.
+    const QRegularExpression reference("(?:^|/)" + QRegularExpression::escape(platformDirectory())
+        + '/' + version + "(?:/|$)",
+#ifdef Q_OS_WIN
+        QRegularExpression::CaseInsensitiveOption
+#else
+        QRegularExpression::NoPatternOption
+#endif
+    );
+    for (const QString config : {"config/config.ini", "config/windows/config.ini", "config/linux/config.ini"}) {
+        QSettings settings(child(root, config), QSettings::IniFormat);
+        for (const auto& key : settings.allKeys()) {
+            for (auto text : settings.value(key).toStringList()) {
+                text.replace('\\', '/');
+                if (reference.match(text).hasMatch()) return true;
+            }
+        }
+        if (settings.status() != QSettings::NoError) return true;
+    }
+    return false;
+}
 QStringList cleanup(const QString &root, const QString &current, const QString &previous)
 {
     QStringList retained;
     for (const auto &version : QDir(child(root, platformDirectory())).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         if (!validVersion(version) || version == current || version == previous) continue;
         try {
+            if (configurationReferencesVersion(root, version)) throw QString("Version is in use");
             const auto record = installed(root, version);
             const auto directory = platformDirectory() + '/' + version;
             verifyTree(root, directory, record["runtimeFiles"].toObject());
@@ -287,14 +402,14 @@ QStringList cleanup(const QString &root, const QString &current, const QString &
     }
     return retained;
 }
-QJsonObject switchVersion(const QString &root, const QString &next, const QString &previous)
+QJsonObject switchVersion(const QString &root, const QString &next, const QString &previous, bool reviewedPrevious = false)
 {
     const auto record = installed(root, next);
-    verifyTree(root, platformDirectory() + '/' + next, record["runtimeFiles"].toObject());
+    verifyRuntime(root, next, record);
     // The root launcher keeps using the previously working helper until the
     // new GUI acknowledges startup, even if power fails after selection.
     const auto priorRecord = installed(root, previous);
-    verifyTree(root, platformDirectory() + '/' + previous, priorRecord["runtimeFiles"].toObject());
+    if (!reviewedPrevious) verifyRuntime(root, previous, priorRecord);
     chooseEngine(root, previous);
     writeJson(journalPath(root), {{"phase", "candidate"}, {"previous", previous}, {"candidate", next}});
     select(root, next);
@@ -396,7 +511,9 @@ QJsonObject prepare(const QString &root, const QString &archivePath, const QByte
     QJsonObject record{{"transaction", transaction}, {"checksums", checksums}, {"manifest", manifest}, {"signature", QJsonDocument::fromJson(signature).object()}, {"runtimeFiles", runtimeFiles}, {"sourceFiles", sourceFiles}};
     makeDirectory(root, ".updates/ready");
     writeJson(child(root, ".updates/ready/" + platform() + '-' + version + ".json"), record);
-    return {{"status", "prepared"}, {"version", version}, {"transaction", transaction}};
+    auto result = reviewLibraries(root, version);
+    result["status"] = "prepared"; result["transaction"] = transaction;
+    return result;
 }
 bool trustedInstallation(const QString &root)
 {
@@ -410,7 +527,20 @@ QJsonObject status(const QString &root)
     if (QFileInfo::exists(journalPath(root))) result["transaction"] = readJson(journalPath(root));
     return result;
 }
-QJsonObject activate(const QString &root, const QString &version, const Progress &progress)
+QJsonObject reviewLibraries(const QString &root, const QString &version)
+{
+    assertManaged(root);
+    if (!validVersion(version)) throw QString("Invalid update version");
+    receipt(root, version);
+    const auto previous = selected(root);
+    const auto prior = installed(root, previous);
+    const auto changes = changedLibraries(root, platformDirectory() + '/' + previous, prior["runtimeFiles"].toObject());
+    QJsonObject review{{"previous", previous}, {"version", version}, {"libraryChanges", changes}};
+    review["reviewToken"] = QString::fromLatin1(QCryptographicHash::hash(canonical(review), QCryptographicHash::Sha256).toHex());
+    return review;
+}
+QJsonObject activate(const QString &root, const QString &version, const Progress &progress,
+                     const QString &libraryPolicy, const QString &reviewToken)
 {
     assertManaged(root);
     if (!trustedInstallation(root)) throw QString("Use a signed distribution package to install updates");
@@ -418,10 +548,13 @@ QJsonObject activate(const QString &root, const QString &version, const Progress
     makeDirectory(root, ".updates");
     QLockFile lock(child(root, ".updates/install.lock")); lock.setStaleLockTime(0);
     if (!lock.tryLock()) throw QString("Another installer or launcher is active");
-    if (progress) progress({{"phase", "waiting"}});
-    waitForInstances(root, 30000);
     const auto previous = selected(root);
     if (version <= previous) throw QString("Use rollback to select a previous verified version");
+    auto review = reviewLibraries(root, version);
+    const auto changes = review["libraryChanges"].toObject();
+    if (!changes.isEmpty() && (review["reviewToken"] != reviewToken || !QStringList{"keep", "replace"}.contains(libraryPolicy))) {
+        review["status"] = "review-required"; return review;
+    }
     auto record = receipt(root, version);
     const auto checksums = record["checksums"].toObject();
     if (QString::fromLatin1(QCryptographicHash::hash(canonical(checksums), QCryptographicHash::Sha256).toHex()) != record["manifest"].toObject()["checksumsSha256"].toString())
@@ -433,6 +566,12 @@ QJsonObject activate(const QString &root, const QString &version, const Progress
         if (it.key().startsWith(sp)) sourceFiles[it.key().mid(sp.size())] = it.value();
     }
     record["runtimeFiles"] = runtimeFiles; record["sourceFiles"] = sourceFiles;
+    const auto installedPath = ".updates/installed/" + platform() + '-' + version + ".json";
+    QJsonObject overrides = libraryPolicy == "keep" ? changes : QJsonObject{};
+    withLibraries(runtimeFiles, overrides); // Validate data-only override scope before any mutation.
+    const auto pending = QFileInfo::exists(child(root, installedPath)) ? installed(root, version) : QJsonObject{};
+    const auto pendingOverrides = pending["libraryOverrides"].toObject();
+    withLibraries(runtimeFiles, pendingOverrides);
     for (const auto &base : {platformDirectory(), QString("source")}) {
         const auto stage = stagedDirectory(base, record["transaction"].toString());
         const auto relative = base + '/' + version;
@@ -442,27 +581,98 @@ QJsonObject activate(const QString &root, const QString &version, const Progress
         if (QFileInfo::exists(child(root, stage)))
             verifyTree(root, stage, record[base == "source" ? "sourceFiles" : "runtimeFiles"].toObject(), base == "source");
         if (QFileInfo::exists(destination)) {
-            verifyTree(root, relative, record[base == "source" ? "sourceFiles" : "runtimeFiles"].toObject(), base == "source");
+            if (base == "source" || !QFileInfo::exists(child(root, installedPath)))
+                verifyTree(root, relative, record[base == "source" ? "sourceFiles" : "runtimeFiles"].toObject(), base == "source");
+            else {
+                // Retry a partially copied local library overlay. Every file
+                // must still match either the signed original or approved data.
+                const auto actual = filesIn(destination);
+                const auto desired = withLibraries(runtimeFiles, pendingOverrides);
+                QSet<QString> names;
+                for (const auto &name : actual.keys()) names.insert(name);
+                for (const auto &name : runtimeFiles.keys()) names.insert(name);
+                for (const auto &name : desired.keys()) names.insert(name);
+                for (const auto &name : names)
+                    if (!inventoryEqual(actual.value(name), runtimeFiles.value(name)) && !inventoryEqual(actual.value(name), desired.value(name)))
+                        throw QString("Modified installed file: ") + relative + '/' + name;
+            }
         } else {
             makeDirectory(root, base);
             if (!QDir().rename(child(root, stage), destination)) throw QString("Cannot import prepared version");
         }
     }
     makeDirectory(root, ".updates/installed");
-    writeJson(child(root, ".updates/installed/" + platform() + '-' + version + ".json"), record);
+    // Keep only the factory native files displaced by an overlay. This permits
+    // a fresh review after an interrupted attempt, including a different choice
+    // or an edit made while the old CAD was still open. Never trust these local
+    // copies without matching the original signed file inventory.
+    const auto defaults = ".updates/library-defaults/" + platform() + '-' + version;
+    for (auto it = pendingOverrides.begin(); it != pendingOverrides.end(); ++it) {
+        const auto target = platformDirectory() + '/' + version + '/' + it.key();
+        const auto expected = runtimeFiles.value(it.key());
+        if (expected.isObject()) {
+            if (!QFileInfo::exists(child(root, target)) || hashFile(child(root, target)) != expected.toObject()["sha256"].toString())
+                copyLibrary(root, defaults + '/' + it.key(), target, expected.toObject());
+        } else if (QFileInfo::exists(child(root, target)) && !QFile::remove(child(root, target)))
+            throw QString("Cannot write update file: ") + target;
+    }
+    for (auto it = overrides.begin(); it != overrides.end(); ++it) {
+        const auto expected = runtimeFiles.value(it.key());
+        if (!expected.isObject()) continue;
+        const auto saved = defaults + '/' + it.key();
+        if (QFileInfo::exists(child(root, saved))) {
+            if (hashFile(child(root, saved)) != expected.toObject()["sha256"].toString())
+                throw QString("Modified installed file: ") + saved;
+        } else copyLibrary(root, platformDirectory() + '/' + version + '/' + it.key(), saved, expected.toObject());
+    }
+    if (!changes.isEmpty()) {
+        const auto backup = preserveLibraries(root, previous, review["reviewToken"].toString(), changes);
+        auto prior = installed(root, previous);
+        prior["libraryOverrides"] = changes; prior["libraryBackup"] = backup;
+        writeJson(child(root, ".updates/installed/" + platform() + '-' + previous + ".json"), prior);
+        record["libraryReview"] = review["reviewToken"]; record["libraryPolicy"] = libraryPolicy;
+        record["libraryBackup"] = backup; record["libraryOverrides"] = overrides;
+        // Persist the permitted overlay before individual atomic file copies;
+        // interrupted installation can validate and finish the same decision.
+        writeJson(child(root, installedPath), record);
+        for (auto it = overrides.begin(); it != overrides.end(); ++it) {
+            const auto target = platformDirectory() + '/' + version + '/' + it.key();
+            if (it.value().isNull()) {
+                if (QFileInfo::exists(child(root, target)) && !QFile::remove(child(root, target)))
+                    throw QString("Cannot write update file: ") + target;
+            } else copyLibrary(root, backup + '/' + it.key().mid(7), target, it.value().toObject());
+        }
+    }
+    writeJson(child(root, installedPath), record);
+    verifyRuntime(root, version, record);
+    if (reviewLibraries(root, version) != review)
+        throw QString("Library files changed after review. Review the update again.");
+    // Validate the imported candidate and finish the durable library backup
+    // while the user's CAD is still open. Storage/verification failures must
+    // not close the application. Selection changes only after all instances exit.
+    if (progress) progress({{"phase", "ready-to-exit"}});
+    if (progress) progress({{"phase", "waiting"}});
+    waitForInstances(root, 30000);
+    if (reviewLibraries(root, version) != review)
+        throw QString("Library files changed after review. Review the update again.");
     if (progress) progress({{"phase", "activating"}});
-    return switchVersion(root, version, previous);
+    auto result = switchVersion(root, version, previous, true);
+    if (record.contains("libraryBackup")) result["libraryBackup"] = record["libraryBackup"];
+    return result;
 }
 QJsonObject rollback(const QString &root, const Progress &progress)
 {
     assertManaged(root);
     QLockFile lock(child(root, ".updates/install.lock")); lock.setStaleLockTime(0);
     if (!lock.tryLock()) throw QString("Another installer or launcher is active");
-    if (progress) progress({{"phase", "waiting"}});
-    waitForInstances(root, 30000);
     const auto history = readJson(journalPath(root));
     const auto previous = history["previous"].toString();
     if (!validVersion(previous) || previous == selected(root)) throw QString("No retained previous version");
+    verifyRuntime(root, previous, installed(root, previous));
+    verifyRuntime(root, selected(root), installed(root, selected(root)));
+    if (progress) progress({{"phase", "ready-to-exit"}});
+    if (progress) progress({{"phase", "waiting"}});
+    waitForInstances(root, 30000);
     return switchVersion(root, previous, selected(root));
 }
 int launch(const QString &root, bool recoverOnly)

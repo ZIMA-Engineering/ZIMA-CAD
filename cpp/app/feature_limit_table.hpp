@@ -61,6 +61,7 @@ public:
     void on_change(std::function<void()> callback){changed_=std::move(callback);}
     void on_inspection(std::function<void()> callback){inspection_=std::move(callback);}
     void begin_entry(std::size_t row,bool request_pick=true) {
+        if(row>0&&!side_.targets.empty()&&side_.targets.front().kind==document::EndTargetKind::Point)return;
         active_=std::min(row,side_.targets.size());refresh_states();
         if(request_pick&&pick_)pick_();
     }
@@ -79,6 +80,8 @@ public:
     }
     void assign(document::ExtrusionParameters::EndTarget target,bool notify=true) {
         const auto row=std::min(active_.value_or(0),side_.targets.size());
+        if(!side_.targets.empty()&&((side_.targets.front().kind==document::EndTargetKind::Point)!=(target.kind==document::EndTargetKind::Point)))
+            throw std::invalid_argument("Clear the Up To targets before switching between a point and faces.");
         for(std::size_t i=0;i<side_.targets.size();++i)if(i!=row&&side_.targets[i].reference==target.reference)
             throw std::invalid_argument("Source is already present in the Up To chain.");
         const auto count=side_.targets.size()+(row==side_.targets.size());
@@ -111,6 +114,8 @@ public:
             auto* field=new ui::ReferenceCellItem(populated?QString::fromStdString(side_.targets[row].label.empty()?
                 source.owner_id+" / "+source.semantic_key:side_.targets[row].label):tr("Vyberte referenci"));
             if(populated){field->set_reference(QString::fromStdString(source.owner_id+" / "+source.semantic_key));field->setToolTip(field->text()+"\n"+QString::fromStdString(source.instance_path));}
+            if(row>0&&count&&side_.targets.front().kind==document::EndTargetKind::Point)
+                field->setFlags(Qt::NoItemFlags);
             table_->setItem(row,3,field);
             for(bool next:{false,true}) {
                 const int column=next?5:4;const bool adjacent=!envelope_targets_&&

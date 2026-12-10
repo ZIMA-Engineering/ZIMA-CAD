@@ -4,6 +4,7 @@
 #include <zima/document/feature_material_wire.hpp>
 #include <zima/document/edge_treatment_selection.hpp>
 #include <zima/document/document_session.hpp>
+#include <zima/document/history_reference_view.hpp>
 #include <zima/document/feature_up_to.hpp>
 #include <zima/document/bend.hpp>
 #include <zima/document/line_bend.hpp>
@@ -14,7 +15,13 @@
 #include <zima/document/sheet_form_definition.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <zima/workspace/operation_input.hpp>
+#include <zima/workspace/mech_keyway_operations.hpp>
+#include <zima/workspace/mech_spline_operations.hpp>
+#include <zima/workspace/mech_gear_operations.hpp>
 #include <zima/kernel/mirror_geometry.hpp>
+#include <zima/kernel/pattern_geometry.hpp>
+#include <zima/kernel/transition_edge_display.hpp>
+#include <zima/kernel/wrapped_image.hpp>
 
 namespace zima::app {
 inline bool authored_sketch_profile(const document::HistoryContainer& feature) {
@@ -24,15 +31,44 @@ inline bool authored_sketch_profile(const document::HistoryContainer& feature) {
 // Use the command's analytical preview, rather than its calculated topology.
 // The viewer prepares this only when its source changes and caches one GPU batch.
 inline std::vector<kernel::ViewerEdge> authored_feature_wire(
-        const document::DocumentSession& session,const std::string& owner) {
+        const document::DocumentSession& session,const std::string& owner,bool place_body=true) {
     const auto& doc=session.document();
+    if(const auto* copy=doc.body_history.find(owner);copy&&copy->derived_copy) {
+        if(session.calculated_boundaries().empty())return {};
+        const auto& outputs=session.calculated_boundaries().back().body_outputs;
+        const auto& parameters=*copy->derived_copy;
+        std::vector<kernel::ViewerEdge> result;
+        for(const auto& source:parameters.source_ids) {
+            kernel::ViewerMesh input;
+            if(doc.find_container(source))input.edges=authored_feature_wire(session,source);
+            else if(const auto found=outputs.find(source);found!=outputs.end())input.edges=found->second->mesh.edges;
+            const auto append=[&](kernel::ViewerMesh mesh) {
+                for(auto& edge:mesh.edges)if(!edge.parameter_seam&&!kernel::smooth_transition_junction(edge))
+                    result.push_back(std::move(edge));
+            };
+            if(parameters.pattern) {
+                const auto pattern=kernel::validated_pattern(*parameters.pattern);
+                for(unsigned i=1;i<pattern.count;++i)if(kernel::pattern_copy_enabled(pattern,i))
+                    append(kernel::pattern_copy_mesh(input,pattern,i,owner));
+            } else append(kernel::mirrored_viewer_mesh(std::move(input),parameters.resolved_plane,owner));
+        }
+        return result;
+    }
     const auto selected_sketch=std::ranges::find(doc.sketches,owner,&sketcher::Sketch::id);
     const auto* feature=doc.find_container(selected_sketch==doc.sketches.end()?owner:selected_sketch->owner_container_id);
     if(!feature||feature->suppressed)return {};
+    if(feature->feature_kind==document::FeatureKind::SheetProfile) {
+        std::vector<kernel::ViewerEdge> result;
+        for(const auto& child:doc.history)if(child.sheet_profile_binding.parent_id==feature->id&&!child.suppressed) {
+            auto edges=authored_feature_wire(session,child.id,place_body);
+            result.insert(result.end(),std::make_move_iterator(edges.begin()),std::make_move_iterator(edges.end()));
+        }
+        return result;
+    }
     kernel::ViewerMesh wire;
     const auto* body=doc.body_owner_for_object(feature->id);
     const auto place=[&](kernel::ViewerMesh mesh) {
-        if(body)mesh=doc.place_body_mesh(std::move(mesh),body->scope.id);
+        if(body&&place_body)mesh=doc.place_body_mesh(std::move(mesh),body->scope.id);
         return std::move(mesh.edges);
     };
     if(selected_sketch!=doc.sketches.end()||authored_sketch_profile(*feature)) {
@@ -77,7 +113,68 @@ inline std::vector<kernel::ViewerEdge> authored_feature_wire(
     const auto& input_mesh=input?input->mesh:empty;
     using document::FeatureKind;
     switch(feature->feature_kind) {
+    case FeatureKind::MechGear: {
+        workspace::MechGearDraft draft;draft.parent=*feature;
+        for(const auto& child:doc.history)if(child.mech_gear_binding.parent_id==feature->id) {
+            if(child.mech_gear_binding.role=="blank")draft.blank=child;
+            if(child.mech_gear_binding.role=="cut")draft.cut=child;
+            if(child.mech_gear_binding.role=="pattern")draft.pattern=child;
+        }
+        const auto blank=std::ranges::find(doc.sketches,draft.blank.feature.sketch_id,&sketcher::Sketch::id);
+        const auto cut=std::ranges::find(doc.sketches,draft.cut.feature.sketch_id,&sketcher::Sketch::id);
+        if(blank!=doc.sketches.end()&&cut!=doc.sketches.end()&&draft.pattern.derived_copy.pattern) {
+            draft.sections.blank=*blank;draft.sections.tool=*cut;
+            wire.edges=workspace::mech_gear_preview_edges(draft);
+        }
+        return place(std::move(wire));
+    }
+    case FeatureKind::MechSpline: {
+        workspace::MechSplineDraft draft;draft.parent=*feature;
+        for(const auto& child:doc.history)if(child.mech_spline_binding.parent_id==feature->id) {
+            if(child.mech_spline_binding.role=="cut")draft.cut=child;
+            if(child.mech_spline_binding.role=="pattern")draft.pattern=child;
+        }
+        const auto sketch=std::ranges::find(doc.sketches,draft.cut.feature.sketch_id,&sketcher::Sketch::id);
+        if(sketch!=doc.sketches.end()&&draft.pattern.derived_copy.pattern) {
+            draft.section=*sketch;
+            if(document::feature_uses_extended_up_to(draft.cut.feature)||
+                    document::feature_up_to_requires_exact_preview(draft.cut.feature))
+                wire.edges=workspace::pattern_mech_spline_preview_edges(draft,
+                    authored_feature_wire(session,draft.cut.id,false));
+            else wire.edges=workspace::mech_spline_preview_edges(draft,&doc,input_mesh);
+        }
+        return place(std::move(wire));
+    }
+    case FeatureKind::MechKeyway:
+        if(!session.calculated_boundaries().empty()) {
+            auto references=session.calculated_boundaries().back().mesh.original_references;
+            document::history_reference_detail::append(references,doc.origin_viewer_mesh().original_references);
+            document::history_reference_detail::append(references,doc.construction_viewer_mesh().original_references);
+            if(const auto* body=doc.body_owner_for_object(feature->id))references=doc.construction_reference_geometry_for(body->scope.id,std::move(references));
+            const auto cut=std::ranges::find_if(doc.history,[&](const auto& child){return child.mech_keyway_binding.parent_id==feature->id&&child.mech_keyway_binding.role=="cut";});
+            if(cut!=doc.history.end())wire.edges=workspace::mech_keyway_preview_edges(workspace::resolve_mech_keyway_draft(*feature,cut->id,references));
+        }
+        return place(std::move(wire));
     case FeatureKind::Feature:
+        if(feature->feature.type==document::FeatureType::Wrapping) {
+            // Native reopen may keep only the final display packet. Its
+            // original references still carry the authored target support,
+            // even when the intermediate input boundary has no display mesh.
+            // Reuse that analytic metadata with the ordinary Wrap generator;
+            // never calculate topology or highlight later Boolean fragments.
+            kernel::ViewerMesh support=input_mesh;
+            const auto retain_support=[&](const auto& geometry) {
+                if(!support.triangles.empty())return;
+                support.vertices=geometry.vertices;support.triangles=geometry.triangles;
+                support.triangle_references=geometry.triangle_references;support.edges=geometry.edges;
+            };
+            retain_support(input_mesh.original_references);
+            if(!session.calculated_boundaries().empty())retain_support(session.calculated_boundaries().back().mesh.original_references);
+            wire.edges=doc.feature_preview_edges(*feature,support,&doc);return place(std::move(wire));
+        }
+        if(feature->feature.type==document::FeatureType::Projection) {
+            wire.edges=doc.feature_preview_edges(*feature,input_mesh,&doc);return place(std::move(wire));
+        }
         if(feature->feature.type!=document::FeatureType::Modeling)break;
         if(feature->feature.planar_surface()) {
             const auto sketch=std::ranges::find(doc.sketches,
@@ -96,9 +193,10 @@ inline std::vector<kernel::ViewerEdge> authored_feature_wire(
             }
             return place(std::move(wire));
         }
-        // Ordered clipping is calculated only on OK. Reuse its own first
-        // stored operand wire below, before later body Booleans can add edges.
-        if(document::feature_uses_extended_up_to(feature->feature))break;
+        // Reuse the exact command's first stored operand wire, before later
+        // body Booleans can add edges. Selection never calculates that tool.
+        if(document::feature_uses_extended_up_to(feature->feature)||
+                document::feature_up_to_requires_exact_preview(feature->feature))break;
         wire.edges=doc.feature_preview_edges(*feature,input_mesh);return place(std::move(wire));
     case FeatureKind::Extrusion:
         wire.edges=doc.extrusion_preview_edges(*feature,input_mesh);return place(std::move(wire));
@@ -122,6 +220,8 @@ inline std::vector<kernel::ViewerEdge> authored_feature_wire(
         return place(std::move(wire));
     }
     case FeatureKind::Hole:
+    case FeatureKind::MechGroove:
+    case FeatureKind::MechVPulley:
     case FeatureKind::TwistedSheet:
         wire.edges=doc.primitive_preview_edges(*feature,input_mesh);return place(std::move(wire));
     case FeatureKind::Thread:
@@ -139,6 +239,10 @@ inline std::vector<kernel::ViewerEdge> authored_feature_wire(
         return place(document::loft_definition_mesh(doc,*feature));
     case FeatureKind::Sweep2D:
         return place(document::PartDocument::sweep2d_preview_mesh(*feature));
+    case FeatureKind::Sweep3D:
+        wire=document::sweep3d_preview_mesh(*feature);
+        std::erase_if(wire.edges,[](const auto& edge){return !edge.reference.semantic_key.starts_with("curve:");});
+        return place(std::move(wire));
     case FeatureKind::HelicalSweep:
         wire.edges=document::PartDocument::helical_preview_edges(*feature);return place(std::move(wire));
     case FeatureKind::SheetTransition:
@@ -185,6 +289,7 @@ inline std::vector<kernel::ViewerEdge> authored_feature_wire(
         if(parameters.pattern) {
             const auto pattern=kernel::validated_pattern(*parameters.pattern);
             for(unsigned i=1;i<pattern.count;++i) {
+                if(!kernel::pattern_copy_enabled(pattern,i))continue;
                 auto copy=kernel::pattern_copy_mesh(source,pattern,i);
                 wire.edges.insert(wire.edges.end(),copy.edges.begin(),copy.edges.end());
             }

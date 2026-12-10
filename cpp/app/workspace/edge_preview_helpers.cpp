@@ -1,10 +1,12 @@
 #include "edge_treatment_preview.hpp"
 #include <zima/document/edge_treatment_selection.hpp>
 #include <zima/kernel/dimension_layout.hpp>
+#include <zima/kernel/oversized_fillet_corner.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <map>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <ranges>
@@ -99,7 +101,10 @@ void edge_preview_reverse(zima::kernel::ViewerEdge& edge) {
 std::vector<EdgeTreatmentPreviewPath> ordered_edge_treatment_preview_paths(
     std::vector<zima::kernel::ViewerEdge> edges) {
     std::erase_if(edges, [](const auto& edge) {
-        return !edge_preview_has_face_guides(edge);
+        // Route topology is independent of optional cross-section guides.
+        // Dropping an unsupported member turns its neighbouring junction into
+        // a false terminal, which must never become a persisted Cut or R1.
+        return edge.points.size() < 2;
     });
     std::vector<EdgeTreatmentPreviewPath> paths;
     while (!edges.empty()) {
@@ -814,6 +819,51 @@ std::optional<bool> edge_preview_adds_material(
     return {};
 }
 
+std::optional<zima::kernel::OversizedFilletCorner> edge_preview_oversized_corner(
+        const EdgeTreatmentPreviewPath& path,const zima::kernel::ViewerMesh& mesh,
+        const EdgeTreatmentSection& first_section,double radius) {
+    using Surface=zima::kernel::SurfaceGeometry;
+    if(path.edges.size()!=3)return {};
+    const auto& first=path.edges[0];const auto& arc=path.edges[1];const auto& last=path.edges[2];
+    const auto circle=edge_preview_circular_path(arc,true);
+    if(!circle||radius<=circle->radius+1.e-7||
+       edge_preview_adds_material(&mesh,first,first_section,first.points.front())!=std::optional<bool>{false})return {};
+    const auto straight=[](const auto& edge) {
+        const auto axis=edge_preview_normalized(edge_preview_difference(edge.points.back(),edge.points.front()));
+        return axis&&std::ranges::all_of(edge.points,[&](const auto& p) {
+            return edge_preview_length(zima::kernel::dimension_cross(*axis,edge_preview_difference(p,edge.points.front())))<=1.e-7;
+        });
+    };
+    if(!straight(first)||!straight(last))return {};
+    for(const auto& reference:arc.edge_treatment_side_references) {
+        const auto plane=edge_preview_surface(mesh,reference);
+        if(!plane||plane->kind!=Surface::Kind::Plane||std::abs(edge_preview_dot(plane->axis,circle->axis))<1.-1.e-9)continue;
+        const auto normal=edge_preview_offset({},plane->axis,plane->reversed?-1.:1.);
+        bool supported=true;
+        for(std::size_t i=0;i<3;++i) {
+            bool common_plane=false,side=false;
+            for(const auto& ref:path.edges[i].edge_treatment_side_references) {
+                const auto surface=edge_preview_surface(mesh,ref);if(!surface)continue;
+                if(surface->kind==Surface::Kind::Plane) {
+                    common_plane|=std::abs(edge_preview_dot(surface->axis,normal))>1.-1.e-9&&
+                        std::abs(edge_preview_dot(edge_preview_difference(surface->origin,arc.points.front()),normal))<=1.e-7;
+                    side|=i!=1&&std::abs(edge_preview_dot(surface->axis,normal))<1.e-9;
+                } else if(i==1&&surface->kind==Surface::Kind::Cylinder) {
+                    side|=std::abs(edge_preview_dot(surface->axis,normal))>1.-1.e-9&&
+                        std::abs(surface->radius-circle->radius)<=1.e-7&&
+                        edge_preview_length(zima::kernel::dimension_cross(surface->axis,edge_preview_difference(circle->center,surface->origin)))<=1.e-7;
+                }
+            }
+            supported&=common_plane&&side;
+        }
+        if(!supported)continue;
+        return zima::kernel::oversized_fillet_corner_frame(arc.points.front(),arc.points.back(),circle->center,normal,
+            edge_preview_difference(first.points.front(),arc.points.front()),
+            edge_preview_difference(last.points.back(),arc.points.back()),radius);
+    }
+    return {};
+}
+
 bool edge_preview_on_minor_arc(const zima::kernel::Vec3& radial,
     const zima::kernel::Vec3& first,
     const zima::kernel::Vec3& second);
@@ -989,10 +1039,53 @@ zima::kernel::Vec3 edge_preview_rotate(const zima::kernel::Vec3& point,
     return edge_preview_offset(result,circle.axis,edge_preview_dot(circle.axis,p)*(1.-std::cos(angle)));
 }
 
+// Isolate every root of a degree <= 4 polynomial on a bounded half-angle
+// chart. Derivative roots split it into monotone intervals and retain tangent
+// contacts. The chart stays within [-1,1], avoiding a root at infinity.
+std::vector<long double> edge_preview_polynomial_roots(
+        std::vector<long double> coefficients,long double low,long double high) {
+    while(coefficients.size()>1&&coefficients.back()==0.)coefficients.pop_back();
+    if(coefficients.size()<2)return {};
+    if(coefficients.size()==2) {
+        const auto root=-coefficients[0]/coefficients[1];
+        return root>=low&&root<=high?std::vector<long double>{root}:std::vector<long double>{};
+    }
+    const auto value=[&](long double t) {
+        long double result{};
+        for(auto it=coefficients.rbegin();it!=coefficients.rend();++it)result=result*t+*it;
+        return result;
+    };
+    long double scale{};
+    std::vector<long double> derivative;
+    for(std::size_t i=0;i<coefficients.size();++i) {
+        scale+=std::abs(coefficients[i]);
+        if(i)derivative.push_back(i*coefficients[i]);
+    }
+    const auto tolerance=64.*std::numeric_limits<long double>::epsilon()*scale;
+    auto cuts=edge_preview_polynomial_roots(std::move(derivative),low,high);
+    cuts.insert(cuts.begin(),low);cuts.push_back(high);
+    std::vector<long double> roots;
+    for(const auto cut:cuts)if(std::abs(value(cut))<=tolerance)roots.push_back(cut);
+    for(std::size_t i=1;i<cuts.size();++i) {
+        auto a=cuts[i-1],b=cuts[i],fa=value(a),fb=value(b);
+        if((fa<0.)==(fb<0.)||fa==0.||fb==0.)continue;
+        for(int step=0;step<80;++step) {
+            const auto middle=(a+b)*.5L;
+            if(middle==a||middle==b)break;
+            const auto fm=value(middle);
+            if((fm<0.)==(fa<0.)){a=middle;fa=fm;}else b=middle;
+        }
+        roots.push_back((a+b)*.5L);
+    }
+    std::ranges::sort(roots);
+    return roots;
+}
+
 std::vector<zima::kernel::Vec3> edge_preview_circular_terminal_intersection(
         const zima::kernel::ViewerMesh& mesh,const FilletPreviewTerminal& terminal) {
     const auto& circle=*terminal.circular_path;
     std::vector<std::pair<zima::kernel::Vec3,zima::kernel::Vec3>> planes;
+    std::vector<FilletPreviewCylinder> cylinders;
     const auto preceding=edge_preview_rotate(terminal.node,circle,
         std::min(.1,terminal.extent/circle.radius*.1));
     for(const auto& face:terminal.curved_terminal_faces)
@@ -1000,8 +1093,17 @@ std::vector<zima::kernel::Vec3> edge_preview_circular_terminal_intersection(
             if(edge_preview_dot(edge_preview_difference(preceding,plane->first),plane->second)<0.)
                 plane->second=edge_preview_offset({},plane->second,-1.);
             planes.push_back(*plane);
+        } else {
+            // A cylinder intersected by a rotary groove need not have a
+            // circular boundary at this node. Its authored surface remains
+            // authoritative even when that trim curve is a spline.
+            const auto surface=edge_preview_surface(mesh,face);
+            if(surface&&surface->kind==zima::kernel::SurfaceGeometry::Kind::Cylinder)
+                cylinders.push_back({surface->origin,surface->axis,{},{},surface->radius});
+            else for(const auto& cylinder:edge_preview_terminal_cylinders(mesh,face,terminal.node))
+                cylinders.push_back(cylinder);
         }
-    if(planes.empty())return {};
+    if(planes.empty()&&cylinders.empty())return {};
     std::vector<zima::kernel::Vec3> result;
     for(const auto& point:terminal.section.wire.points) {
         const auto relative=edge_preview_difference(point,circle.center);
@@ -1023,6 +1125,72 @@ std::vector<zima::kernel::Vec3> edge_preview_circular_terminal_intersection(
                 const double angle=root+turn*2.*std::numbers::pi;
                 if(angle<parameter-1.e-9||angle>terminal.extent/circle.radius+1.e-9)continue;
                 if(!intersection||angle<*intersection)intersection=angle;
+            }
+            if(!intersection)return {};
+            parameter=*intersection;
+        }
+        // A section transported along a circular route follows a circle too.
+        // For a parallel cylindrical terminal its exact intersection reduces
+        // to a*cos(angle)+b*sin(angle)+c=0. Use the retained route side, as in
+        // the native cutter, rather than the perpendicular endpoint section.
+        for(const auto& cylinder:cylinders) {
+            const auto perpendicular=[&](const auto& value) {
+                return edge_preview_offset(value,cylinder.axis,
+                    -edge_preview_dot(value,cylinder.axis));
+            };
+            const auto delta=perpendicular(edge_preview_difference(center,cylinder.center));
+            const auto side=[&](const auto& p) {
+                const auto offset=perpendicular(edge_preview_difference(p,cylinder.center));
+                return edge_preview_dot(offset,offset)-cylinder.radius*cylinder.radius;
+            };
+            const double retained=side(preceding);
+            if(std::abs(retained)<=1.e-10)continue;
+            const double sign=retained>0.?1.:-1.;
+            if(sign*side(edge_preview_rotate(point,circle,parameter))>=-1.e-8)continue;
+            if(std::abs(edge_preview_dot(cylinder.axis,circle.axis))<=1.-1.e-10) {
+                // An oblique circle/cylinder intersection is a quartic in
+                // tan(angle/2). Solve the exact equation, independently of
+                // display samples, on successive nonsingular half-turn charts.
+                std::optional<double> intersection;
+                const double end=terminal.extent/circle.radius;
+                for(double first=parameter;first<end&&!intersection;) {
+                    const double last=std::min(end,first+std::numbers::pi);
+                    const double middle=.5*(first+last);
+                    const auto u=perpendicular(edge_preview_offset(
+                        edge_preview_offset({},radial,std::cos(middle)),tangent,std::sin(middle)));
+                    const auto v=perpendicular(edge_preview_offset(
+                        edge_preview_offset({},radial,-std::sin(middle)),tangent,std::cos(middle)));
+                    const long double A=edge_preview_dot(u,u),B=2.*edge_preview_dot(u,v),
+                        C=edge_preview_dot(v,v),D=2.*edge_preview_dot(delta,u),
+                        E=2.*edge_preview_dot(delta,v),F=edge_preview_dot(delta,delta)-
+                            cylinder.radius*cylinder.radius;
+                    const auto bound=std::tan(.25*(last-first));
+                    for(const auto root:edge_preview_polynomial_roots(
+                            {A+D+F,2.*(B+E),-2.*A+4.*C+2.*F,2.*(E-B),A-D+F},-bound,bound)) {
+                        const double candidate=middle+2.*std::atan(static_cast<double>(root));
+                        const auto p=edge_preview_rotate(point,circle,candidate);
+                        if(std::abs(side(p))<=1.e-8*std::max(1.,2.*cylinder.radius)) {
+                            intersection=candidate;break;
+                        }
+                    }
+                    first=last;
+                }
+                if(!intersection)return {};
+                parameter=*intersection;
+                continue;
+            }
+            const double a=2.*edge_preview_dot(delta,radial);
+            const double b=2.*edge_preview_dot(delta,tangent);
+            const double c=edge_preview_dot(delta,delta)+edge_preview_dot(radial,radial)-
+                cylinder.radius*cylinder.radius;
+            const double magnitude=std::hypot(a,b);
+            if(magnitude<=1.e-12||std::abs(c)>magnitude+1.e-8)return {};
+            const double phase=std::atan2(b,a),angle=std::acos(std::clamp(-c/magnitude,-1.,1.));
+            std::optional<double> intersection;
+            for(const double root:{phase-angle,phase+angle})for(int turn=-1;turn<=1;++turn) {
+                const double candidate=root+turn*2.*std::numbers::pi;
+                if(candidate<parameter-1.e-9||candidate>terminal.extent/circle.radius+1.e-9)continue;
+                if(!intersection||candidate<*intersection)intersection=candidate;
             }
             if(!intersection)return {};
             parameter=*intersection;
@@ -1829,6 +1997,12 @@ EdgeTreatmentPreviewGeometry edge_treatment_preview_wire(
                     path.edges.back().edge_treatment_endpoint_references.back()});
             }
             ++source_path_index;
+            // A partial guide packet can still identify every source node,
+            // but cannot describe the complete treatment cage. Keep its true
+            // terminals and the ordinary selected source wire; never present
+            // an isolated guided fragment as the whole requested treatment.
+            if(!std::ranges::all_of(path.edges,edge_preview_has_face_guides))
+                continue;
             double path_length{};
             for (const auto& edge : path.edges) {
                 for (std::size_t point = 1; point < edge.points.size(); ++point) {
@@ -1871,8 +2045,8 @@ EdgeTreatmentPreviewGeometry edge_treatment_preview_wire(
             double traversed{};
             const auto rolling=fillet&&!linear_fillet&&input_mesh?
                 rolling_preview_path(path,*input_mesh,parameters):std::vector<RollingPreviewMember>{};
-            const auto chamfer=!fillet&&!open&&input_mesh&&!group.empty()?
-                support_chamfer_preview::prepare(path,*input_mesh,group.front(),parameters.flip):
+            const auto chamfer=!fillet&&input_mesh&&!group.empty()?
+                support_chamfer_preview::prepare(path,*input_mesh,group.front(),parameters.flip,!open):
                 std::optional<support_chamfer_preview::Atlas>{};
             const auto section_at=[&](const auto& edge,
                     std::size_t point_index,double section_radius,
@@ -1927,7 +2101,34 @@ EdgeTreatmentPreviewGeometry edge_treatment_preview_wire(
                 }
                 return section;
             };
-            for (std::size_t edge_index = 0;
+            std::optional<zima::kernel::OversizedFilletCorner> oversized;
+            if(fillet&&!linear_fillet&&input_mesh&&parameters.calculation_method!=
+                    zima::document::EdgeTreatmentParameters::CalculationMethod::Occt) {
+                const auto initial=section_at(path.edges.front(),0,parameters.primary_size);
+                if(initial)oversized=edge_preview_oversized_corner(path,*input_mesh,*initial,parameters.primary_size);
+            }
+            if(oversized) {
+                first_section=section_at(path.edges.front(),0,parameters.primary_size);
+                last_section=section_at(path.edges.back(),path.edges.back().points.size()-1,parameters.primary_size);
+                if(first_section&&last_section) {
+                    const auto& frame=*oversized;
+                    const auto top=[&](const auto& section,const auto& source) {
+                        return std::abs(edge_preview_dot(edge_preview_difference(section.first_tangent,source),frame.normal))<1.e-7;
+                    };
+                    const bool first_top=top(*first_section,path.edges.front().points.front());
+                    if(top(*last_section,path.edges.back().points.back())!=first_top)edge_preview_swap_section_sides(*last_section);
+                    auto& upper=first_top?first_rail:second_rail;
+                    auto& lower=first_top?second_rail:first_rail;
+                    upper.points={first_top?first_section->first_tangent:first_section->second_tangent,
+                        frame.apex,first_top?last_section->first_tangent:last_section->second_tangent};
+                    for(const auto& edge:path.edges)for(const auto& p:edge.points) {
+                        const auto point=edge_preview_offset(p,frame.normal,-frame.radius);
+                        if(lower.points.empty()||!edge_preview_same_point(lower.points.back(),point))lower.points.push_back(point);
+                    }
+                    first_measurable_section=first_section;last_measurable_section=last_section;
+                }else rails_valid=false;
+            }
+            for (std::size_t edge_index = 0; !oversized&&
                  edge_index < path.edges.size(); ++edge_index) {
                 const auto& edge = path.edges[edge_index];
                 bool swap_section_sides{};
@@ -2003,6 +2204,12 @@ EdgeTreatmentPreviewGeometry edge_treatment_preview_wire(
             result.edges.push_back(std::move(second_rail));
             result.edges.push_back(first_section->wire);
             result.edges.push_back(last_section->wire);
+            if(oversized)for(const auto& contact:{oversized->first,oversized->second}) {
+                zima::kernel::ViewerEdge boundary;boundary.overlay=true;
+                for(int sample=0;sample<=64;++sample)
+                    boundary.points.push_back(oversized->surface(contact,(std::numbers::pi/2.)*sample/64.));
+                result.edges.push_back(std::move(boundary));
+            }
             path_rails.emplace_back(edge_offset,edge_offset+1);
             for(const bool at_start:{true,false}) {
                 const auto& edge=at_start?path.edges.front():path.edges.back();

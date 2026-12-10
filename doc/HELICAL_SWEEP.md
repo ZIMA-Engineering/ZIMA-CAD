@@ -1,7 +1,13 @@
 # H-Sweep (Helical Sweep)
 
+H-Curve and H-Sweep use the same adjacent **Plane** and **Sketch** groups as
+Extrusion. Select XY, XZ or YZ and its signed offset before opening **Base contour and
+initial point**. The selected plane button and the corresponding View plane
+preview update together. These controls place the base contour and its initial
+point; the radial-guide and cross-section Sketches retain their derived frames.
+
 The properties preview shows the selected initial point alongside the base
-circle, even before the radial guide is complete. Radial-guide and profile
+contour, even before the radial guide is complete. Radial-guide and profile
 Sketch editing retain both as passive context. The marker follows the resolved
 base plane, container placement, Body placement and displayed occurrence; it
 does not add editable geometry or a persisted reference. Preview edges are
@@ -16,23 +22,29 @@ pre-container input and restores normal history afterward.
 Add/Subtract are the bottom Properties button pair shared with Protrusion. Selection
 remains pending until OK.
 
-Circle diameters and start-point coordinates in the Properties lists use the
+Start-point coordinates in the shared reference field use the
 owning document's length unit and display precision, consistently with pitch
-and offset fields. The underlying Sketch coordinates and selected circle/point
-IDs remain unchanged. Kernel approximation settings retain their explicit
+and offset fields. The underlying Sketch coordinates and selected point
+IDs remain unchanged. The redundant base-circle selector is absent. Kernel approximation settings retain their explicit
 physical millimetre units.
 
 ## Inputs
 
-1. Base Sketch lies normal to the winding axis. The first version accepts a circle
-   and exact start point on it. A sole circle/standalone point is preselected;
-   adding points does not change persisted point identity. Circle center defines the axis.
+1. Base Sketch lies normal to the winding axis and contains one closed,
+   unbranched contour with tangent-continuous joins, including its seam.
+   Circles, ellipses, rounded rectangles and closed splines are supported, as
+   are tangent combinations of native lines, circular/elliptical arcs and splines.
+   Mark helper curves as construction geometry. Select an exact native initial
+   point on the contour; circle and ellipse centers are not eligible. The axis
+   passes through the contour's area centroid. Existing selected circles retain
+   their original center and analytical calculation. Adding points does not
+   replace the persisted initial-point identity.
 2. Radial Sketch lies in the axis/start-point plane with anchored Origin. Local X
    is radius change, Y axial height. It contains one open continuous unbranched path
    with tangent joins: segments, arcs, elliptical arcs, or open splines. Height must
    progress in one direction, radius must not reach the axis, and tangents cannot be
    purely radial.
-3. Pitch is positive axial travel per revolution. Right/Left changes winding direction;
+3. Pitch is positive axial travel per complete contour circuit. Right/Left changes winding direction;
    default is right-hand.
 4. Cross-section Sketch starts at the spatial path start, normal to its tangent.
    Solid accepts one closed region with holes and may be offset relative to Origin.
@@ -71,6 +83,23 @@ For radial path `(x(u), y(u))`, radius is `R + x(u)`, height `y(u)`, and angle
 `±2π y(u) / pitch`. The base circle defines center/initial radial direction. Tangents
 include winding, axial motion, and radius change. Ends are not rounded to full turns.
 
+For a general contour `C(s)` parameterized by exact arc length, let `L` be
+its perimeter, `O` its area centroid, `s0` the selected initial station and
+`R = |C(s0) - O|`. The local path is
+`O + (1 + x(u)/R) [C(s0 ± L*y(u)/pitch) - O] + axis*y(u)`.
+The radial guide scales the complete contour about its centroid, preserving
+its proportions; it is not a parallel offset of each side. The contour parameter
+wraps periodically. Length, centroid, point projection and tangents use the
+authored rational curves with explicit numerical tolerances, independently of
+viewer tessellation. Material approximation splits at contour joins/native
+knots as well as guide boundaries. The same definition drives H-Curve and H-Sweep.
+
+Noncircular contours reuse the existing native Sketch and initial-point fields;
+no native format or template change is required. Their rotation-axis ancestry
+uses the base Sketch ID in place of a selected circle ID. Losing the selected
+initial point leaves the feature unresolved with its last valid section frame;
+regeneration does not choose a replacement by coordinates.
+
 Preview uses only ZIMA data: path, end cross-section outlines, and longitudinal
 connectors. Section frames transport along the path without extra prescribed twist.
 OCCT runs on OK/explicit regeneration and retains basic pipe and Boolean validity
@@ -87,12 +116,23 @@ planes persist in original-reference geometry for later features. Side faces ref
 source profile curves; edges reference their source curves/points. Approximation sample
 indexes are not persistent topology identities.
 
+H-Curve exposes both path endpoints as reference Points with the existing
+`sweep:path-point:start:from:<guide-curve-id>` and `end:from:` identities.
+Conversion to H-Sweep retains those same references on its material centerline.
+Pitch, height and handedness edits move the Points without replacing their roles
+or source identities. This uses the existing native reference representation.
+The straight winding axis and its two endpoint Points are likewise available
+in both modes, using `helical:rotation-axis:from:<source-id>` and
+`helical:axis-point:` identities. The source is the selected circle for the
+analytical path and the base Sketch for a general contour. Axis endpoints are
+distinct from path endpoints.
+
 Placement/orientation uses ordinary container controls: three position references,
 FRONT/TOP, X/Y/Z, absolute rotations/corrections, orientation flip, and ORIGIN.
 View/Tree share picking. Creation arms the first position reference. Short MMB ends
 reference entry; double-click confirms the whole window.
 
-Base Sketch uses a container-local plane, default XZ / FRONT; stored Sketches retain
+New H-Curve and H-Sweep base Sketches use the container-local XY plane; stored Sketches retain
 their plane. Properties has no separate “Sketch Plane in Container” row. All three
 Sketches adopt the same placement, moving the entire winding together. Derived planes
 belong to the feature; there is no independent world base-plane reference. Shared
@@ -104,6 +144,14 @@ While Properties is open, all three source-Sketch wires remain beside the windin
 preview, even with incomplete/invalid paths. Derived planes update from available
 inputs; missing inputs retain the last solved Sketch frame. Display uses Sketch data
 without OCCT body calculation.
+
+Deleting and redrawing the radial guide can replace its private initial point.
+Accepting that explicit Sketch edit adopts the native endpoint of the unique
+open path starting at local `(0,0)`, without changing the authored geometry or
+constraints. Incomplete or ambiguous guides retain the unresolved reference;
+regeneration never silently replaces it by a coordinate match. A new section
+cannot enter Sketcher before its path-start frame is solved. An existing section
+remains repairable in its last valid frame after a guide dependency is lost.
 
 Entering any of the three Sketches frames that Sketch's finite geometry rather
 than the entire model. A small cross-section therefore remains readable beside

@@ -1,3 +1,4 @@
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/workspace/template_object_operations.hpp>
 #include <zima/drawing_render/template_image_import.hpp>
 #include <zima/workspace/template_operations.hpp>
@@ -40,7 +41,7 @@ public:
         const std::array labels{tr("X"),tr("Y"),tr("Šířka"),tr("Výška")};
         const std::array values{initial_.x,initial_.y,initial_.width,initial_.height};
         for(std::size_t i=0;i<fields_.size();++i) {
-            fields_[i]=new QDoubleSpinBox(this);fields_[i]->setObjectName(QString("templateImageValue%1").arg(i));
+            fields_[i]=new ui::DecimalDoubleSpinBox(this);fields_[i]->setObjectName(QString("templateImageValue%1").arg(i));
             fields_[i]->setDecimals(zima::ui::numeric_decimal_places(parent));fields_[i]->setRange(i<2?-100000:0.001,100000);
             fields_[i]->setSuffix(" mm");fields_[i]->setValue(values[i]);form->addRow(labels[i],fields_[i]);
             const std::array<const char*,4> keys{"x","y","width","height"};
@@ -53,18 +54,20 @@ public:
         vertical_=new QComboBox(this);vertical_->setObjectName("templateImageVertical");
         vertical_->addItem(tr("Dole"),"bottom");vertical_->addItem(tr("Uprostřed"),"middle");vertical_->addItem(tr("Nahoře"),"top");
         vertical_->setCurrentIndex(vertical_->findData(QString::fromStdString(initial_.vertical)));form->addRow(tr("Svislé zarovnání"),vertical_);
-        rotation_=new QDoubleSpinBox(this);rotation_->setObjectName("templateImageRotation");
+        rotation_=new ui::DecimalDoubleSpinBox(this);rotation_->setObjectName("templateImageRotation");
         rotation_->setDecimals(zima::ui::numeric_decimal_places(parent));rotation_->setRange(-36000,36000);
         rotation_->setSuffix(" deg");rotation_->setValue(initial_.rotation_degrees);form->addRow(tr("Natočení"),rotation_);
-        opacity_=new QDoubleSpinBox(this);opacity_->setObjectName("templateImageOpacity");
+        opacity_=new ui::DecimalDoubleSpinBox(this);opacity_->setObjectName("templateImageOpacity");
         opacity_->setDecimals(1);opacity_->setRange(0,100);opacity_->setSuffix(" %");
         opacity_->setValue(initial_.opacity*100);form->addRow(tr("Krytí"),opacity_);
         visible_=new QCheckBox(tr("Zobrazit obrázek"),this);visible_->setObjectName("templateImageVisible");
         visible_->setChecked(initial_.visible);form->addRow({},visible_);
         selection_locked_=new QCheckBox(tr("Uzamknout výběr obrázku"),this);selection_locked_->setObjectName("templateImageSelectionLocked");
         selection_locked_->setChecked(initial_.selection_locked);form->addRow({},selection_locked_);
+        modeling_=new QCheckBox(tr("Použít jako profil tělesa"),this);modeling_->setObjectName("templateImageModelingGeometry");
+        modeling_->setVisible(initial_.format=="svg"&&!initial_.template_coordinates);modeling_->setChecked(initial_.modeling_geometry);form->addRow({},modeling_);
         content_layout()->addLayout(form);
-        note_=new QLabel(tr("Klikněte do skici na bod umístění, nebo zadejte souřadnice. Obrázek je uložen přímo v dokumentu a slouží pouze jako vizuální reference."),this);note_->setWordWrap(true);content_layout()->addWidget(note_);
+        note_=new QLabel(tr("Klikněte do skici na bod umístění, nebo zadejte souřadnice. Obrázek je uložen přímo v dokumentu."),this);note_->setWordWrap(true);content_layout()->addWidget(note_);
         for(std::size_t i=0;i<4;++i)connect(fields_[i],&QDoubleSpinBox::valueChanged,this,[this,i]{
             if(i<2)placed_=true;else resize_other(i);update_preview();
         });
@@ -75,9 +78,11 @@ public:
         connect(opacity_,&QDoubleSpinBox::valueChanged,this,[this]{update_preview();});
         connect(visible_,&QCheckBox::toggled,this,[this]{update_preview();});
         connect(selection_locked_,&QCheckBox::toggled,this,[this]{update_preview();});
+        connect(modeling_,&QCheckBox::toggled,this,[this]{update_preview();});
         connect(replace,&QPushButton::clicked,this,[this]{
             const auto path=open_file(this,tr("Vybrat obrázek"),{},tr("Obrázky (*.svg *.png *.jpg *.jpeg *.bmp *.webp)"));if(path.isEmpty())return;
             try {const auto image=zima::drawing_render::read_template_image(std::filesystem::path(path.toStdU16String()));initial_.name=image.name;initial_.data_base64=image.data_base64;initial_.format=image.format;
+                modeling_->setVisible(initial_.format=="svg"&&!initial_.template_coordinates);if(initial_.format!="svg")modeling_->setChecked(false);
                 initial_.pixel_width=image.pixel_width;initial_.pixel_height=image.pixel_height;file_->setText(QString::fromStdString(initial_.name));resize_other(2);update_preview();
             }catch(const std::exception& e){QMessageBox::warning(this,tr("Obrázek"),QString::fromUtf8(e.what()));}
         });
@@ -96,7 +101,7 @@ private:
         auto image=initial_;image.x=fields_[0]->value();image.y=fields_[1]->value();image.width=fields_[2]->value();image.height=fields_[3]->value();
         image.horizontal=horizontal_->currentData().toString().toStdString();image.vertical=vertical_->currentData().toString().toStdString();image.lock_aspect=lock_->isChecked();
         image.rotation_degrees=rotation_->value();image.opacity=opacity_->value()/100.0;
-        image.visible=visible_->isChecked();image.selection_locked=selection_locked_->isChecked();return image;
+        image.visible=visible_->isChecked();image.selection_locked=selection_locked_->isChecked();image.modeling_geometry=modeling_->isChecked()&&image.format=="svg"&&!image.template_coordinates;return image;
     }
     void resize_other(std::size_t changed) {
         if(!lock_->isChecked() || (fields_[2]->isReadOnly() && fields_[3]->isReadOnly()))return;
@@ -111,7 +116,7 @@ private:
     void update_preview() {if(placed_&&preview_)preview_(pending());}
     Image initial_;bool placed_{};std::function<void(const Image&)> preview_;std::function<void(Image)> commit_;
     std::array<QDoubleSpinBox*,4> fields_{};QDoubleSpinBox* rotation_{};QDoubleSpinBox* opacity_{};
-    QCheckBox* lock_{};QCheckBox* visible_{};QCheckBox* selection_locked_{};
+    QCheckBox* lock_{};QCheckBox* visible_{};QCheckBox* selection_locked_{};QCheckBox* modeling_{};
     QComboBox* horizontal_{};QComboBox* vertical_{};QLabel* file_{};QLabel* note_{};
 };
 class RepeatRegionDialog final : public zima::ui::PropertiesSubWindow {
@@ -124,7 +129,7 @@ public:
         const std::array labels{tr("X"),tr("Y"),tr("Šířka"),tr("Výška"),tr("Rozteč opakování")};
         const std::array values{initial_.x,initial_.y,initial_.width,initial_.height,initial_.step};
         for(std::size_t i=0;i<fields_.size();++i){
-            fields_[i]=new QDoubleSpinBox(this);fields_[i]->setObjectName(QString("templateRegionValue%1").arg(i));
+            fields_[i]=new ui::DecimalDoubleSpinBox(this);fields_[i]->setObjectName(QString("templateRegionValue%1").arg(i));
             fields_[i]->setDecimals(zima::ui::numeric_decimal_places(parent));fields_[i]->setRange(i<2?-100000:0.001,100000);
             fields_[i]->setValue(values[i]);fields_[i]->setSuffix(" mm");form->addRow(labels[i],fields_[i]);
             const std::array<const char*,5> keys{"x","y","width","height","step"};
@@ -151,9 +156,10 @@ const zima::sketcher::Sketch* AssemblyWorkspaceWindow::template_sketch() const {
     const auto* part=workspace_.open_part(workspace_.active_document_id());
     if(!part||part->session.document().sketches.empty())return nullptr;
     if(part->native_drawing_template) {
-        const auto& sketches=part->session.document().sketches;
-        const auto found=std::ranges::find(sketches,active_sketch_id_,&zima::sketcher::Sketch::id);
-        return found!=sketches.end()&&found->drawing_template?&*found:nullptr;
+        // Native libraries use the ordinary owned Sketch editor. Its pending
+        // regions must be visible and editable before the parent commits them.
+        const auto* sketch=active_sketch();
+        return sketch&&sketch->drawing_template?sketch:nullptr;
     }
     const auto& sketch=part->session.document().sketches.front();return sketch.drawing_template?&sketch:nullptr;
 }
@@ -212,13 +218,31 @@ void AssemblyWorkspaceWindow::show_template_region_properties(const std::string&
     const auto owner=workspace_.active_document_id();
     auto* dialog=new RepeatRegionDialog(*initial,[this,owner,id,sketch_id=sketch->id](auto region){
         auto* part=workspace_.open_part(owner);if(!part)throw std::runtime_error(QObject::tr("Šablona již není otevřená.").toStdString());
-        static_cast<void>(workspace::commit_template_region(workspace_,owner,id,std::move(region),sketch_id));
+        if(!sweep_profile_sketch_draft_||sweep_profile_sketch_draft_->id!=sketch_id) {
+            static_cast<void>(workspace::commit_template_region(workspace_,owner,id,std::move(region),sketch_id));
+            return;
+        }
+        zima::drawing::validate_repeat_region(region);
+        static_cast<void>(mutate_active_sketch([&](auto& target){
+            auto& regions=target.drawing_template->repeat_regions;
+            const auto found=std::ranges::find(regions,id,&zima::sketcher::SketchRepeatRegion::id);
+            if(found==regions.end())regions.push_back(std::move(region));
+            else *found=std::move(region);
+        }));
     },this);properties_dialog_=dialog;
     connect(dialog,&QDialog::finished,this,[this,dialog]{if(properties_dialog_==dialog)properties_dialog_=nullptr;preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();});dialog->show();
 }
 void AssemblyWorkspaceWindow::remove_template_region(const std::string& id) {
-    auto* part=workspace_.open_part(workspace_.active_document_id());if(!part||!template_sketch()||properties_dialog_)return;
-    static_cast<void>(workspace::remove_template_region(workspace_,workspace_.active_document_id(),id));selected_template_region_.clear();viewer_->clear_selection();preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+    const auto owner=workspace_.active_document_id();const auto* sketch=template_sketch();
+    if(!workspace_.open_part(owner)||!sketch||properties_dialog_)return;
+    if(!sweep_profile_sketch_draft_||sweep_profile_sketch_draft_->id!=sketch->id)
+        static_cast<void>(workspace::remove_template_region(workspace_,owner,id));
+    else static_cast<void>(mutate_active_sketch([&](auto& target){
+        std::erase_if(target.drawing_template->repeat_regions,
+            [&](const auto& region){return region.id==id;});
+    }));
+    selected_template_region_.clear();viewer_->clear_selection();
+    preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
 }
 void AssemblyWorkspaceWindow::select_template_region(const std::string& id) {
     clear_selected_sketch_geometry();selected_template_region_=id;const QSignalBlocker blocked(tree_);tree_->clearSelection();
@@ -232,6 +256,7 @@ void AssemblyWorkspaceWindow::start_template_image() {
     if(path.isEmpty())return;
     try {auto image=zima::drawing_render::read_template_image(std::filesystem::path(path.toStdU16String()));
         image.template_coordinates=sketch->drawing_template.has_value();
+        image.modeling_geometry=image.format=="svg"&&!image.template_coordinates;
         cancel_sketch_segment();clear_selected_sketch_geometry();viewer_->clear_selection();show_template_image_properties({},std::move(image));}
     catch(const std::exception& e){QMessageBox::warning(this,tr("Obrázek"),QString::fromUtf8(e.what()));}
 }
@@ -247,11 +272,12 @@ void AssemblyWorkspaceWindow::show_template_image_properties(const std::string& 
         auto& values=preview.drawing_template?
             preview.drawing_template->images:preview.reference_images;
         const auto found=std::ranges::find(values,id,&zima::sketcher::TemplateImage::id);
-        if(found==values.end())values.push_back(image);else *found=image;show_sketch_drag_preview(preview);
+        if(found==values.end())values.push_back(image);else *found=image;show_sketch_drag_preview(preview);viewer_->set_transient_points({preview.world_point(image.x,image.y)});
     },[this,owner,id,sketch_id=sketch->id](auto image){
         if(workspace_.active_document_id()!=owner||active_sketch_id_!=sketch_id)return;
         if(auto* part=workspace_.open_part(owner);
-            part&&std::ranges::any_of(part->session.document().sketches,
+            part&&(!sweep_profile_sketch_draft_||sweep_profile_sketch_draft_->id!=sketch_id)&&
+            std::ranges::any_of(part->session.document().sketches,
                 [&](const auto& value){return value.id==sketch_id;})) {
             static_cast<void>(workspace::commit_template_image(
                 workspace_,owner,id,std::move(image),sketch_id));
@@ -268,8 +294,8 @@ void AssemblyWorkspaceWindow::show_template_image_properties(const std::string& 
         }));
     },this);
     properties_dialog_=dialog;template_image_anchor_=[dialog](double x,double y){dialog->set_anchor(x,y);};
-    viewer_->set_selection_contract({});
-    connect(dialog,&QDialog::finished,this,[this,dialog]{template_image_anchor_={};if(properties_dialog_==dialog)properties_dialog_=nullptr;preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();});dialog->show();
+    set_sketch_placement_selection_contract();
+    connect(dialog,&QDialog::finished,this,[this,dialog]{template_image_anchor_={};viewer_->set_transient_points({});viewer_->set_sketch_cursor(std::nullopt);if(properties_dialog_==dialog)properties_dialog_=nullptr;preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();});dialog->show();
 }
 bool AssemblyWorkspaceWindow::template_image_ray(const zima::kernel::Vec3& origin,const zima::kernel::Vec3& direction) {
     if(!template_image_anchor_)return false;
@@ -280,7 +306,8 @@ void AssemblyWorkspaceWindow::remove_template_image(const std::string& id) {
     const auto owner=workspace_.active_document_id();const auto* sketch=image_sketch();
     if(!sketch||properties_dialog_)return;
     if(auto* part=workspace_.open_part(owner);
-        part&&std::ranges::any_of(part->session.document().sketches,
+        part&&(!sweep_profile_sketch_draft_||sweep_profile_sketch_draft_->id!=sketch->id)&&
+        std::ranges::any_of(part->session.document().sketches,
             [&](const auto& value){return value.id==sketch->id;}))
         static_cast<void>(workspace::remove_template_image(workspace_,owner,id));
     else static_cast<void>(mutate_active_sketch([&](auto& target){

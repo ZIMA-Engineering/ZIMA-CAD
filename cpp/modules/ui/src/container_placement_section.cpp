@@ -1,9 +1,12 @@
+#include <zima/document/placement_drag.hpp>
+#include <zima/ui/numeric_placement_toggle.hpp>
+#include <zima/ui/equal_button_row.hpp>
 #include <zima/document/placement_reference_geometry.hpp>
 #include <zima/ui/numeric_value_lock.hpp>
 #include <zima/document/placement_reference_assignment.hpp>
 #include <zima/document/placement_orientation.hpp>
 #include <zima/document/placement_surface.hpp>
-#include <zima/document/placement_mesh_surface.hpp>
+#include <zima/document/placement_exact_surface.hpp>
 #include "zima/ui/container_placement_section.hpp"
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/ui/unit_spin_box.hpp>
@@ -87,12 +90,16 @@ ContainerPlacementSection::ContainerPlacementSection(
     auto heading_font = placement_heading->font();
     heading_font.setBold(true);
     placement_heading->setFont(heading_font);
-    layout->addWidget(placement_heading);
+    auto* placement_heading_row=new QHBoxLayout;
+    placement_heading_row->addWidget(placement_heading);
+    placement_heading_row->addStretch(1);
+    layout->addLayout(placement_heading_row);
 
     reference_table_ = new QTableWidget(0, with_orientation_ ? 6 : 5, parent_widget_);
     reference_table_->setObjectName("containerPlacementReferenceTable");
     reference_table_->setHorizontalHeaderLabels(
         {QString(), tr("Reference"), tr("Typ"), tr("Odsazení"), QString()});
+    QHBoxLayout* orientation_controls{};
     if (with_orientation_) {
         reference_table_->setHorizontalHeaderItem(5, new QTableWidgetItem(tr("Orientace")));
         reference_table_->horizontalHeader()->setSectionResizeMode(5, QHeaderView::ResizeToContents);
@@ -186,7 +193,8 @@ ContainerPlacementSection::ContainerPlacementSection(
         // deliberately independent of reference offsets: FRONT/BACK changes
         // only the normal direction and the quarter turn rotates the in-plane
         // axes without relocating the container origin.
-        auto* orientation_controls = new QHBoxLayout;
+        orientation_controls = new QHBoxLayout;
+        orientation_controls->setObjectName("containerPlacementActionRow");
         orientation_flip_button_ = new QPushButton(parent_widget_);
         orientation_flip_button_->setObjectName("containerOrientationFlipButton");
         orientation_rotate_button_ = new QPushButton(parent_widget_);
@@ -194,7 +202,6 @@ ContainerPlacementSection::ContainerPlacementSection(
         origin_selection_button_ = create_origin_selection_button(parent_widget_);
         orientation_controls->addWidget(orientation_flip_button_);
         orientation_controls->addWidget(orientation_rotate_button_);
-        orientation_controls->addStretch(1);
         orientation_controls->addWidget(origin_selection_button_);
         layout->addLayout(orientation_controls);
         connect(orientation_flip_button_, &QPushButton::clicked, this, [this] {
@@ -220,7 +227,10 @@ ContainerPlacementSection::ContainerPlacementSection(
         input->setRange(angular ? -360'000.0 : -1'000'000.0,
                         angular ? 360'000.0 : 1'000'000.0);
         input->set_display_decimals(decimal_places_);
-        input->setSingleStep(angular ? 5.0 : 1.0);
+        // Placement uses the same canonical mm/degree steps as Assembly,
+        // including signed steps through zero and alternative display units.
+        input->setProperty("zimaFixedNumericStep", true);
+        input->setSingleStep(1.0 / input->native_per_unit());
         if(angular&&document_unit(parent_widget_,"Angle","deg")=="deg")input->setSuffix(tr(" deg"));
         input->setObjectName(object_name);
         if (notify_on_change) {
@@ -249,6 +259,12 @@ ContainerPlacementSection::ContainerPlacementSection(
         coordinates->addWidget(new QLabel(index==0?tr("X"):index==1?tr("Y"):tr("Z"),numeric_panel),index+1,0);
         coordinates->addWidget(translation_[index],index+1,1);
     }
+    auto* numeric_toggle=create_numeric_placement_toggle(numeric_panel);
+    if(orientation_controls) {
+        orientation_controls->insertWidget(2,numeric_toggle);
+        equalize_button_row(orientation_controls);
+    }
+    else placement_heading_row->addWidget(numeric_toggle);
     layout->addWidget(numeric_panel);
 
     if (with_orientation_) {
@@ -309,6 +325,7 @@ void ContainerPlacementSection::set_origin_selection_mode_active(bool active) {
 
 void ContainerPlacementSection::initialize_numeric_values(
         const zima::document::Placement& placement) {
+    resolved_origin_={placement.x,placement.y,placement.z};
     value_locks_=placement.value_locks;
     accept_full_owner_origin_projection_=false;
     picked_translation_values_={};
@@ -405,9 +422,54 @@ zima::document::Placement ContainerPlacementSection::numeric_placement() const {
     return result;
 }
 
+bool ContainerPlacementSection::begin_origin_drag() {
+    if(!branch_geometry_)return false;
+    auto baseline=numeric_placement();baseline.references=combined_references(3);
+    baseline.x=resolved_origin_.x;baseline.y=resolved_origin_.y;baseline.z=resolved_origin_.z;
+    const auto& geometry=branch_geometry_();
+    origin_drag_geometry_=document::PlacementReferenceGeometryIndex(geometry,baseline.references).select(baseline.references);
+    if(!document::project_placement_origin_drag(baseline,origin_drag_geometry_,resolved_origin_,point_circle_plane_policy_))return false;
+    origin_drag_baseline_=std::move(baseline);return true;
+}
+void ContainerPlacementSection::set_origin_drag_position(kernel::Vec3 point) {
+    const std::array values{point.x,point.y,point.z};
+    const auto current=numeric_placement();
+    if(std::hypot(current.x-point.x,current.y-point.y,current.z-point.z)<=1e-10)return;
+    for(std::size_t i=0;i<3;++i) {
+        const QSignalBlocker block(translation_[i]);translation_[i]->setValue(values[i]);
+        picked_translation_values_[i]=std::pair{translation_[i]->value(),values[i]};
+    }
+    notify_changed();
+}
+void ContainerPlacementSection::update_origin_drag(kernel::Vec3 target) {
+    if(!origin_drag_baseline_)return;
+    if(const auto point=document::project_placement_origin_drag(*origin_drag_baseline_,origin_drag_geometry_,target,point_circle_plane_policy_))
+        set_origin_drag_position(*point);
+}
+void ContainerPlacementSection::end_origin_drag(bool cancel) {
+    if(!origin_drag_baseline_)return;
+    const auto start=*origin_drag_baseline_;origin_drag_baseline_.reset();origin_drag_geometry_={};
+    if(cancel)set_origin_drag_position({start.x,start.y,start.z});
+}
+
 void ContainerPlacementSection::set_translation_constraint_state(
         const zima::document::PointConstraintState& state,
         const zima::kernel::Vec3& solution) {
+    resolved_origin_=solution;
+    if(branch_geometry_ && std::ranges::any_of(references_,[](const auto& r){return r.perpendicular_distance.has_value();})) {
+        // Keep the accepted radial bearing in the private draft, including a
+        // free origin drag followed by a zero-distance edit. Validate against
+        // the complete pending equations before changing this retained side.
+        auto accepted=numeric_placement();accepted.references=combined_references(3);
+        accepted.x=solution.x;accepted.y=solution.y;accepted.z=solution.z;
+        if(document::resolve_placement(accepted,branch_geometry_()) &&
+                std::hypot(accepted.x-solution.x,accepted.y-solution.y,accepted.z-solution.z)<1e-8) {
+            for(auto& row:references_)if(row.perpendicular_distance)
+                for(const auto& solved:accepted.references)
+                    if(!solved.orientation_only && row.owner_id==solved.owner_id && row.semantic_key==solved.semantic_key && row.instance_path==solved.instance_path)
+                        row.perpendicular_distance=solved.perpendicular_distance;
+        }
+    }
     third_point_is_station_=state.third_point_is_station;
     set_remaining_translation_dof(state.remaining_dof);
     const std::array values{solution.x, solution.y, solution.z};
@@ -633,6 +695,7 @@ void ContainerPlacementSection::initialize_from_references(
     // never compact them, because a document may intentionally contain TOP
     // without an explicit FRONT override.
     references_.clear();reference_labels_.clear();empty_reference_locks_.fill(false);
+    automatic_position_orientation_=references.empty();
     std::vector<zima::document::ConstructionReference> orientation_candidates(2);
     std::vector<QString> orientation_candidate_labels(2);
     for (const auto& reference : references) {
@@ -665,6 +728,19 @@ void ContainerPlacementSection::initialize_from_references(
     orientation_labels_ = std::move(orientation_candidate_labels);
 }
 
+void ContainerPlacementSection::order_whole_origin_rows() {
+    if(references_.size()!=3 || !zima::document::placement_references_use_whole_origin(references_))return;
+    const auto rank=[](const auto& ref){return ref.semantic_key.ends_with("plane:xy")?0:ref.semantic_key.ends_with("plane:xz")?1:2;};
+    bool changed=false;
+    for(std::size_t i=0;i<3;++i)for(std::size_t j=i+1;j<3;++j)if(rank(references_[j])<rank(references_[i])) {
+        std::swap(references_[i],references_[j]);
+        if(reference_labels_.size()==3)std::swap(reference_labels_[i],reference_labels_[j]);
+        std::swap(empty_reference_locks_[i],empty_reference_locks_[j]);
+        changed=true;
+    }
+    if(changed){highlighted_reference_rows_.clear();refresh_reference_table();notify_changed();}
+}
+
 zima::document::ConstructionReference ContainerPlacementSection::prepare_reference(
         std::size_t index,zima::document::ConstructionReference reference) const {
     prepare_position_orientation(index,reference);
@@ -689,6 +765,32 @@ const zima::document::ConstructionReference* ContainerPlacementSection::position
 void ContainerPlacementSection::prepare_position_orientation(
         std::size_t index,zima::document::ConstructionReference& reference) const {
     using zima::document::placement_position_only_role;
+    if(index<3 && index<references_.size() && references_[index].perpendicular_distance &&
+            !property("wholeOriginEntry").toBool() && branch_geometry_) {
+        const auto pose=numeric_placement();
+        if(zima::document::set_placement_perpendicular_distance(reference,references_without(index),
+                branch_geometry_(),{pose.x,pose.y,pose.z})) {
+            reference.measured_offset=reference.offset;
+            reference.offset=references_[index].offset;
+        }
+    }
+    if (index<references_.size() && index<3 && references_[index].use_angle &&
+        !property("wholeOriginEntry").toBool()) {
+        reference.use_angle=true;reference.use_axis=false;
+        reference.offset=references_[index].offset;
+        reference.flip=references_[index].flip;
+        reference.orientation_only=false;reference.orientation_drives_rotation=false;
+        reference.orientation_role=placement_position_only_role;
+        if (branch_geometry_) {
+            const auto pose=numeric_placement();
+            auto pending=references_without(index);pending.push_back(reference);
+            reference.measured_offset=zima::document::measure_placement_reference_value(
+                reference,references_,branch_geometry_(),{pose.x,pose.y,pose.z});
+            if(!reference.measured_offset)reference.measured_offset=zima::document::measure_placement_frame_angle(
+                reference,pending,branch_geometry_(),pose);
+        }
+        return;
+    }
     if(!with_orientation_ || index>=3 || property("wholeOriginEntry").toBool() || reference.orientation_only ||
        reference.station_mode!=zima::document::PlacementStationMode::None ||
        (!reference.orientation_drives_rotation && !reference.supports_offset))return;
@@ -702,6 +804,29 @@ void ContainerPlacementSection::prepare_position_orientation(
     const auto* previous_driver=previous ? position_orientation_driver(*previous) : nullptr;
     reference.orientation_drives_rotation=previous_driver ||
         (automatic_position_orientation_ && !has_orientation_choice);
+    if(!previous && !reference.orientation_drives_rotation && automatic_position_orientation_ && branch_geometry_) {
+        const auto existing=combined_references(3);
+        auto proposed=reference;
+        zima::document::assign_container_orientation_role(proposed,existing);
+        auto trial=existing;trial.push_back(proposed);
+        const auto pose=numeric_placement();const zima::kernel::Vec3 origin{pose.x,pose.y,pose.z};
+        const auto& geometry=branch_geometry_();
+        // A curved face already supplies the normal at the positioned point.
+        // An additional automatic direction can rotate that normal instead of
+        // merely locating the point. Preserve it; the explicit Orientation
+        // checkbox remains available when the user wants another equation.
+        const bool curved_normal=std::ranges::any_of(existing,[&](const auto& driver) {
+            if(!driver.orientation_drives_rotation||driver.use_axis||driver.use_angle)return false;
+            const auto* surface=zima::document::placement_surface(driver,geometry);
+            return zima::document::placement_exact::is_surface(driver,geometry) ||
+                (surface&&(surface->kind==zima::kernel::SurfaceGeometry::Kind::Cylinder||
+                surface->kind==zima::kernel::SurfaceGeometry::Kind::Cone||
+                surface->kind==zima::kernel::SurfaceGeometry::Kind::Sphere));
+        });
+        if(!curved_normal && zima::document::orientation_constraint_remaining_dof(trial,geometry,true,origin)<
+           zima::document::orientation_constraint_remaining_dof(existing,geometry,true,origin))
+            reference=std::move(proposed);
+    }
     if(!reference.orientation_drives_rotation)
         reference.orientation_role=placement_position_only_role;
     else if(previous_driver)
@@ -769,7 +894,7 @@ bool ContainerPlacementSection::set_reference(std::size_t index,
             if(!capture && branch_geometry_) {
                 const auto& ref=references_[0];
                 const auto& geometry=branch_geometry_();
-                capture=zima::document::placement_mesh::is_surface(ref,geometry) || std::ranges::any_of(geometry.edges,[&](const auto& edge) {
+                capture=zima::document::placement_exact::is_surface(ref,geometry) || std::ranges::any_of(geometry.edges,[&](const auto& edge) {
                     return edge.exact_spline && edge.exact_spline->degree>1 &&
                         edge.reference.owner_id==ref.owner_id && edge.reference.semantic_key==ref.semantic_key &&
                         edge.reference.instance_path==ref.instance_path;
@@ -794,7 +919,10 @@ bool ContainerPlacementSection::set_reference(std::size_t index,
                 std::pair{translation_[axis]->value(),0.0};
         }
     }
-    accept_full_owner_origin_projection_=seed_from_owner_origin;
+    // A picked position has already been projected onto its mathematical
+    // support. Keep all unlocked components when publishing that solution,
+    // including coordinates that remain tangential degrees of freedom.
+    accept_full_owner_origin_projection_=seed_from_owner_origin || seed_from_picked_position;
     if(seed_from_picked_position && picked)for(std::size_t axis=0;axis<3;++axis) {
         const char* key=axis==0?"x":axis==1?"y":"z";
         if(!value_locks_.contains(key) && std::isfinite((*picked)[axis])) {
@@ -964,7 +1092,7 @@ void ContainerPlacementSection::refresh_derived_offsets() {
         const QSignalBlocker block(field);
         const bool was_derived=field->property("pointCircleDerivedOffset").toBool();
         if(derived[i] || was_derived) {
-            field->setValue(derived[i].value_or(references_[i].offset));
+            field->setValue(derived[i].value_or(zima::document::placement_reference_display_value(references_[i])));
             field->setReadOnly(derived[i].has_value() || references_[i].offset_locked);
             if(auto* lock=field->findChild<QToolButton*>("numericValueLockButton"))lock->setEnabled(!derived[i]);
             field->setProperty("pointCircleDerivedOffset",derived[i].has_value());
@@ -1040,6 +1168,7 @@ void ContainerPlacementSection::remove_reference(std::size_t index) {
     if (!removed.changed) return;
     if(removed_driver || removed.paired_orientation) automatic_position_orientation_=false;
     const auto remaining = combined_references(3);
+    if(remaining.empty())automatic_position_orientation_=true;
     const bool has_orientation_driver = std::ranges::any_of(
         remaining, [](const auto& reference) {
             return reference.orientation_drives_rotation;
@@ -1083,7 +1212,10 @@ void ContainerPlacementSection::remove_reference(std::size_t index) {
     if (highlights_changed_) highlights_changed_();
     // The preview callback can rebuild the View and clear its picking filter.
     // Arm the removed row afterwards, so the next pick replaces that source.
-    if (reference_request_ && can_request_reference(index)) reference_request_(index);
+    // Removing the final source compacts all empty rows. Its former slot may
+    // no longer exist (including a final FRONT/TOP source): restart at row 0.
+    const std::size_t next=remaining.empty()?0:index;
+    if (reference_request_ && can_request_reference(next)) reference_request_(next);
 }
 
 void ContainerPlacementSection::set_reference_label_resolver(ReferenceLabelResolver resolver) {
@@ -1139,12 +1271,17 @@ void ContainerPlacementSection::refresh_reference_table() {
         const auto station_mode = populated ? references_[index].station_mode
             : zima::document::PlacementStationMode::None;
         const bool fraction = station_mode == zima::document::PlacementStationMode::Fraction;
-        auto* offset = new UnitDoubleSpinBox(fraction ? InputQuantity::Scalar : InputQuantity::Length,
+        const bool angle=index<references_.size() && references_[index].use_angle;
+        auto* offset = new UnitDoubleSpinBox(angle ? InputQuantity::Angle : fraction ? InputQuantity::Scalar : InputQuantity::Length,
             reference_table_);
         offset->setProperty("zimaUniformNumericColumn", true);
         offset->setRange(station_mode == zima::document::PlacementStationMode::None ? -1'000'000'000.0 : 0.,
             fraction ? 1. : 1'000'000'000.0);
         offset->set_display_decimals(decimal_places_);
+        if (!fraction) {
+            offset->setProperty("zimaFixedNumericStep", true);
+            offset->setSingleStep(1.0 / offset->native_per_unit());
+        }
         // Keep the offset column no wider than one value at the configured
         // display precision. QDoubleSpinBox::sizeHint() otherwise uses
         // the full ±1e9 range and needlessly steals most of the useful text
@@ -1174,12 +1311,20 @@ void ContainerPlacementSection::refresh_reference_table() {
                 reference->setText(reference->text()+tr(" — poloha podél hrany"));
                 reference->setToolTip(tr("Bod určuje polohu svým kolmým průmětem na první vybranou hranu."));
             }
-            offset->setValue(references_[index].offset);
+            offset->setValue(zima::document::placement_reference_display_value(references_[index]));
             offset->setEnabled(!missing && references_[index].supports_offset);
             connect(offset, &QDoubleSpinBox::valueChanged, this,
                 [this, index](double value) {
                     if (index < references_.size() && !reference_offset_fields_[index]->property("pointCircleDerivedOffset").toBool()) {
-                        references_[index].offset = value;
+                        references_[index].offset = zima::document::placement_reference_stored_value(references_[index],value);
+                        const auto* support=surface_resolver_?surface_resolver_(references_[index]):nullptr;
+                        const bool curved=(support&&support->kind!=zima::kernel::SurfaceGeometry::Kind::Plane)||
+                            (branch_geometry_&&zima::document::placement_exact::is_surface(references_[index],branch_geometry_()));
+                        // A curved offset moves along its exact normal. Keeping
+                        // the old free Cartesian fields while displaying only
+                        // the constrained component produces a point off the
+                        // solved surface. Publish the complete unlocked result.
+                        if(curved || references_[index].perpendicular_distance)accept_full_owner_origin_projection_=true;
                         notify_changed();
                     }
                 });
@@ -1202,24 +1347,72 @@ void ContainerPlacementSection::refresh_reference_table() {
         auto* type=new QComboBox(reference_table_);
         type->setObjectName(QStringLiteral("placementReferenceType%1").arg(index));
         const auto* surface=populated&&surface_resolver_?surface_resolver_(references_[index]):nullptr;
+        const bool perpendicular_available=populated && branch_geometry_ &&
+            zima::document::placement_reference_supports_perpendicular_distance(references_[index],branch_geometry_());
+        bool angle_available=false;
+        bool axis_angle=false;
+        if (branch_geometry_ && !zima::document::placement_references_use_whole_origin(references_)) {
+            const auto& geometry=branch_geometry_();
+            const bool other_angle=std::ranges::any_of(references_,[&](const auto& ref) {
+                return ref.use_angle && &ref!= (index<references_.size()?&references_[index]:nullptr);
+            });
+            angle_available=!other_angle && zima::document::placement_angle_cylinder(references_,geometry);
+            if (angle_available && populated) {
+                auto candidate=references_[index];
+                candidate.use_axis=false;candidate.orientation_only=false;candidate.orientation_drives_rotation=false;
+                candidate.use_angle=true;candidate.supports_offset=true;candidate.offset=0.;
+                const auto frame=zima::document::cylindrical_angle_frame(candidate,references_,geometry);
+                angle_available=frame.has_value();axis_angle=frame && frame->on_axis;
+            }
+        }
         if (station_mode != zima::document::PlacementStationMode::None) {
             type->addItem(tr("Vzdálenost po dráze"),false);
             type->addItem(tr("Poměr délky dráhy"),true);
             type->setCurrentIndex(fraction ? 1 : 0);
         } else if (populated && references_[index].orientation_only) {
-            type->addItem(tr("Směr"));
-        } else if(surface || (populated && references_[index].supports_offset)) {
-            type->addItem(tr("Plocha"),false);
-            if(surface && zima::document::placement_surface_has_axis(*surface))type->addItem(tr("V ose"),true);
-            type->setCurrentIndex(type->findData(references_[index].use_axis));
-        } else if(populated && references_[index].orientation_drives_rotation) {
-            type->addItem(tr("Směr"));
+            type->addItem(tr("Směr"),3);
+            if(angle_available)type->addItem(tr("Úhel"),2);
+        } else if(perpendicular_available) {
+            type->addItem(tr("Na geometrii"),4);
+            type->addItem(tr("Vzdálenost"),5);
+            type->setCurrentIndex(references_[index].perpendicular_distance?1:0);
+            type->setToolTip(tr("Kolmá vzdálenost počátku kontejneru od hrany nebo osy. Znaménko určuje stranu; nulová vzdálenost zachová zvolenou stranu."));
+        } else if(surface || (populated && references_[index].supports_offset) || angle_available || angle) {
+            type->addItem(tr("Vzdálenost"),0);
+            if(surface && zima::document::placement_surface_has_axis(*surface))type->addItem(tr("Osa"),1);
+            if(angle_available || angle)type->addItem(tr("Úhel"),2);
+            if(axis_angle)type->addItem(tr("Směr"),3);
+            type->setCurrentIndex(type->findData(angle?2:(populated&&references_[index].use_axis?1:0)));
+        } else if(populated) {
+            type->addItem(tr("Na geometrii"),4);
         }
+        if(angle_available || angle)type->setToolTip(tr("Úhel od vybrané roviny: na ploše válce nebo kužele určuje polohu po obvodu, na ose otáčí rámec bez změny polohy. Kladný směr určuje pravidlo pravé ruky."));
         type->setEnabled(type->count()>0&&!missing&&type->currentData().isValid());
         reference_table_->setCellWidget(static_cast<int>(index),2,type);
-        connect(type,&QComboBox::currentIndexChanged,this,[this,index,type](int selected) {
-            if(selected<0||index>=references_.size()||!type->currentData().isValid())return;
+        connect(type,&QComboBox::currentIndexChanged,this,[this,index,type,axis_angle](int selected) {
+            if(selected<0||!type->currentData().isValid())return;
+            if(index>=references_.size())references_.resize(index+1);
             auto& ref=references_[index];
+            if(type->currentData().toInt()==4 || type->currentData().toInt()==5) {
+                const auto previous=ref;
+                if(type->currentData().toInt()==5) {
+                    const auto pose=numeric_placement();
+                    if(!branch_geometry_ || !zima::document::set_placement_perpendicular_distance(
+                            ref,references_,branch_geometry_(),{pose.x,pose.y,pose.z})) {
+                        ref=previous;refresh_reference_table();return;
+                    }
+                } else {
+                    ref.perpendicular_distance.reset();ref.supports_offset=false;ref.offset=0.;
+                }
+                for(auto& stored:references_){stored.solution_branch=0;stored.branch_sources.clear();}
+                for(auto& oriented:orientation_references_)
+                    if(oriented.owner_id==ref.owner_id && oriented.semantic_key==ref.semantic_key && oriented.instance_path==ref.instance_path) {
+                        oriented.perpendicular_distance=ref.perpendicular_distance;
+                        oriented.supports_offset=ref.supports_offset;oriented.offset=ref.offset;
+                    }
+                accept_full_owner_origin_projection_=true;
+                refresh_reference_table();refresh_orientation_table();notify_changed();return;
+            }
             if (ref.station_mode != zima::document::PlacementStationMode::None) {
                 const bool fraction=type->currentData().toBool();
                 if (!branch_geometry_ || references_.empty()) return;
@@ -1246,8 +1439,38 @@ void ContainerPlacementSection::refresh_reference_table() {
                 return;
             }
             for(auto& stored:references_){stored.solution_branch=0;stored.branch_sources.clear();}
-            ref.use_axis=type->currentData().toBool();
+            const bool was_angle=ref.use_angle;
+            ref.use_angle=type->currentData().toInt()==2;
+            ref.use_axis=type->currentData().toInt()==1;
             ref.supports_offset=!ref.use_axis;
+            if (ref.use_angle!=was_angle) {
+                if (ref.use_angle) {
+                    // On an axis the Angle replaces only the secondary frame
+                    // direction. Keep the authored correction/back/quarter
+                    // turn while measuring the current roll in that same frame.
+                    if (!axis_angle && position_orientation_driver(ref)) preserve_resolved_orientation_as_absolute();
+                    ref.orientation_drives_rotation=false;ref.orientation_only=false;ref.orientation_role="position_only";
+                    for (std::size_t slot=0;slot<orientation_references_.size();++slot) {
+                        auto& oriented=orientation_references_[slot];
+                        if (oriented.owner_id==ref.owner_id && oriented.semantic_key==ref.semantic_key &&
+                            oriented.instance_path==ref.instance_path) {
+                            oriented={};highlighted_orientation_rows_.erase(slot);
+                            if (slot<orientation_labels_.size()) orientation_labels_[slot].clear();
+                        }
+                    }
+                }
+                const auto pose=numeric_placement();
+                const double initial=zima::document::placement_reference_stored_value(ref,0.);
+                auto measured=branch_geometry_ ? zima::document::measure_placement_reference_value(
+                    ref,references_,branch_geometry_(),{pose.x,pose.y,pose.z}) : std::nullopt;
+                if(!measured && branch_geometry_)measured=zima::document::measure_placement_frame_angle(
+                    ref,combined_references(3),branch_geometry_(),pose);
+                ref.offset=measured.value_or(initial);
+            }
+            if(type->currentData().toInt()==3) {
+                ref.use_angle=false;ref.use_axis=false;ref.supports_offset=false;ref.offset=0.;
+                ref.orientation_only=true;ref.orientation_drives_rotation=true;ref.orientation_role="direction";
+            }
             if(ref.use_axis)ref.offset=0;
             for(auto& oriented:orientation_references_)
                 if(oriented.owner_id==ref.owner_id&&oriented.semantic_key==ref.semantic_key&&
@@ -1266,8 +1489,7 @@ void ContainerPlacementSection::refresh_reference_table() {
                     if(axis_extent_)axis_extent_(s->axial_max-s->axial_min);
                 }
             }
-            reference_offset_fields_[index]->setEnabled(!ref.use_axis);
-            {QSignalBlocker block(reference_offset_fields_[index]);reference_offset_fields_[index]->setValue(ref.offset);}
+            refresh_reference_table();refresh_orientation_table();
             notify_changed();
         });
         auto* inspection = zima::ui::build_reference_inspection_button(
@@ -1281,7 +1503,7 @@ void ContainerPlacementSection::refresh_reference_table() {
             orientation->setAccessibleName(tr("Orientace"));
             const auto& ref = populated ? references_[index] : zima::document::ConstructionReference{};
             bool eligible = false;
-            if (populated && !missing && !ref.orientation_only) {
+            if (populated && !missing && !ref.orientation_only && !ref.use_angle) {
                 eligible = position_orientation_driver(ref) || ref.supports_offset || ref.use_axis ||
                     ref.orientation_role==zima::document::placement_position_only_role;
                 if (!eligible && branch_geometry_) {
@@ -1295,7 +1517,7 @@ void ContainerPlacementSection::refresh_reference_table() {
                         std::ranges::any_of(geometry.edges,matches);
                 }
             }
-            orientation->setEnabled(eligible && !zima::document::placement_references_use_whole_origin(references_));
+            orientation->setEnabled(eligible);
             orientation->setChecked(eligible && position_orientation_driver(ref));
             reference_table_->setCellWidget(static_cast<int>(index), 5,
                 zima::ui::centered_cell_widget(orientation));
@@ -1304,7 +1526,7 @@ void ContainerPlacementSection::refresh_reference_table() {
                 if(!checked)preserve_resolved_orientation_as_absolute();
                 for (std::size_t row=0;row<references_.size();++row) {
                     auto& positional=references_[row];
-                    if(positional.orientation_only || (row!=index && !position_orientation_driver(positional))) continue;
+                    if(positional.orientation_only || row!=index) continue;
                     for(std::size_t slot=0;slot<orientation_references_.size();++slot) {
                         auto& oriented=orientation_references_[slot];
                         if(oriented.owner_id!=positional.owner_id || oriented.semantic_key!=positional.semantic_key ||
@@ -1313,9 +1535,9 @@ void ContainerPlacementSection::refresh_reference_table() {
                         if(slot<orientation_labels_.size())orientation_labels_[slot].clear();
                         highlighted_orientation_rows_.erase(slot);
                     }
-                    positional.orientation_drives_rotation=checked&&row==index;
-                    positional.orientation_role=positional.orientation_drives_rotation
-                        ? "front" : std::string(zima::document::placement_position_only_role);
+                    positional.orientation_drives_rotation=false;
+                    positional.orientation_role=zima::document::placement_position_only_role;
+                    if(checked)zima::document::assign_container_orientation_role(positional,combined_references(3));
                 }
                 refresh_reference_table();
                 refresh_orientation_table();
@@ -1335,6 +1557,8 @@ void ContainerPlacementSection::refresh_reference_table() {
     // Measure after populating it so the third row stays above the branch field.
     reference_table_->setFixedHeight(reference_table_->horizontalHeader()->sizeHint().height() +
         3 * reference_table_->verticalHeader()->defaultSectionSize() + reference_table_->frameWidth() * 2);
+    reference_table_->horizontalHeaderItem(3)->setText(
+        std::ranges::any_of(references_,[](const auto& ref){return ref.use_angle;}) ? tr("Hodnota") : tr("Odsazení"));
     refresh_derived_offsets();
     apply_reference_visual_states();
 }

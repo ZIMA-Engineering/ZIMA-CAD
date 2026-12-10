@@ -1,16 +1,27 @@
+#include <zima/document/placement_drag.hpp>
+#include <zima/document/mech_gear.hpp>
+#include <zima/document/sweep2d_profile_sources.hpp>
 #include <zima/kernel/placement_route.hpp>
+#include <zima/kernel/surface_wrap.hpp>
+#include <zima/kernel/viewer_wrap_charts.hpp>
+#include <zima/kernel/wrapped_chart_image.hpp>
+#include <zima/kernel/surface_continuation.hpp>
+#include <zima/kernel/wrapped_image.hpp>
 #include <zima/document/trajectory_point_release.hpp>
 #include <zima/document/placement_reference_assignment.hpp>
 #include "../../../common/datum_display.hpp"
 #include <zima/document/derived_copy_json.hpp>
+#include <zima/document/pattern_path.hpp>
 #include "draft_preview.hpp"
 #include "native_io_profile.hpp"
 #include <array>
 #include <cstring>
 #include <zima/document/placement_surface.hpp>
-#include <zima/document/placement_mesh_surface.hpp>
+#include <zima/document/placement_exact_surface.hpp>
+#include <zima/kernel/exact_surface.hpp>
 #include <zima/document/placement_reference_geometry.hpp>
 #include <zima/document/feature_rotation_span.hpp>
+#include <zima/document/feature_rotation_axis.hpp>
 #include <zima/document/native_read_capture.hpp>
 #include <zima/document/holes.hpp>
 #include <zima/document/bend.hpp>
@@ -35,6 +46,7 @@
 #include <zima/kernel/feature_side_identity.hpp>
 #include <zima/kernel/profile_centerlines.hpp>
 #include <zima/kernel/sheet_material.hpp>
+#include <zima/kernel/sheet_branch.hpp>
 #include <zima/kernel/feature_rotation_direction.hpp>
 #include <zima/kernel/boolean_face_ancestry.hpp>
 #include <zima/document/cache_storage.hpp>
@@ -42,6 +54,7 @@
 #include <zima/document/appearance.hpp>
 #include <zima/document/document_copy_json.hpp>
 #include <zima/document/part_document.hpp>
+#include <zima/document/part_format_conversion.hpp>
 #include <zima/document/edge_treatment_selection.hpp>
 #include <zima/document/feature_up_to.hpp>
 #include <zima/document/solid_state_calculation.hpp>
@@ -52,6 +65,9 @@
 #include <zima/document/feature_sketches.hpp>
 #include <zima/kernel/curve_constraints.hpp>
 #include <zima/document/profile_status.hpp>
+#include <zima/sketcher/vector_profile.hpp>
+#include <zima/sketcher/svg_geometry.hpp>
+#include <list>
 #include <zima/document/profile_targets.hpp>
 #include <zima/document/sweep_inputs.hpp>
 #include <zima/document/precision.hpp>
@@ -88,18 +104,25 @@ namespace zima::document {
 namespace {
 
 thread_local const CacheStorageSharedStrings* active_cache_storage_strings{};
+thread_local const CacheStorageSharedArrays* active_cache_storage_arrays{};
 
 class CacheStorageStringScope {
 public:
-    explicit CacheStorageStringScope(const CacheStorageSharedStrings* strings)
-        : previous_(active_cache_storage_strings) {
+    explicit CacheStorageStringScope(const CacheStorageSharedStrings* strings,
+            const CacheStorageSharedArrays* arrays)
+        : previous_(active_cache_storage_strings), previous_arrays_(active_cache_storage_arrays) {
         active_cache_storage_strings=strings;
+        active_cache_storage_arrays=arrays;
     }
-    ~CacheStorageStringScope() { active_cache_storage_strings=previous_; }
+    ~CacheStorageStringScope() {
+        active_cache_storage_strings=previous_;
+        active_cache_storage_arrays=previous_arrays_;
+    }
     CacheStorageStringScope(const CacheStorageStringScope&)=delete;
     CacheStorageStringScope& operator=(const CacheStorageStringScope&)=delete;
 private:
     const CacheStorageSharedStrings* previous_{};
+    const CacheStorageSharedArrays* previous_arrays_{};
 };
 
 // A persisted calculation belongs to the exact authored document, not to the
@@ -138,6 +161,9 @@ std::string calculation_definition_fingerprint(const nlohmann::json& root) {
         if (key == "form_corner_finish") continue;
         // Sketcher camera presentation cannot invalidate calculated geometry.
         if (key == "sketch_views") continue;
+        // Flexibility prepares transient motion from the nominal result. Its
+        // controls/limits do not change authored material or its calculation.
+        if (key == "flexibility") continue;
         output << nlohmann::json(key) << ':';
         if (key == "history") {
             // This array is an entity table, not the modeling order. The INI
@@ -327,6 +353,8 @@ nlohmann::json serialize_sheet_source_binding(
         {"root",binding.root},
         {"detached",binding.detached},
         {"references_valid",binding.references_valid},
+        {"parent_feature_id",binding.parent_feature_id},
+        {"ordinary_attachment",binding.ordinary_attachment},
         {"faces",std::move(faces)},
         {"edges",std::move(edges)}};
 }
@@ -343,6 +371,8 @@ SheetFromBodyChildBinding load_sheet_source_binding(
     result.root=value.at("root").get<bool>();
     result.detached=value.at("detached").get<bool>();
     result.references_valid=value.at("references_valid").get<bool>();
+    result.parent_feature_id=value.at("parent_feature_id").get<std::string>();
+    result.ordinary_attachment=value.at("ordinary_attachment").get<std::vector<ConstructionReference>>();
     for(const auto& encoded:value.at("faces"))
         result.faces.push_back(load_sheet_source_face_binding(encoded));
     for(const auto& encoded:value.at("edges")) {
@@ -419,7 +449,8 @@ std::vector<zima::kernel::BodyResult> restore_final_body_cache(
 }
 
 ExtrusionParameters::EndTarget resolved_extrusion_end_target(const PartDocument&,
-    const HistoryContainer&,const ExtrusionParameters::EndTarget&,bool external_snapshot,bool allow_point=false);
+    const HistoryContainer&,const ExtrusionParameters::EndTarget&,bool external_snapshot,bool allow_point=false,
+    bool* native_point=nullptr);
 
 // The opening depth is the axis/target-plane intersection, not the axial
 // projection of an arbitrary picked corner on an inclined face.
@@ -1028,17 +1059,16 @@ void add_json_parameters(
 
 nlohmann::json read_part_ini(const std::filesystem::path& path,
         std::optional<NativeCalculatedCache>* native_cache = nullptr,
-        CacheStorageSharedStrings* shared_strings = nullptr) {
+        CacheStorageSharedStrings* shared_strings = nullptr,
+        CacheStorageSharedArrays* shared_arrays = nullptr) {
     NativeIoProfile profile("Part read");
-    const auto ini = read_ini(path);
+    auto ini = read_ini(path);
     profile.phase("INI scan");
     const auto native_format=ini_value(ini, "Document", "format_version");
-    if (native_format != "54") {
-        throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
-    }
+    const int payload_version=PartFormatConversion::payload_version(native_format);
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 77},
+        {"format_version", payload_version},
         {"document_id", ini_required(ini, "Document", "document_id")},
         {"type", ini_value(ini, "Document", "type", "part")},
         {"name", ini_value(ini, "Document", "name", "Nový díl")},
@@ -1054,6 +1084,7 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
         {"form_outward",nlohmann::json::parse(ini_value(ini,"Document","form_outward","false"))},
         {"form_corner_finish",nlohmann::json::parse(ini_value(ini,"Document","form_corner_finish","false"))},
         {"body_properties", nlohmann::json::parse(ini_value(ini,"Document","body_properties"))},
+        {"flexibility",nlohmann::json::parse(ini_required(ini,"Document","flexibility"))},
         {"dimension_layouts", nlohmann::json::parse(ini_value(ini,"Document","dimension_layouts","[]"))},
         {"dimension_identifiers", nlohmann::json::parse(ini_required(ini, "Document", "dimension_identifiers"))},
         {"reference_errors", nlohmann::json::parse(ini_required(ini,"Document","reference_errors"))},
@@ -1080,6 +1111,8 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
         {"history_cursor", 0},
         {"calculated_boundaries", nlohmann::json::array()},
     };
+    const auto tooling=nlohmann::json::parse(ini_value(ini,"Document","bending_tool_default","null"));
+    if(!tooling.is_null())root["bending_tool_default"]=tooling;
     const auto copy_section = [&](const char* section_name, const char* root_name) {
         const auto found = ini.find(section_name);
         if (found == ini.end()) return;
@@ -1215,7 +1248,7 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
         if (!data.empty()) {
             auto storage=nlohmann::json::parse(data);profile.phase("cache JSON parse");
             root["calculated_boundaries"] = shared_strings
-                ?unpack_cache_storage(std::move(storage),shared_strings)
+                ?unpack_cache_storage(std::move(storage),shared_strings,shared_arrays)
                 :unpack_cache_storage(std::move(storage));
             profile.phase("cache expansion");
         }
@@ -1232,11 +1265,11 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
 NativeCalculatedCachePtr write_part_ini(
     nlohmann::json root, const std::filesystem::path& path,
     NativeCalculatedCachePtr reuse = {},std::size_t operation_count = 0,
-    std::string final_source_fingerprint = {}) {
+    std::string final_source_fingerprint = {}, const CacheStorageSources* cache_sources = nullptr) {
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "54"},
+        {"format_version", "60"},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
         {"type", "part"},
         {"document_id", root.at("document_id").get<std::string>()},
@@ -1251,7 +1284,9 @@ NativeCalculatedCachePtr write_part_ini(
         {"symbol_editor_definition",root.at("symbol_editor_definition").dump()},
         {"form_outward",root.value("form_outward",false)?"true":"false"},
         {"form_corner_finish",root.value("form_corner_finish",false)?"true":"false"},
+        {"bending_tool_default",root.value("bending_tool_default",nlohmann::json(nullptr)).dump()},
         {"body_properties", root.at("body_properties").dump()},
+        {"flexibility",root.at("flexibility").dump()},
         {"dimension_layouts", root.value("dimension_layouts",nlohmann::json::array()).dump()},
         {"dimension_identifiers", root.at("dimension_identifiers").dump()},
         {"reference_errors",root.at("reference_errors").dump()},
@@ -1453,7 +1488,7 @@ NativeCalculatedCachePtr write_part_ini(
         cache["encoding"]=root.at("calculated_boundaries").is_object()
             ?final_body_cache_format:"zima-shared-body-results-v2";
         cache["definition_fingerprint"]=root.at("calculation_definition_fingerprint").get<std::string>();
-        auto storage=pack_cache_storage(std::move(root.at("calculated_boundaries")));profile.phase("cache packing");
+        auto storage=pack_cache_storage(std::move(root.at("calculated_boundaries")),cache_sources);profile.phase("cache packing");
         cache["data"]=storage.dump();profile.phase("cache text encoding");
         written_cache=std::make_shared<const NativeCalculatedCache>(
             NativeCalculatedCache{cache["encoding"],cache["definition_fingerprint"],
@@ -1724,6 +1759,58 @@ zima::kernel::ExtrusionRequest extrusion_request(
         throw std::runtime_error("Sketch contains an unresolved offset or trim intersection");
     require_positive(height, "extrusion height");
     validate_extrusion_direction(direction_mode);
+    if(zima::sketcher::has_vector_profiles(sketch)) {
+        struct Cached {std::string input;ExtrusionDirection direction;bool separate;double symmetric_height;zima::kernel::ExtrusionRequest unit;};
+        thread_local std::list<Cached> profiles;
+        const auto key=sketch.serialized();
+        auto cached=std::find_if(profiles.begin(),profiles.end(),[&](const auto& item){
+            return item.input==key&&item.direction==direction_mode&&item.separate==separate_linear_and_circular_profiles && item.symmetric_height==(direction_mode==ExtrusionDirection::Symmetric?height:1.);});
+        if(cached==profiles.end()) {
+            const double extent=direction_mode==ExtrusionDirection::Symmetric?height:1.;
+            const auto expanded=zima::sketcher::expanded_vector_profiles(sketch);
+            const auto ordinary=[](const auto& curves){return std::ranges::any_of(curves,[](const auto& curve){return !curve.construction;});};
+            std::vector<zima::kernel::ExtrusionRequest> requests;
+            if(ordinary(expanded.segments)||ordinary(expanded.circles)||ordinary(expanded.arcs)||ordinary(expanded.ellipses)||ordinary(expanded.elliptical_arcs)||ordinary(expanded.bsplines)||
+                std::ranges::any_of(expanded.texts,[](const auto& t){return t.modeling_geometry;}))
+                requests.push_back(extrusion_request(expanded,extent,direction_mode,separate_linear_and_circular_profiles));
+            for(const auto& image:sketch.reference_images)if(image.modeling_geometry) {
+                for(const auto& fill:zima::sketcher::exact_svg_fills(image)) {
+                    auto profile=zima::sketcher::Sketch::create_default();profile.id=fill.source_key+":profile";
+                    profile.plane=sketch.plane;profile.plane_offset=sketch.plane_offset;
+                    profile.resolved_origin=sketch.resolved_origin;profile.resolved_x_axis=sketch.resolved_x_axis;
+                    profile.resolved_y_axis=sketch.resolved_y_axis;profile.resolved_normal=sketch.resolved_normal;
+                    zima::sketcher::append_exact_profile(profile,fill.source_key,fill.boundaries);
+                    // Validate all original loops before removing redundant nonzero
+                    // boundaries; crossing paths must never become a guessed region.
+                    auto request=extrusion_request(profile,extent,direction_mode);
+                    if(!fill.even_odd) {
+                        const auto boundaries=zima::sketcher::nonzero_fill_boundaries(fill.boundaries);
+                        if(boundaries.size()!=fill.boundaries.size()) {
+                            profile.bsplines.clear();profile.points.clear();
+                            zima::sketcher::append_exact_profile(profile,fill.source_key,boundaries);
+                            request=extrusion_request(profile,extent,direction_mode);
+                        }
+                    }
+                    requests.push_back(std::move(request));
+                }
+            }
+            if(requests.empty())throw std::runtime_error("Profile has no solid region");
+            auto unit=requests.front();std::vector<ProfileRegion> regions;
+            for(auto& request:requests) {
+                auto current=request_regions(std::move(request));
+                regions.insert(regions.end(),std::make_move_iterator(current.begin()),std::make_move_iterator(current.end()));
+            }
+            assign_regions(unit,std::move(regions));unit.merge_profile_regions=requests.size()>1;
+
+            profiles.push_front({key,direction_mode,separate_linear_and_circular_profiles,direction_mode==ExtrusionDirection::Symmetric?height:1.,std::move(unit)});
+            std::size_t bytes=0;for(const auto& item:profiles)bytes+=item.input.size();
+            while(profiles.size()>1&&(profiles.size()>8||bytes>64*1024*1024)){bytes-=profiles.back().input.size();profiles.pop_back();}
+            cached=profiles.begin();
+        } else profiles.splice(profiles.begin(),profiles,cached);
+        auto result=profiles.front().unit;
+        if(direction_mode!=ExtrusionDirection::Symmetric) {result.direction.x*=height;result.direction.y*=height;result.direction.z*=height;}
+        return result;
+    }
     if (std::any_of(sketch.corner_radii.begin(), sketch.corner_radii.end(),
             [](const auto& value) {
                 return !value.suppressed && value.radius > 1.0e-9;
@@ -1905,10 +1992,10 @@ zima::kernel::ExtrusionRequest extrusion_request(
         !profile_arcs.empty()||!profile_elliptical_arcs.empty()||!profile_splines.empty();
     const bool mixed_ellipses=!profile_ellipses.empty()&&
         (profile_ellipses.size()>1||has_nonelliptic_profile||has_modeling_text);
-    // Separate native curved loops (for example several slots) use the same
+    // Separate native loops (for example several slots or rectangles) use the same
     // exact nesting, crossing validation and ancestry path as mixed profiles.
     std::vector<std::set<std::string>> curve_groups;
-    if(!profile_arcs.empty()||!profile_elliptical_arcs.empty()||!profile_splines.empty()) {
+    if(!profile_segments.empty()||!profile_arcs.empty()||!profile_elliptical_arcs.empty()||!profile_splines.empty()) {
         std::map<std::string,std::set<std::string>> ends;
         for(const auto* c:profile_segments)ends[c->id]={c->first_point_id,c->second_point_id};
         for(const auto* c:profile_arcs)ends[c->id]={c->start_point_id,c->end_point_id};
@@ -1926,7 +2013,7 @@ zima::kernel::ExtrusionRequest extrusion_request(
     }
     const bool multiple_curved_loops=curve_groups.size()>1;
     const bool mixed_linear_and_circular =
-        separate_linear_and_circular_profiles && !profile_segments.empty() &&
+        !multiple_curved_loops && separate_linear_and_circular_profiles && !profile_segments.empty() &&
         !profile_circles.empty() && profile_arcs.empty() &&
         profile_ellipses.empty() && profile_elliptical_arcs.empty() &&
         profile_splines.empty();
@@ -2972,7 +3059,8 @@ zima::kernel::RevolutionRequest revolution_request(
     const zima::sketcher::Sketch& sketch,
     const std::string& axis_segment_id, double angle_degrees,
     ProfileResultType result_type = ProfileResultType::Solid,
-    double thickness = 1.0, ThinMode thin_mode = ThinMode::OneSide) {
+    double thickness = 1.0, ThinMode thin_mode = ThinMode::OneSide,
+    const zima::kernel::ViewerAxis* referenced_axis = nullptr) {
     if (!std::isfinite(angle_degrees) || angle_degrees <= 0.0 ||
         angle_degrees > 360.0) {
         throw std::runtime_error("Revolution angle must be in (0, 360] degrees");
@@ -2994,6 +3082,11 @@ zima::kernel::RevolutionRequest revolution_request(
     request.wall = source.wall;
     request.surface_result = source.surface_result;
     request.open_profile_end_id = source.open_profile_end_id;
+    request.angle_degrees = angle_degrees;
+    if(referenced_axis) {
+        request.axis_point=referenced_axis->point;request.axis_direction=referenced_axis->direction;
+        return request;
+    }
     auto axis = sketch.segments.end();
     if (!axis_segment_id.empty()) {
         axis = std::find_if(sketch.segments.begin(), sketch.segments.end(),
@@ -3174,7 +3267,9 @@ std::optional<zima::kernel::Vec3> placement_frame_base_rotation_degrees(
         return zima::kernel::Vec3{
             std::atan2(y_axis.z, horizontal) * degrees_per_radian,
             0.0,
-            std::atan2(-y_axis.x, y_axis.y) * degrees_per_radian};
+            // At the pole the azimuth is undefined. Trigonometric roundoff
+            // from a placed Origin must not turn it into an arbitrary twist.
+            horizontal<=1e-12?0.0:std::atan2(-y_axis.x, y_axis.y) * degrees_per_radian};
     } else {
         z_axis = placement_vec_normalized(*top_direction);
         if (placement_vec_is_zero(z_axis)) return std::nullopt;
@@ -3182,7 +3277,7 @@ std::optional<zima::kernel::Vec3> placement_frame_base_rotation_degrees(
         const double horizontal = std::hypot(z_axis.x, z_axis.z);
         return zima::kernel::Vec3{
             std::atan2(-z_axis.y, horizontal) * degrees_per_radian,
-            std::atan2(z_axis.x, z_axis.z) * degrees_per_radian,
+            horizontal<=1e-12?0.0:std::atan2(z_axis.x, z_axis.z) * degrees_per_radian,
             0.0};
     }
     return placement_euler_degrees_from_rotation_matrix(
@@ -3319,7 +3414,9 @@ zima::kernel::ViewerReferenceGeometry transform_reference_geometry(
     std::unordered_map<const zima::kernel::SurfaceGeometry*,std::pair<
         std::shared_ptr<const zima::kernel::SurfaceGeometry>,
         std::shared_ptr<const zima::kernel::SurfaceGeometry>>> placed_surfaces;
+    kernel::ExactSurfaceTransformCache exact_surfaces;
     const auto face = [&](auto& reference) {
+        exact_surfaces.apply(reference.exact_surface,point,direction);
         if(reference.contour_surface) {
             const auto original=reference.contour_surface;
             if(const auto cached=placed_surfaces.find(original.get());cached!=placed_surfaces.end())reference.contour_surface=cached->second.second;
@@ -3385,10 +3482,15 @@ zima::kernel::ViewerMesh body_placed_mesh(zima::kernel::ViewerMesh mesh,
         if (dimension.label_position) point(*dimension.label_position);
     }
     for (auto& marker : mesh.constraint_markers) point(marker.position);
+    for(auto& image:mesh.images) {
+        for(auto& corner:image.corners)point(corner);
+        for(auto& vertex:image.surface_vertices)point(vertex);
+    }
     return mesh;
 }
 
 void append_body_mesh(zima::kernel::ViewerMesh& target, zima::kernel::ViewerMesh source) {
+    target.images.insert(target.images.end(),std::make_move_iterator(source.images.begin()),std::make_move_iterator(source.images.end()));
     const auto offset = static_cast<std::uint32_t>(target.vertices.size());
     target.vertices.insert(target.vertices.end(), source.vertices.begin(), source.vertices.end());
     for (const auto index : source.triangles) target.triangles.push_back(offset + index);
@@ -3533,6 +3635,7 @@ std::optional<zima::kernel::Vec3> placement_reference_point(
             return placement_reference_matches(candidate.reference, reference);
         });
     if (found != geometry.points.end()) return found->position;
+    if(const auto midpoint=kernel::find_edge_midpoint(geometry,reference))return midpoint->position;
     return std::nullopt;
 }
 
@@ -3617,7 +3720,7 @@ std::optional<PlacementReferenceAxis> placement_reference_axis(
             if (const auto straight=placement_straight_direction(edge->exact_spline->poles))
                 return straight;
         const auto projected=zima::kernel::project_bspline(*edge->exact_spline,origin);
-        if (projected.squared_distance>1e-12 || !projected.unique_tangent) return std::nullopt;
+        if ((!reference.perpendicular_distance && projected.squared_distance>1e-12) || !projected.unique_tangent) return std::nullopt;
         return PlacementReferenceAxis{projected.point,placement_vec_normalized(projected.tangent)};
     }
     return placement_straight_direction(edge->points);
@@ -3643,6 +3746,7 @@ std::optional<PlacementReferencePlane> placement_reference_plane(
         return PlacementReferencePlane{projected->point,projected->normal,
             tangent,placement_vec_cross(projected->normal,tangent)};
     }
+    if(placement_exact::is_surface(reference,geometry))return std::nullopt;
     for (std::size_t index = 0; index < geometry.triangle_references.size(); ++index) {
         if (!placement_reference_matches(geometry.triangle_references[index], reference)) continue;
         const auto& a = geometry.vertices[geometry.triangles[index * 3]];
@@ -3718,6 +3822,55 @@ bool construction_reference_is_planar_face(
     return matched_triangle;
 }
 
+#include "placement_perpendicular_distance.inc"
+
+const ConstructionReference* placement_angle_cylinder_source(
+        const std::vector<std::reference_wrapper<const ConstructionReference>>& references,
+        const kernel::ViewerReferenceGeometry& geometry) {
+    const ConstructionReference* cylinder{};
+    for (const auto& item:references) {
+        const auto& ref=item.get();
+        if (ref.orientation_only || ref.use_angle) continue;
+        const auto* candidate=placement_surface(ref,geometry);
+        const bool axis=std::ranges::any_of(geometry.axes,[&](const auto& a){return placement_reference_matches(a.reference,ref);});
+        if ((!candidate || !placement_surface_has_axis(*candidate)) && !axis) continue;
+        if (cylinder) return {}; // No implicit choice between different axes.
+        cylinder=&ref;
+    }
+    return cylinder;
+}
+
+std::optional<CylindricalAngleFrame> placement_angle_frame(
+        const ConstructionReference& angle,
+        const std::vector<std::reference_wrapper<const ConstructionReference>>& references,
+        const kernel::ViewerReferenceGeometry& geometry) {
+    if (angle.use_axis || angle.orientation_only || angle.orientation_drives_rotation ||
+        angle.station_mode!=PlacementStationMode::None || !angle.supports_offset ||
+        !std::isfinite(angle.offset) || !construction_reference_is_planar_face(angle,geometry)) return {};
+    const auto plane=placement_reference_plane(angle,geometry);
+    if (!plane) return {};
+    const auto* cylinder=placement_angle_cylinder_source(references,geometry);
+    if (!cylinder || !std::isfinite(cylinder->offset)) return {};
+    const auto* surface=placement_surface(*cylinder,geometry);
+    const bool on_axis=cylinder->use_axis || !surface;
+    const auto source_axis=on_axis?placement_reference_axis(*cylinder,geometry):std::optional<PlacementReferenceAxis>{};
+    if(on_axis && (!source_axis || cylinder->offset!=0.))return {};
+    const double slope=!on_axis&&surface->kind==kernel::SurfaceGeometry::Kind::Cone?std::tan(surface->semi_angle):0.;
+    const double radius=on_axis?0.:surface->radius+(surface->reversed?-cylinder->offset:cylinder->offset)*std::hypot(1.,slope);
+    if (!std::isfinite(slope)||!std::isfinite(radius)||(!on_axis&&slope==0.&&!(radius>1e-9))) return {};
+    const auto axis=placement_vec_normalized(on_axis?source_axis->direction:surface->axis);
+    if(placement_vec_is_zero(axis))return {};
+    auto normal=placement_vec_scale(plane->normal,angle.flip?-1.:1.);
+    auto zero=placement_vec_sub(normal,placement_vec_scale(axis,placement_vec_dot(normal,axis)));
+    if (std::hypot(zero.x,zero.y,zero.z)<=1e-9) return {};
+    zero=placement_vec_normalized(zero);
+    const auto tangent=placement_vec_cross(axis,zero);
+    const double radians=std::remainder(angle.offset,360.)*std::numbers::pi/180.;
+    const auto radial=placement_vec_add(placement_vec_scale(zero,std::cos(radians)),
+        placement_vec_scale(tangent,std::sin(radians)));
+    return CylindricalAngleFrame{on_axis?source_axis->point:surface->origin,axis,zero,radial,radius,cylinder,slope,on_axis};
+}
+
 // Solves the origin from an arbitrary set of point/axis/plane position
 // references using the same weighted least-squares projection as
 // ConstructionDefinition::PointReference, so a container can be positioned
@@ -3734,6 +3887,7 @@ std::optional<PlacementPointStation> placement_point_station(
     // A Point entered first remains an ordinary coincident origin anchor.
     if(positional.size()!=3)return std::nullopt;
     const auto& first=positional[0].get();const auto& plane_ref=positional[1].get();
+    if(first.perpendicular_distance || plane_ref.perpendicular_distance)return std::nullopt;
     const auto& point=positional[2].get();
     if(!placement_reference_point(point,geometry))return std::nullopt;
     const auto edge=std::ranges::find_if(geometry.edges,[&](const auto& e){return placement_reference_matches(e.reference,first);});
@@ -3751,9 +3905,9 @@ bool placement_solve_position_step(
     const std::vector<std::reference_wrapper<const ConstructionReference>>&
         placement_references,
     const zima::kernel::ViewerReferenceGeometry& geometry,
-    zima::kernel::Vec3& origin) {
-    if (placement_references.empty()) return true;
-    std::vector<std::pair<zima::kernel::Vec3, double>> equations;
+    zima::kernel::Vec3& origin,const PlacementEquations& additional = {}) {
+    if (placement_references.empty() && additional.empty()) return true;
+    PlacementEquations equations=additional;
     std::vector<zima::kernel::BSplineGeometry> curves;
     const auto station=placement_point_station(placement_references,geometry);
     const auto add_axis_equations = [&](const PlacementReferenceAxis& value) {
@@ -3767,8 +3921,20 @@ bool placement_solve_position_step(
         equations.push_back({first, placement_vec_dot(first, value.point)});
         equations.push_back({second, placement_vec_dot(second, value.point)});
     };
+    std::optional<CylindricalAngleFrame> angular;
+    for (const auto& item:placement_references) if (item.get().use_angle) {
+        if (angular) return false;
+        angular=placement_angle_frame(item.get(),placement_references,geometry);
+        if (!angular) return false;
+        // A directed angle selects one exact generator of a cylinder/cone.
+        // Normal offsets shift the cone's radius by offset/cos(semi_angle).
+        add_axis_equations({placement_vec_add(angular->axis_origin,
+            placement_vec_scale(angular->radial,angular->radius)),placement_vec_normalized(
+                placement_vec_add(angular->axis,placement_vec_scale(angular->radial,angular->slope)))});
+    }
     for (const auto& wrapped : placement_references) {
         const auto& reference = wrapped.get();
+        if (reference.use_angle || (angular && angular->cylinder==&reference)) continue;
         if(reference.use_axis) {
             const auto axis=placement_reference_axis(reference,geometry);
             if(!axis || reference.offset!=0)return false;
@@ -3836,22 +4002,48 @@ bool placement_solve_position_step(
             return std::abs(placement_vec_dot(normal, solved) - rhs) <= 1.0e-5;
         });
     if (!consistent) return false;
+    if (angular && angular->slope!=0.) {
+        const double station=placement_vec_dot(placement_vec_sub(solved,angular->axis_origin),angular->axis);
+        if (!(angular->radius+station*angular->slope>1e-9))return false;
+        const auto* surface=placement_surface(*angular->cylinder,geometry);
+        if(!surface||!project_placement_surface(*surface,solved))return false;
+    }
     origin = solved;
     return true;
 }
 
 #include "placement_branches.inc"
-#include "placement_mesh_constraints.inc"
+#include "placement_exact_constraints.inc"
 
 bool placement_solve_position(
     const std::vector<std::reference_wrapper<const ConstructionReference>>& references,
-    const zima::kernel::ViewerReferenceGeometry& geometry,zima::kernel::Vec3& origin) {
+    const zima::kernel::ViewerReferenceGeometry& geometry,zima::kernel::Vec3& origin,
+    const PlacementEquations& additional = {}) {
+    if(std::ranges::any_of(references,[](const auto& r){return r.get().perpendicular_distance.has_value();}))
+        return additional.empty() && placement_solve_distance(references,geometry,origin);
+    if (std::ranges::any_of(references,[](const auto& ref){return ref.get().use_angle;})) {
+        // The angle removes the cylinder's two-root intersection ambiguity.
+        // Other curved loci still require their established nonlinear solver;
+        // do not mistake a tangent plane for an exact additional constraint.
+        for (const auto& item:references) {
+            const auto& ref=item.get();
+            if (ref.station_mode!=PlacementStationMode::None) return false;
+            const auto* surface=placement_surface(ref,geometry);
+            if (!ref.use_axis && !ref.use_angle && surface &&
+                surface->kind!=kernel::SurfaceGeometry::Kind::Plane &&
+                !placement_surface_has_axis(*surface)) return false;
+            if (!ref.use_axis && !surface && placement_exact::is_surface(ref,geometry) &&
+                !construction_reference_is_planar_face(ref,geometry)) return false;
+        }
+        return placement_solve_position_step(references,geometry,origin,additional);
+    }
     if (!references.empty()) {
         const auto& route=references.front().get();
         if (route.station_mode!=PlacementStationMode::None) return false;
         const bool whole=route.semantic_key.starts_with(kernel::placement_route_prefix);
         const auto station=references.size()>1 ? &references[1].get() : nullptr;
         if (whole || (station && station->station_mode!=PlacementStationMode::None)) {
+            if(!additional.empty())return false;
             std::vector<kernel::PlacementRoutePiece> pieces;
             if (whole) {
                 pieces=kernel::placement_route_pieces(geometry.edges,route.owner_id,route.semantic_key,route.instance_path);
@@ -3897,12 +4089,22 @@ bool placement_solve_position(
             return true;
         }
     }
-    if(const auto mesh=placement_mesh_solutions(references,geometry,origin)) {
+    if(const auto mesh=placement_exact_solutions(references,geometry,origin,false,additional)) {
         if(mesh->points.empty())return false;
-        origin=*std::ranges::min_element(mesh->points,{},[&](auto p){return placement_mesh::square(placement_mesh::sub(p,origin));});
+        const auto solved=*std::ranges::min_element(mesh->points,{},[&](auto p){return placement_exact::square(placement_exact::sub(p,origin));});
+        // Preserve a validated fixed point at floating-point roundoff only.
+        // Replacing it with another equally accurate representation on each
+        // solve prevents exact history/fingerprint convergence. The current
+        // surface, trim and equations were still evaluated above; this is not
+        // cached validity and does not normalize side choices or signed zero.
+        const double roundoff=64*std::numeric_limits<double>::epsilon()*
+            std::max({1.,std::abs(origin.x),std::abs(origin.y),std::abs(origin.z),
+                std::abs(solved.x),std::abs(solved.y),std::abs(solved.z)});
+        if(placement_exact::square(placement_exact::sub(solved,origin))>roundoff*roundoff)
+            origin=solved;
         return true;
     }
-    if(const auto branches=placement_branches(references,geometry,origin)) {
+    if(additional.empty())if(const auto branches=placement_branches(references,geometry,origin)) {
         if(const auto selected=selected_placement_branch(*branches,origin)){origin=*selected;return true;}
         return false;
     }
@@ -3911,12 +4113,12 @@ bool placement_solve_position(
         const auto& ref=wrapped.get();const auto* surface=placement_surface(ref,geometry);
         return !ref.use_axis&&surface&&surface->kind!=zima::kernel::SurfaceGeometry::Kind::Plane;
     });
-    if(!curved)return placement_solve_position_step(references,geometry,origin);
+    if(!curved)return placement_solve_position_step(references,geometry,origin,additional);
     const auto attempt=[&](zima::kernel::Vec3 candidate)->std::optional<zima::kernel::Vec3> {
     for(const auto& wrapped:references)
         if(const auto point=placement_reference_point(wrapped.get(),geometry)) {candidate=*point;break;}
     for(int iteration=0;iteration<64;++iteration) {
-        if(!placement_solve_position_step(references,geometry,candidate))return std::nullopt;
+        if(!placement_solve_position_step(references,geometry,candidate,additional))return std::nullopt;
         bool satisfied=true;
         for(const auto& wrapped:references) {
             const auto& ref=wrapped.get();const auto* surface=placement_surface(ref,geometry);
@@ -3957,6 +4159,33 @@ bool placement_solve_position(
     return false;
 }
 
+bool placement_solve_distance(const PlacementReferences& refs,
+        const kernel::ViewerReferenceGeometry& geometry,kernel::Vec3& origin) {
+    PlacementReferences ordinary,distances;
+    for(const auto& item:refs)(item.get().perpendicular_distance?distances:ordinary).push_back(item);
+    auto candidate=origin;
+    for(unsigned iteration=0;iteration<64;++iteration) {
+        PlacementEquations equations;
+        for(const auto& r:distances)
+            if(!placement_distance_equations(r.get(),refs,geometry,candidate,equations))return false;
+        const auto previous=candidate;
+        if(!placement_solve_position(ordinary,geometry,candidate,equations))return false;
+        const auto step=placement_vec_sub(candidate,previous);
+        const double step_roundoff=64*std::numeric_limits<double>::epsilon()*
+            std::max({1.,std::abs(candidate.x),std::abs(candidate.y),std::abs(candidate.z)});
+        if(std::hypot(step.x,step.y,step.z)<=step_roundoff &&
+                std::ranges::all_of(distances,[&](const auto& r){return placement_distance_satisfied(r.get(),refs,geometry,candidate);})) {
+            const auto delta=placement_vec_sub(candidate,origin);
+            const double roundoff=64*std::numeric_limits<double>::epsilon()*
+                std::max({1.,std::abs(origin.x),std::abs(origin.y),std::abs(origin.z)});
+            if(std::hypot(delta.x,delta.y,delta.z)>roundoff)origin=candidate;
+            return true;
+        }
+        if(candidate==previous)return false;
+    }
+    return false;
+}
+
 bool placement_directions_independent(const zima::kernel::Vec3& a,
         const zima::kernel::Vec3& b) {
     const auto cross = placement_vec_cross(placement_vec_normalized(a), placement_vec_normalized(b));
@@ -3993,16 +4222,48 @@ void placement_assign_orientation_direction(
 struct PlacementDirections {
     std::optional<zima::kernel::Vec3> front, top;
     bool valid{true};
+    bool axis_angle{};
 };
+
+std::optional<PlacementDirections> placement_axis_angle_directions(
+        const std::vector<ConstructionReference>& references,
+        const kernel::ViewerReferenceGeometry& geometry) {
+    std::vector<std::reference_wrapper<const ConstructionReference>> positional;
+    for(const auto& ref:references)if(!ref.orientation_only)positional.push_back(ref);
+    for(const auto& ref:references)if(ref.use_angle) {
+        const auto frame=placement_angle_frame(ref,positional,geometry);
+        if(!frame || !frame->on_axis)continue;
+        // Reuse the source axis's authored FRONT/TOP role, including its side.
+        // The angle replaces the other direction; corrections remain composed
+        // once by the ordinary frame resolver after this base is established.
+        auto driver=*frame->cylinder;
+        for(const auto& candidate:references)
+            if(candidate.orientation_drives_rotation && placement_reference_matches(candidate,driver)) {
+                driver=candidate;break;
+            }
+        if(driver.orientation_role=="none" || driver.orientation_role==placement_position_only_role)
+            driver.orientation_role="front";
+        PlacementDirections result;result.axis_angle=true;
+        placement_assign_orientation_direction(driver,frame->axis,result.front,result.top);
+        // Stored angles are normal-relative, displayed angles plane-relative.
+        // At displayed zero the secondary direction is the plane's normal.
+        const auto direction=placement_vec_cross(frame->radial,frame->axis);
+        if(result.front)result.top=direction;
+        else result.front=direction;
+        return result;
+    }
+    return {};
+}
 
 PlacementDirections placement_resolve_directions(
         const std::vector<ConstructionReference>& references,
         const zima::kernel::ViewerReferenceGeometry& geometry,
         const zima::kernel::Vec3& origin, bool marked_only) {
+    if(const auto angular=placement_axis_angle_directions(references,geometry))return *angular;
     PlacementDirections result;
     std::vector<const ConstructionReference*> seen;
     for (const auto& reference : references) {
-        if (marked_only && !reference.orientation_drives_rotation) continue;
+        if (reference.use_angle || (marked_only && !reference.orientation_drives_rotation)) continue;
         if (std::ranges::any_of(seen, [&](const auto* prior) {
                 return prior->owner_id == reference.owner_id &&
                     prior->semantic_key == reference.semantic_key &&
@@ -4099,6 +4360,7 @@ bool placement_references_define_local_xy_work_plane(
 
 void initialize_placement_solution_branch(std::vector<ConstructionReference>& references,
         const kernel::ViewerReferenceGeometry& geometry,kernel::Vec3 seed) {
+    if (std::ranges::any_of(references,[](const auto& ref){return ref.use_angle || ref.perpendicular_distance;})) return;
     std::vector<std::reference_wrapper<const ConstructionReference>> refs;
     for(const auto& ref:references)if(!ref.orientation_only && !ref.owner_id.empty())refs.push_back(ref);
     const auto branches=placement_branches(refs,geometry,seed);
@@ -4112,16 +4374,17 @@ void initialize_placement_solution_branch(std::vector<ConstructionReference>& re
 
 std::vector<Placement> placement_solution_branches(Placement placement,
         const kernel::ViewerReferenceGeometry& geometry) {
+    if (std::ranges::any_of(placement.references,[](const auto& ref){return ref.use_angle || ref.perpendicular_distance;})) return {};
     for(auto& ref:placement.references){ref.solution_branch=0;ref.branch_sources.clear();}
     std::vector<std::reference_wrapper<const ConstructionReference>> refs;
     for(const auto& ref:placement.references)if(!ref.orientation_only)refs.push_back(ref);
-    if(const auto mesh=placement_mesh_solutions(refs,geometry,{placement.x,placement.y,placement.z},true)) {
+    if(const auto mesh=placement_exact_solutions(refs,geometry,{placement.x,placement.y,placement.z},true)) {
         std::vector<Placement> result;
         if(!mesh->discrete)return result;
         for(const auto point:mesh->points) {
             auto candidate=placement;candidate.x=point.x;candidate.y=point.y;candidate.z=point.z;
-            // The persisted resolved position anchors this solution. Triangle
-            // indices and tessellation order are never persisted as branches.
+            // The persisted resolved position anchors this solution. Display
+            // tessellation and UV enumeration never become branch identities.
             if(resolve_placement(candidate,geometry))result.push_back(std::move(candidate));
         }
         return result;
@@ -4140,9 +4403,120 @@ std::vector<Placement> placement_solution_branches(Placement placement,
 
 std::optional<double> measure_placement_reference_offset(const ConstructionReference& reference,
         const zima::kernel::ViewerReferenceGeometry& geometry,const zima::kernel::Vec3& point) {
-    if(!reference.supports_offset)return std::nullopt;
+    if(!reference.supports_offset || reference.use_angle)return std::nullopt;
+    if(reference.perpendicular_distance) {
+        const auto contact=placement_distance_contact(reference,geometry,point);if(!contact)return {};
+        const auto delta=placement_vec_sub(point,contact->point);
+        const auto positive=placement_distance_positive(reference,{std::cref(reference)},geometry,*contact);
+        return std::copysign(std::hypot(delta.x,delta.y,delta.z),placement_vec_dot(delta,positive));
+    }
     const auto plane=placement_contact_plane(reference,geometry,point);if(!plane)return std::nullopt;
     return (point.x-plane->point.x)*plane->normal.x+(point.y-plane->point.y)*plane->normal.y+(point.z-plane->point.z)*plane->normal.z;
+}
+
+bool placement_reference_supports_perpendicular_distance(const ConstructionReference& ref,
+        const kernel::ViewerReferenceGeometry& geometry) {
+    if(std::ranges::any_of(geometry.axes,[&](const auto& a){return placement_reference_matches(a.reference,ref);}))return true;
+    const kernel::BSplineGeometry* source{};
+    for(const auto& edge:geometry.edges)if(placement_reference_matches(edge.reference,ref)) {
+        if(edge.parameter_seam || !edge.exact_spline)return false;
+        if(source && *source!=*edge.exact_spline)return false;
+        source=&*edge.exact_spline;
+    }
+    return source!=nullptr;
+}
+
+bool set_placement_perpendicular_distance(ConstructionReference& ref,
+        const std::vector<ConstructionReference>& references,const kernel::ViewerReferenceGeometry& geometry,kernel::Vec3 p) {
+    auto candidate=ref;candidate.use_angle=false;candidate.use_axis=false;candidate.station_mode=PlacementStationMode::None;
+    const auto contact=placement_distance_contact(candidate,geometry,p);if(!contact)return false;
+    const auto t=contact->tangent;
+    const auto delta=placement_vec_sub(p,contact->point);
+    auto n=placement_vec_sub(delta,placement_vec_scale(t,placement_vec_dot(delta,t)));
+    const bool has_side=std::hypot(n.x,n.y,n.z)>1e-9;
+    if(has_side)n=placement_vec_normalized(n);
+    else n=placement_vec_normalized(placement_vec_cross(t,std::abs(t.x)<.8?kernel::Vec3{1,0,0}:kernel::Vec3{0,1,0}));
+    PerpendicularDistance side;
+    for(const auto& plane_ref:references) {
+        if(plane_ref.orientation_only || plane_ref.perpendicular_distance || placement_reference_matches(plane_ref,ref) ||
+                !construction_reference_is_planar_face(plane_ref,geometry))continue;
+        const auto plane=placement_reference_plane(plane_ref,geometry,p);if(!plane)continue;
+        auto normal=placement_vec_cross(plane->normal,t);
+        if(std::hypot(normal.x,normal.y,normal.z)<=1e-9)continue;
+        normal=placement_vec_normalized(normal);
+        side.plane_side=has_side&&placement_vec_dot(n,normal)<0?-1:1;
+        side.plane_source=placement_distance_identity(plane_ref);
+        if(!has_side)n=placement_vec_scale(normal,side.plane_side);
+        break;
+    }
+    side.tangent={t.x,t.y,t.z};side.direction={n.x,n.y,n.z};
+    candidate.perpendicular_distance=side;candidate.supports_offset=true;
+    if(!candidate.orientation_drives_rotation && candidate.orientation_role=="none")candidate.orientation_role=placement_position_only_role;
+    candidate.offset=std::hypot(delta.x,delta.y,delta.z);
+    candidate.solution_branch=0;candidate.branch_sources.clear();
+    ref=std::move(candidate);return true;
+}
+
+std::optional<CylindricalAngleFrame> cylindrical_angle_frame(const ConstructionReference& reference,
+        const std::vector<ConstructionReference>& references,const kernel::ViewerReferenceGeometry& geometry) {
+    std::vector<std::reference_wrapper<const ConstructionReference>> positional;
+    for (const auto& ref:references) if (!ref.orientation_only) positional.push_back(ref);
+    return placement_angle_frame(reference,positional,geometry);
+}
+
+const ConstructionReference* placement_angle_cylinder(const std::vector<ConstructionReference>& references,
+        const kernel::ViewerReferenceGeometry& geometry) {
+    std::vector<std::reference_wrapper<const ConstructionReference>> positional;
+    for (const auto& ref:references) if (!ref.orientation_only) positional.push_back(ref);
+    return placement_angle_cylinder_source(positional,geometry);
+}
+
+std::optional<double> measure_placement_reference_value(const ConstructionReference& reference,
+        const std::vector<ConstructionReference>& references,const kernel::ViewerReferenceGeometry& geometry,
+        const kernel::Vec3& point) {
+    if (!reference.use_angle) return measure_placement_reference_offset(reference,geometry,point);
+    const auto frame=cylindrical_angle_frame(reference,references,geometry);
+    if (!frame) return {};
+    if(frame->on_axis)return {}; // A point on an axis cannot measure frame roll.
+    const auto delta=placement_vec_sub(point,frame->axis_origin);
+    const auto radial=placement_vec_sub(delta,placement_vec_scale(frame->axis,placement_vec_dot(delta,frame->axis)));
+    if (std::hypot(radial.x,radial.y,radial.z)<=1e-9) return {};
+    return std::atan2(placement_vec_dot(radial,placement_vec_cross(frame->axis,frame->zero)),
+        placement_vec_dot(radial,frame->zero))*180./std::numbers::pi;
+}
+
+std::optional<double> measure_placement_frame_angle(const ConstructionReference& reference,
+        const std::vector<ConstructionReference>& references,const kernel::ViewerReferenceGeometry& geometry,
+        const Placement& placement) {
+    const auto frame=cylindrical_angle_frame(reference,references,geometry);
+    if(!frame || !frame->on_axis)return {};
+    auto trial=placement;trial.references=references;
+    const auto found=std::ranges::find_if(trial.references,[&](const auto& ref){return placement_reference_matches(ref,reference);});
+    const auto index=static_cast<std::size_t>(found-trial.references.begin());
+    if(found==trial.references.end())trial.references.push_back(reference);
+    else *found=reference;
+    auto& angular=trial.references[index];
+    angular.offset=placement_reference_stored_value(angular,0.);
+    if(!resolve_placement(trial,geometry))return {};
+    const auto before=placement_rotation_matrix_from_euler_degrees({trial.rotation_x,trial.rotation_y,trial.rotation_z});
+    const auto after=placement_rotation_matrix_from_euler_degrees({placement.rotation_x,placement.rotation_y,placement.rotation_z});
+    // Corrections/back/quarter-turn are common on the right and cancel. The
+    // remaining relative rotation is measured about the exact source axis.
+    const auto delta=placement_rotation_matrix_multiply(after,placement_rotation_matrix_transpose(before));
+    const kernel::Vec3 skew{delta[2][1]-delta[1][2],delta[0][2]-delta[2][0],delta[1][0]-delta[0][1]};
+    const double degrees=std::atan2(placement_vec_dot(skew,frame->axis),delta[0][0]+delta[1][1]+delta[2][2]-1.)*180./std::numbers::pi;
+    return placement_reference_stored_value(reference,degrees);
+}
+
+std::optional<double> measure_placement_frame_angle(const ConstructionReference& reference,
+        const std::vector<ConstructionReference>& references,const kernel::ViewerReferenceGeometry& geometry,
+        const ConstructionObject& object) {
+    Placement p;p.x=object.origin.x;p.y=object.origin.y;p.z=object.origin.z;
+    p.rotation_x=object.rotation.x;p.rotation_y=object.rotation.y;p.rotation_z=object.rotation.z;
+    p.absolute_rotation_x=object.absolute_rotation.x;p.absolute_rotation_y=object.absolute_rotation.y;p.absolute_rotation_z=object.absolute_rotation.z;
+    p.rotation_offset_x=object.rotation_offset_x;p.rotation_offset_y=object.rotation_offset_y;p.rotation_offset_z=object.rotation_offset_z;
+    p.orientation_back=object.orientation_back;p.orientation_quarter_turns=object.orientation_quarter_turns;
+    return measure_placement_frame_angle(reference,references,geometry,p);
 }
 
 namespace {
@@ -4187,7 +4561,7 @@ std::optional<TrajectoryVec3> trajectory_normalized(
 
 std::vector<TrajectoryVec3> sample_arc_from_start(
     const TrajectoryVec3& start, const TrajectoryVec3& tangent,
-    const TrajectoryVec3& end) {
+    const TrajectoryVec3& end, zima::kernel::BSplineGeometry* exact = nullptr) {
     const auto chord = trajectory_subtract(end, start);
     const auto perpendicular = trajectory_subtract(
         chord, trajectory_scale(tangent, trajectory_dot(chord, tangent)));
@@ -4222,6 +4596,24 @@ std::vector<TrajectoryVec3> sample_arc_from_start(
     }
     result.front() = start;
     result.back() = end;
+    if(exact) {
+        // Positive-weight quadratic spans also represent semicircles and major
+        // arcs exactly. This reference geometry is independent of display sampling.
+        const int spans=static_cast<int>(std::ceil(angle/(std::numbers::pi/2)));
+        exact->degree=2;exact->poles.clear();exact->weights.clear();exact->knots={0,0,0};
+        const auto point=[&](double a,double factor) {
+            return trajectory_add(center,trajectory_scale(trajectory_add(
+                trajectory_scale(first,std::cos(a)),trajectory_scale(second,std::sin(a))),radius*factor));
+        };
+        exact->poles.push_back(start);exact->weights.push_back(1);
+        for(int span=0;span<spans;++span) {
+            const double a=angle*span/spans,b=angle*(span+1)/spans,weight=std::cos((b-a)/2);
+            exact->poles.push_back(point((a+b)/2,1/weight));exact->weights.push_back(weight);
+            exact->poles.push_back(span+1==spans?end:point(b,1));exact->weights.push_back(1);
+            exact->knots.insert(exact->knots.end(),span+1==spans?3:2,double(span+1)/spans);
+        }
+        exact->validate();
+    }
     return result;
 }
 
@@ -4496,10 +4888,15 @@ ContainerOrigin create_container_origin(const std::string& parent_id) {
 
 bool resolve_construction(ConstructionObject& object,
     const zima::kernel::ViewerReferenceGeometry& geometry) {
+    if(std::ranges::any_of(object.references,[](const auto& reference){
+            return reference.external_source&&!reference.external_source->available;})) {
+        object.reference_valid=false;
+        return false;
+    }
     initialize_placement_solution_branch(object.references,geometry,object.origin);
     if (object.kind == ConstructionKind::Plane && object.base_plane_auto) {
         const auto first_plane = std::ranges::find_if(object.references, [](const auto& ref) {
-            return !ref.orientation_only && ref.supports_offset && !ref.owner_id.empty();
+            return !ref.orientation_only && ref.supports_offset && !ref.perpendicular_distance && !ref.owner_id.empty();
         });
         if (first_plane != object.references.end() &&
             !placement_references_use_whole_origin(object.references))
@@ -4537,10 +4934,7 @@ bool resolve_construction(ConstructionObject& object,
     };
     const auto point = [&](const ConstructionReference& reference)
         -> std::optional<zima::kernel::Vec3> {
-        const auto found = std::find_if(geometry.points.begin(), geometry.points.end(),
-            [&](const auto& candidate) { return matches(candidate.reference, reference); });
-        if (found != geometry.points.end()) return found->position;
-        return std::nullopt;
+        return placement_reference_point(reference,geometry);
     };
     const auto axis = [&](const ConstructionReference& reference, bool secondary_direction)
         -> std::optional<zima::kernel::ViewerAxis> {
@@ -4558,7 +4952,7 @@ bool resolve_construction(ConstructionObject& object,
     };
     const auto plane = [&](const ConstructionReference& reference)
         -> std::optional<PlacementReferencePlane> {
-        return placement_reference_plane(reference, geometry, object.origin);
+        return placement_contact_plane(reference, geometry, object.origin);
     };
     // Even an absolute construction with no references must continue
     // through the common frame calculation below. Plane in particular must
@@ -4666,7 +5060,8 @@ bool resolve_construction(ConstructionObject& object,
     std::optional<PlacementReferenceAxis> bounded_axis;
     std::vector<PlacementReferencePlane> axis_limits;
     if (object.kind == ConstructionKind::Axis &&
-        !has_explicit_orientation_reference) {
+        !has_explicit_orientation_reference && std::ranges::none_of(position_references,
+            [](const auto& r){return r.get().perpendicular_distance.has_value();})) {
         for (const auto& wrapped : position_references) {
             if (const auto resolved = placement_reference_axis(
                     wrapped.get(), geometry)) {
@@ -4752,6 +5147,10 @@ bool resolve_construction(ConstructionObject& object,
             placement_assign_orientation_direction(reference, *direction,
                 front_direction, top_direction);
         }
+    }
+    if(const auto angular=placement_axis_angle_directions(object.references,geometry)) {
+        front_direction=angular->front;top_direction=angular->top;
+        has_explicit_orientation_reference=true;
     }
     // Only one special case auto-inherits a Plane frame with no explicit
     // FRONT/TOP references: the FIRST placement reference resolves to a
@@ -5039,6 +5438,7 @@ bool resolve_construction(ConstructionObject& object,
         object.direction = previous_direction;
         object.orientation_inherited_from_reference = previous_inherited;
     }
+    if(object.reference_valid)placement_refresh_distance_sides(object.references,geometry,object.origin);
     return object.reference_valid;
 }
 
@@ -5048,7 +5448,7 @@ std::vector<std::optional<double>> point_circle_plane_offsets(
     const auto first=std::ranges::find_if(references,[](const auto& ref) {
         return !ref.orientation_only && (!ref.owner_id.empty() || !ref.semantic_key.empty());
     });
-    if(first==references.end() || first->use_axis || first->offset!=0)return result;
+    if(first==references.end() || first->use_axis || first->perpendicular_distance || first->offset!=0)return result;
     const auto edge=std::ranges::find_if(geometry.edges,[&](const auto& e) {
         return e.exact_spline && placement_reference_matches(e.reference,*first);
     });
@@ -5146,6 +5546,57 @@ bool release_curve_point_references(ConstructionObject& curve) {
     return true;
 }
 
+std::optional<kernel::Vec3> project_placement_origin_drag(const Placement& baseline,
+    const kernel::ViewerReferenceGeometry& geometry,kernel::Vec3 target,bool point_circle_policy) {
+    if(!std::isfinite(target.x)||!std::isfinite(target.y)||!std::isfinite(target.z))return {};
+    auto original=baseline;
+    const auto resolve=point_circle_policy?resolve_point_placement:resolve_placement;
+    if(!resolve(original,geometry,nullptr,nullptr))return {};
+    const kernel::Vec3 start{original.x,original.y,original.z};
+    auto refs=original.references;
+    if(point_circle_policy) {
+        const auto derived=point_circle_plane_offsets(refs,geometry);
+        for(std::size_t i=0;i<refs.size();++i)if(derived[i])refs[i].offset=*derived[i];
+    }
+    if(point_constraint_state(refs,geometry,start).remaining_dof==0)return start;
+    std::optional<kernel::ViewerReferenceGeometry> locked_geometry;
+    const std::array values{start.x,start.y,start.z};
+    for(std::size_t i=0;i<3;++i)if(baseline.value_locks.contains(i==0?"x":i==1?"y":"z")) {
+        if(!locked_geometry)locked_geometry=geometry;
+        auto plane=std::make_shared<kernel::SurfaceGeometry>();plane->kind=kernel::SurfaceGeometry::Kind::Plane;
+        plane->origin=start;plane->axis={i==0?1.:0.,i==1?1.:0.,i==2?1.:0.};
+        kernel::FaceReference tag{"transient-origin-drag-lock",std::to_string(i),{}};tag.surface=std::move(plane);
+        locked_geometry->triangle_references.push_back(tag);
+        refs.push_back({{},tag.owner_id,tag.semantic_key});
+    }
+    const auto& supports=locked_geometry?*locked_geometry:geometry;
+    if(point_constraint_state(refs,supports,start).remaining_dof==0)return start;
+    std::vector<std::reference_wrapper<const ConstructionReference>> positions;
+    for(const auto& ref:refs)if(!ref.orientation_only)positions.push_back(std::cref(ref));
+    // Mouse motion chooses the nearest exact curve point. Numeric placement
+    // retains its established free-coordinate correction; seed that solver
+    // on the curve so a mouse target is not treated as a typed X/Y/Z value.
+    for(const auto& wrapped:positions) {
+        const auto& ref=wrapped.get();if(ref.use_axis||ref.use_angle||ref.perpendicular_distance)continue;
+        const auto curve=std::ranges::find_if(supports.edges,[&](const auto& edge) {
+            return edge.exact_spline&&placement_reference_matches(edge.reference,ref);
+        });
+        if(curve!=supports.edges.end()) {
+            target=kernel::project_bspline(*curve->exact_spline,target).point;
+            break;
+        }
+    }
+    if(!placement_solve_position(positions,supports,target))return {};
+    // Re-evaluate the unmodified authored definition to prevent a temporary
+    // coordinate lock from selecting another persisted intersection branch.
+    auto check=original;check.x=target.x;check.y=target.y;check.z=target.z;
+    if(!resolve(check,geometry,nullptr,nullptr)||
+       std::hypot(check.x-target.x,check.y-target.y,check.z-target.z)>1e-7)return {};
+    const std::array solved{check.x,check.y,check.z};
+    for(std::size_t i=0;i<3;++i)if(baseline.value_locks.contains(i==0?"x":i==1?"y":"z")&&std::abs(solved[i]-values[i])>1e-7)return {};
+    return kernel::Vec3{check.x,check.y,check.z};
+}
+
 bool resolve_point_placement(Placement& placement,const kernel::ViewerReferenceGeometry& geometry,
     kernel::Vec3* base_rotation,bool* orientation_from_reference) {
     const auto derived=point_circle_plane_offsets(placement.references,geometry);
@@ -5170,6 +5621,11 @@ bool resolve_placement(
     Placement& placement, const zima::kernel::ViewerReferenceGeometry& geometry,
     zima::kernel::Vec3* base_rotation,
     bool* orientation_from_reference) {
+    if(std::ranges::any_of(placement.references,[](const auto& reference){
+            return reference.external_source&&!reference.external_source->available;})) {
+        placement.reference_valid=false;
+        return false;
+    }
     initialize_placement_solution_branch(placement.references,geometry,{placement.x,placement.y,placement.z});
     // Resolution is transactional. A missing persisted reference is a
     // diagnostic state, not permission to replace the last calculated frame
@@ -5235,6 +5691,7 @@ bool resolve_placement(
         {placement.x, placement.y, placement.z}, true);
     front_direction = directions.front;
     top_direction = directions.top;
+    has_orientation_reference=has_orientation_reference || directions.axis_angle;
     orientation_resolved = orientation_resolved && directions.valid;
     if (orientation_from_reference) {
         *orientation_from_reference = has_orientation_reference;
@@ -5303,6 +5760,7 @@ bool resolve_placement(
         placement.absolute_rotation_z = previous_absolute_rotation.z;
         if (base_rotation) *base_rotation = previous_absolute_rotation;
     }
+    if(placement.reference_valid)placement_refresh_distance_sides(placement.references,geometry,{placement.x,placement.y,placement.z});
     return placement.reference_valid;
 }
 
@@ -5413,6 +5871,17 @@ PointConstraintState point_constraint_state(
         // used for orientation must not drop it from the position rank
         // count, matching the equivalent fix in resolve_construction().
         if (reference.orientation_only) continue;
+        if(reference.perpendicular_distance) {
+            PlacementEquations equations;
+            if(placement_distance_equations(reference,positional,geometry,origin,equations))
+                for(const auto& [normal,value]:equations)rows.push_back(normal);
+            continue;
+        }
+        if (reference.use_angle) {
+            if (const auto frame=cylindrical_angle_frame(reference,references,geometry);frame && !frame->on_axis)
+                rows.push_back(placement_vec_cross(frame->axis,frame->radial));
+            continue;
+        }
         if (reference.semantic_key.starts_with(kernel::placement_route_prefix)) {
             const auto route=kernel::placement_route_pieces(geometry.edges,reference.owner_id,
                 reference.semantic_key,reference.instance_path);
@@ -5433,13 +5902,12 @@ PointConstraintState point_constraint_state(
                 append_axis_rows(axis->direction);
             continue;
         }
-        if(placement_surface(reference,geometry) || placement_mesh::is_surface(reference,geometry)) {
+        if(placement_surface(reference,geometry) || placement_exact::is_surface(reference,geometry)) {
             if(const auto plane=placement_contact_plane(reference,geometry,origin))
                 rows.push_back(plane->normal);
             continue;
         }
-        if (std::any_of(geometry.points.begin(), geometry.points.end(),
-                [&](const auto& item) { return matches(item.reference, reference); })) {
+        if (placement_reference_point(reference,geometry)) {
             if(station && station->reference==&reference) {
                 rows.push_back(station->direction);
                 continue;
@@ -5609,11 +6077,11 @@ std::vector<zima::kernel::ViewerDimension> construction_point_dimensions(
     // actual definition (not on an arbitrary plane floating through space).
     std::vector<zima::kernel::Vec3> constraint_normals;
     for (const auto& reference : object.references) {
-        if (reference.orientation_only ||
+        if (reference.orientation_only || reference.use_angle ||
             (reference.owner_id.empty() && reference.semantic_key.empty())) {
             continue;
         }
-        if (const auto plane = placement_reference_plane(reference, geometry, object.origin)) {
+        if (const auto plane = placement_contact_plane(reference, geometry, object.origin)) {
             constraint_normals.push_back(plane->normal);
         }
         if (constraint_normals.size() == 3) break;
@@ -5626,9 +6094,28 @@ std::vector<zima::kernel::ViewerDimension> construction_point_dimensions(
             continue;
         }
         const std::size_t current_index = position_index++;
+        if (reference.use_angle && current_index<3) {
+            const auto frame=cylindrical_angle_frame(reference,object.references,geometry);
+            if (!frame) continue;
+            const auto center=placement_vec_add(frame->axis_origin,placement_vec_scale(frame->axis,
+                placement_vec_dot(placement_vec_sub(object.origin,frame->axis_origin),frame->axis)));
+            const double station=placement_vec_dot(placement_vec_sub(object.origin,frame->axis_origin),frame->axis);
+            const double radius=frame->radius+frame->slope*station+8.;
+            const auto plane_zero=placement_vec_cross(frame->axis,frame->zero);
+            const double displayed=placement_reference_display_value(reference);
+            result.push_back({center,center,placement_vec_add(center,placement_vec_scale(plane_zero,radius)),
+                placement_vec_add(center,placement_vec_scale(frame->radial,radius)),displayed,
+                {object.id,"parameter:reference_offset:"+std::to_string(current_index),{}},{}," °"});
+            auto& dimension=result.back();
+            dimension.kind=kernel::ViewerDimensionKind::Angular;
+            dimension.plane_normal=frame->axis;
+            dimension.sweep_degrees=displayed;
+            dimension.value_lock_key="reference_offset:"+std::to_string(current_index);
+            continue;
+        }
         if (current_index >= 3 || !reference.supports_offset ||
             std::abs(reference.offset) <= 1.0e-12) continue;
-        const auto plane = placement_reference_plane(reference, geometry, object.origin);
+        const auto plane = placement_contact_plane(reference, geometry, object.origin);
         if (!plane) continue;
 
         const auto normal = plane->normal;
@@ -5688,6 +6175,8 @@ std::vector<zima::kernel::ViewerDimension> container_placement_dimensions(
             dimension.reference.semantic_key = "parameter:placement:" +
                 dimension.reference.semantic_key.substr(parameter_prefix.size());
         }
+        if (dimension.value_lock_key.starts_with("reference_offset:"))
+            dimension.value_lock_key="placement:"+dimension.value_lock_key;
     }
     const bool orientation_from_reference = std::any_of(
         placement.references.begin(), placement.references.end(),
@@ -5794,12 +6283,7 @@ int point_constraint_remaining_dof(
 bool construction_reference_is_point(
     const ConstructionReference& reference,
     const zima::kernel::ViewerReferenceGeometry& geometry) {
-    return std::any_of(geometry.points.begin(), geometry.points.end(),
-        [&](const auto& candidate) {
-            return candidate.reference.instance_path == reference.instance_path &&
-                candidate.reference.owner_id == reference.owner_id &&
-                candidate.reference.semantic_key == reference.semantic_key;
-        });
+    return placement_reference_point(reference,geometry).has_value();
 }
 
 OrientationConstraintState orientation_constraint_state(
@@ -5872,6 +6356,10 @@ const BodyHistory* PartDocument::body_owner_for_object(const std::string& id) co
     for(const auto& container:history)if(container.feature_kind==FeatureKind::Bend)
         for(const auto& data:container.bend.auxiliary_sketches)
             if(!data.empty()&&zima::sketcher::Sketch::from_serialized(data).id==id)return body_history.owner(container.id);
+    for(const auto& container:history)if(container.feature_kind==FeatureKind::DerivedCopy&&
+            !container.derived_copy.path_sketch.empty()&&
+            zima::sketcher::Sketch::from_serialized(container.derived_copy.path_sketch).id==id)
+        return body_history.owner(container.id);
     return nullptr;
 }
 
@@ -5892,6 +6380,8 @@ PartDocument PartDocument::body_document(const std::string& body_id) const {
     // Document annotations are already in document coordinates. A temporary
     // body carrier must not duplicate or transform them as body-local data.
     result.symbol_annotations.clear();
+    // This temporary calculation carrier owns no Part-level motion authoring.
+    result.flexibility.clear();
     // Analysis frames belong to a history boundary. A transient Body carrier
     // keeps only its own records, expressed in its local coordinate frame.
     std::erase_if(result.body_properties,[&](const auto& row){return row.body_id!=body_id;});
@@ -5926,6 +6416,7 @@ PartDocument PartDocument::body_document(const std::string& body_id) const {
 zima::kernel::ViewerReferenceGeometry PartDocument::body_origin_reference_geometry() const {
     zima::kernel::ViewerReferenceGeometry result;
     for (const auto& body : body_history.bodies()) {
+        if(body.kind()!=BodyKind::Material)continue;
         PartDocument carrier;
         carrier.document_id = body.scope.id;
         auto origin = transform_reference_geometry(carrier.origin_viewer_mesh().original_references,
@@ -5962,6 +6453,7 @@ zima::kernel::ViewerReferenceGeometry
 PartDocument::construction_reference_geometry_for(
     const std::string& object_id,
     zima::kernel::ViewerReferenceGeometry source_geometry) const {
+    append_cached_external_placement_geometry(*this,source_geometry);
     if (const auto* body = body_owner_for_object(object_id)) {
         append_reference_geometry(source_geometry, body_origin_reference_geometry());
         source_geometry = transform_reference_geometry(std::move(source_geometry),
@@ -6065,9 +6557,14 @@ zima::kernel::ViewerMesh PartDocument::origin_viewer_mesh(
             references.vertices.end(), corners.begin(), corners.end());
         references.triangles.insert(references.triangles.end(),
             {offset, offset + 1, offset + 2, offset, offset + 2, offset + 3});
-        references.triangle_references.insert(
-            references.triangle_references.end(), 2,
-            {origin_id, semantic, {}});
+        kernel::FaceReference reference{origin_id,semantic,{}};
+        auto plane=std::make_shared<kernel::SurfaceGeometry>();
+        plane->kind=kernel::SurfaceGeometry::Kind::Plane;
+        plane->axis=placement_vec_cross(first,second);plane->radial=first;
+        // Exact datum metadata for Assembly mates; preserve the existing
+        // shared container-placement capabilities and frame contract.
+        reference.contour_surface=std::move(plane);
+        references.triangle_references.insert(references.triangle_references.end(),2,reference);
     };
     append_origin_plane("xy", {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0});
     append_origin_plane("yz", {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0});
@@ -6117,6 +6614,7 @@ PartDocument::history_origin_reference_geometry_before(
                         const auto pattern = zima::kernel::validated_pattern(
                             *container.derived_copy.pattern);
                         for (unsigned index = 1; index < pattern.count; ++index) {
+                            if(!zima::kernel::pattern_copy_enabled(pattern,index))continue;
                             zima::kernel::ViewerMesh packet;
                             packet.original_references = source_origins;
                             append_reference_geometry(generated,
@@ -6164,6 +6662,15 @@ PartDocument::history_origin_reference_geometry_before(
             if(const auto* body=body_history.owner(container.id))end=transform_reference_geometry(std::move(end),body->scope.translation(),body->scope.rotation_degrees(),false);
             append_reference_geometry(result,std::move(end));
         }
+        if(container.feature_kind==FeatureKind::SheetFromBody&&
+                !container.sheet_from_body.boundary_graph.empty()) {
+            auto boundary=load_viewer_reference_geometry(
+                nlohmann::json::parse(container.sheet_from_body.boundary_graph));
+            if(const auto* body=body_history.owner(container.id))
+                boundary=transform_reference_geometry(std::move(boundary),
+                    body->scope.translation(),body->scope.rotation_degrees(),false);
+            append_reference_geometry(result,std::move(boundary));
+        }
 
     }
     append_reference_geometry(result,body_properties_reference_geometry(*this,container_id));
@@ -6181,8 +6688,11 @@ zima::kernel::ViewerReferenceGeometry PartDocument::sketch_placement_reference_g
         if(owner==before)return;
         const auto entry=std::ranges::find(history_order,owner,&PartHistoryEntry::id);
         if(!before.empty() && (entry==history_order.end() || static_cast<std::size_t>(entry-history_order.begin())>=limit))return;
-        if(const auto* feature=find_container(owner);feature && feature->suppressed)return;
-        auto geometry=sketch.placement_reference_geometry();
+        const auto* feature=find_container(owner);
+        if(feature&&feature->suppressed)return;
+        auto geometry=pattern_sketch_reference_geometry(sketch);
+        if(feature&&feature->feature_kind==FeatureKind::Sweep2D)
+            for(auto& edge:geometry.edges)edge.display_owner_id=owner;
         if(const auto* body=body_owner_for_object(owner))geometry=transform_reference_geometry(
             std::move(geometry),body->scope.translation(),body->scope.rotation_degrees(),false);
         append_reference_geometry(result,geometry);
@@ -6191,9 +6701,15 @@ zima::kernel::ViewerReferenceGeometry PartDocument::sketch_placement_reference_g
     // Opening profiles are generated parameter diagrams in feature-local
     // coordinates, not independently placed user Sketches.
     for(const auto& container:history)if(container.feature_kind!=FeatureKind::Hole &&
-            container.feature_kind!=FeatureKind::Thread)visit_feature_sketches(container,[&](const auto& data,std::size_t) {
-        append_sketch(zima::sketcher::Sketch::from_serialized(data),container.id);
-    });
+            container.feature_kind!=FeatureKind::Thread) {
+        if(container.feature_kind==FeatureKind::GeneralSurface||container.feature_kind==FeatureKind::Loft) {
+            const auto parent=container.feature_kind==FeatureKind::Loft?loft_sketch_editor_carrier(container):container;
+            for(const auto& boundary:parent.general_surface.boundaries)
+                if(boundary.sketch_feature)append_sketch(general_surface_display_sketch(parent,boundary),container.id);
+        }else visit_feature_sketches(container,[&](const auto& data,std::size_t) {
+            append_sketch(zima::sketcher::Sketch::from_serialized(data),container.id);
+        });
+    }
     return result;
 }
 
@@ -6243,6 +6759,7 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
     if (!body_history.bodies().empty()) {
         zima::kernel::ViewerMesh result;
         for (const auto& body : body_history.bodies()) {
+            if(body.kind()!=BodyKind::Material)continue;
             auto carrier = body_document(body.scope.id);
             append_body_mesh(result, body_placed_mesh(
                 carrier.construction_viewer_mesh(editing_object_id, reference_scene_size, show_sweep_stations, excluded_features), body.scope));
@@ -6356,9 +6873,12 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
                 references.triangles.insert(references.triangles.end(),
                     {offset, offset + 1, offset + 2,
                      offset, offset + 2, offset + 3});
-                references.triangle_references.insert(
-                    references.triangle_references.end(), 2,
-                    {origin_id, semantic, {}});
+                kernel::FaceReference reference{origin_id,semantic,{}};
+                auto plane=std::make_shared<kernel::SurfaceGeometry>();
+                plane->kind=kernel::SurfaceGeometry::Kind::Plane;plane->origin=object.origin;
+                plane->axis=placement_vec_cross(first,second);plane->radial=first;
+                reference.contour_surface=std::move(plane);
+                references.triangle_references.insert(references.triangle_references.end(),2,reference);
             };
             append_plane("xy", {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0});
             append_plane("yz", {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0});
@@ -6512,7 +7032,13 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
                 for(const auto& segment:route.segments){
                     std::vector<zima::kernel::Vec3> samples;
                     std::optional<zima::kernel::BSplineGeometry> exact;
-                    if(segment.arc_midpoint){
+                    if(segment.arc_midpoint&&object.curve_type==Curve3DType::Arc) {
+                        const auto index=static_cast<std::size_t>(&segment-route.segments.data());
+                        zima::kernel::BSplineGeometry curve;
+                        samples=sample_arc_from_start(segment.start,route.stations.at(index).tangent,segment.end,&curve);
+                        for(auto& pole:curve.poles)pole=world_point(pole);
+                        exact=std::move(curve);
+                    }else if(segment.arc_midpoint){
                         const auto station=std::ranges::find_if(route.stations,[&](const auto& value){
                             return value.incoming && segment.source_id=="curve:rounding:"+value.point_id;
                         });
@@ -6539,7 +7065,15 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
                             samples.push_back({u*u*u*p[0].x+3*u*u*t*p[1].x+3*u*t*t*p[2].x+t*t*t*p[3].x,
                                 u*u*u*p[0].y+3*u*u*t*p[1].y+3*u*t*t*p[2].y+t*t*t*p[3].y,
                                 u*u*u*p[0].z+3*u*u*t*p[1].z+3*u*t*t*p[2].z+t*t*t*p[3].z});}
-                    }else samples={segment.start,segment.end};
+                    }else {
+                        samples={segment.start,segment.end};
+                        // Straight authored route segments have an exact line
+                        // independent of their display samples, just as native
+                        // Sketch segments do. Midpoint references consume it.
+                        exact=zima::kernel::BSplineGeometry{1,
+                            {world_point(segment.start),world_point(segment.end)},
+                            {0,0,1,1},{1,1}};
+                    }
                     zima::kernel::ViewerEdge edge;
                     edge.exact_spline = std::move(exact);
                     for(const auto& point:samples)edge.points.push_back(world_point(point));
@@ -6642,8 +7176,12 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
         references.vertices.insert(references.vertices.end(), corners.begin(), corners.end());
         references.triangles.insert(references.triangles.end(),
             {offset, offset + 1, offset + 2, offset, offset + 2, offset + 3});
-        references.triangle_references.insert(references.triangle_references.end(),
-            2, {object.entity_id, "plane", {}});
+        kernel::FaceReference reference{object.entity_id,"plane",{}};
+        auto plane=std::make_shared<kernel::SurfaceGeometry>();
+        plane->kind=kernel::SurfaceGeometry::Kind::Plane;plane->origin=object.entity_origin;
+        plane->axis=placement_vec_cross(first,second);plane->radial=first;
+        reference.contour_surface=std::move(plane);
+        references.triangle_references.insert(references.triangle_references.end(),2,reference);
         // Editing-only cyan visual marker at the actual, offset work plane.
         // It is deliberately display-only: the persisted selectable point
         // below keeps its stable ZIMA identity, while this marker explains
@@ -6669,6 +7207,11 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
     // with the solid's wire when the whole history container is hovered or
     // selected.  This is ZIMA viewer data; no OCCT topology is inspected.
     for (const auto& container : history) {
+        if(container.feature_kind==FeatureKind::MechGear&&!excluded_features.contains(container.id))
+            append_body_mesh(mesh,gear_pitch_centerline(container));
+        if(container.feature_kind==FeatureKind::MechVPulley&&!excluded_features.contains(container.id)&&
+                !reference_errors.contains(container.id))
+            append_body_mesh(mesh,v_pulley_pitch_centerlines(container));
         if(container.feature_kind==FeatureKind::Sweep3D&&container.sweep3d.path.reference_valid&&
                 !container.suppressed&&!excluded_features.contains(container.id)) {
             // Point reference entry keeps using the authored trajectory after
@@ -6751,7 +7294,8 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
     }
     for(const auto& sketch:sketches) {
         const auto* owner=find_container(sketch.owner_container_id);
-        if(sketch.suppressed||!owner||owner->suppressed||owner->feature_kind==FeatureKind::Sketch)continue;
+        if(sketch.suppressed||!owner||owner->suppressed||excluded_features.contains(owner->id)||
+           owner->feature_kind==FeatureKind::Sketch)continue;
         if(owner->feature_kind==FeatureKind::Feature && owner->feature.sketch_only())continue;
         const auto visible_construction=[](const auto& values) {
             return std::ranges::any_of(values,[](const auto& value){return value.centerline&&value.visible_in_3d;});
@@ -6760,7 +7304,18 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
            !visible_construction(sketch.circles)&&!visible_construction(sketch.arcs)&&
            !visible_construction(sketch.ellipses)&&!visible_construction(sketch.elliptical_arcs)&&
            !visible_construction(sketch.bsplines))continue;
-        auto reference_wire=sketch.viewer_mesh();sketch.filter_hidden_3d_geometry(reference_wire,true);
+        // A hidden rotation axis remains an authored Sketch support, but must
+        // not reappear through the separate construction-wire presentation.
+        std::optional<sketcher::Sketch> display_sketch;
+        if(owner->feature_kind==FeatureKind::Feature&&!owner->feature.rotation_axis_visible&&
+           std::ranges::any_of(sketch.segments,[&](const auto& segment) {
+               return segment.id==owner->feature.axis_segment_id;
+           })) {
+            display_sketch=sketch;
+            display_sketch->set_geometry_visible_in_3d(owner->feature.axis_segment_id,false);
+        }
+        const auto& displayed=display_sketch?*display_sketch:sketch;
+        auto reference_wire=displayed.viewer_mesh();displayed.filter_hidden_3d_geometry(reference_wire,true);
         reference_wire.axes.clear();reference_wire.dimensions.clear();reference_wire.constraint_markers.clear();
         reference_wire.original_references={};
         for(auto& edge:reference_wire.edges)edge.display_owner_id=owner->id;
@@ -6770,6 +7325,107 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
     return mesh;
 }
 
+namespace {
+// A freshly resolved datum replaces its previous packet. Keeping both frames
+// makes one persisted plane identity describe two different planes after a
+// source edit. Match the complete identity and geometry kind so unrelated
+// material faces and repeated external occurrences retain their inputs.
+void remove_republished_references(kernel::ViewerReferenceGeometry& geometry,
+        const kernel::ViewerReferenceGeometry& published) {
+    using Key=std::tuple<std::string_view,std::string_view,std::string_view>;
+    const auto key=[](const auto& reference) {
+        return Key{reference.owner_id,reference.semantic_key,reference.instance_path};
+    };
+    const auto remove=[&](auto& values,const auto& replacements) {
+        if(values.empty()||replacements.empty())return;
+        std::set<Key> identities;
+        for(const auto& item:replacements)identities.insert(key(item.reference));
+        std::erase_if(values,[&](const auto& item){return identities.contains(key(item.reference));});
+    };
+    remove(geometry.edges,published.edges);
+    remove(geometry.points,published.points);
+    remove(geometry.axes,published.axes);
+    if(published.triangle_references.empty())return;
+    std::set<Key> faces;
+    for(const auto& reference:published.triangle_references)faces.insert(key(reference));
+    std::size_t kept{};
+    for(std::size_t i=0;i<geometry.triangle_references.size();++i) {
+        if(faces.contains(key(geometry.triangle_references[i])))continue;
+        if(i!=kept) {
+            geometry.triangle_references[kept]=std::move(geometry.triangle_references[i]);
+            for(std::size_t c=0;c<3;++c)geometry.triangles[kept*3+c]=geometry.triangles[i*3+c];
+        }
+        ++kept;
+    }
+    if(kept==geometry.triangle_references.size())return;
+    geometry.triangle_references.resize(kept);geometry.triangles.resize(kept*3);
+    std::vector<std::uint32_t> remap(geometry.vertices.size(),std::numeric_limits<std::uint32_t>::max());
+    std::vector<kernel::Vec3> vertices;vertices.reserve(std::min(geometry.vertices.size(),geometry.triangles.size()));
+    for(auto& index:geometry.triangles) {
+        auto& target=remap.at(index);
+        if(target==std::numeric_limits<std::uint32_t>::max()) {
+            target=static_cast<std::uint32_t>(vertices.size());vertices.push_back(geometry.vertices.at(index));
+        }
+        index=target;
+    }
+    geometry.vertices=std::move(vertices);
+}
+// Re-solving the same persisted references can round a derived Euler angle
+// differently even with the exact saved input packet. Keep the prior frame
+// within floating-point roundoff, only with independently proven unchanged
+// inputs, so a no-op does not invalidate downstream history fingerprints.
+// This applies only at history resolution, never to
+// authored offsets, correction angles, side choices or the placement solver.
+void retain_unchanged_reference_frame(Placement& resolved,const Placement& previous) {
+    if(!previous.reference_valid||!resolved.reference_valid||previous.references.empty()||
+       resolved.references!=previous.references||
+       resolved.orientation_back!=previous.orientation_back||
+       resolved.orientation_quarter_turns!=previous.orientation_quarter_turns||
+       resolved.rotation_offset_x!=previous.rotation_offset_x||
+       resolved.rotation_offset_y!=previous.rotation_offset_y||
+       resolved.rotation_offset_z!=previous.rotation_offset_z)return;
+    constexpr double roundoff=256*std::numeric_limits<double>::epsilon();
+    const auto close=[&](double a,double b,double scale) {
+        return std::isfinite(a)&&std::isfinite(b)&&std::abs(a-b)<=roundoff*scale;
+    };
+    const double scale=std::max({1.,std::abs(previous.x),std::abs(previous.y),
+        std::abs(previous.z),std::abs(resolved.x),std::abs(resolved.y),std::abs(resolved.z)});
+    if(!close(resolved.x,previous.x,scale)||!close(resolved.y,previous.y,scale)||
+       !close(resolved.z,previous.z,scale)||
+       !close(resolved.rotation_x,previous.rotation_x,180.)||
+       !close(resolved.rotation_y,previous.rotation_y,180.)||
+       !close(resolved.rotation_z,previous.rotation_z,180.)||
+       !close(resolved.absolute_rotation_x,previous.absolute_rotation_x,180.)||
+       !close(resolved.absolute_rotation_y,previous.absolute_rotation_y,180.)||
+       !close(resolved.absolute_rotation_z,previous.absolute_rotation_z,180.))return;
+    resolved.x=previous.x;resolved.y=previous.y;resolved.z=previous.z;
+    resolved.rotation_x=previous.rotation_x;resolved.rotation_y=previous.rotation_y;
+    resolved.rotation_z=previous.rotation_z;
+    resolved.absolute_rotation_x=previous.absolute_rotation_x;
+    resolved.absolute_rotation_y=previous.absolute_rotation_y;
+    resolved.absolute_rotation_z=previous.absolute_rotation_z;
+}
+}
+
+void PartDocument::resolve_feature_rotation_axes(HistoryContainer& feature,
+        const kernel::ViewerReferenceGeometry& geometry,double tolerance) {
+    if(feature.feature_kind!=FeatureKind::Feature)return;
+    const auto& placement=feature.placement;
+    const auto rotation=placement_rotation_matrix_from_euler_degrees({placement.rotation_x,placement.rotation_y,placement.rotation_z});
+    const kernel::Vec3 translation{placement.x,placement.y,placement.z};
+    for(auto& side:feature.feature.sides)if(side.rotation_axis) {
+        auto& axis=*side.rotation_axis;const auto& source=axis.reference;
+        if(source.instance_path.empty()&&(source.owner_id==feature.id||source.owner_id==feature.feature_id||source.owner_id==feature.feature.sketch_id)) {
+            axis.available=false;continue;
+        }
+        const auto resolved=feature_rotation_axis_source(source,geometry,tolerance);
+        axis.available=resolved.has_value();
+        if(!resolved)continue;
+        axis.point=placement_inverse_transform_point(rotation,translation,resolved->point);
+        axis.direction=placement_inverse_transform_direction(rotation,resolved->direction);
+    }
+}
+
 void PartDocument::resolve_constructions(
     zima::kernel::ViewerReferenceGeometry source_geometry) {
     resolve_constructions(std::move(source_geometry),{});
@@ -6777,18 +7433,30 @@ void PartDocument::resolve_constructions(
 
 void PartDocument::resolve_constructions(
     zima::kernel::ViewerReferenceGeometry source_geometry,const HistoryReferenceViews& boundary_views) {
+    append_cached_external_placement_geometry(*this,source_geometry);
     // Never accept a stale or future centroid supplied by a display packet.
     // Publish eligible frames again at their own history boundary below.
     remove_body_properties_references(*this,source_geometry);
     const HistoryReferenceResolver boundary_references(source_geometry,boundary_views);
+    const auto unchanged_placement_input=[&](const std::string& owner) {
+        const auto view=boundary_views.find(owner);
+        return view!=boundary_views.end()&&view->second.unchanged_placement_input;
+    };
     if (!body_history.bodies().empty()) {
         validate_body_ownership();
         auto next = *this;
         append_reference_geometry(source_geometry, origin_viewer_mesh().original_references);
         append_reference_geometry(source_geometry, body_origin_reference_geometry());
+        const bool analysis_frames=std::ranges::any_of(body_history.bodies(),[](const auto& body) {
+            return (body.fem&&!body.fem->conditions.empty())||
+                (body.render&&!body.render->objects.empty())||body.cam.has_value();
+        });
+        const auto final_material_body=std::find_if(body_history.bodies().rbegin(),body_history.bodies().rend(),
+            [](const auto& candidate){return candidate.kind()==BodyKind::Material;});
         for (const auto& original_body : body_history.bodies()) {
+            if(original_body.kind()!=BodyKind::Material)continue;
             const bool final_body = original_body.scope.id ==
-                body_history.bodies().back().scope.id;
+                final_material_body->scope.id;
             auto body = *next.body_history.find(original_body.scope.id);
             boundary_references.enter(body.scope.id,source_geometry);
             auto carrier = next.body_document(body.scope.id);
@@ -6825,6 +7493,11 @@ void PartDocument::resolve_constructions(
             }
             if(body.derived_copy) {
                 dependency(body.derived_copy->reference);
+                if(body.derived_copy->pattern&&body.derived_copy->pattern->path) {
+                    if(body.derived_copy->path_plane)dependency(*body.derived_copy->path_plane);
+                    if(!body.derived_copy->path_sketch.empty())for(const auto& ref:zima::sketcher::Sketch::from_serialized(body.derived_copy->path_sketch).external_references)
+                        dependency(ConstructionReference{ref.source_instance_path,ref.source_owner_id,ref.source_semantic_key});
+                }
                 for(const auto& id:body.derived_copy->source_ids) {
                     const auto* source_owner=next.body_history.owner(id);
                     const auto source=source_owner?source_owner->scope.id:id;
@@ -6850,8 +7523,13 @@ void PartDocument::resolve_constructions(
             };
             for (const auto& feature : carrier.history) {
                 for (const auto& reference : feature.placement.references) dependency(reference);
-                if(feature.feature_kind==FeatureKind::DerivedCopy)
+                if(feature.feature_kind==FeatureKind::Feature)
+                    for(const auto& side:feature.feature.sides)if(side.rotation_axis)dependency(side.rotation_axis->reference);
+                if(feature.feature_kind==FeatureKind::DerivedCopy) {
                     dependency(feature.derived_copy.reference);
+                    if(feature.derived_copy.pattern&&feature.derived_copy.pattern->path&&feature.derived_copy.path_plane)
+                        dependency(*feature.derived_copy.path_plane);
+                }
                 if (feature.feature_kind == FeatureKind::Sweep3D)
                     construction_dependencies(construction_dependencies, feature.sweep3d.path);
                 if(feature.feature_kind==FeatureKind::GeneralSurface||feature.feature_kind==FeatureKind::Loft)
@@ -6897,8 +7575,11 @@ void PartDocument::resolve_constructions(
             // the full source packet for Body placement and later branches,
             // but do not transform/copy it into a carrier with no consumers.
             if (!independent_imports) {
+                // Analysis frames still consume this world-space packet after
+                // the last material carrier. Moving it here emptied valid FEM
+                // face references before their placement could be resolved.
                 auto local_geometry = transform_reference_geometry(
-                    final_body ? std::move(source_geometry) : source_geometry,
+                    final_body&&!analysis_frames ? std::move(source_geometry) : source_geometry,
                     body.scope.translation(), body.scope.rotation_degrees());
                 append_reference_geometry(local_origin,std::move(local_geometry));
                 local_views=boundary_views;
@@ -6923,12 +7604,12 @@ void PartDocument::resolve_constructions(
                 const auto target = std::ranges::find_if(next.sketches, [&](const auto& value) { return value.id == sketch.id; });
                 *target = std::move(sketch);
             }
-            // The final branch has no subsequent reference consumer. Its
+            // The final branch needs no additional published datum packet. Its
             // resolved definitions are already stored in next; do not assemble
             // an unused full reference packet solely to discard it on return.
             if(final_body)continue;
-            // Publish freshly resolved datum frames for the next branch.
-            // They precede older snapshots of the same frame during lookup.
+            // Publish freshly resolved datum frames for the next branch,
+            // replacing older snapshots of exactly those reference identities.
             auto resolved = next.body_document(body.scope.id);
             auto published = resolved.origin_viewer_mesh().original_references;
             append_reference_geometry(published,resolved.history_origin_reference_geometry_before({}));
@@ -6936,8 +7617,42 @@ void PartDocument::resolve_constructions(
             append_reference_geometry(published, resolved.sketch_placement_reference_geometry());
             published = transform_reference_geometry(std::move(published),
                 body.scope.translation(), body.scope.rotation_degrees(), false);
+            remove_republished_references(source_geometry,published);
             append_reference_geometry(published, source_geometry);
             source_geometry = std::move(published);
+        }
+        // Analysis frames consume the current resolved material references.
+        // A failed solve retains the authored frame for display and repair.
+        if(analysis_frames) {
+          auto fem_geometry=next.body_origin_reference_geometry();
+          append_reference_geometry(fem_geometry,source_geometry);
+          const PlacementReferenceGeometryIndex fem_index(fem_geometry);
+          for(const auto& original:body_history.bodies())if(original.fem||original.render||original.cam) {
+            auto body=*next.body_history.find(original.scope.id);
+            if(body.fem)for(auto& condition:body.fem->conditions) {
+                if(condition.kind==FemConditionKind::MeasurementDistance)continue;
+                auto resolved=condition.placement;
+                const auto references=fem_index.select(resolved.references);
+                if(resolve_placement(resolved,references)) {
+                    condition.placement=std::move(resolved);
+                    resolve_fem_condition_sketch_plane(condition,references);
+                }
+                else condition.placement.reference_valid=false;
+            }
+            if(body.render)for(auto& object:body.render->objects) {
+                auto resolved=object.placement;
+                if(resolve_placement(resolved,fem_index.select(resolved.references)))
+                    object.placement=std::move(resolved);
+                else object.placement.reference_valid=false;
+            }
+            if(body.cam) {
+                auto resolved=body.cam->work_frame;
+                if(resolve_placement(resolved,fem_index.select(resolved.references)))
+                    body.cam->work_frame=std::move(resolved);
+                else body.cam->work_frame.reference_valid=false;
+            }
+            next.body_history.update_body(std::move(body));
+          }
         }
         *this = std::move(next);
         return;
@@ -6991,6 +7706,17 @@ void PartDocument::resolve_constructions(
         for (auto& point : curve.curve_points) {
             static_cast<void>(resolve_construction(point, geometry));
             valid = valid && point.reference_valid;
+            if(&point==&curve.curve_points.front()&&curve.curve_type==Curve3DType::Arc&&point.reference_valid) {
+                auto normal=rotated_vector({0,0,1},point.rotation);
+                for(const auto& ref:point.references) {
+                    if(ref.owner_id.empty()||ref.orientation_only||ref.use_axis||
+                            !construction_reference_is_planar_face(ref,geometry))continue;
+                    if(const auto plane=placement_reference_plane(ref,geometry,point.origin)) {
+                        normal=placement_vec_scale(plane->normal,ref.flip?-1.:1.);break;
+                    }
+                }
+                curve.curve_start_normal=placement_vec_normalized(normal);
+            }
             // Publish the complete freshly calculated local datum frame,
             // including its point, axes and planes, for following children.
             // A missing source retains the point's last valid stored frame.
@@ -7025,6 +7751,7 @@ void PartDocument::resolve_constructions(
                     removed_reference_states.contains(owner->id)) continue;
             boundary_references.enter(owner->id,source_geometry);
             const bool sheet_rotation=owner->feature_kind==FeatureKind::Revolution&&owner->revolution.sheet_metal;
+            const std::array previous_sketch_frame{sketch.resolved_origin,sketch.resolved_x_axis,sketch.resolved_y_axis,sketch.resolved_normal};
             const bool sheet_section=owner->feature_kind==FeatureKind::Bend||sheet_rotation;
             const bool sheet_profile_attachment=
                 owner->feature_kind==FeatureKind::SheetProfile&&
@@ -7109,6 +7836,8 @@ void PartDocument::resolve_constructions(
             zima::kernel::Vec3 geometric_base_rotation;
             static_cast<void>(resolve_placement(geometric_placement, source_geometry,
                 &geometric_base_rotation));
+            if(unchanged_placement_input(owner->id))
+                retain_unchanged_reference_frame(geometric_placement,owner->placement);
             zima::kernel::Vec3 rotation{geometric_placement.rotation_x,
                 geometric_placement.rotation_y, geometric_placement.rotation_z};
             const bool has_position_top = orientation_constraint_remaining_dof(
@@ -7153,7 +7882,16 @@ void PartDocument::resolve_constructions(
             if(owner->feature_kind==FeatureKind::Bend)
                 update_bend_sheet_profile(*owner,sketch,source_geometry,document_id);
             if(sheet_rotation&&owner->revolution.sheet_attachment) {
-                update_sheet_edge_profile(owner->placement,owner->revolution.thin_thickness,sketch,source_geometry,document_id);
+                const bool anchor_reframed=preserve_sheet_revolution_anchor_geometry(sketch,previous_sketch_frame,owner->placement,source_geometry);
+                const auto first=std::ranges::find(sketch.dimensions,sketch.id+":position:first",&sketcher::SketchDimension::id);
+                if(first!=sketch.dimensions.end()) {
+                    const bool middle=sheet_attachment_at_midpoint(owner->placement.references);
+                    if(middle&&first->first_point_id!="sketch_origin")center_sheet_attachment_profile(sketch,false,anchor_reframed);
+                    else if(!middle&&first->first_point_id=="sketch_origin"&&
+                        std::ranges::any_of(sketch.external_references,[&](const auto& reference){return reference.id==sketch.id+":attachment:first";}))
+                        restore_sheet_endpoint_profile(sketch,false,anchor_reframed);
+                }
+                update_sheet_edge_profile(owner->placement,owner->revolution.thin_thickness,sketch,source_geometry,document_id,true);
                 owner->revolution.thin_mode=ThinMode::OneSide;
             }
         }
@@ -7288,6 +8026,8 @@ void PartDocument::resolve_constructions(
     };
     const auto resolve_feature = [&](HistoryContainer& container) {
         if (container.suppressed) return;
+        const auto retained_bend_placement=container.feature_kind==FeatureKind::Bend
+            ?std::optional{container.placement}:std::nullopt;
         // A reference deletion leaves an invalid definition, not a new
         // placement problem with fewer constraints. Keep the last frame
         // until a replacement changes its recorded dependency signature.
@@ -7295,12 +8035,17 @@ void PartDocument::resolve_constructions(
             container.placement.reference_valid = false;
             return;
         }
+        const auto previous_placement=unchanged_placement_input(container.id)
+            ?std::optional{container.placement}:std::nullopt;
         if(container.feature_kind==FeatureKind::Feature && container.feature.type==FeatureType::Point)
             static_cast<void>(resolve_point_placement(container.placement, source_geometry));
         else if(container.feature_kind==FeatureKind::SheetForm)
             static_cast<void>(resolve_sheet_form_feature_placement(container.sheet_form,container.placement,source_geometry));
         else static_cast<void>(resolve_placement(container.placement, source_geometry));
+        if(previous_placement)
+            retain_unchanged_reference_frame(container.placement,*previous_placement);
         if (!container.placement.reference_valid) return;
+        resolve_feature_rotation_axes(container,source_geometry);
         if(container.feature_kind==FeatureKind::DerivedCopy) {
             try {
                 resolve_copy_reference(container.derived_copy,container.id,
@@ -7403,7 +8148,29 @@ void PartDocument::resolve_constructions(
                 rotation, axis.direction);
         }
         append(source_geometry, local_origin);
-        reframe_owned_sketches(container.id);
+        if(container.feature_kind==FeatureKind::SheetFromBody&&
+                !container.sheet_from_body.boundary_graph.empty())
+            append(source_geometry,load_viewer_reference_geometry(
+                nlohmann::json::parse(container.sheet_from_body.boundary_graph)));
+        if(retained_bend_placement) {
+            const auto profile=std::ranges::find(sketches,container.bend.sketch_id,&sketcher::Sketch::id);
+            const auto retained_profile=profile!=sketches.end()?std::optional{*profile}:std::nullopt;
+            const auto thickness=container.bend.thickness;
+            try {
+                reframe_owned_sketches(container.id);
+                reference_errors.erase(container.id);
+            } catch(const std::invalid_argument& error) {
+                // A failed attachment is an unresolved authored definition.
+                // Preserve its last frame/profile and let the ordinary failed
+                // input calculation and two-OK confirmation own the result.
+                container.placement=*retained_bend_placement;
+                container.placement.reference_valid=false;
+                container.bend.thickness=thickness;
+                if(retained_profile)*profile=*retained_profile;
+                reference_errors[container.id]=error.what();
+                return;
+            }
+        } else reframe_owned_sketches(container.id);
         reframe_embedded_sketches(container);
         if(container.feature_kind==FeatureKind::Feature && container.feature.type==FeatureType::Axis) {
             for(auto& side:container.feature.sides) {
@@ -7423,10 +8190,10 @@ void PartDocument::resolve_constructions(
         if(container.feature_kind!=FeatureKind::Hole && container.feature_kind!=FeatureKind::Thread && container.feature_kind!=FeatureKind::GeneralSurface && container.feature_kind!=FeatureKind::Loft)
         visit_feature_sketches(container,[&](const auto& data,std::size_t) {
             const auto sketch=zima::sketcher::Sketch::from_serialized(data);
-            if(!sketch.suppressed)append(source_geometry,sketch.placement_reference_geometry());
+            if(!sketch.suppressed)append(source_geometry,pattern_sketch_reference_geometry(sketch));
         });
         for (const auto& sketch : sketches) if (!sketch.suppressed && sketch.owner_container_id == container.id)
-            append(source_geometry, sketch.placement_reference_geometry());
+            append(source_geometry, pattern_sketch_reference_geometry(sketch));
     };
     std::set<std::string> sketch_owners;
     for (const auto& sketch : sketches) sketch_owners.insert(sketch.id);
@@ -7450,7 +8217,7 @@ void PartDocument::resolve_constructions(
         if (auto* container=find_container(entry.id)) resolve_feature(*container);
         else if (auto* object=find_construction(entry.id)) resolve_datum(*object);
         else for (const auto& sketch:sketches) if(sketch.id==entry.id && sketch.owner_container_id.empty())
-            append(source_geometry,sketch.placement_reference_geometry());
+            append(source_geometry,pattern_sketch_reference_geometry(sketch));
         for(auto row:body_properties)if(row.after_object_id==entry.id) {
             row.visible=true;
             append(source_geometry,body_properties_origin(row).original_references);
@@ -7709,7 +8476,7 @@ std::vector<zima::kernel::ViewerEdge> thin_profile_preview_edges(
 std::vector<zima::kernel::ViewerEdge> PartDocument::extrusion_preview_edges(
     const HistoryContainer& container, double through_all_span,
     double through_all_reverse_span, double draft_angle_degrees,
-    const PartDocument* reference_document, double up_to_path_correction) const {
+    const PartDocument* reference_document, double up_to_path_correction, bool from_target_surface) const {
     if (container.feature_kind != FeatureKind::Extrusion) return {};
     const auto sketch = std::find_if(sketches.begin(), sketches.end(),
         [&](const auto& value) { return value.id == container.extrusion.sketch_id; });
@@ -7765,6 +8532,9 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::extrusion_preview_edges(
         reverse_target->fallback_normal={n.x-2*dot*unit.x,n.y-2*dot*unit.y,n.z-2*dot*unit.z};
         for(auto& p:reverse_target->fallback_triangles)p=reflect(p);
     }
+    const auto original_forward_target=from_target_surface?forward_target:std::nullopt;
+    const auto original_reverse_target=from_target_surface?reverse_target:std::nullopt;
+    if(from_target_surface&&!forward_target)return {};
     if(up_to_path_correction!=0) {
         // Translate the resolved support along the sweep, as in the exact
         // ordered-limit calculation. This is a transient viewer copy only.
@@ -7814,9 +8584,10 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::extrusion_preview_edges(
     std::optional<DraftPreview> draft_preview;
     if(draft_angle_degrees!=0)draft_preview.emplace(request);
     const double draft_slope=std::tan(draft_angle_degrees*std::numbers::pi/180.);
-    const auto endpoint=[&](const zima::kernel::Vec3& point,bool backwards,bool wall_overhang=false) {
+    const auto endpoint=[&](const zima::kernel::Vec3& point,bool backwards,bool wall_overhang=false,bool original=false) {
         const auto condition=backwards?reverse_condition:forward_condition;
-        const auto& target=backwards?reverse_target:forward_target;
+        const auto& target=original?(backwards?original_reverse_target:original_forward_target):
+            (backwards?reverse_target:forward_target);
         const zima::kernel::Vec3 ray=backwards?zima::kernel::Vec3{-unit.x,-unit.y,-unit.z}:unit;
         double distance=backwards?reverse:forward;
         if(condition==EndCondition::ThroughAll)distance=backwards && through_all_reverse_span>0?through_all_reverse_span:through_all_span;
@@ -7868,13 +8639,16 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::extrusion_preview_edges(
     for (const auto& source : profile_edges) {
         const auto index_in_profile=source_index++;
         if (source.points.size() < 2) continue;
+        // A symmetric relief consists of two separate layers. Each uses its
+        // own original and corrected target, never a bridge across the Sketch.
+        const auto append_layer=[&](bool backwards) {
         zima::kernel::ViewerEdge start = source;
         const auto profile_role = source.reference.semantic_key.starts_with("thin:")
             ? ":" + source.reference.semantic_key : std::string{};
         start.reference = {container.id, "preview:start" + profile_role, {}};
-        for(auto& point:start.points)point=endpoint(point,true,thin);
+        for(auto& point:start.points)point=from_target_surface?endpoint(point,backwards,thin,true):endpoint(point,true,thin);
         zima::kernel::ViewerEdge end;end.reference={container.id,"preview:end"+profile_role,{}};
-        end.points.reserve(source.points.size());for(const auto& point:source.points)end.points.push_back(endpoint(point,false,thin));
+        end.points.reserve(source.points.size());for(const auto& point:source.points)end.points.push_back(endpoint(point,from_target_surface?backwards:false,thin));
         if(reverse_condition==EndCondition::ThroughAll)start.preview_terminal_dashed=true;
         if(forward_condition==EndCondition::ThroughAll)end.preview_terminal_dashed=true;
         result.push_back(start);
@@ -7901,6 +8675,9 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::extrusion_preview_edges(
             result.push_back({{start.points[index], end.points[index]},
                               {container.id, "preview:side", {}}});
         }
+        };
+        append_layer(false);
+        if(from_target_surface&&parameters.extent_mode==ProfileExtentMode::Symmetric)append_layer(true);
     }
     if(thin) {
         using namespace zima::kernel;
@@ -7944,7 +8721,7 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::extrusion_preview_edges(
 std::vector<zima::kernel::ViewerEdge> PartDocument::extrusion_preview_edges(
     const HistoryContainer& container,
     const zima::kernel::ViewerMesh& through_all_input, double draft_angle_degrees,
-    const PartDocument* reference_document, double up_to_path_correction) const {
+    const PartDocument* reference_document, double up_to_path_correction, bool from_target_surface) const {
     const auto& parameters = container.extrusion;
     const bool needs_input_bounds =
         parameters.extent == ExtrusionExtent::ThroughAll ||
@@ -7953,7 +8730,7 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::extrusion_preview_edges(
          parameters.extent_mode != ProfileExtentMode::Symmetric &&
          parameters.end_condition_reverse == EndCondition::ThroughAll);
     if (!needs_input_bounds) {
-        return extrusion_preview_edges(container,1000,0,draft_angle_degrees,reference_document,up_to_path_correction);
+        return extrusion_preview_edges(container,1000,0,draft_angle_degrees,reference_document,up_to_path_correction,from_target_surface);
     }
     const auto sketch = std::find_if(sketches.begin(), sketches.end(),
         [&](const auto& value) { return value.id == container.extrusion.sketch_id; });
@@ -7999,7 +8776,7 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::extrusion_preview_edges(
             for (const auto& point : edge.points) include(point);
     if (!lower) {
         return extrusion_preview_edges(container,1000,0,draft_angle_degrees,
-            reference_document,up_to_path_correction);
+            reference_document,up_to_path_correction,from_target_surface);
     }
     for (unsigned mask = 0; mask < 8; ++mask) {
         const zima::kernel::Vec3 corner{mask & 1 ? upper.x : lower->x,
@@ -8014,11 +8791,13 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::extrusion_preview_edges(
     const double margin = std::max(1.0, diagonal * 1.0e-4);
     return extrusion_preview_edges(container,
         std::max(1.0, farthest_forward + margin),
-        std::max(1.0, farthest_reverse + margin),draft_angle_degrees,reference_document,up_to_path_correction);
+        std::max(1.0, farthest_reverse + margin),draft_angle_degrees,reference_document,up_to_path_correction,from_target_surface);
 }
 
 std::vector<zima::kernel::ViewerEdge> PartDocument::primitive_preview_edges(
         const HistoryContainer& container) const {
+    if(container.feature_kind==FeatureKind::MechVPulley)return mech_v_pulley_preview_edges(container);
+    if(container.feature_kind==FeatureKind::MechGroove)return mech_groove_preview_edges(container);
     std::vector<zima::kernel::ViewerEdge> result;
     const zima::kernel::Vec3 rotation{container.placement.rotation_x,
         container.placement.rotation_y, container.placement.rotation_z};
@@ -8060,7 +8839,7 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::primitive_preview_edges(
         const bool referenced_work_plane = std::any_of(
             container.placement.references.begin(),
             container.placement.references.end(), [](const auto& reference) {
-                return !reference.orientation_only && reference.supports_offset &&
+                return !reference.orientation_only && reference.supports_offset && !reference.perpendicular_distance &&
                     !reference.owner_id.empty();
             });
         if (referenced_work_plane) {
@@ -8144,7 +8923,7 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::primitive_preview_edges(
     const bool referenced_work_plane = std::any_of(
         container.placement.references.begin(),
         container.placement.references.end(), [](const auto& reference) {
-            return !reference.orientation_only && reference.supports_offset &&
+            return !reference.orientation_only && reference.supports_offset && !reference.perpendicular_distance &&
                 !reference.owner_id.empty();
         });
     auto direction = rotated_vector(referenced_work_plane
@@ -8271,7 +9050,7 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::hole_thread_edges(
     const bool referenced_work_plane = std::any_of(
         container.placement.references.begin(),
         container.placement.references.end(), [](const auto& reference) {
-            return !reference.orientation_only && reference.supports_offset &&
+            return !reference.orientation_only && reference.supports_offset && !reference.perpendicular_distance &&
                 !reference.owner_id.empty();
         });
     const auto axial_point = [&](double radial_x, double radial_y, double axial) {
@@ -8398,7 +9177,7 @@ bool opening_uses_front_work_plane(const Placement& placement) {
     // planes must not switch the Opening from local +Z to single-face -Y.
     return !placement_references_use_whole_origin(placement.references)&&
         std::ranges::any_of(placement.references,[](const auto& reference) {
-            return !reference.orientation_only&&reference.supports_offset&&!reference.owner_id.empty();
+            return !reference.orientation_only&&reference.supports_offset&&!reference.perpendicular_distance&&!reference.owner_id.empty();
         });
 }
 }
@@ -8527,14 +9306,37 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::thread_edges(
     return edges;
 }
 
+#include "projection_preview.inc"
+#include "wrapping_preview.inc"
+
+namespace {
+std::optional<kernel::ViewerAxis> feature_axis_in_profile(const HistoryContainer& feature,
+        const sketcher::Sketch& sketch,const FeatureSideParameters& side) {
+    if(!side.rotation_axis)return {};
+    kernel::ViewerAxis axis{side.rotation_axis->point,side.rotation_axis->direction};
+    if(sketch.owner_container_id==feature.id) {
+        const auto& placement=feature.placement;
+        const auto rotation=placement_rotation_matrix_from_euler_degrees({placement.rotation_x,placement.rotation_y,placement.rotation_z});
+        axis.point=placement_transform_point(rotation,{placement.x,placement.y,placement.z},axis.point);
+        axis.direction=placement_transform_direction(rotation,axis.direction);
+    }
+    return axis;
+}
+}
+
 std::vector<zima::kernel::ViewerEdge> PartDocument::feature_preview_edges(
         const HistoryContainer& container,const zima::kernel::ViewerMesh& input,
         const PartDocument* reference_document) const {
+    if(container.feature_kind==FeatureKind::Feature&&container.feature.type==FeatureType::Projection)
+        return projection_preview_mesh(container,input,reference_document).edges;
+    if(container.feature_kind==FeatureKind::Feature&&container.feature.type==FeatureType::Wrapping)
+        return wrapping_preview_mesh(container,input,reference_document).edges;
     if(container.feature_kind!=FeatureKind::Feature || container.feature.type!=FeatureType::Modeling)return {};
     const auto& definition=container.feature;
     validate_feature_parameters(definition);
     if(feature_up_to_requires_exact_preview(definition))return {};
     std::array<double,2> rotation_angles{};
+    std::array<std::optional<kernel::ViewerAxis>,2> resolved_rotation_axes;
     const auto sketch=std::ranges::find(sketches,definition.sketch_id,&zima::sketcher::Sketch::id);
     if(sketch==sketches.end())return {};
     std::vector<zima::kernel::ViewerEdge> wire;
@@ -8586,14 +9388,17 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::feature_preview_edges(
             p.extent_mode=definition.symmetric?ProfileExtentMode::Symmetric:ProfileExtentMode::OneSide;
             p.end_condition_forward=settings.extrusion_extent;
             p.end_targets_forward=settings.targets;
-            edges=extrusion_preview_edges(operand,input,settings.draft_angle_degrees,reference_document,settings.up_to.length_correction);
+            edges=extrusion_preview_edges(operand,input,settings.draft_angle_degrees,reference_document,settings.up_to.length_correction,
+                definition.result_type==ProfileResultType::Solid&&settings.extrusion_extent==EndCondition::UpTo&&settings.up_to.from_target_surface);
         } else {
             operand.feature_kind=FeatureKind::Revolution;
             auto& p=operand.revolution;p.sketch_id=definition.sketch_id;p.axis_segment_id=definition.axis_segment_id;
             p.angle_degrees=settings.rotation_extent==FeatureRotationExtent::Full?360:settings.angle_degrees;
             p.direction=definition.side_direction_reversed(side)?ExtrusionDirection::Reverse:ExtrusionDirection::Forward;
             p.result_type=definition.result_type;p.thin_mode=definition.thin_mode;p.thin_thickness=definition.thin_thickness;
-            auto request=revolution_request(sketch->evaluated_profile_sketch(),p.axis_segment_id,1.,p.result_type,p.thin_thickness,p.thin_mode);
+            const auto referenced_axis=feature_axis_in_profile(container,*sketch,settings);
+            auto request=revolution_request(sketch->evaluated_profile_sketch(),p.axis_segment_id,1.,p.result_type,p.thin_thickness,p.thin_mode,
+                referenced_axis?&*referenced_axis:nullptr);
             const bool reverse=zima::kernel::feature_rotation_reversed(request)!=definition.side_direction_reversed(side);
             p.direction=reverse?ExtrusionDirection::Reverse:ExtrusionDirection::Forward;
             std::optional<ExtrusionParameters::EndTarget> angular_target;
@@ -8607,9 +9412,13 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::feature_preview_edges(
                 else {angular_target=target;p.angle_degrees=360.;}
             }
             rotation_angles[side]=angular_target?0.:p.angle_degrees;
+            resolved_rotation_axes[side]=kernel::ViewerAxis{request.axis_point,request.axis_direction};
             if(definition.symmetric)rotation_angles[1]=rotation_angles[side];
-            validate_feature_rotation_span(rotation_angles[0],rotation_angles[1]);
-            edges=revolution_preview_edges(operand,angular_target?&*angular_target:nullptr);
+            if(feature_sides_share_rotation_axis(definition)||(resolved_rotation_axes[0]&&resolved_rotation_axes[1]&&
+                same_rotation_axis(resolved_rotation_axes[0]->point,resolved_rotation_axes[0]->direction,
+                    resolved_rotation_axes[1]->point,resolved_rotation_axes[1]->direction)))
+                validate_feature_rotation_span(rotation_angles[0],rotation_angles[1]);
+            edges=revolution_preview_edges(operand,angular_target?&*angular_target:nullptr,referenced_axis?&*referenced_axis:nullptr);
             if(definition.symmetric) {
                 p.direction=reverse?ExtrusionDirection::Forward:ExtrusionDirection::Reverse;
                 if(angular_target) {
@@ -8621,7 +9430,7 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::feature_preview_edges(
                         dimension_scale(n,2*dimension_dot(angular_target->fallback_normal,n)));
                     for(auto& point:angular_target->fallback_triangles)point=reflect(point);
                 }
-                auto reverse=revolution_preview_edges(operand,angular_target?&*angular_target:nullptr);
+                auto reverse=revolution_preview_edges(operand,angular_target?&*angular_target:nullptr,referenced_axis?&*referenced_axis:nullptr);
                 edges.insert(edges.end(),reverse.begin(),reverse.end());
             }
         }
@@ -8631,7 +9440,8 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::feature_preview_edges(
 }
 
 std::vector<zima::kernel::ViewerEdge> PartDocument::revolution_preview_edges(
-    const HistoryContainer& container,const ExtrusionParameters::EndTarget* target) const {
+    const HistoryContainer& container,const ExtrusionParameters::EndTarget* target,
+    const zima::kernel::ViewerAxis* referenced_axis) const {
     if (container.feature_kind != FeatureKind::Revolution) return {};
     const auto sketch = std::find_if(sketches.begin(), sketches.end(),
         [&](const auto& value) { return value.id == container.revolution.sketch_id; });
@@ -8645,7 +9455,7 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::revolution_preview_edges(
     auto request = revolution_request(
         evaluated_profile, parameters.axis_segment_id,
         parameters.angle_degrees + reverse, parameters.result_type,
-        parameters.thin_thickness, parameters.thin_mode);
+        parameters.thin_thickness, parameters.thin_mode,referenced_axis);
     if (parameters.direction == ExtrusionDirection::Reverse) {
         request.axis_direction.x = -request.axis_direction.x;
         request.axis_direction.y = -request.axis_direction.y;
@@ -8849,7 +9659,7 @@ HistoryContainer PartDocument::create_shell_container(
     container.container_origin = create_container_origin(container.id);
     container.name = "Shell";
     container.feature_kind = FeatureKind::Shell;
-    container.shell.removed_faces = std::move(removed_faces);
+    container.shell.selected_faces = std::move(removed_faces);
     return container;
 }
 
@@ -8870,7 +9680,17 @@ struct PlanarSweepPath {
 PlanarSweepPath planar_sweep_path(const HistoryContainer& c) {
     using namespace helical_geometry;
     PlanarSweepPath path;path.sketch=zima::sketcher::Sketch::from_serialized(c.sweep2d.path_sketch);
-    path.curves=guide_curves(path.sketch,P{0,0},true,true);
+    std::vector<std::string> starts;
+    for(const auto& profile:c.sweep2d.profiles)
+        if(profile.incoming==c.sweep2d.path_reversed)starts.push_back(profile.point_id);
+    path.curves=guide_curves(path.sketch,P{0,0},false,true,&starts);
+    if(c.sweep2d.path_reversed) {
+        std::ranges::reverse(path.curves);
+        for(auto& curve:path.curves) {
+            std::swap(curve.start,curve.end);std::swap(curve.start_point_id,curve.end_point_id);
+            curve.at=[at=curve.at](double u){return at(1-u);};
+        }
+    }
     for(std::size_t i=0;i<path.curves.size();++i)
         for(unsigned j=0;j<=128;++j)static_cast<void>(unit(path.derivative(i,double(j)/128)));
     return path;
@@ -8878,6 +9698,7 @@ PlanarSweepPath planar_sweep_path(const HistoryContainer& c) {
 }
 void PartDocument::resolve_copy_reference(DerivedCopyParameters& mirror,const std::string& id,
     const Placement& placement,const kernel::ViewerReferenceGeometry& geometry) {
+    if(mirror.pattern&&mirror.pattern->path){resolve_pattern_path(mirror,id,placement,geometry);return;}
     const bool needs_reference=!mirror.pattern||mirror.pattern->circular;
     if(needs_reference&&mirror.reference.owner_id.empty()) {
         mirror.reference_valid=false;
@@ -8892,15 +9713,16 @@ void PartDocument::resolve_copy_reference(DerivedCopyParameters& mirror,const st
             "Vyberte osu X, Y nebo Z vlastního počátku Pole.":
             "Vyberte rovinu XY, YZ nebo XZ vlastního počátku Zrcadla.");
     }
-    auto references=geometry;
+    // Own-Origin references resolve from the pending placement, not from an
+    // older displayed Origin. External references can read the exact input
+    // packet directly; neither case needs a copy of the complete Assembly.
+    kernel::ViewerReferenceGeometry own_origin;
     if(mirror.reference.owner_id==id+":origin") {
-        for(auto& ref:references.triangle_references)if(ref.owner_id==id+":origin")ref={};
-        std::erase_if(references.axes,[&](const auto& a){return a.reference.owner_id==id+":origin";});
-        std::erase_if(references.edges,[&](const auto& e){return e.reference.owner_id==id+":origin";});
         PartDocument carrier;carrier.document_id=id;
-        append_reference_geometry(references,transform_reference_geometry(carrier.origin_viewer_mesh().original_references,
-            {placement.x,placement.y,placement.z},{placement.rotation_x,placement.rotation_y,placement.rotation_z},false));
+        own_origin=transform_reference_geometry(carrier.origin_viewer_mesh().original_references,
+            {placement.x,placement.y,placement.z},{placement.rotation_x,placement.rotation_y,placement.rotation_z},false);
     }
+    const auto& references=mirror.reference.owner_id==id+":origin"?own_origin:geometry;
     const bool has_reference_geometry=!references.vertices.empty()||
         !references.triangles.empty()||!references.triangle_references.empty()||
         !references.edges.empty()||!references.points.empty()||
@@ -8953,7 +9775,7 @@ void adopt_sweep_sketch_frame(HistoryContainer& c, zima::sketcher::Sketch& path)
     const auto first = std::ranges::find_if(placement.references, [](const auto& reference) {
         return !reference.orientation_only && !reference.owner_id.empty();
     });
-    if (first != placement.references.end() && first->supports_offset &&
+    if (first != placement.references.end() && first->supports_offset && !first->perpendicular_distance &&
         (!placement_references_use_whole_origin(placement.references) ||
          path.plane == zima::sketcher::SketchPlane::XZ)) {
         path.plane = zima::sketcher::SketchPlane::XZ;
@@ -9029,7 +9851,8 @@ Curve3DRoute PartDocument::sweep2d_route(const HistoryContainer& c,double tolera
             if(b-a<1e-7)throw std::runtime_error("Dva body stanice 2D tažení splývají");
             const auto start=path.at(i,a),end=path.at(i,b);
             kernel::Sweep3DRequest::PathSegment segment;
-            segment.source_id=points.size()==2?curve.id:curve.id+":span:"+first_id+":"+last_id;
+            segment.source_id=points.size()==2?curve.id:curve.id+":span:"+
+                (c.sweep2d.path_reversed?last_id+":"+first_id:first_id+":"+last_id);
             segment.start=start;segment.end=end;
             if(std::ranges::any_of(path.sketch.arcs,[&](const auto& arc){return arc.id==curve.id;}))
                 segment.arc_midpoint=path.at(i,(a+b)/2);
@@ -9071,10 +9894,18 @@ void PartDocument::reframe_sweep2d_sketches(HistoryContainer& c,unsigned) {
         auto sketch=zima::sketcher::Sketch::from_serialized(profile.sketch_serialized);
         sketch.owner_container_id=c.id;sketch.plane_offset=0;
         sketch.plane_reference_owner_id=c.id+":sweep2d:profile:"+profile.id;
-        sketch.resolved_origin=station->origin;sketch.resolved_normal=unit(station->tangent);
-        sketch.resolved_x_axis=unit(cross(binormal,station->tangent));sketch.resolved_y_axis=binormal;
+        const auto tangent=mul(station->tangent,c.sweep2d.path_reversed?-1.:1.);
+        sketch.resolved_origin=station->origin;sketch.resolved_normal=unit(tangent);
+        sketch.resolved_x_axis=unit(cross(binormal,tangent));sketch.resolved_y_axis=binormal;
         profile.sketch_serialized=sketch.serialized();
     }
+}
+void PartDocument::reverse_sweep2d_path(HistoryContainer& c) {
+    auto next=c;next.sweep2d.path_reversed=!next.sweep2d.path_reversed;
+    for(auto& profile:next.sweep2d.profiles)profile.incoming=!profile.incoming;
+    reframe_sweep2d_sketches(next);
+    static_cast<void>(sweep2d_route(next));
+    c=std::move(next);
 }
 std::size_t PartDocument::ensure_sweep2d_profile(HistoryContainer& c,const std::string& point_id,bool incoming) {
     for(std::size_t i=0;i<c.sweep2d.profiles.size();++i)
@@ -9200,8 +10031,9 @@ zima::kernel::ExtrusionRequest body_profile_request(
 
 std::vector<ConstructionReference> flat_sheet_references(const kernel::ViewerEdge& edge,
         const kernel::VertexReference& start) {
-    const bool outer=std::ranges::any_of(edge.edge_treatment_side_references,[](const auto& face) {
-        return face.sheet_role==kernel::SheetFaceRole::SideA;
+    const bool skin=std::ranges::any_of(edge.edge_treatment_side_references,[](const auto& face) {
+        return face.sheet_role==kernel::SheetFaceRole::SideA||
+            face.sheet_role==kernel::SheetFaceRole::SideB;
     });
     const bool cap=std::ranges::any_of(edge.edge_treatment_side_references,[](const auto& face) {
         std::string_view key=face.semantic_key;
@@ -9231,7 +10063,7 @@ std::vector<ConstructionReference> flat_sheet_references(const kernel::ViewerEdg
         return face.sheet_role==kernel::SheetFaceRole::ThicknessFace&&
             has_cap_ancestry();
     });
-    if(!outer||!cap)throw std::invalid_argument("Flat attachment requires a straight Side A boundary of a sheet end face.");
+    if(!skin||!cap)throw std::invalid_argument("Flat attachment requires a straight boundary of a sheet end face.");
     return bend_sheet_references(edge,start);
 }
 
@@ -9262,7 +10094,7 @@ void update_flat_sheet_attachment(HistoryContainer& feature,sketcher::Sketch& sk
         throw std::invalid_argument("Flat attachment orientation is derived from its sheet edge.");
     const auto side=bend_attachment_profile_direction(placement.references,geometry);
     if(!side)throw std::invalid_argument("Flat requires a planar sheet joining face.");
-    // The selected Side A skin is the authored attachment plane.  The new
+    // The selected skin is the authored attachment plane. The new
     // sheet must continue between that skin and the existing opposite skin;
     // a forward or symmetric extrusion would place material on the wrong
     // side of the joining surface.
@@ -9292,6 +10124,11 @@ void update_flat_sheet_attachment(HistoryContainer& feature,sketcher::Sketch& sk
                 (constraint.second_point_id==sketch.id+":flat-attachment:first"||
                  constraint.second_point_id==sketch.id+":flat-attachment:last"))
             attachment_points.insert(constraint.first_point_id);
+    for(const auto& dimension:sketch.dimensions)
+        if(dimension.driving&&!dimension.suppressed&&
+            (dimension.id==sketch.id+":flat-correction:first"||
+             dimension.id==sketch.id+":flat-correction:last"))
+            attachment_points.insert(dimension.second_point_id);
     const bool guide_free_source_outline=
         std::ranges::none_of(sketch.segments,
             &sketcher::SketchSegment::construction)&&
@@ -9354,11 +10191,18 @@ void update_flat_sheet_attachment(HistoryContainer& feature,sketcher::Sketch& sk
             const std::array delta{
                 target[0]-existing->cached_points.front()[0],
                 target[1]-existing->cached_points.front()[1]};
-            for(const auto& reference:sketch.constraints) {
-                if(reference.suppressed||reference.kind!=
-                        sketcher::ConstraintKind::PointReference||
-                        reference.second_point_id!=id)continue;
-                auto* joining=sketch.find_point(reference.first_point_id);
+            std::set<std::string> driven_points;
+            for(const auto& reference:sketch.constraints)
+                if(!reference.suppressed&&reference.kind==
+                        sketcher::ConstraintKind::PointReference&&reference.second_point_id==id)
+                    driven_points.insert(reference.first_point_id);
+            for(const auto& dimension:sketch.dimensions)
+                if(dimension.driving&&!dimension.suppressed&&dimension.first_point_id==id&&
+                    (dimension.id==sketch.id+":flat-correction:first"||
+                     dimension.id==sketch.id+":flat-correction:last"))
+                    driven_points.insert(dimension.second_point_id);
+            for(const auto& point_id:driven_points) {
+                auto* joining=sketch.find_point(point_id);
                 if(!joining)continue;
                 std::set<std::string> moved;
                 for(const auto& side:sketch.segments) {
@@ -9396,8 +10240,9 @@ void update_flat_sheet_attachment(HistoryContainer& feature,sketcher::Sketch& sk
         existing->cached_points={target};existing->broken=false;
     }
     const auto solved=sketch.solve();
-    if(solved.status==sketcher::SolveStatus::Conflicting||solved.status==sketcher::SolveStatus::Invalid)
+    if(solved.status==sketcher::SolveStatus::Conflicting||solved.status==sketcher::SolveStatus::Invalid) {
         throw std::invalid_argument("Flat profile conflicts with its sheet endpoint references.");
+    }
 }
 
 double flat_thickness(const HistoryContainer& feature,const SheetMetalDefaults& defaults) {
@@ -9442,7 +10287,8 @@ ProfileStatus profile_status(const zima::sketcher::Sketch& source) {
         const auto geometry=[](const auto& curves){return std::ranges::any_of(curves,[](const auto& curve){return !curve.construction;});};
         if(!geometry(sketch.segments)&&!geometry(sketch.circles)&&!geometry(sketch.arcs)&&
            !geometry(sketch.ellipses)&&!geometry(sketch.elliptical_arcs)&&!geometry(sketch.bsplines)&&
-           std::ranges::none_of(sketch.texts,[](const auto& text){return text.modeling_geometry&&!text.contours.empty();}))return ProfileStatus::Empty;
+           std::ranges::none_of(sketch.texts,[](const auto& text){return text.modeling_geometry&&!text.contours.empty();}) &&
+           std::ranges::none_of(sketch.reference_images,[](const auto& image){return image.modeling_geometry;}))return ProfileStatus::Empty;
         try {static_cast<void>(extrusion_request(source,1.0,ExtrusionDirection::Forward));return ProfileStatus::Closed;}
         catch(const std::exception&) {}
         std::string end;static_cast<void>(open_sweep_profile(source,end));return ProfileStatus::Open;
@@ -9450,27 +10296,15 @@ ProfileStatus profile_status(const zima::sketcher::Sketch& source) {
 }
 
 namespace {
-void fill_sweep_sections(zima::kernel::Sweep3DRequest& sweep, const std::vector<Sweep3DProfile>& profiles, bool allow_holes=false) {
-std::unordered_set<std::string> assigned_points;
-for (const auto& profile : profiles) {
-    const auto point = std::find(
-        sweep.path_point_ids.begin(), sweep.path_point_ids.end(),
-        profile.point_id + (profile.incoming ? ":in" : ":out"));
-    if (point == sweep.path_point_ids.end() && profile.incoming) continue;
-    if (point == sweep.path_point_ids.end() ||
-        !assigned_points.insert(profile.point_id + (profile.incoming ? ":in" : ":out")).second) {
-        throw std::runtime_error(
-            "Sweep/Loft permits at most one profile per path Point");
-    }
-    const auto sketch = zima::sketcher::Sketch::from_serialized(
-        profile.sketch_serialized);
-    if (!sweep3d_profile_has_geometry(sketch)) continue;
+kernel::Sweep3DRequest::Section profile_correspondence_section(
+        const sketcher::Sketch& sketch,const std::string& start_point_id,bool allow_open,bool allow_holes,
+        bool reversed=false) {
     zima::kernel::ExtrusionRequest source;
     std::string thin_end;
     try { source=extrusion_request(sketch,1.0,ExtrusionDirection::Forward); }
     catch (const std::exception&) {
-        if (!sweep.thin && sweep.make_solid) throw;
-        source=open_sweep_profile(sketch,thin_end,profile.correspondence_start_point_id);
+        if (!allow_open) throw;
+        source=open_sweep_profile(sketch,thin_end,start_point_id);
     }
     if ((!allow_holes && !source.inner_profiles.empty()) ||
         !source.additional_profile_regions.empty()) {
@@ -9492,7 +10326,7 @@ for (const auto& profile : profiles) {
     region.outer_profile = std::move(source.outer_profile);
     region.inner_profiles = std::move(source.inner_profiles);
     const auto mapping=sweep3d_profile_correspondence(
-        sketch,profile.correspondence_start_point_id,sweep.thin || !sweep.make_solid);
+        sketch,start_point_id,allow_open,reversed);
     std::optional<zima::kernel::Vec3> circle_radial;
     if(const auto* circle=std::get_if<zima::kernel::ExtrusionRequest::CircleProfile>(&region.outer_profile)) {
         const auto center=circle->center;
@@ -9515,7 +10349,8 @@ for (const auto& profile : profiles) {
                 const auto* c=sketch.find_point(native->center_point_id);
                 double first=std::atan2(a->y-c->y,a->x-c->x);
                 double last=std::atan2(b->y-c->y,b->x-c->x);
-                while(last<=first)last+=2*std::numbers::pi;
+                if(reversed) {while(last>=first)last-=2*std::numbers::pi;}
+                else {while(last<=first)last+=2*std::numbers::pi;}
                 const double middle=(first+last)*.5;
                 split.curves.push_back(zima::kernel::ExtrusionRequest::ArcCurve{
                     mapping.positions[i],
@@ -9542,12 +10377,51 @@ for (const auto& profile : profiles) {
             rotate(polygon->vertices);
         else if(auto* curves=std::get_if<zima::kernel::ExtrusionRequest::CurvedProfile>(&region.outer_profile))
             rotate(curves->curves);
+        if(reversed) {
+            // Keep the selected first native point. The preceding source edge
+            // becomes its outgoing edge when traversal is reversed.
+            std::reverse(region.outer_edge_source_ids.begin(),region.outer_edge_source_ids.end());
+            std::reverse(region.outer_vertex_source_ids.begin()+1,region.outer_vertex_source_ids.end());
+            if(auto* polygon=std::get_if<kernel::ExtrusionRequest::PolygonProfile>(&region.outer_profile))
+                std::reverse(polygon->vertices.begin()+1,polygon->vertices.end());
+            else if(auto* curves=std::get_if<kernel::ExtrusionRequest::CurvedProfile>(&region.outer_profile)) {
+                std::reverse(curves->curves.begin(),curves->curves.end());
+                for(auto& entry:curves->curves)std::visit([](auto& curve) {
+                    std::swap(curve.start,curve.end);
+                    using Curve=std::decay_t<decltype(curve)>;
+                    if constexpr(std::is_same_v<Curve,kernel::ExtrusionRequest::EllipticalArcCurve>) {
+                        const auto first=curve.start_parameter;
+                        curve.start_parameter=-curve.end_parameter;curve.end_parameter=-first;
+                        curve.reversed=!curve.reversed;
+                    } else if constexpr(std::is_same_v<Curve,kernel::ExtrusionRequest::BSplineCurve>) {
+                        std::reverse(curve.control_points.begin(),curve.control_points.end());
+                        kernel::reverse_bspline_parameters(curve.knots,curve.weights);
+                    }
+                },entry);
+            }
+        }
     }
-    sweep.sections.push_back({profile.id, *point,
-        static_cast<std::size_t>(std::distance(
-            sweep.path_point_ids.begin(), point)),
-        source.direction,
-        std::move(region),circle_radial,thin_end});
+    return {{},{},0,source.direction,std::move(region),circle_radial,thin_end};
+}
+void fill_sweep_sections(zima::kernel::Sweep3DRequest& sweep, const std::vector<Sweep3DProfile>& profiles, bool allow_holes=false) {
+std::unordered_set<std::string> assigned_points;
+for (const auto& profile : profiles) {
+    const auto point = std::find(
+        sweep.path_point_ids.begin(), sweep.path_point_ids.end(),
+        profile.point_id + (profile.incoming ? ":in" : ":out"));
+    if (point == sweep.path_point_ids.end() && profile.incoming) continue;
+    if (point == sweep.path_point_ids.end() ||
+        !assigned_points.insert(profile.point_id + (profile.incoming ? ":in" : ":out")).second) {
+        throw std::runtime_error(
+            "Sweep/Loft permits at most one profile per path Point");
+    }
+    const auto sketch=sketcher::Sketch::from_serialized(profile.sketch_serialized);
+    if(!sweep3d_profile_has_geometry(sketch))continue;
+    auto section=profile_correspondence_section(sketch,profile.correspondence_start_point_id,
+        sweep.thin||!sweep.make_solid,allow_holes,profile.correspondence_reversed);
+    section.profile_id=profile.id;section.point_id=*point;
+    section.point_index=static_cast<std::size_t>(std::distance(sweep.path_point_ids.begin(),point));
+    sweep.sections.push_back(std::move(section));
 }
 std::ranges::sort(sweep.sections,
     [](const auto& first, const auto& second) {
@@ -9590,7 +10464,16 @@ if (sweep.separate_segments) {
 
 zima::kernel::Sweep3DRequest PartDocument::sweep2d_request(const HistoryContainer& input,std::optional<double> override_tolerance) {
     const double tolerance=override_tolerance.value_or(input.sweep_precision.effective());
-    auto c=input;reframe_sweep2d_sketches(c);const auto route=sweep2d_route(c,tolerance);
+    auto c=input;
+    // Traversal is an authoring preference. Calculate in the original native
+    // order so reversing station entry cannot exchange cap/rail identities or
+    // mirror an asymmetric profile. The ordinary kernel path remains shared
+    // with sheet features; no alternative transport or topology naming is needed.
+    if(c.sweep2d.path_reversed) {
+        c.sweep2d.path_reversed=false;
+        for(auto& profile:c.sweep2d.profiles)profile.incoming=!profile.incoming;
+    }
+    reframe_sweep2d_sketches(c);const auto route=sweep2d_route(c,tolerance);
     kernel::Sweep3DRequest request;request.linear_tolerance=tolerance;request.separate_segments=true;
     const bool closed=helical_geometry::norm(helical_geometry::sub(
         route.stations.front().origin,route.stations.back().origin))<1e-7;
@@ -9605,7 +10488,25 @@ zima::kernel::Sweep3DRequest PartDocument::sweep2d_request(const HistoryContaine
         request.thin_first=p.thin_mode==ThinMode::OneSide?0:p.thin_mode==ThinMode::OtherSide?-p.thickness:-p.thickness/2;
         request.thin_second=p.thin_mode==ThinMode::OtherSide?0:p.thin_mode==ThinMode::OneSide?p.thickness:p.thickness/2;
     }
-    fill_sweep_sections(request,p.profiles,true);
+    auto profiles=p.profiles;
+    const auto sources=sweep2d_profile_sources(p,route);
+    const auto path=zima::sketcher::Sketch::from_serialized(p.path_sketch);
+    // An endpoint-only profile also defines the otherwise empty leading span.
+    // Seed it transiently without inserting another authored Sketch.
+    if(const auto* source=sources.front();source) {
+        const auto& station=route.stations.front();
+        const bool own=source->point_id==station.point_id&&source->incoming==station.incoming;
+        if(!own) {
+            auto seed=*source;seed.point_id=station.point_id;seed.incoming=station.incoming;
+            auto sketch=zima::sketcher::Sketch::from_serialized(seed.sketch_serialized);
+            sketch.resolved_origin=station.origin;sketch.resolved_normal=station.tangent;
+            sketch.resolved_x_axis=helical_geometry::unit(helical_geometry::cross(path.resolved_normal,sketch.resolved_normal));
+            sketch.resolved_y_axis=path.resolved_normal;seed.sketch_serialized=sketch.serialized();
+            std::erase_if(profiles,[&](const auto& profile){return profile.point_id==station.point_id&&profile.incoming==station.incoming;});
+            profiles.push_back(std::move(seed));
+        }
+    }
+    fill_sweep_sections(request,profiles,true);
     if(closed && request.sections.back().point_index+1!=request.path_points.size()) {
         auto closing=request.sections.front();
         closing.point_index=request.path_points.size()-1;
@@ -9632,20 +10533,29 @@ zima::kernel::ViewerMesh PartDocument::sweep2d_preview_mesh(const HistoryContain
     auto c=input;reframe_sweep2d_sketches(c);
     const auto path=planar_sweep_path(c);const auto route=sweep2d_route(c);
     kernel::ViewerMesh result;
+    const auto& first=route.stations.front();
+    const kernel::EdgeReference start_ref{c.id,"sweep2d:path-start:"+first.point_id,{}};
+    result.points.push_back({first.origin,{start_ref.owner_id,start_ref.semantic_key,{}}});
+    result.constraint_markers.push_back({first.origin,"1",start_ref,{}});
+    const double arrow_length=std::clamp(norm(sub(route.segments.front().end,first.origin))*.1,1.,8.);
+    const auto tip=add(first.origin,mul(first.tangent,arrow_length));
+    const auto side=unit(cross(path.sketch.resolved_normal,first.tangent));
+    const auto back=sub(tip,mul(first.tangent,arrow_length*.3));
+    kernel::ViewerEdge arrow;arrow.reference={c.id,"sweep2d:path-direction",{}};
+    arrow.points={first.origin,tip,add(back,mul(side,arrow_length*.15)),tip,sub(back,mul(side,arrow_length*.15))};
+    result.edges.push_back(std::move(arrow));
     for(std::size_t i=0;i<path.curves.size();++i) {
         kernel::ViewerEdge edge;edge.reference={c.id,"sweep2d:path:"+path.curves[i].id,{}};
         for(unsigned j=0;j<=128;++j)edge.points.push_back(path.at(i,double(j)/128));
         result.edges.push_back(std::move(edge));
     }
-    const Sweep3DProfile* source=nullptr;
-    for(const auto& station:route.stations) {
-        for(const auto& candidate:c.sweep2d.profiles)
-            if(candidate.point_id==station.point_id&&candidate.incoming==station.incoming&&
-                sweep3d_profile_has_geometry(zima::sketcher::Sketch::from_serialized(candidate.sketch_serialized)))source=&candidate;
+    const auto sources=sweep2d_profile_sources(c.sweep2d,route);
+    for(std::size_t i=0;i<route.stations.size();++i) {
+        const auto& station=route.stations[i];const auto* source=sources[i];
         if(!source)continue;
         auto sketch=zima::sketcher::Sketch::from_serialized(source->sketch_serialized);
-        sketch.resolved_origin=station.origin;sketch.resolved_normal=station.tangent;
-        sketch.resolved_x_axis=unit(cross(path.sketch.resolved_normal,station.tangent));sketch.resolved_y_axis=path.sketch.resolved_normal;
+        sketch.resolved_origin=station.origin;sketch.resolved_normal=mul(station.tangent,c.sweep2d.path_reversed?-1.:1.);
+        sketch.resolved_x_axis=unit(cross(path.sketch.resolved_normal,sketch.resolved_normal));sketch.resolved_y_axis=path.sketch.resolved_normal;
         auto edges=profile_preview_source_edges(sketch);
         if(c.sweep2d.result_type==ProfileResultType::Thin)try {
             std::optional<V> start;std::string end;
@@ -9656,7 +10566,7 @@ zima::kernel::ViewerMesh PartDocument::sweep2d_preview_mesh(const HistoryContain
         const auto key=station.point_id+(station.incoming?":in:":":out:");
         for(auto edge:edges){edge.reference.owner_id=c.id;edge.reference.semantic_key="sweep2d:profile:"+key+edge.reference.semantic_key;result.edges.push_back(std::move(edge));}
         try {
-            const auto mapping=sweep3d_profile_correspondence(sketch,source->correspondence_start_point_id,c.sweep2d.result_type!=ProfileResultType::Solid);
+            const auto mapping=sweep3d_profile_correspondence(sketch,source->correspondence_start_point_id,c.sweep2d.result_type!=ProfileResultType::Solid,source->correspondence_reversed);
             for(std::size_t i=0;i<mapping.positions.size();++i) {
                 const kernel::EdgeReference ref{c.id,"sweep2d:profile-point:"+key+mapping.point_ids[i],{}};
                 result.points.push_back({mapping.positions[i],{ref.owner_id,ref.semantic_key,ref.instance_path}});
@@ -9673,8 +10583,8 @@ HistoryContainer PartDocument::create_helical_sweep_container() {
     c.sweep_precision.default_tolerance=0.1;
     c.sweep3d={};
     for(unsigned i=0;i<3;++i){
-        auto s=zima::sketcher::Sketch::create_default();s.owner_container_id=c.id;s.plane=zima::sketcher::SketchPlane::XZ;s.refresh_default_frame();
-        s.name=i==0?"Základní kružnice":i==1?"Radiální dráha":"Průřez";
+        auto s=zima::sketcher::Sketch::create_default();s.owner_container_id=c.id;s.plane=zima::sketcher::SketchPlane::XY;s.refresh_default_frame();
+        s.name=i==0?"Základní obrys":i==1?"Radiální dráha":"Průřez";
         if(i==1){c.helical.guide_start_point_id=s.add_point(0,0);s.set_point_fixed(c.helical.guide_start_point_id,true);}
         c.helical.sketches[i]=s.serialized();
     }
@@ -9735,7 +10645,10 @@ zima::kernel::Sweep3DRequest helical_path_request(const HistoryContainer& c,doub
         // These locators belong only to the transient approximation, never to persisted topology.
         request.path_point_ids.push_back(p.curves[i].id+":sample:"+std::to_string(b));
     };
-    for(std::size_t i=0;i<p.curves.size();++i)approximate(i,0,1,0);
+    for(std::size_t i=0;i<p.curves.size();++i) {
+        const auto intervals=p.intervals(i);
+        for(std::size_t j=1;j<intervals.size();++j)approximate(i,intervals[j-1],intervals[j],0);
+    }
     return request;
 }
 }
@@ -9780,7 +10693,11 @@ zima::kernel::ViewerMesh PartDocument::helical_axis_geometry(const HistoryContai
     if(circle!=base.circles.end()) {
         const auto center=point(base,circle->center_point_id);
         origin=base.world_point(center[0],center[1]);parent=circle->id;
-    } else if(!provisional)throw std::logic_error("Helical rotation axis requires its base circle");
+    } else try {
+        if(!c.helical.circle_id.empty())throw std::runtime_error("Chybí základní kružnice. Opravte základní skicu.");
+        const BaseContour contour(base);const auto center=contour.center();
+        origin=base.world_point(center.x,center.y);
+    } catch(const std::exception&) {if(!provisional)throw;}
     double height=std::isfinite(c.helical.pitch)&&c.helical.pitch>1e-6?c.helical.pitch:5.;
     try {
         const auto curves=guide_curves(zima::sketcher::Sketch::from_serialized(c.helical.sketches[1]),c.helical.guide_start_point_id);
@@ -9853,6 +10770,27 @@ zima::kernel::ViewerMesh PartDocument::helical_curve_geometry(const HistoryConta
         mesh.original_references.edges.push_back(std::move(edge));
         first=last;
     }
+    // The authored curve and the later material centerline expose the same
+    // semantic endpoints. Approximation samples never define these identities.
+    for(const bool start:{true,false}) {
+        const auto& segment=start?request.path_segments.front():request.path_segments.back();
+        zima::kernel::ViewerPoint point;
+        point.position=start?segment.start:segment.end;
+        point.reference={container.id,std::string("sweep:path-point:")+
+            (start?"start:from:":"end:from:")+segment.source_id,{}};
+        point.display_owner_id=container.id;
+        point.always_visible=true;
+        if(input.helical.curve_only)mesh.points.push_back(point);
+        mesh.original_references.points.push_back(std::move(point));
+    }
+    auto axis=helical_axis_geometry(container);
+    for(auto& point:axis.points)point.always_visible=true;
+    if(input.helical.curve_only) {
+        mesh.axes=axis.axes;
+        mesh.points.insert(mesh.points.end(),axis.points.begin(),axis.points.end());
+    }
+    mesh.original_references.axes=std::move(axis.axes);
+    mesh.original_references.points.insert(mesh.original_references.points.end(),axis.points.begin(),axis.points.end());
     return mesh;
 }
 
@@ -9931,6 +10869,31 @@ Curve3DRoute curve3d_route(const ConstructionObject& path) {
     Curve3DRoute result;
     const auto count = path.curve_points.size();
     if (count < 2) return result;
+    if(path.curve_type==Curve3DType::Arc) {
+        auto tangent=path.curve_start_normal;
+        const double magnitude=norm(tangent);
+        if(!std::isfinite(magnitude)||magnitude<1e-12)
+            throw std::runtime_error("The first arc requires a valid plane normal.");
+        tangent=scale(tangent,1/magnitude);
+        result.stations.push_back({path.curve_points.front().id,"1",path.curve_points.front().origin,tangent,false,true});
+        for(std::size_t i=1;i<count;++i) {
+            const auto start=path.curve_points[i-1].origin,end=path.curve_points[i].origin;
+            const auto chord=sub(end,start);const double distance=norm(chord),along=dot(chord,tangent);
+            const auto transverse=sub(chord,scale(tangent,along));const double across=norm(transverse);
+            if(!std::isfinite(distance)||distance<1e-9||across<=1e-12*distance)
+                throw std::runtime_error("An arc endpoint must differ from its start and lie off the starting tangent.");
+            const double radius=distance*distance/(2*across),angle=2*std::atan2(across,along);
+            const auto radial=scale(transverse,-1/across),center=sub(start,scale(radial,radius));
+            kernel::Sweep3DRequest::PathSegment segment;
+            segment.source_id="curve:segment:"+path.curve_points[i-1].id+":"+path.curve_points[i].id;
+            segment.start=start;segment.end=end;
+            segment.arc_midpoint=add(center,add(scale(radial,radius*std::cos(angle/2)),scale(tangent,radius*std::sin(angle/2))));
+            tangent=add(scale(radial,-std::sin(angle)),scale(tangent,std::cos(angle)));
+            result.segments.push_back(std::move(segment));
+            result.stations.push_back({path.curve_points[i].id,std::to_string(i+1)+".2",end,tangent,false,true});
+        }
+        return result;
+    }
     std::vector<V> directions(count-1), entry(count), exit(count), midpoint(count);
     std::vector<double> lengths(count-1), trim(count);
     for (std::size_t i = 0; i < count; ++i) {
@@ -10087,12 +11050,12 @@ bool sweep3d_profile_has_geometry(const zima::sketcher::Sketch& sketch) {
 }
 
 Sweep3DCorrespondence sweep3d_profile_correspondence(
-    const zima::sketcher::Sketch& sketch, const std::string& start_point_id, bool allow_open) {
+    const zima::sketcher::Sketch& sketch, const std::string& start_point_id, bool allow_open, bool reversed) {
     // Match the same materialized profile consumed by extrusion_request.
     // Corner tangency vertices retain the Sketch's persisted ancestry keys.
     if(std::ranges::any_of(sketch.corner_radii,[](const auto& corner) {
         return !corner.suppressed&&corner.radius>1.0e-9;
-    }))return sweep3d_profile_correspondence(sketch.evaluated_profile_sketch(),start_point_id,allow_open);
+    }))return sweep3d_profile_correspondence(sketch.evaluated_profile_sketch(),start_point_id,allow_open,reversed);
     Sweep3DCorrespondence result;
     std::string effective_start=start_point_id;
     if(!sweep3d_profile_has_geometry(sketch)) return result;
@@ -10156,6 +11119,10 @@ Sweep3DCorrespondence sweep3d_profile_correspondence(
         std::rotate(result.point_ids.begin(),first,result.point_ids.end());
         std::rotate(result.positions.begin(),result.positions.begin()+offset,result.positions.end());
     }
+    if(result.closed&&reversed&&result.point_ids.size()>1) {
+        std::reverse(result.point_ids.begin()+1,result.point_ids.end());
+        std::reverse(result.positions.begin()+1,result.positions.end());
+    }
     for(std::size_t i=0;i<result.positions.size();++i)
         for(std::size_t j=0;j<i;++j) {
             const auto& a=result.positions[i];const auto& b=result.positions[j];
@@ -10165,6 +11132,29 @@ Sweep3DCorrespondence sweep3d_profile_correspondence(
     return result;
 }
 
+ConstructionObject sweep3d_display_path(const HistoryContainer& container) {
+    auto path=container.sweep3d.path;
+    path.parent_construction_id.clear();
+    path.origin={container.placement.x,container.placement.y,container.placement.z};
+    path.entity_origin=path.origin;
+    path.rotation={container.placement.rotation_x,container.placement.rotation_y,container.placement.rotation_z};
+    path.absolute_rotation=path.rotation;
+    path.rotation_offset_x=0.;path.rotation_offset_y=0.;path.rotation_offset_z=0.;
+    path.orientation_back=false;path.orientation_quarter_turns=0;
+    path.references.clear();path.definition=ConstructionDefinition::Absolute;
+    return path;
+}
+zima::kernel::ViewerMesh sweep3d_preview_mesh(const HistoryContainer& container,bool include_profiles) {
+    PartDocument carrier;carrier.constructions.push_back(sweep3d_display_path(container));
+    auto result=carrier.construction_viewer_mesh(carrier.constructions.front().id,0.,true);
+    if(include_profiles) {
+        auto profiles=sweep3d_profiles_viewer_mesh(container);
+        result.edges.insert(result.edges.end(),std::make_move_iterator(profiles.edges.begin()),std::make_move_iterator(profiles.edges.end()));
+        result.points.insert(result.points.end(),std::make_move_iterator(profiles.points.begin()),std::make_move_iterator(profiles.points.end()));
+        result.constraint_markers.insert(result.constraint_markers.end(),std::make_move_iterator(profiles.constraint_markers.begin()),std::make_move_iterator(profiles.constraint_markers.end()));
+    }
+    return result;
+}
 zima::kernel::ViewerMesh sweep3d_profiles_viewer_mesh(const HistoryContainer& container) {
     zima::kernel::ViewerMesh result;
     const auto route=curve3d_route(container.sweep3d.path);
@@ -10206,7 +11196,7 @@ zima::kernel::ViewerMesh sweep3d_profiles_viewer_mesh(const HistoryContainer& co
             result.edges.push_back(std::move(edge));
         }
         try {
-            const auto mapping=sweep3d_profile_correspondence(sketch,profile.correspondence_start_point_id,container.sweep3d.result_type!=ProfileResultType::Solid);
+            const auto mapping=sweep3d_profile_correspondence(sketch,profile.correspondence_start_point_id,container.sweep3d.result_type!=ProfileResultType::Solid,profile.correspondence_reversed);
             for(std::size_t i=0;i<mapping.positions.size();++i) {
                 const zima::kernel::EdgeReference ref{container.id,
                     "profile-point:"+station_key+":"+mapping.point_ids[i],{}};
@@ -10334,6 +11324,7 @@ HistoryContainer PartDocument::create_imported_step_container(
 }
 
 void PartDocument::validate_body_ownership() const {
+    validate_linked_sketch_sources(*this);
     body_history.validate();
     if (body_history.bodies().empty()) return;
     std::map<std::string, PartHistoryKind> expected;
@@ -10361,6 +11352,21 @@ void PartDocument::validate_body_ownership() const {
         }
     }
     if (!expected.empty()) throw std::invalid_argument("Every Part container must belong to a body");
+    for(const auto& body:body_history.bodies())if(body.cam) {
+        const auto boundary=std::ranges::find(body_history.order(),body.scope.id);
+        for(const auto& id:cam_input_sketch_ids(*body.cam)) {
+            const auto sketch=std::ranges::find(sketches,id,&zima::sketcher::Sketch::id);
+            if(sketch==sketches.end()) {
+                if(find_container(id)||body_history.find(id)||body_history.find_boolean(id))
+                    throw std::invalid_argument("CAM requires Sketch references.");
+                continue; // Missing sources remain repairable in their authored setup.
+            }
+            const auto* owner=body_owner_for_object(id);
+            if(!owner||owner->kind()!=BodyKind::Material||
+               std::ranges::find(body_history.order(),owner->scope.id)>=boundary)
+                throw std::invalid_argument("CAM Sketches must precede their setup.");
+        }
+    }
     std::vector<PartHistoryEntry> projection;
     for (const auto& body : body_history.bodies())
         projection.insert(projection.end(), body.entries.begin(), body.entries.end());
@@ -10369,9 +11375,22 @@ void PartDocument::validate_body_ownership() const {
 }
 
 void PartDocument::validate_sheet_from_body() const {
+    std::set<std::string> owned_rip_sketches;
     for(const auto& conversion:history) {
         if(conversion.feature_kind!=FeatureKind::SheetFromBody)continue;
         const auto& definition=conversion.sheet_from_body;
+        if(!definition.boundary_graph.empty()) {
+            const auto graph=load_viewer_reference_geometry(nlohmann::json::parse(definition.boundary_graph));
+            const auto valid=[&](const auto& reference) {
+                return reference.owner_id==conversion.id&&reference.instance_path.empty()&&
+                    reference.semantic_key.starts_with("generated:sheet-boundary:");
+            };
+            if(std::ranges::any_of(graph.triangle_references,[&](const auto& reference){return !valid(reference);})||
+                    std::ranges::any_of(graph.edges,[&](const auto& edge){return !valid(edge.reference);})||
+                    std::ranges::any_of(graph.points,[&](const auto& point){return !valid(point.reference);})||
+                    std::ranges::any_of(graph.axes,[&](const auto& axis){return !valid(axis.reference);}))
+                throw std::invalid_argument("Invalid Sheet from Body definition");
+        }
         if(definition.source_body_id.empty()||
            !std::isfinite(definition.thickness)||
            definition.thickness<.001||definition.thickness>1000000||
@@ -10383,12 +11402,15 @@ void PartDocument::validate_sheet_from_body() const {
         if(!owner)throw std::invalid_argument(
             "Sheet from Body must remain in one Body");
         const auto* source_body=body_history.find(definition.source_body_id);
-        if(!source_body||
+        const bool pending=definition.child_bindings.empty()&&definition.source_face.reference.valid();
+        const bool has_bound_children=pending||std::ranges::any_of(definition.child_bindings,
+            [](const auto& binding){return !binding.detached;});
+        if((!source_body&&has_bound_children)||(source_body&&
                 (definition.replaces_body?source_body!=owner:
-                    source_body==owner))
+                    source_body==owner)))
             throw std::invalid_argument(
                 "Invalid Sheet from Body source boundary");
-        if(!definition.replaces_body) {
+        if(!definition.replaces_body&&source_body) {
             const auto& bodies=body_history.order();
             if(std::ranges::find(bodies,source_body->scope.id)>=
                     std::ranges::find(bodies,owner->scope.id))
@@ -10436,7 +11458,7 @@ void PartDocument::validate_sheet_from_body() const {
                 return std::isfinite(value.x)&&std::isfinite(value.y)&&
                     std::isfinite(value.z);
             };
-            return valid_source_owner(face.reference,true)&&
+            return valid_source_owner(face.reference,has_bound_children)&&
                 (face.side==1||face.side==-1)&&
                 finite(surface.origin)&&finite(surface.axis)&&
                 finite(surface.radial)&&
@@ -10449,7 +11471,7 @@ void PartDocument::validate_sheet_from_body() const {
                 (surface.kind==kernel::SurfaceGeometry::Kind::Plane||
                  surface.kind==kernel::SurfaceGeometry::Kind::Cylinder);
         };
-        const bool associative=!definition.child_bindings.empty();
+        const bool associative=pending||!definition.child_bindings.empty();
         if(associative) {
             if(!valid_face_definition(definition.source_face))
                 throw std::invalid_argument(
@@ -10470,10 +11492,15 @@ void PartDocument::validate_sheet_from_body() const {
                     &sketcher::Sketch::id);
                 const auto* sketch_owner=sketch==sketches.end()?nullptr:
                     body_owner_for_object(sketch->owner_container_id);
+                const auto* sketch_feature=sketch==sketches.end()?nullptr:find_container(sketch->owner_container_id);
+                const bool owned=has_bound_children&&sketch_owner==owner&&sketch_feature&&
+                    (sketch_feature->feature_kind==FeatureKind::Sketch||
+                     (sketch_feature->feature_kind==FeatureKind::Feature&&sketch_feature->feature.type==FeatureType::Sketch));
                 if(id.empty()||!rip_ids.insert(id).second||
-                        sketch==sketches.end()||sketch->suppressed||
-                        sketch_owner!=source_body||
-                        !before_boundary(sketch->owner_container_id))
+                        (owned&&!owned_rip_sketches.insert(id).second)||
+                        (has_bound_children&&(sketch==sketches.end()||sketch->suppressed||
+                         (sketch_owner!=source_body&&sketch_owner!=owner)||
+                         !before_boundary(sketch->owner_container_id))))
                     throw std::invalid_argument(
                         "Invalid Sheet from Body RIP Sketch reference");
             }
@@ -10501,11 +11528,22 @@ void PartDocument::validate_sheet_from_body() const {
                     (binding.bend?"Bend":"Flat")+" actual "+
                     (child?std::to_string(static_cast<int>(
                         child->feature_kind)):"missing"));
+            if(binding.bend&&child->bend.conversion_base_extensions.has_value()==binding.detached)
+                throw std::invalid_argument("Sheet from Body Bend correction basis is missing or inconsistent.");
             const auto child_entry=std::ranges::find(owner->entries,
                 child->id,&PartHistoryEntry::id);
             if(child_entry==owner->entries.end()||child_entry<=boundary)
                 throw std::invalid_argument(
                     "Sheet from Body child must follow its conversion");
+            if(!binding.detached&&!binding.parent_feature_id.empty()) {
+                const auto parent=std::ranges::find(owner->entries,binding.parent_feature_id,&PartHistoryEntry::id);
+                if(parent==owner->entries.end()||parent<=boundary||parent>=child_entry||
+                        !generated.contains(binding.parent_feature_id))
+                    throw std::invalid_argument("Invalid Sheet from Body child binding");
+            }
+            if(!definition.boundary_graph.empty()&&!binding.detached&&!binding.root&&
+                    (binding.parent_feature_id.empty()||binding.ordinary_attachment.size()!=3))
+                throw std::invalid_argument("Invalid Sheet from Body child binding");
             if(binding.root)++roots;
             std::set<std::tuple<std::string,std::string,std::string,
                 int,int,double,double,double,double,double,double,double,
@@ -10517,7 +11555,7 @@ void PartDocument::validate_sheet_from_body() const {
                         std::isfinite(value.z);
                 };
                 if(!valid_source_owner(face.reference,
-                        binding.references_valid)||
+                        binding.references_valid&&!binding.detached)||
                         (face.side!=1&&face.side!=-1)||
                         !finite(surface.origin)||!finite(surface.axis)||
                         !finite(surface.radial)||
@@ -10548,7 +11586,7 @@ void PartDocument::validate_sheet_from_body() const {
             std::set<std::tuple<std::string,std::string,std::string>> edges;
             for(const auto& edge:binding.edges) {
                 if(!valid_source_owner(edge.reference,
-                        binding.references_valid)||
+                        binding.references_valid&&!binding.detached)||
                         (edge.direction!=1&&edge.direction!=-1)||
                         !edges.emplace(edge.reference.owner_id,
                             edge.reference.semantic_key,
@@ -10578,7 +11616,7 @@ void PartDocument::validate_sheet_profiles() const {
     for(const auto& feature:history) {
         const auto& binding=feature.sheet_profile_binding;
         if(binding.parent_id.empty()) {
-            if(!binding.curve_id.empty()||binding.reversed)
+            if(!binding.curve_id.empty()||binding.reversed||binding.width)
                 throw std::invalid_argument(
                     "Incomplete Sheet Profile child binding");
             continue;
@@ -10592,6 +11630,11 @@ void PartDocument::validate_sheet_profiles() const {
         if(body_owner_for_object(parent->id)!=body_owner_for_object(feature.id))
             throw std::invalid_argument(
                 "Sheet Profile children must remain in the owning Body");
+        if(binding.width) {
+            auto definition=parent->sheet_profile;
+            definition.width=*binding.width;
+            validate_sheet_profile_width(definition);
+        }
         children[parent->id].push_back(&feature);
     }
     for(const auto& profile:history) {
@@ -10685,6 +11728,15 @@ bool PartDocument::sheet_from_body_child_bound(
 
 void PartDocument::erase_history_object(const std::string& id) {
     if (id.empty()) throw std::invalid_argument("Cannot delete an empty object ID");
+    const auto erase_owned_textures=[](PartDocument& document,const std::set<std::string>& removed){
+        std::set<std::string> symbols;
+        for(const auto& feature:document.history)
+            if(removed.contains(feature.id)&&feature.feature_kind==FeatureKind::MechKeyway){
+                if(!feature.mech_keyway.walls_symbol_id.empty())symbols.insert(feature.mech_keyway.walls_symbol_id);
+                if(!feature.mech_keyway.floor_symbol_id.empty())symbols.insert(feature.mech_keyway.floor_symbol_id);
+            }
+        std::erase_if(document.symbol_annotations,[&](const auto& value){return symbols.contains(value.symbol.id);});
+    };
     if(body_history.find(id)||body_history.find_boolean(id)) {
         auto next=*this;
         std::set<std::string> removed{id};
@@ -10692,6 +11744,7 @@ void PartDocument::erase_history_object(const std::string& id) {
             for(const auto& entry:body->entries)removed.insert(entry.id);
         auto graph=next.body_history;
         graph.erase_step(id);
+        erase_owned_textures(next,removed);
         std::erase_if(next.history,[&](const auto& entry){return removed.contains(entry.id);});
         std::erase_if(next.constructions,[&](const auto& entry){return removed.contains(entry.id);});
         std::erase_if(next.sketches,[&](const auto& sketch){return removed.contains(sketch.id)||removed.contains(sketch.owner_container_id);});
@@ -10702,6 +11755,11 @@ void PartDocument::erase_history_object(const std::string& id) {
     auto next = *this;
     std::set<std::string> removed{id};
     if(const auto* selected=next.find_container(id)) {
+        if(!selected->mechanics_binding().parent_id.empty())
+            throw std::invalid_argument("Decompose the MECH feature before editing its children");
+        if(is_mechanics_compound(selected->feature_kind))
+            for(const auto& feature:next.history)
+                if(feature.mechanics_binding().parent_id==selected->id)removed.insert(feature.id);
         if(!selected->sheet_profile_binding.parent_id.empty())
             throw std::invalid_argument(
                 "Edit or delete this generated feature through its parent Profile.");
@@ -10721,7 +11779,11 @@ void PartDocument::erase_history_object(const std::string& id) {
             // Deleting the material root deliberately leaves the conversion
             // boundary active. It continues to exclude the source solid and
             // therefore publishes the established empty-material state.
-            if(!definition.child_bindings.empty()&&
+            if(definition.child_bindings.empty()) {
+                definition.source_face={};
+                definition.included_faces.clear();
+                definition.rip_sketches.clear();
+            } else if(
                     std::ranges::none_of(definition.child_bindings,
                         &SheetFromBodyChildBinding::root))
                 definition.child_bindings.front().root=true;
@@ -10739,6 +11801,7 @@ void PartDocument::erase_history_object(const std::string& id) {
             if(lost_face||lost_edge)source.references_valid=false;
         }
     }
+    erase_owned_textures(next,removed);
     std::erase_if(next.history, [&](const auto& entry) { return removed.contains(entry.id); });
     std::erase_if(next.constructions, [&](const auto& entry) { return removed.contains(entry.id); });
     std::erase_if(next.sketches, [&](const auto& sketch) {
@@ -10832,7 +11895,8 @@ std::size_t PartDocument::body_operation_count_at_history_cursor() const {
         return static_cast<std::size_t>(std::count_if(history.begin(),
             history.end(), [](const auto& container) {
                 return container.feature_kind != FeatureKind::Sketch &&
-                    container.feature_kind != FeatureKind::SheetProfile;
+                    container.feature_kind != FeatureKind::SheetProfile &&
+                    !is_mechanics_compound(container.feature_kind);
             }));
     }
     std::size_t count{};
@@ -10843,7 +11907,8 @@ std::size_t PartDocument::body_operation_count_at_history_cursor() const {
         const auto* container = find_container(entry.id);
         if (container != nullptr &&
             container->feature_kind != FeatureKind::Sketch &&
-            container->feature_kind != FeatureKind::SheetProfile) {
+            container->feature_kind != FeatureKind::SheetProfile &&
+            !is_mechanics_compound(container->feature_kind)) {
             ++count;
         }
     }
@@ -10936,10 +12001,22 @@ std::optional<std::size_t> PartDocument::history_index(
 
 namespace {
 ExtrusionParameters::EndTarget resolved_extrusion_end_target(const PartDocument& part,
-    const HistoryContainer& container,const ExtrusionParameters::EndTarget& target,bool external_snapshot,bool allow_point) {
+    const HistoryContainer& container,const ExtrusionParameters::EndTarget& target,bool external_snapshot,bool allow_point,
+    bool* native_point) {
+    if(native_point)*native_point=false;
     if(target.kind==EndTargetKind::Point&&!allow_point)throw std::runtime_error("Extrusion end references require a plane or an original face.");
     if(!target.reference.valid())throw std::runtime_error("Extrusion end reference is missing.");
     if(target.kind==EndTargetKind::Point) {
+        if(target.external_source) {
+            // The workspace refreshes this exact, identity-bearing source
+            // packet on explicit regeneration. It is already in Part space;
+            // apply the owning Body frame just as for external planar limits.
+            auto geometry=part.construction_reference_geometry_for(container.id,
+                target.external_source->source_face->mesh.original_references);
+            const auto resolved=resolve_profile_target(target,geometry);
+            if(!resolved)throw std::runtime_error("Extrusion end reference is missing.");
+            return *resolved;
+        }
         auto geometry=part.sketch_placement_reference_geometry(container.id);
         append_reference_geometry(geometry,part.origin_viewer_mesh().original_references);
         append_reference_geometry(geometry,part.body_origin_reference_geometry());
@@ -10947,8 +12024,15 @@ ExtrusionParameters::EndTarget resolved_extrusion_end_target(const PartDocument&
         append_reference_geometry(geometry,part.construction_viewer_mesh().original_references);
         geometry=part.construction_reference_geometry_for(container.id,std::move(geometry));
         const auto resolved=resolve_profile_target(target,geometry);
-        if(!resolved)throw std::runtime_error("Extrusion end reference is missing.");
-        return *resolved;
+        if(resolved)return *resolved;
+        // A material vertex is resolved by the kernel from its current original
+        // operand, after preceding operations have been evaluated. The saved
+        // position remains display/repair data and must not define that cap.
+        if(target.reference.instance_path.empty()&&part.find_container(target.reference.owner_id)) {
+            if(native_point)*native_point=true;
+            return target;
+        }
+        throw std::runtime_error("Extrusion end reference is missing.");
     }
     if(!profile_target_is_datum(target.reference) || (external_snapshot && !target.reference.instance_path.empty()))return target;
     auto geometry=part.origin_viewer_mesh().original_references;
@@ -11065,10 +12149,14 @@ zima::kernel::Sweep3DRequest twisted_sheet_request(
 }
 }
 
+#include "projection.inc"
+#include "wrapping.inc"
+
 std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
     bool allow_persisted_external_target, bool recover_errors) const {
     std::vector<zima::kernel::HistoryOperation> operations;
     operations.reserve(history.size());
+    std::map<std::string,std::size_t> sheet_carriers;
     const double boolean_tolerance = std::max(1.0e-7,
         precision_value(document_precision, "linear_tolerance", 0.001));
     const double mesh_deflection = precision_value(document_precision, "mesh_deflection", 0.1);
@@ -11089,9 +12177,12 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
         }
     }
     for (const auto* ordered_container : ordered_history) {
+        if(!operations.empty()&&operations.back().sheet_material)
+            sheet_carriers.emplace(operations.back().owner_id,operations.size()-1);
         const auto& container = *ordered_container;
         if (container.feature_kind == FeatureKind::Sketch ||
-            container.feature_kind == FeatureKind::SheetProfile) continue;
+            container.feature_kind == FeatureKind::SheetProfile ||
+            is_mechanics_compound(container.feature_kind)) continue;
         if (container.feature_kind == FeatureKind::SheetFromBody) {
             kernel::FeatureGroupRequest marker;
             marker.allow_empty = true;
@@ -11100,6 +12191,11 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                 boolean_tolerance, mesh_deflection});
             operations.back().replaces_body =
                 container.sheet_from_body.replaces_body;
+            if(container.sheet_from_body.child_bindings.empty()&&
+                    container.sheet_from_body.source_face.reference.valid()) {
+                operations.back().input_error="Sheet from Body is unresolved. Edit its references or regenerate.";
+                operations.back().replaces_body=false;
+            }
             continue;
         }
         const bool retained_frame_geometry=
@@ -11122,6 +12218,12 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             zima::kernel::HistoryOperation failed{container.id,zima::kernel::FeatureGroupRequest{},
                 zima::kernel::BooleanOperation::Add,false,boolean_tolerance,mesh_deflection};
             failed.input_error=error->second;operations.push_back(std::move(failed));continue;
+        }
+        if(container.feature_kind==FeatureKind::Bend&&retained_frame_geometry) {
+            kernel::HistoryOperation failed{container.id,kernel::FeatureGroupRequest{},
+                kernel::BooleanOperation::Add,false,boolean_tolerance,mesh_deflection};
+            failed.input_error="Bend placement references cannot be resolved.";
+            operations.push_back(std::move(failed));continue;
         }
         try {
             if(!container.suppressed&&
@@ -11213,6 +12315,16 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                 const auto* source=find_container(source_id);
                 if(!source)throw std::runtime_error(
                     "Copy source feature is missing.");
+                if(is_mechanics_compound(source->feature_kind)){
+                    // The logical MECH owner contributes its existing native
+                    // operands. The ordinary copy evaluator retains the exact
+                    // cut and edge-treatment material phases and ancestry.
+                    for(const auto& child:history)if(child.mechanics_binding().parent_id==source_id&&!child.suppressed&&
+                            child.feature_kind!=FeatureKind::Sketch)
+                        copy.copy_sources.push_back({{},child.id,child.combine_mode==CombineMode::Subtract?
+                            kernel::BooleanOperation::Subtract:kernel::BooleanOperation::Add});
+                    continue;
+                }
                 copy.copy_sources.push_back({{},source_id,
                     source->combine_mode==CombineMode::Subtract?
                         kernel::BooleanOperation::Subtract:
@@ -11298,7 +12410,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                 container.placement.references.begin(),
                 container.placement.references.end(), [](const auto& reference) {
                     return !reference.orientation_only &&
-                        reference.supports_offset &&
+                        reference.supports_offset && !reference.perpendicular_distance &&
                         !reference.owner_id.empty();
                 });
             if (referenced_work_plane) {
@@ -11545,6 +12657,16 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             thread.cuts_before = std::move(before);
             thread.cuts_after = std::move(after);
             primitive = thread;
+        } else if (container.feature_kind == FeatureKind::MechVPulley) {
+            if(container.mech_v_pulley.section.empty())
+                throw std::invalid_argument("V-pulley requires a resolved section");
+            const auto section=sketcher::Sketch::from_serialized(container.mech_v_pulley.section);
+            primitive=revolution_request(section,section.id+":axis",360.);
+        } else if (container.feature_kind == FeatureKind::MechGroove) {
+            if(container.combine_mode!=CombineMode::Subtract||container.mech_groove.section.empty())
+                throw std::invalid_argument("Groove requires a resolved subtractive section");
+            const auto section=sketcher::Sketch::from_serialized(container.mech_groove.section);
+            primitive=revolution_request(section,section.id+":axis",360.);
         } else if (container.feature_kind == FeatureKind::ShaftThread) {
             primitive=shaft_thread_request(container);
         } else if (container.feature_kind == FeatureKind::DrillPoint) {
@@ -11553,9 +12675,19 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             point.included_angle_degrees =
                 container.drill_point.included_angle_degrees;
             primitive = point;
+        } else if (container.feature_kind == FeatureKind::Feature && container.feature.type==FeatureType::Projection) {
+            if(container.feature.linked_sketch&&!container.feature.linked_sketch->available)
+                throw std::runtime_error("The source Sketch is unavailable.");
+            primitive=projection_request(*this,container,boolean_tolerance);
+        } else if (container.feature_kind == FeatureKind::Feature && container.feature.type==FeatureType::Wrapping) {
+            if(container.feature.linked_sketch&&!container.feature.linked_sketch->available)
+                throw std::runtime_error("The source Sketch is unavailable.");
+            primitive=wrapping_request(*this,container,boolean_tolerance);
         } else if (container.feature_kind == FeatureKind::Feature) {
             const auto& p=container.feature;
             validate_feature_parameters(p);
+            if(p.uses_sketch()&&p.linked_sketch&&!p.linked_sketch->available)
+                throw std::runtime_error("The source Sketch is unavailable.");
             if(p.type==FeatureType::Axis && feature_result_mesh(container).original_references.axes.empty())
                 throw std::invalid_argument("Axis end target is missing or outside the selected direction.");
             const auto sketch=std::ranges::find_if(sketches,[&](const auto& item){return item.id==p.sketch_id;});
@@ -11563,6 +12695,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             zima::kernel::FeatureGroupRequest group;
             group.allow_empty=p.sketch_only();
             std::array<double,2> rotation_angles{};
+            std::array<std::optional<kernel::ViewerAxis>,2> resolved_rotation_axes;
             const auto status=(group.allow_empty||p.planar_surface())?
                 profile_status(*sketch):ProfileStatus::Closed;
             const auto prepare=[&](auto request,std::size_t side) {
@@ -11582,21 +12715,23 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             const auto ordered_limit=[&](const FeatureSideParameters& settings,bool angular,zima::kernel::Vec3 direction) {
                 zima::kernel::OrderedUpToLimit limit;
                 limit.path_correction=angular?settings.up_to.angle_correction_degrees:settings.up_to.length_correction;
+                limit.from_target_surface=!angular&&p.result_type==ProfileResultType::Solid&&settings.up_to.from_target_surface;
                 limit.primary_cap_source=settings.up_to.primary_cap_source;
                 for(std::size_t row=0;row<settings.targets.size();++row) {
                     const auto& source=settings.targets[row];
                     if(settings.targets.size()>1&&source.kind==EndTargetKind::Point)
                         throw std::runtime_error("Invalid Feature definition.");
-                    const auto target=resolved_extrusion_end_target(*this,container,source,allow_persisted_external_target,!angular);
+                    bool native_point=false;
+                    const auto target=resolved_extrusion_end_target(*this,container,source,allow_persisted_external_target,!angular,&native_point);
                     zima::kernel::OrderedUpToPatch patch;patch.source_reference=source.reference;
                     patch.target={target.kind!=EndTargetKind::Face,target.reference,
-                        target.kind==EndTargetKind::Point||(target.kind==EndTargetKind::Plane&&(profile_target_is_datum(target.reference)||
+                        (target.kind==EndTargetKind::Point&&!native_point)||(target.kind==EndTargetKind::Plane&&(profile_target_is_datum(target.reference)||
                             (allow_persisted_external_target&&!target.reference.instance_path.empty()))),
-                        target.fallback_origin,target.kind==EndTargetKind::Point?direction:target.fallback_normal,target.fallback_triangles};
+                        target.fallback_origin,target.kind==EndTargetKind::Point?direction:target.fallback_normal,target.fallback_triangles,native_point};
                     if(allow_persisted_external_target)patch.target.reference.instance_path.clear();
                     if(source.external_source) {
                         const auto& external=*source.external_source;
-                        patch.target.datum=profile_target_is_datum(source.reference);
+                        patch.target.datum=source.kind==EndTargetKind::Point||profile_target_is_datum(source.reference);
                         patch.target.reference.instance_path.clear();
                         if(!patch.target.datum) {
                             if(external.source_face->kernel_shape.empty())throw std::runtime_error("The original extrusion target is unavailable.");
@@ -11638,8 +12773,12 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                             ->std::optional<int> {
                         std::optional<int> result;
                         for(const auto& authored:side.targets) {
+                            bool native_point=false;
                             const auto target=resolved_extrusion_end_target(*this,container,
-                                authored,allow_persisted_external_target,true);
+                                authored,allow_persisted_external_target,true,&native_point);
+                            // Its current position is available only after
+                            // evaluating the preceding original operand.
+                            if(native_point)return std::nullopt;
                             const auto current=profile_target_half_space(
                                 profile_origin,profile_normal,target);
                             if(!current||(result&&*result!=*current))return std::nullopt;
@@ -11654,7 +12793,45 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                             "Cíle obou větví Až k musí ležet na opačných stranách roviny skici.");
                 }
             }
-            if(p.planar_surface()) {
+            const auto* gear=find_container(container.mech_gear_binding.parent_id);
+            const bool worm=gear&&gear->feature_kind==FeatureKind::MechGear&&gear->mech_gear.kind==gear_geometry::Kind::Worm;
+            if(gear&&gear->feature_kind==FeatureKind::MechGear&&gear->mech_gear.kind==gear_geometry::Kind::WormWheel&&
+                    container.mech_gear_binding.role=="cut") {
+                zima::kernel::Sweep3DRequest request;request.linear_tolerance=boolean_tolerance;
+                const auto& g=gear->mech_gear;
+                const auto width=[&](unsigned side){return p.sides[side].operation==FeatureSideOperation::None?0.:p.sides[side].length;};
+                request.worm_wheel=zima::kernel::Sweep3DRequest::WormWheel{
+                    {g.module,g.worm_diameter_quotient,g.pressure_degrees,g.worm_starts,g.teeth,g.worm_hand,
+                        g.cutter_depth,g.cutter_radius,g.thickness_reduction},
+                    sketch->world_point(0,0),sketch->resolved_x_axis,sketch->normal(),-width(1),width(0),
+                    std::min(.00025,.000125*g.module),sketch->id};
+                group.children.push_back(std::move(request));
+            } else if(gear&&gear->feature_kind==FeatureKind::MechGear&&
+                    ((container.mech_gear_binding.role=="cut"&&gear->mech_gear.helix_degrees!=0)||
+                     (worm&&container.mech_gear_binding.role=="blank"))) {
+                auto profile=prepare(body_profile_request(*sketch,1.,ExtrusionDirection::Forward,
+                    ProfileResultType::Solid,p.thin_thickness,p.thin_mode),0);
+                zima::kernel::Sweep3DRequest screw;
+                screw.linear_tolerance=boolean_tolerance;
+                zima::kernel::Sweep3DRequest::Section section;
+                section.profile_id=sketch->id;section.point_id="gear:screw:origin";
+                section.profile_normal=sketch->normal();
+                section.profile.region_id=profile.profile_region_id;
+                section.profile.outer_boundary_id=profile.outer_boundary_id;
+                section.profile.outer_profile=profile.outer_profile;
+                section.profile.outer_edge_source_ids=profile.outer_edge_source_ids;
+                section.profile.outer_vertex_source_ids=profile.outer_vertex_source_ids;
+                screw.sections.push_back(std::move(section));
+                const auto& g=gear->mech_gear;
+                const double beta=g.helix_degrees*std::numbers::pi/180.;
+                const double radius=worm?.5*g.module*g.worm_diameter_quotient:.5*g.module*g.teeth/std::cos(beta);
+                const auto width=[&](unsigned side){return p.sides[side].operation==FeatureSideOperation::None?0.:p.sides[side].length;};
+                screw.gear_screw=zima::kernel::Sweep3DRequest::GearScrew{sketch->world_point(0,0),
+                    width(0),width(1),worm?g.worm_hand/(g.module*g.worm_starts/2):std::tan(beta)/radius,
+                    radius+g.module*(worm?1:1+g.shift-g.tip_shortening),worm?0:g.module*.05,
+                    worm?std::min(5e-6,5e-6*g.module):std::min(.001,.0005*g.module)*.25,!worm};
+                group.children.push_back(std::move(screw));
+            } else if(p.planar_surface()) {
                 auto request=extrusion_request(*sketch,1.,
                     ExtrusionDirection::Forward,true);
                 request.surface_result=true;
@@ -11685,7 +12862,6 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                     twist.twist=zima::kernel::Sweep3DRequest::Twist{settings.length,
                         settings.twist_reverse?-settings.angle_degrees:settings.angle_degrees,settings.twist_smooth};
                     twist.twist->centerlines=profile.centerlines;
-                    twist.twist->centerlines.individual_centroids_enabled=false;
                     if(!profile.additional_profile_regions.empty()) {
                         twist.twist->axis_point=zima::kernel::profile_centerlines::centroid(profile);
                     }
@@ -11715,15 +12891,26 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                         append_region(std::move(region));
                     }
                 } else if(settings.operation==FeatureSideOperation::Revolution) {
+                    if(settings.rotation_axis&&!settings.rotation_axis->available)
+                        throw std::runtime_error("The rotation axis reference is unavailable.");
+                    const auto referenced_axis=feature_axis_in_profile(container,*sketch,settings);
                     auto request=revolution_request(*sketch,p.axis_segment_id,
                         settings.rotation_extent==FeatureRotationExtent::Full?360.:settings.angle_degrees,
-                        p.result_type,p.thin_thickness,p.thin_mode);
+                        p.result_type,p.thin_thickness,p.thin_mode,referenced_axis?&*referenced_axis:nullptr);
                     request.feature_direction_reversed=p.reversed_sides;
                     if(side==1) {
                         request.first_cap_is_start=false;
                         request.axis_direction={-request.axis_direction.x,-request.axis_direction.y,-request.axis_direction.z};
                     }
                     auto prepared=prepare(std::move(request),side);
+                    if(const auto* parent=find_container(container.mech_spline_binding.parent_id);
+                            parent&&parent->feature_kind==FeatureKind::MechSpline&&parent->mech_spline.trim_runout) {
+                        const auto& spline=parent->mech_spline;
+                        prepared.cylindrical_tool_boundary=zima::kernel::CylindricalToolBoundary{
+                            sketch->world_point(0,0),sketch->normal(),
+                            .5*spline.support_diameter.value_or(spline.internal?spline.minor_diameter:spline.major_diameter),
+                            !spline.internal};
+                    }
                     if(settings.rotation_extent==FeatureRotationExtent::UpTo) {
                         if(settings.targets.empty())throw std::runtime_error("Select at least one Feature end reference.");
                         const auto target=resolved_extrusion_end_target(*this,container,settings.targets.front(),allow_persisted_external_target);
@@ -11746,7 +12933,11 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                         }
                     }
                     rotation_angles[side]=(prepared.end_limit||prepared.ordered_end_limit)?0.:prepared.angle_degrees;
-                    validate_feature_rotation_span(rotation_angles[0],rotation_angles[1]);
+                    resolved_rotation_axes[side]=kernel::ViewerAxis{prepared.axis_point,prepared.axis_direction};
+                    if(feature_sides_share_rotation_axis(p)||(resolved_rotation_axes[0]&&resolved_rotation_axes[1]&&
+                        same_rotation_axis(resolved_rotation_axes[0]->point,resolved_rotation_axes[0]->direction,
+                            resolved_rotation_axes[1]->point,resolved_rotation_axes[1]->direction)))
+                        validate_feature_rotation_span(rotation_angles[0],rotation_angles[1]);
                     group.children.push_back(std::move(prepared));
                 } else {
                     const bool inactive=settings.operation==FeatureSideOperation::None;
@@ -11771,13 +12962,16 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                         request.mirror_forward_limit=p.symmetric&&side==1;
                         if(settings.targets.empty())throw std::runtime_error("Select at least one Feature end reference.");
                         if(settings.targets.size()>1||settings.up_to.length_correction!=0||
+                            (p.result_type==ProfileResultType::Solid&&settings.up_to.from_target_surface)||
                             std::ranges::any_of(settings.targets,[](const auto& t){return t.external_source.has_value();}))
                             request.ordered_end_limit=ordered_limit(settings,false,request.direction);
                         else {
-                        const auto target=resolved_extrusion_end_target(*this,container,settings.targets.front(),allow_persisted_external_target,true);
+                        bool native_point=false;
+                        const auto target=resolved_extrusion_end_target(*this,container,settings.targets.front(),allow_persisted_external_target,true,&native_point);
                         request.extent=target.kind!=EndTargetKind::Face?zima::kernel::ExtrusionRequest::Extent::UpToPlane:zima::kernel::ExtrusionRequest::Extent::UpToSurface;
                         request.target_face=target.reference;
-                        request.target_is_datum=target.kind==EndTargetKind::Point||(target.kind==EndTargetKind::Plane&&
+                        request.target_is_point=native_point;
+                        request.target_is_datum=(target.kind==EndTargetKind::Point&&!native_point)||(target.kind==EndTargetKind::Plane&&
                             (profile_target_is_datum(target.reference)||(allow_persisted_external_target&&!target.reference.instance_path.empty())));
                         if(allow_persisted_external_target)request.target_face.instance_path.clear();
                         if(!request.target_is_datum&&!allow_persisted_external_target&&
@@ -11864,10 +13058,11 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             extrusion.through_all_reverse =
                 reverse_condition == EndCondition::ThroughAll;
             std::optional<ExtrusionParameters::EndTarget> resolved_forward;
+            bool forward_native_point=false;
             const ExtrusionParameters::EndTarget* target = parameters.end_targets_forward.empty()?nullptr:&parameters.end_targets_forward.front();
             if(condition==EndCondition::UpTo && !legacy_definition) {
                 if(parameters.end_targets_forward.size()!=1)throw std::runtime_error("Select exactly one extrusion end reference.");
-                resolved_forward=resolved_extrusion_end_target(*this,container,*target,allow_persisted_external_target,true);
+                resolved_forward=resolved_extrusion_end_target(*this,container,*target,allow_persisted_external_target,true,&forward_native_point);
                 target=&*resolved_forward;
             }
             extrusion.target_face = legacy_definition ? parameters.target_face
@@ -11875,7 +13070,8 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             if (allow_persisted_external_target) {
                 extrusion.target_face.instance_path.clear();
             }
-            extrusion.target_is_datum = legacy_plane || (target && (target->kind==EndTargetKind::Point || (target->kind==EndTargetKind::Plane &&
+            extrusion.target_is_point=forward_native_point;
+            extrusion.target_is_datum = legacy_plane || (target && ((target->kind==EndTargetKind::Point&&!forward_native_point) || (target->kind==EndTargetKind::Plane &&
                 (profile_target_is_datum(target->reference) || (allow_persisted_external_target && !target->reference.instance_path.empty())))));
             if (condition == EndCondition::UpTo && (target || legacy_definition) &&
                 !extrusion.target_is_datum &&
@@ -11897,10 +13093,12 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             }
             if(reverse_condition==EndCondition::UpTo && parameters.extent_mode==ProfileExtentMode::TwoSides) {
                 if(parameters.end_targets_reverse.size()!=1)throw std::runtime_error("Select exactly one extrusion end reference.");
-                const auto reverse_target=resolved_extrusion_end_target(*this,container,parameters.end_targets_reverse.front(),allow_persisted_external_target,true);
+                bool reverse_native_point=false;
+                const auto reverse_target=resolved_extrusion_end_target(*this,container,parameters.end_targets_reverse.front(),allow_persisted_external_target,true,&reverse_native_point);
                 zima::kernel::ExtrusionLimit limit;
                 limit.planar=reverse_target.kind!=EndTargetKind::Face;limit.reference=reverse_target.reference;
-                limit.datum=reverse_target.kind==EndTargetKind::Point || (limit.planar && (profile_target_is_datum(limit.reference) || (allow_persisted_external_target && !limit.reference.instance_path.empty())));
+                limit.native_point=reverse_native_point;
+                limit.datum=(reverse_target.kind==EndTargetKind::Point&&!reverse_native_point) || (limit.planar && (profile_target_is_datum(limit.reference) || (allow_persisted_external_target && !limit.reference.instance_path.empty())));
                 if(allow_persisted_external_target)limit.reference.instance_path.clear();
                 if(!limit.datum && !allow_persisted_external_target && std::ranges::none_of(operations,[&](const auto& prior){return prior.owner_id==limit.reference.owner_id;}))
                     throw std::runtime_error("Extrusion target must belong to prior history or a datum plane");
@@ -12051,6 +13249,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                 {}, container.id, container.imported_step.topology};
             step.translation = translation;
             step.rotation_degrees = rotation;
+            step.allow_invalid_geometry = container.imported_step.allow_invalid_geometry;
             primitive = std::move(step);
         } else if (container.feature_kind == FeatureKind::Fillet) {
             require_default_sketch_feature_placement(container.placement);
@@ -12153,7 +13352,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
         } else if (container.feature_kind == FeatureKind::Shell) {
             require_default_sketch_feature_placement(container.placement);
             primitive = zima::kernel::ShellRequest{
-                container.shell.removed_faces, container.shell.thickness,container.shell.source_body};
+                container.shell.selected_faces, container.shell.thickness,container.shell.source_body};
         } else {
             throw std::logic_error("Unsupported Part history feature");
         }
@@ -12252,6 +13451,12 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                     if(!material.parent_owner_id.empty())break;
                 }
             }
+            if(material.parent_owner_id.empty())
+                for(const auto& owner:history)
+                    if(owner.feature_kind==FeatureKind::SheetFromBody)
+                        for(const auto& binding:owner.sheet_from_body.child_bindings)
+                            if(!binding.detached&&binding.feature_id==container.id)
+                                material.parent_owner_id=binding.parent_feature_id;
             if(material.parent_owner_id.empty()&&
                     !container.sheet_profile_binding.parent_id.empty()) {
                 const auto* profile=find_container(
@@ -12288,6 +13493,47 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                 }
             }
             operations.back().sheet_material=std::move(material);
+        }
+        else if(!sheet_carriers.empty()&&operations.back().operation==kernel::BooleanOperation::Add&&
+                !container.is_surface_result()&&
+                ((container.feature_kind==FeatureKind::Feature&&container.feature.type==FeatureType::Modeling)||
+                 container.feature_kind==FeatureKind::Extrusion||container.feature_kind==FeatureKind::Revolution)) {
+            // Ordinary material attached to a sheet region follows that
+            // region rigidly during Unbend/Bend Back. Derive this disposable
+            // carrier from the resolved placement and native reference; do
+            // not re-solve or rewrite the authored container placement.
+            std::string parent;
+            for(const auto& reference:container.placement.references) {
+                if(!reference.instance_path.empty())continue;
+                auto carrier=sheet_carriers.find(reference.owner_id);
+                if(carrier==sheet_carriers.end()) {
+                    const auto* source=find_container(reference.owner_id);
+                    if(source&&is_sheet_state(source->feature_kind)) {
+                        carrier=std::ranges::find_if(sheet_carriers,[&](const auto& entry) {
+                            return reference.semantic_key.starts_with("sheet-state:from:"+entry.first+":");
+                        });
+                    }
+                }
+                if(carrier!=sheet_carriers.end()) {
+                    const auto& previous=operations[carrier->second];
+                    if(!previous.suppressed&&previous.input_error.empty()&&
+                            body_history.owner(previous.owner_id)==body_history.owner(container.id))
+                        parent=previous.sheet_material->owner_id;
+                }
+                if(!parent.empty())break;
+            }
+            if(!parent.empty()) {
+                kernel::SheetMaterialDefinition material;
+                material.kind=kernel::SheetMaterialDefinition::Kind::Rigid;
+                material.owner_id=container.id;material.parent_owner_id=std::move(parent);
+                material.origin={container.placement.x,container.placement.y,container.placement.z};
+                const kernel::Vec3 rotation{container.placement.rotation_x,
+                    container.placement.rotation_y,container.placement.rotation_z};
+                material.along=rotated_vector({1,0,0},rotation);
+                material.tangent=rotated_vector({0,1,0},rotation);
+                material.radial=rotated_vector({0,0,1},rotation);
+                operations.back().sheet_material=std::move(material);
+            }
         }
         } catch (const std::exception& error) {
             if (!recover_errors) throw;
@@ -12328,7 +13574,8 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             if (entry.kind != PartHistoryKind::Feature) return std::nullopt;
             const auto* container = find_container(entry.id);
             if (container->feature_kind == FeatureKind::Sketch ||
-                container->feature_kind == FeatureKind::SheetProfile)
+                container->feature_kind == FeatureKind::SheetProfile ||
+                is_mechanics_compound(container->feature_kind))
                 return std::nullopt;
             return local.at(entry.id);
         });
@@ -12338,8 +13585,10 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                 ? std::min(boolean_tolerance,operation.boolean_tolerance) : boolean_tolerance;
             if (!local.contains(operation.owner_id)) operation.mesh_deflection = mesh_deflection;
         }
+        kernel::sheet_branch::assign(compiled);
         return compiled;
     }
+    kernel::sheet_branch::assign(operations);
     return operations;
 }
 
@@ -12677,10 +13926,11 @@ std::vector<ConstructionObject> deserialize_construction_objects(
             object.curve_rounding_enabled = source.at("curve_rounding_enabled").get<bool>();
         }
         const auto curve_type = source.value("curve_type", "polyline");
-        object.curve_type = curve_type == "polyline" ? Curve3DType::Polyline
-            : curve_type == "interpolating_spline"
-                ? Curve3DType::InterpolatingSpline
-                : throw std::runtime_error("Invalid 3D-Curve type");
+        object.curve_type = curve3d_type_from_key(curve_type);
+        if(object.curve_type==Curve3DType::Arc) {
+            const auto& n=source.at("curve_start_normal");
+            object.curve_start_normal={n.at(0).get<double>(),n.at(1).get<double>(),n.at(2).get<double>()};
+        }
         object.curve_tangent = curve_tangent_from_key(
             source.value("curve_tangent", "automatic"));
         for (const auto& point :
@@ -12857,10 +14107,11 @@ std::string serialize_construction_objects(
             {"reference_valid", object.reference_valid},
             {"suppressed", object.suppressed},
             {"curve_rounding_enabled", object.curve_rounding_enabled},
-            {"curve_type", object.curve_type == Curve3DType::Polyline
-                ? "polyline" : "interpolating_spline"},
+            {"curve_type", curve3d_type_key(object.curve_type)},
             {"curve_tangent", curve_tangent_key(object.curve_tangent)},
             {"curve_points", std::move(curve_points)}});
+        if(object.curve_type==Curve3DType::Arc)serialized.back()["curve_start_normal"]=
+            {object.curve_start_normal.x,object.curve_start_normal.y,object.curve_start_normal.z};
     }
     return serialized.dump();
 }
@@ -12873,12 +14124,13 @@ PartDocument PartDocument::load(
     NativeReadCapture::observe(path);profile.phase("read capture");
     std::optional<NativeCalculatedCache> cached;
     CacheStorageSharedStrings shared_strings;
-    auto root=read_part_ini(path,native_cache?&cached:nullptr,&shared_strings);
+    CacheStorageSharedArrays shared_arrays;
+    auto root=read_part_ini(path,native_cache?&cached:nullptr,&shared_strings,&shared_arrays);
     profile.phase("read native data");
     std::vector<zima::kernel::BodyResult> private_boundaries;
     auto* loaded=calculated_boundaries?calculated_boundaries:
         native_cache?&private_boundaries:nullptr;
-    const CacheStorageStringScope cache_strings_scope(&shared_strings);
+    const CacheStorageStringScope cache_strings_scope(&shared_strings,&shared_arrays);
     auto document=from_serialized(root,loaded);profile.phase("reconstruction and validation");
     if(native_cache) {
         if(cached&&loaded&&!loaded->empty()) {
@@ -12892,12 +14144,16 @@ PartDocument PartDocument::load(
 }
 PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     std::vector<zima::kernel::BodyResult>* calculated_boundaries) {
+    if (root.value("format","")!="zima-cad-cpp" || root.value("type","")!="part")
+        throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
+    const auto conversion=PartFormatConversion::plan(root);
     NativeIoProfile profile("Part reconstruction");
     const auto& calculated_cache=root.at("calculated_boundaries");
     if (!calculated_cache.empty() && root.at("calculation_definition_fingerprint") !=
             calculation_definition_fingerprint(root)) {
         throw std::runtime_error("Calculated history boundary does not match its parameters");
     }
+    conversion.validate_source(root);
     profile.phase("definition fingerprint");
     PartDocument document;
     std::set<std::string> failed_containers;
@@ -12911,6 +14167,8 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
         collect_failed(calculated_cache.at("final"));
     document.document_id = root.at("document_id").get<std::string>();
     document.name = root.at("name").get<std::string>();
+    if(root.contains("bending_tool_default")&&!root.at("bending_tool_default").is_null())
+        document.bending_tool_default=parse_bending_tool(root.at("bending_tool_default").dump());
     document.reference_errors=root.at("reference_errors").get<decltype(document.reference_errors)>();
     document.removed_reference_states=root.value("removed_reference_states",decltype(document.removed_reference_states){});
     document.body_history = BodyHistoryGraph::from_serialized(root.at("body_history").dump());
@@ -12942,6 +14200,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     document.form_outward=root.value("form_outward",false);
     document.form_corner_finish=root.value("form_corner_finish",false);
     document.body_properties = parse_body_properties(root.at("body_properties").dump());
+    document.flexibility=flexibility_definitions_from_json(root.at("flexibility"));
     document.dimension_layouts=zima::document::dimension_layouts_from_json(root.value("dimension_layouts",nlohmann::json::array()));
     document.dimension_identifiers = DimensionIdentifiers::from_serialized(root.at("dimension_identifiers").dump());
     document.body_color = root.at("body_color").get<std::string>();
@@ -12964,7 +14223,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             type != "fillet" && type != "chamfer" &&
             type != "derived_copy" && type != "shell" && type != "twisted_sheet" && type != "sheet_transition" && type != "boundary_surface" && type != "surface_sewing" && type != "surface_thicken" && type != "surface_intersection" && type != "surface_trim" && type != "general_surface" && type != "unbend" && type != "bend_back" && type != "straighten" && type != "restore_shape" &&
             type != "flat" && type != "sheet_from_body" && type != "sheet_profile" && type != "bend" && type != "line_bend" && type != "holes" && type != "hole" && type != "thread" && type != "shaft_thread" &&
-            type != "drill_point" && type != "sheet_form" && type != "loft") {
+            type != "drill_point" && type != "sheet_form" && type != "loft" && type != "mech_keyway" && type != "mech_groove" && type != "mech_spline" && type != "mech_gear" && type != "mech_v_pulley") {
             throw std::runtime_error("Unsupported history feature type");
         }
         HistoryContainer container;
@@ -12992,6 +14251,11 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             : type == "flat" ? FeatureKind::Flat
             : type == "sheet_from_body" ? FeatureKind::SheetFromBody
             : type == "sheet_profile" ? FeatureKind::SheetProfile
+            : type == "mech_keyway" ? FeatureKind::MechKeyway
+            : type == "mech_v_pulley" ? FeatureKind::MechVPulley
+            : type == "mech_groove" ? FeatureKind::MechGroove
+            : type == "mech_spline" ? FeatureKind::MechSpline
+            : type == "mech_gear" ? FeatureKind::MechGear
             : type == "unbend" ? FeatureKind::Unbend
             : type == "straighten" ? FeatureKind::Straighten
             : type == "restore_shape" ? FeatureKind::RestoreShape
@@ -13061,6 +14325,43 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
         container.combine_mode = combine == "subtract"
             ? CombineMode::Subtract : CombineMode::Add;
         container.suppressed = source.at("suppressed").get<bool>();
+        if(source.contains("mech_keyway_binding")) {
+            const auto& binding=source.at("mech_keyway_binding");
+            container.mech_keyway_binding.parent_id=binding.at("parent_id");
+            container.mech_keyway_binding.role=binding.at("role");
+            if(container.mech_keyway_binding.parent_id.empty()||container.mech_keyway_binding.role.empty())
+                throw std::runtime_error("Invalid MECH child binding");
+        }
+        if(container.feature_kind==FeatureKind::MechKeyway)
+            container.mech_keyway=load_mech_keyway(source.at("mech_keyway"));
+        if(container.feature_kind==FeatureKind::MechVPulley)
+            container.mech_v_pulley=load_mech_v_pulley(source.at("mech_v_pulley"));
+        if(container.feature_kind==FeatureKind::MechGroove)
+            container.mech_groove=load_mech_groove(source.at("mech_groove"));
+        if(source.contains("mech_spline_binding")) {
+            const auto& binding=source.at("mech_spline_binding");
+            container.mech_spline_binding.parent_id=binding.at("parent_id");
+            container.mech_spline_binding.role=binding.at("role");
+            if(container.mech_spline_binding.parent_id.empty()||container.mech_spline_binding.role.empty()||
+                    !container.mech_keyway_binding.parent_id.empty())
+                throw std::runtime_error("Invalid MECH child binding");
+        }
+        if(container.feature_kind==FeatureKind::MechSpline) {
+            container.mech_spline=load_mech_spline(source.at("mech_spline"));
+            container.feature=load_feature_parameters(source.at("spline_tool"));
+        }
+        if(source.contains("mech_gear_binding")) {
+            const auto& binding=source.at("mech_gear_binding");
+            container.mech_gear_binding.parent_id=binding.at("parent_id");
+            container.mech_gear_binding.role=binding.at("role");
+            if(container.mech_gear_binding.parent_id.empty()||container.mech_gear_binding.role.empty()||
+                    !container.mech_keyway_binding.parent_id.empty()||!container.mech_spline_binding.parent_id.empty())
+                throw std::runtime_error("Invalid MECH child binding");
+        }
+        if(container.feature_kind==FeatureKind::MechGear) {
+            container.mech_gear=load_mech_gear(source.at("mech_gear"));
+            container.feature=load_feature_parameters(source.at("gear_widths"));
+        }
         if (const auto binding = source.value(
                 "sheet_profile_binding", nlohmann::json{});
                 !binding.empty()) {
@@ -13070,6 +14371,8 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
                 binding.at("curve_id").get<std::string>();
             container.sheet_profile_binding.reversed =
                 binding.at("reversed").get<bool>();
+            if(!binding.at("width").is_null())
+                container.sheet_profile_binding.width=load_feature_parameters(binding.at("width"));
             if (container.sheet_profile_binding.parent_id.empty() ||
                 container.sheet_profile_binding.curve_id.empty() ||
                 (container.feature_kind != FeatureKind::Flat &&
@@ -13094,11 +14397,23 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             container.sheet_state.owners=definition.at("owners").get<std::vector<std::string>>();
         } else if (container.feature_kind == FeatureKind::SheetFromBody) {
             const auto& definition=source.at("sheet_from_body");
+            if(definition.value("version",0)!=2)
+                throw std::runtime_error("Invalid Sheet from Body definition");
+            container.sheet_from_body.boundary_source_inputs=
+                definition.at("boundary_source_inputs").get<std::string>();
+            if(!definition.at("boundary_graph").is_null()) {
+                static_cast<void>(load_viewer_reference_geometry(definition.at("boundary_graph")));
+                container.sheet_from_body.boundary_graph=definition.at("boundary_graph").dump();
+            }
             container.sheet_from_body.generated_features=
                 definition.at("generated_features").get<std::vector<std::string>>();
             for(const auto& binding:definition.at("child_bindings"))
                 container.sheet_from_body.child_bindings.push_back(
                     load_sheet_source_binding(binding));
+            if(container.sheet_from_body.boundary_graph.empty()&&
+                    std::ranges::any_of(container.sheet_from_body.child_bindings,[](const auto& binding) {
+                        return !binding.detached&&!binding.root;
+                    }))throw std::runtime_error("Invalid Sheet from Body definition");
             container.sheet_from_body.source_body_id=
                 definition.at("source_body_id").get<std::string>();
             container.sheet_from_body.source_face=
@@ -13120,6 +14435,8 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
                container.sheet_from_body.thickness>1000000)
                 throw std::runtime_error(
                     "Invalid Sheet from Body definition");
+        } else if (is_mechanics_compound(container.feature_kind) || container.feature_kind == FeatureKind::MechGroove || container.feature_kind == FeatureKind::MechVPulley) {
+            // The typed MECH codec above owns this compound definition.
         } else if (container.feature_kind == FeatureKind::SheetProfile) {
             const auto& definition = source.at("sheet_profile");
             auto& profile = container.sheet_profile;
@@ -13154,11 +14471,17 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             const auto& b=source.at("bend");auto& p=container.bend;
             p.sketch_id=b.at("sketch_id");p.radius=b.at("radius");p.angle_degrees=b.at("angle");
             p.thickness=b.at("thickness");p.k_factor=b.at("k_factor");
+            if(b.contains("tooling"))p.tooling=parse_bending_tool(b.at("tooling").dump());
             p.thickness_override=b.at("thickness_override");p.k_factor_override=b.at("k_factor_override");
             p.radius_follows_thickness=b.at("radius_follows_thickness");
+            if(b.contains("conversion_base_extensions"))
+                p.conversion_base_extensions=b.at("conversion_base_extensions").get<std::array<double,2>>();
             if(b.contains("corner_closure")) {
                 const auto& corner=b.at("corner_closure");
-                p.corner=corner.at("ends").get<std::array<bool,2>>();p.corner_gap=corner.at("gap");
+                p.corner=corner.at("ends").get<std::array<double,2>>();
+                if(corner.contains("reversed"))for(std::size_t end=0;end<2;++end)
+                    if(!corner.at("reversed").at(end).is_null())
+                        p.corner_reversed[end]=corner.at("reversed").at(end).get<bool>();
             }
             p.sheet_attachment=b.at("sheet_attachment");
             p.auxiliary_sketches=b.at("auxiliary_sketches").get<std::array<std::string,2>>();
@@ -13180,6 +14503,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             p.thickness_override=b.at("thickness_override");
             p.k_factor_override=b.at("k_factor_override");
             p.fixed_side=b.at("fixed_side");
+            if(b.contains("tooling"))p.tooling=parse_bending_tool(b.at("tooling").dump());
         } else if (container.feature_kind == FeatureKind::Holes) {
             container.holes.sketch_id = source.at("sketch_id");
             container.holes.diameter = source.at("diameter");
@@ -13406,6 +14730,8 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             const auto& data=source.at("loft");auto& p=container.loft;
             p.profiles=data.at("profiles").get<std::vector<std::string>>();
             p.guides=data.at("guides").get<std::vector<std::string>>();
+            p.correspondence_starts=data.at("correspondence_starts").get<std::map<std::string,std::string>>();
+            p.correspondence_reversed=data.at("correspondence_reversed").get<std::set<std::string>>();
             const std::string type=data.at("result"),side=data.at("thickness_side");
             p.result_type=type=="solid"?ProfileResultType::Solid:type=="thin"?ProfileResultType::Thin:type=="surface"?ProfileResultType::Surface:
                 throw std::runtime_error("Invalid Loft result or thickness.");
@@ -13422,12 +14748,13 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
                 owned.origin_point_visible=owned_data.at("origin_point_visible");owned.origin_text_visible=owned_data.at("origin_text_visible");
                 boundary.sketch_feature=std::move(owned);p.sketches.push_back(std::move(boundary));
             }
-            p.thickness=data.at("thickness");validate_loft(container);
+            p.thickness=data.at("thickness");validate_loft(container,!failed_containers.contains(container.id));
         } else if (container.feature_kind == FeatureKind::GeneralSurface) {
             const auto& data=source.at("general_surface");
             if(!data.is_array())throw std::runtime_error("Invalid owned surface boundary.");
             for(const auto& row:data) {
                 GeneralSurfaceBoundary boundary;
+                boundary.guide=row.at("guide").get<bool>();
                 const auto kind=row.at("kind").get<std::string>();
                 if(kind=="sketch") {
                     boundary.sketch_serialized=row.at("sketch_serialized").get<std::string>();
@@ -13527,12 +14854,13 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
         } else if (container.feature_kind == FeatureKind::Sweep2D) {
             const auto& data=source.at("sweep2d");auto& p=container.sweep2d;
             p.path_sketch=data.at("path_sketch_serialized").get<std::string>();
+            p.path_reversed=data.value("path_reversed",false);
             if(const auto& ref=data.at("path_plane");!ref.is_null())
                 p.path_plane=ConstructionReference{ref.at("instance_path"),ref.at("owner_id"),ref.at("semantic_key"),ref.at("offset")};
             std::set<std::string> ids;
             for(const auto& profile:data.at("profiles")) {
                 Sweep3DProfile value{profile.at("id"),profile.at("point_id"),profile.at("sketch_id"),profile.at("sketch_serialized"),
-                    profile.at("incoming"),profile.at("correspondence_start_point_id")};
+                    profile.at("incoming"),profile.at("correspondence_start_point_id"),profile.at("correspondence_reversed")};
                 if(value.id.empty()||value.point_id.empty()||!ids.insert(value.id).second||
                     zima::sketcher::Sketch::from_serialized(value.sketch_serialized).id!=value.sketch_id)
                     throw std::runtime_error("Invalid 2D Sweep/Loft profile identity");
@@ -13596,11 +14924,11 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
                 serialized_path.at("rotation_z").get<double>()};
             path.absolute_rotation = path.rotation;
             path.curve_rounding_enabled = serialized_path.at("curve_rounding_enabled").get<bool>();
-            path.curve_type = serialized_path.at("curve_type") == "polyline"
-                ? Curve3DType::Polyline
-                : serialized_path.at("curve_type") == "interpolating_spline"
-                    ? Curve3DType::InterpolatingSpline
-                    : throw std::runtime_error("Invalid Sweep/Loft path type");
+            path.curve_type = curve3d_type_from_key(serialized_path.at("curve_type").get<std::string>());
+            if(path.curve_type==Curve3DType::Arc) {
+                const auto& n=serialized_path.at("curve_start_normal");
+                path.curve_start_normal={n.at(0).get<double>(),n.at(1).get<double>(),n.at(2).get<double>()};
+            }
             if (path.id.empty() || path.name.empty() ||
                 !construction_ids.insert(path.id).second ||
                 path.entity_id != path.id + ":entity" ||
@@ -13628,7 +14956,8 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
                     serialized_profile.at("sketch_id").get<std::string>(),
                     serialized_profile.at("sketch_serialized").get<std::string>(),
                     serialized_profile.at("incoming").get<bool>(),
-                    serialized_profile.at("correspondence_start_point_id").get<std::string>()};
+                    serialized_profile.at("correspondence_start_point_id").get<std::string>(),
+                    serialized_profile.at("correspondence_reversed").get<bool>()};
                 if (profile.id.empty() || profile.point_id.empty() ||
                     profile.sketch_id.empty() ||
                     !profile_ids.insert(profile.id).second ||
@@ -13654,6 +14983,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
                     "Sweep/Loft requires at least one profile Sketch");
             }
         } else if (container.feature_kind == FeatureKind::ImportedStep) {
+            container.imported_step.allow_invalid_geometry = source.value("allow_invalid_geometry", false);
             if (!source.at("import_mesh_deflection").is_null()) {
                 const double value=source.at("import_mesh_deflection").get<double>();
                 if (!std::isfinite(value) || value<=0) throw std::runtime_error("Invalid import mesh deflection");
@@ -13689,8 +15019,8 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
         } else if (container.feature_kind == FeatureKind::Shell) {
             container.shell.thickness = source.at("thickness").get<double>();
             container.shell.source_body = source.value("source_body",std::string{});
-            for (const auto& face : source.at("removed_faces")) {
-                container.shell.removed_faces.push_back({
+            for (const auto& face : source.at(container.shell.thickness==0.?"retained_faces":"removed_faces")) {
+                container.shell.selected_faces.push_back({
                     face.at("owner").get<std::string>(),
                     face.at("key").get<std::string>(), {}});
             }
@@ -13698,8 +15028,8 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             if (!std::isfinite(container.shell.thickness) ||
                 container.shell.thickness < 0.0 ||
                 (container.shell.thickness!=0.&&!container.shell.source_body.empty()) ||
-                std::any_of(container.shell.removed_faces.begin(),
-                    container.shell.removed_faces.end(), [&](const auto& face) {
+                std::any_of(container.shell.selected_faces.begin(),
+                    container.shell.selected_faces.end(), [&](const auto& face) {
                         return !face.valid() || !face.instance_path.empty() ||
                             !unique_faces.emplace(
                                 face.owner_id, face.semantic_key).second;
@@ -13895,6 +15225,9 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     }
     document.validate_sheet_from_body();
     document.validate_sheet_profiles();
+    document.validate_mech_keyways();
+    document.validate_mech_splines();
+    document.validate_mech_gears();
     const auto expected_operations = document.kernel_operations(false, true);
     profile.phase("authored model");
     std::vector<zima::kernel::BodyResult> loaded_boundaries;
@@ -13925,7 +15258,8 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             std::fprintf(stderr,"Native IO boundary %zu frames=%zu body_boundaries=%zu inputs=%zu outputs=%zu kernel=%zu vertices=%zu edges=%zu\n",
                 loaded_boundary_index,frames,body_boundaries,body_inputs,body_outputs,
                 stored_bytes("kernel_shape"),stored_bytes("vertices_binary"),
-                boundary.value("edges",nlohmann::json::array()).size());
+                boundary.contains("edges") ? resolve_cache_array(boundary.at("edges"),
+                    active_cache_storage_arrays).size() : std::size_t{});
         }
         const bool previous_body =
             boundary.value("body_source", "") == "previous_boundary";
@@ -13935,7 +15269,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
         }
         auto loaded = previous_body
             ? loaded_boundaries.back()
-            : load_body_result(boundary,{},active_cache_storage_strings);
+            : load_body_result(boundary,{},active_cache_storage_strings,active_cache_storage_arrays);
         if (previous_body) {
             loaded.source_fingerprint =
                 boundary.at("source_fingerprint").get<std::string>();
@@ -13972,7 +15306,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             !calculated_cache.contains("final")||!calculated_cache.at("final").is_object())
             throw std::runtime_error("Unsupported calculated Body cache format");
         auto final=load_body_result(calculated_cache.at("final"),{},
-            active_cache_storage_strings);
+            active_cache_storage_strings,active_cache_storage_arrays);
         profile.phase("final Body packet load");
         loaded_boundaries=restore_final_body_cache(std::move(final),expected_operations);
         loaded_boundary_index=loaded_boundaries.size();
@@ -14050,6 +15384,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
         *calculated_boundaries = std::move(loaded_boundaries);
     }
     profile.phase("boundary validation");
+    conversion.initialize_extension(document);
     document.synchronize_dimension_identifiers();
     profile.phase("dimension identifiers");
     return document;
@@ -14058,10 +15393,13 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
 nlohmann::json PartDocument::serialized(
     const std::vector<zima::kernel::BodyResult>& calculated_boundaries,
     const zima::document::DocumentCopyIdentity& copy,
-    bool compact_cache) const {
+    bool compact_cache, CacheStorageSources* cache_sources) const {
     validate_general_surface_document_ownership(*this);
     validate_sheet_from_body();
     validate_sheet_profiles();
+    validate_mech_keyways();
+    validate_mech_splines();
+    validate_mech_gears();
     // Recoverable model errors must not prevent saving the authored document.
     // Structural ownership is checked independently below, including failed
     // containers; only calculation-dependent validation may be skipped.
@@ -14418,8 +15756,8 @@ nlohmann::json PartDocument::serialized(
             std::set<std::pair<std::string, std::string>> unique_faces;
             if (!std::isfinite(container.shell.thickness) ||
                 container.shell.thickness < 0.0 ||
-                std::any_of(container.shell.removed_faces.begin(),
-                    container.shell.removed_faces.end(), [&](const auto& face) {
+                std::any_of(container.shell.selected_faces.begin(),
+                    container.shell.selected_faces.end(), [&](const auto& face) {
                         return !face.valid() || !face.instance_path.empty() ||
                             !unique_faces.emplace(
                                 face.owner_id, face.semantic_key).second;
@@ -14449,6 +15787,22 @@ nlohmann::json PartDocument::serialized(
                 throw std::runtime_error("Invalid Sheet Profile parameters");
             }
             validate_sheet_profile_width(profile);
+        } else if (container.feature_kind == FeatureKind::MechKeyway) {
+            validate_mech_keyway(container.mech_keyway);
+        } else if (container.feature_kind == FeatureKind::MechSpline) {
+            validate_mech_spline(container.mech_spline);
+            validate_feature_parameters(container.feature);
+            if(container.combine_mode!=CombineMode::Subtract)
+                throw std::invalid_argument("Spline must subtract material");
+        } else if (container.feature_kind == FeatureKind::MechGear) {
+            validate_mech_gear(container.mech_gear);
+            validate_feature_parameters(container.feature);
+        } else if (container.feature_kind == FeatureKind::MechVPulley) {
+            validate_mech_v_pulley(container.mech_v_pulley);
+        } else if (container.feature_kind == FeatureKind::MechGroove) {
+            validate_mech_groove(container.mech_groove);
+            if(container.combine_mode!=CombineMode::Subtract)
+                throw std::invalid_argument("Groove must subtract material");
         } else if (container.edge_treatment.routes.empty() ||
                    std::any_of(container.edge_treatment.routes.begin(),
                        container.edge_treatment.routes.end(),
@@ -14481,6 +15835,11 @@ nlohmann::json PartDocument::serialized(
                 : container.feature_kind == FeatureKind::Flat ? "flat"
                 : container.feature_kind == FeatureKind::SheetFromBody ? "sheet_from_body"
                 : container.feature_kind == FeatureKind::SheetProfile ? "sheet_profile"
+                : container.feature_kind == FeatureKind::MechKeyway ? "mech_keyway"
+                : container.feature_kind == FeatureKind::MechVPulley ? "mech_v_pulley"
+                : container.feature_kind == FeatureKind::MechGroove ? "mech_groove"
+                : container.feature_kind == FeatureKind::MechSpline ? "mech_spline"
+                : container.feature_kind == FeatureKind::MechGear ? "mech_gear"
                 : container.feature_kind == FeatureKind::Bend ? "bend"
                 : container.feature_kind == FeatureKind::LineBend ? "line_bend"
                 : container.feature_kind == FeatureKind::Unbend ? "unbend"
@@ -14546,7 +15905,10 @@ nlohmann::json PartDocument::serialized(
             serialized["sheet_profile_binding"] = {
                 {"parent_id",container.sheet_profile_binding.parent_id},
                 {"curve_id",container.sheet_profile_binding.curve_id},
-                {"reversed",container.sheet_profile_binding.reversed}};
+                {"reversed",container.sheet_profile_binding.reversed},
+                {"width",container.sheet_profile_binding.width
+                    ?serialize_feature_parameters(*container.sheet_profile_binding.width)
+                    :nlohmann::json(nullptr)}};
         }
         if(container.feature_kind==FeatureKind::Sweep2D || container.feature_kind==FeatureKind::Sweep3D || container.feature_kind==FeatureKind::HelicalSweep || container.feature_kind==FeatureKind::Loft) {
             static_cast<void>(container.sweep_precision.effective());
@@ -14593,7 +15955,28 @@ nlohmann::json PartDocument::serialized(
                 {"references", std::move(placement_references)},
             };
         }
-        if (container.feature_kind == FeatureKind::DerivedCopy) {
+        if(!container.mech_keyway_binding.parent_id.empty())
+            serialized["mech_keyway_binding"]={{"parent_id",container.mech_keyway_binding.parent_id},
+                {"role",container.mech_keyway_binding.role}};
+        if(!container.mech_spline_binding.parent_id.empty())
+            serialized["mech_spline_binding"]={{"parent_id",container.mech_spline_binding.parent_id},
+                {"role",container.mech_spline_binding.role}};
+        if(!container.mech_gear_binding.parent_id.empty())
+            serialized["mech_gear_binding"]={{"parent_id",container.mech_gear_binding.parent_id},
+                {"role",container.mech_gear_binding.role}};
+        if (container.feature_kind == FeatureKind::MechKeyway) {
+            serialized["mech_keyway"]=serialize_mech_keyway(container.mech_keyway);
+        } else if (container.feature_kind == FeatureKind::MechSpline) {
+            serialized["mech_spline"]=serialize_mech_spline(container.mech_spline);
+            serialized["spline_tool"]=serialize_feature_parameters(container.feature);
+        } else if (container.feature_kind == FeatureKind::MechGear) {
+            serialized["mech_gear"]=serialize_mech_gear(container.mech_gear);
+            serialized["gear_widths"]=serialize_feature_parameters(container.feature);
+        } else if (container.feature_kind == FeatureKind::MechVPulley) {
+            serialized["mech_v_pulley"]=serialize_mech_v_pulley(container.mech_v_pulley);
+        } else if (container.feature_kind == FeatureKind::MechGroove) {
+            serialized["mech_groove"]=serialize_mech_groove(container.mech_groove);
+        } else if (container.feature_kind == FeatureKind::DerivedCopy) {
             serialized["derived_copy"]=container.derived_copy;
         } else if (container.feature_kind == FeatureKind::Sketch) {
             // No additional feature parameters: the owned Sketch is stored
@@ -14605,6 +15988,10 @@ nlohmann::json PartDocument::serialized(
         } else if (container.feature_kind == FeatureKind::SheetFromBody) {
             const auto& conversion=container.sheet_from_body;
             serialized["sheet_from_body"]={
+                {"version",2},
+                {"boundary_source_inputs",conversion.boundary_source_inputs},
+                {"boundary_graph",conversion.boundary_graph.empty()?nlohmann::json(nullptr):
+                    nlohmann::json::parse(conversion.boundary_graph)},
                 {"generated_features",conversion.generated_features},
                 {"child_bindings",nlohmann::json::array()},
                 {"source_body_id",conversion.source_body_id},
@@ -14650,8 +16037,17 @@ nlohmann::json PartDocument::serialized(
                 {"k_factor_override",p.k_factor_override},{"radius_follows_thickness",p.radius_follows_thickness},
                 {"auxiliary_sketches",p.auxiliary_sketches},
                 {"sheet_attachment",p.sheet_attachment}};
-            if(p.corner[0]||p.corner[1]||p.corner_gap!=.05)
-                serialized["bend"]["corner_closure"]={{"ends",p.corner},{"gap",p.corner_gap}};
+            if(p.corner[0]||p.corner[1]||p.corner_reversed[0]||p.corner_reversed[1]) {
+                serialized["bend"]["corner_closure"]={{"ends",p.corner}};
+                if(p.corner_reversed[0]||p.corner_reversed[1]) {
+                    nlohmann::json directions=nlohmann::json::array({nullptr,nullptr});
+                    for(std::size_t end=0;end<2;++end)if(p.corner_reversed[end])directions[end]=*p.corner_reversed[end];
+                    serialized["bend"]["corner_closure"]["reversed"]=std::move(directions);
+                }
+            }
+            if(p.conversion_base_extensions)
+                serialized["bend"]["conversion_base_extensions"]=*p.conversion_base_extensions;
+            if(p.tooling)serialized["bend"]["tooling"]=nlohmann::json::parse(serialize_bending_tool(*p.tooling));
         } else if (container.feature_kind == FeatureKind::LineBend) {
             const auto& p=container.line_bend;
             serialized["line_bend"]={{"sketch_id",p.sketch_id},
@@ -14661,6 +16057,7 @@ nlohmann::json PartDocument::serialized(
                 {"thickness_override",p.thickness_override},
                 {"k_factor_override",p.k_factor_override},
                 {"fixed_side",p.fixed_side}};
+            if(p.tooling)serialized["line_bend"]["tooling"]=nlohmann::json::parse(serialize_bending_tool(*p.tooling));
         } else if (container.feature_kind == FeatureKind::Holes) {
             serialized["sketch_id"] = container.holes.sketch_id;
             serialized["diameter"] = container.holes.diameter;
@@ -14838,8 +16235,9 @@ nlohmann::json PartDocument::serialized(
                 {"thickness_override",p.thickness_override},
                 {"attachment_material_side",p.attachment_material_side}};
         } else if (container.feature_kind == FeatureKind::Loft) {
-            validate_loft(container);const auto& p=container.loft;
-            serialized["loft"]={{"profiles",p.profiles},{"guides",p.guides},
+            validate_loft(container,!failed_containers.contains(container.id));const auto& p=container.loft;
+            serialized["loft"]={{"profiles",p.profiles},{"guides",p.guides},{"correspondence_starts",p.correspondence_starts},
+                {"correspondence_reversed",p.correspondence_reversed},
                 {"result",p.result_type==ProfileResultType::Surface?"surface":p.result_type==ProfileResultType::Thin?"thin":"solid"},
                 {"thickness",p.thickness},{"thickness_side",p.thin_mode==ThinMode::OneSide?"inside":p.thin_mode==ThinMode::OtherSide?"outside":"symmetric"}};
             auto rows=nlohmann::json::array();
@@ -14858,10 +16256,10 @@ nlohmann::json PartDocument::serialized(
                     auto curve=*boundary.curve;curve.parent_construction_id.clear();
                     auto definition=nlohmann::json::parse(serialize_construction_objects({curve})).front();
                     definition["parent_construction_id"]=container.id;
-                    rows.push_back({{"kind","curve3d"},{"curve",std::move(definition)}});
+                    rows.push_back({{"kind","curve3d"},{"guide",boundary.guide},{"curve",std::move(definition)}});
                 }else {
                     const auto& owned=*boundary.sketch_feature;
-                    rows.push_back({{"kind","sketch"},{"sketch_serialized",boundary.sketch_serialized},
+                    rows.push_back({{"kind","sketch"},{"guide",boundary.guide},{"sketch_serialized",boundary.sketch_serialized},
                         {"sketch_feature",{{"id",owned.id},{"parent_id",boundary.sketch_parent_id},{"feature_id",owned.feature_id},{"feature_parent_id",owned.feature_parent_id},
                             {"name",owned.name},{"placement",owned.placement},{"feature",serialize_feature_parameters(owned.feature)},
                             {"value_locks",owned.value_locks},{"origin_point_visible",owned.origin_point_visible},{"origin_text_visible",owned.origin_text_visible}}}});
@@ -14921,10 +16319,11 @@ nlohmann::json PartDocument::serialized(
             nlohmann::json profiles=nlohmann::json::array(),plane=nullptr;
             for(const auto& profile:p.profiles)profiles.push_back({{"id",profile.id},{"point_id",profile.point_id},
                 {"sketch_id",profile.sketch_id},{"sketch_serialized",profile.sketch_serialized},{"incoming",profile.incoming},
-                {"correspondence_start_point_id",profile.correspondence_start_point_id}});
+                {"correspondence_start_point_id",profile.correspondence_start_point_id},
+                {"correspondence_reversed",profile.correspondence_reversed}});
             if(p.path_plane){const auto& ref=*p.path_plane;plane={{"instance_path",ref.instance_path},{"owner_id",ref.owner_id},
                 {"semantic_key",ref.semantic_key},{"offset",ref.offset}};}
-            serialized["sweep2d"]={{"path_sketch_serialized",p.path_sketch},{"path_plane",plane},{"profiles",profiles},{"thickness",p.thickness},
+            serialized["sweep2d"]={{"path_sketch_serialized",p.path_sketch},{"path_reversed",p.path_reversed},{"path_plane",plane},{"profiles",profiles},{"thickness",p.thickness},
                 {"result_type",p.result_type==ProfileResultType::Thin?"thin":p.result_type==ProfileResultType::Surface?"surface":"solid"},
                 {"thin_mode",p.thin_mode==ThinMode::OneSide?"one_side":p.thin_mode==ThinMode::OtherSide?"other_side":"symmetric"}};
         } else if (container.feature_kind == FeatureKind::HelicalSweep) {
@@ -14961,9 +16360,10 @@ nlohmann::json PartDocument::serialized(
                 {"rotation_y", path.rotation.y},
                 {"rotation_z", path.rotation.z},
                 {"curve_rounding_enabled", path.curve_rounding_enabled},
-                {"curve_type", path.curve_type == Curve3DType::Polyline
-                    ? "polyline" : "interpolating_spline"},
+                {"curve_type", curve3d_type_key(path.curve_type)},
                 {"curve_points", std::move(curve_points)}};
+            if(path.curve_type==Curve3DType::Arc)serialized["path"]["curve_start_normal"]=
+                {path.curve_start_normal.x,path.curve_start_normal.y,path.curve_start_normal.z};
             serialized["profiles"] = nlohmann::json::array();
             for (const auto& profile : container.sweep3d.profiles) {
                 serialized["profiles"].push_back({
@@ -14971,10 +16371,12 @@ nlohmann::json PartDocument::serialized(
                     {"point_id", profile.point_id},
                     {"incoming", profile.incoming},
                     {"correspondence_start_point_id", profile.correspondence_start_point_id},
+                    {"correspondence_reversed", profile.correspondence_reversed},
                     {"sketch_id", profile.sketch_id},
                     {"sketch_serialized", profile.sketch_serialized}});
             }
         } else if (container.feature_kind == FeatureKind::ImportedStep) {
+            serialized["allow_invalid_geometry"] = container.imported_step.allow_invalid_geometry;
             serialized["import_mesh_deflection"] = container.imported_step.mesh_deflection
                 ? nlohmann::json(*container.imported_step.mesh_deflection) : nlohmann::json(nullptr);
             serialized["source_path"] = container.imported_step.source_path;
@@ -14997,9 +16399,10 @@ nlohmann::json PartDocument::serialized(
         } else if (container.feature_kind == FeatureKind::Shell) {
             serialized["thickness"] = container.shell.thickness;
             if(!container.shell.source_body.empty())serialized["source_body"] = container.shell.source_body;
-            serialized["removed_faces"] = nlohmann::json::array();
-            for (const auto& face : container.shell.removed_faces) {
-                serialized["removed_faces"].push_back({
+            const auto face_key=container.shell.thickness==0.?"retained_faces":"removed_faces";
+            serialized[face_key] = nlohmann::json::array();
+            for (const auto& face : container.shell.selected_faces) {
+                serialized[face_key].push_back({
                     {"owner", face.owner_id}, {"key", face.semantic_key}});
             }
         } else {
@@ -15085,7 +16488,7 @@ nlohmann::json PartDocument::serialized(
     if(final_cache) {
         serialized_boundaries={{"format",final_body_cache_format},
             {"operation_count",calculated_boundaries.size()},
-            {"final",serialize_body_result(calculated_boundaries.back())}};
+            {"final",serialize_body_result(calculated_boundaries.back(),true,true,nullptr,true,cache_sources)}};
     } else serialized_boundaries=nlohmann::json::array();
     const zima::kernel::ViewerReferenceGeometry empty_references;
     const zima::kernel::ViewerReferenceGeometry* previous_references =
@@ -15108,8 +16511,20 @@ nlohmann::json PartDocument::serialized(
         // sides of that boundary so native save cannot splice unlike prefixes.
         const bool has_exact_reference_output =
             !boundary.history_reference_coverage.empty();
+        // Scoped document boundaries are compacted independently. A loaded
+        // exact packet retains its geometry but intentionally loses the live
+        // coverage proof. It must not become an append prefix on the next Save.
+        const bool previous_scoped_packet = boundary_index > 0 &&
+            !expected_operations[boundary_index - 1].body.id.empty() &&
+            (!previous_references->vertices.empty() ||
+             !previous_references->triangles.empty() ||
+             !previous_references->triangle_references.empty() ||
+             !previous_references->edges.empty() ||
+             !previous_references->points.empty() ||
+             !previous_references->axes.empty());
         const bool full_references = !reuses_previous_body &&
-            (has_exact_reference_output || previous_has_exact_reference_output);
+            (has_exact_reference_output || previous_has_exact_reference_output ||
+             previous_scoped_packet);
         const auto delta = reuses_previous_body || full_references
             ? zima::kernel::ViewerReferenceGeometry{}
             : reference_geometry_delta(boundary.mesh.original_references,
@@ -15118,7 +16533,7 @@ nlohmann::json PartDocument::serialized(
             ? nlohmann::json{{"body_source", "previous_boundary"},
                   {"source_fingerprint", boundary.source_fingerprint}}
             : serialize_body_result(boundary,true,true,
-                  full_references?nullptr:&delta);
+                  full_references?nullptr:&delta,true,cache_sources);
         if (reuses_previous_body) {
             serialized_boundaries.push_back(std::move(serialized));
             previous_references = &boundary.mesh.original_references;
@@ -15187,7 +16602,7 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 77},
+        {"format_version", 83},
         {"reference_errors", reference_errors},
         {"removed_reference_states",removed_reference_states},
         {"document_id", document_id},
@@ -15217,12 +16632,14 @@ nlohmann::json PartDocument::serialized(
         {"form_outward",form_outward},
         {"form_corner_finish",form_corner_finish},
         {"body_properties", nlohmann::json::parse(serialize_body_properties(body_properties))},
+        {"flexibility",flexibility_definitions_json(flexibility)},
         {"body_color", body_color},
         {"appearance", serialize_appearance(appearance)},
         {"face_colors", face_colors},
         {"surface_wire_visibility", surface_wire_visibility},
         {"history_cursor", std::min(history_cursor, effective_order.size())},
     };
+    if(bending_tool_default)root["bending_tool_default"]=nlohmann::json::parse(serialize_bending_tool(*bending_tool_default));
     root["history"]=std::move(serialized_history);
     root["sketches"]=std::move(serialized_sketches);
     root["constructions"]=std::move(serialized_constructions);
@@ -15249,12 +16666,13 @@ NativeCalculatedCachePtr PartDocument::save_with_native_cache(
     const NativeCalculatedCacheReuse reuse_policy) const {
     if(!family.parent_id.empty()&&copy.document_id.empty())throw std::invalid_argument("Save the owning family document instead of an instance.");
     NativeIoProfile profile("Part save");
+    CacheStorageSources cache_sources;
     if(reuse&&(reuse->operation_count!=calculated.size()||calculated.empty()||
             reuse->final_source_fingerprint!=calculated.back().source_fingerprint))
         reuse.reset();
     auto root=reuse
         ?serialized({},copy,true)
-        :serialized(calculated,copy,true);
+        :serialized(calculated,copy,true,&cache_sources);
     profile.phase("document serialization");
     if(reuse&&reuse->definition_fingerprint!=
             root.at("calculation_definition_fingerprint").get<std::string>()) {
@@ -15272,12 +16690,12 @@ NativeCalculatedCachePtr PartDocument::save_with_native_cache(
     if(!reuse&&root.at("calculated_boundaries").empty()&&!calculated.empty()) {
         // A definition mismatch invalidates reuse; serialize and validate the
         // current immutable packet through the ordinary exact path.
-        root=serialized(calculated,copy,true);
+        root=serialized(calculated,copy,true,&cache_sources);
         profile.phase("cache fallback serialization");
     }
     auto written=write_part_ini(std::move(root),path,std::move(reuse),
         calculated.size(),calculated.empty()?std::string{}:
-            calculated.back().source_fingerprint);
+            calculated.back().source_fingerprint,&cache_sources);
     profile.phase("write and commit");
     return written;
 }

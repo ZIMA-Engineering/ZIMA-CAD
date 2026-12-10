@@ -5,49 +5,95 @@
 #include "../sketch_properties_dialog.hpp"
 #include "../primitive_properties_dialog.hpp"
 #include "../feature_parameter_panel.hpp"
+#include "../profile_sketch_binding.hpp"
 #include "../confirmed_face_hit.hpp"
+#include "../external_placement_entry.hpp"
 #include <zima/document/general_surface.hpp>
 #include <zima/document/solid_state_reference_views.hpp>
 #include <zima/document/sketch_placement.hpp>
 namespace zima::app {
 using namespace workspace_detail;
+bool AssemblyWorkspaceWindow::is_owned_sketch_reference(const viewer::ViewerCandidate& candidate) const {
+    if(!sweep_profile_sketch_draft_||sweep_profile_sketch_draft_->id!=active_sketch_id_||
+       (!candidate.instance_path.empty()&&candidate.instance_path!=workspace_.active_occurrence_path()))return false;
+    const auto matches=[&](const auto& value){return value.reference.owner_id==candidate.owner_id&&
+        value.reference.semantic_key==candidate.semantic_key;};
+    return std::ranges::any_of(owned_sketch_reference_geometry_.edges,matches)||
+        std::ranges::any_of(owned_sketch_reference_geometry_.points,matches)||
+        std::ranges::any_of(owned_sketch_reference_geometry_.axes,matches);
+}
+bool AssemblyWorkspaceWindow::is_loft_profile_point_reference(const viewer::ViewerCandidate& candidate) const {
+    if(!sweep_profile_sketch_draft_||sweep_profile_sketch_draft_->id!=active_sketch_id_||
+       (!candidate.instance_path.empty()&&candidate.instance_path!=workspace_.active_occurrence_path()))return false;
+    return std::ranges::any_of(loft_profile_reference_geometry_.points,[&](const auto& point){
+        return point.reference.owner_id==candidate.owner_id&&point.reference.semantic_key==candidate.semantic_key;
+    });
+}
 void AssemblyWorkspaceWindow::show_general_surface_sketch_properties(GeneralSurfaceDialog* parent,unsigned stage) {
     show_owned_sketch_properties(parent,stage);
 }
 void AssemblyWorkspaceWindow::show_owned_sketch_properties(SweepPlacementDialog* parent,unsigned stage) {
+    QPointer<SweepPlacementDialog> guard(parent);
+    show_owned_sketch_properties(parent,parent->pending,stage,[guard] {
+        if(auto* loft=dynamic_cast<LoftDialog*>(guard.data()))loft->refresh();
+        else if(auto* surface=dynamic_cast<GeneralSurfaceDialog*>(guard.data()))surface->refresh();
+    },[guard]{if(guard&&guard->changed)guard->changed();});
+}
+void AssemblyWorkspaceWindow::show_owned_sketch_properties(ui::PropertiesSubWindow* parent,
+        document::HistoryContainer& definition,unsigned stage,
+        std::function<void()> refresh,std::function<void()> resume) {
+    auto* pending=&definition;
     const auto boundaries=[](auto& feature)->auto& {return feature.feature_kind==document::FeatureKind::Loft?feature.loft.sketches:feature.general_surface.boundaries;};
     const auto carrier=[](const auto& feature){return feature.feature_kind==document::FeatureKind::Loft?document::loft_sketch_editor_carrier(feature):feature;};
-    const auto refresh=[](SweepPlacementDialog* dialog){if(auto* loft=dynamic_cast<LoftDialog*>(dialog))loft->refresh();else if(auto* surface=dynamic_cast<GeneralSurfaceDialog*>(dialog))surface->refresh();};
-    if(properties_dialog_!=parent||stage>=boundaries(parent->pending).size())return;
-    const auto& boundary=boundaries(parent->pending)[stage];if(boundary.curve)return;
-    QPointer<SweepPlacementDialog> guard(parent);
+
+    if(properties_dialog_!=parent||stage>=boundaries((*pending)).size())return;
+    const auto& boundary=boundaries((*pending))[stage];if(boundary.curve)return;
+    QPointer<ui::PropertiesSubWindow> guard(parent);
     auto draft=std::make_shared<document::GeneralSurfaceBoundary>(boundary);
+    auto profile=std::make_shared<std::optional<sketcher::Sketch>>(sketcher::Sketch::from_serialized(draft->sketch_serialized));
     const auto sketch_id=draft->sketch_feature->feature.sketch_id;
     const auto source_geometry=primitive_reference_geometry_;
-    const auto framed=[guard,stage,draft,source_geometry,carrier](const document::HistoryContainer& owned) {
+    const auto framed=[this,guard,pending,stage,draft,profile,source_geometry,carrier](const document::HistoryContainer& owned) {
         if(!guard||!draft->sketch_feature||owned.id!=draft->sketch_feature->id||
             owned.feature.type!=document::FeatureType::Sketch)throw std::invalid_argument("Invalid owned surface boundary.");
-        auto feature=carrier(guard->pending);auto value=*draft;value.sketch_feature=owned;
-        auto sketch=sketcher::Sketch::from_serialized(value.sketch_serialized);
+        auto feature=carrier((*pending));auto value=*draft;value.sketch_feature=owned;
+        auto sketch=profile->value();
         sketch.name=owned.name;sketch.plane_offset=owned.feature.profile_plane_offset;
         value.sketch_serialized=sketch.serialized();feature.general_surface.boundaries.at(stage)=std::move(value);
+        auto inputs=source_geometry;
+        if(const auto* part=workspace_.open_part(workspace_.active_document_id())) {
+            const auto& doc=part->session.document();const auto* body=doc.body_owner_for_object(pending->id);
+            if(!body)body=doc.body_history.find(doc.body_history.active_body_id());
+            append_placement_entry_geometry(inputs,owned.placement.references,&doc,body?body->scope.id:std::string{});
+        }
         document::resolve_general_surface_sketch(feature.general_surface.boundaries.at(stage),
-            document::general_surface_boundary_reference_geometry(feature,stage,source_geometry));
+            document::general_surface_boundary_reference_geometry(feature,stage,inputs));
         return feature;
     };
     auto* dialog=new PrimitivePropertiesDialog(*draft->sketch_feature,true,false,
-        [guard,stage,framed,boundaries,refresh](auto owned){if(guard){auto feature=framed(owned);
-            boundaries(guard->pending).at(stage)=std::move(feature.general_surface.boundaries.at(stage));refresh(guard);}},this);
+        [guard,pending,stage,framed,boundaries,refresh](auto owned){if(guard){auto feature=framed(owned);
+            boundaries((*pending)).at(stage)=std::move(feature.general_surface.boundaries.at(stage));refresh();}},this);
     dialog->setObjectName("generalSurfaceSketchProperties");
+    dialog->setProperty("externalPlacementPointTransform",QVariant::fromValue(ExternalPlacementPointTransform{
+        [this,guard,pending](kernel::Vec3 point) {
+            if(!guard)return point;
+            if(const auto* part=workspace_.open_part(workspace_.active_document_id())) {
+                const auto& doc=part->session.document();const auto* body=doc.body_owner_for_object(pending->id);
+                if(!body)body=doc.body_history.find(doc.body_history.active_body_id());
+                if(body)point=container_dimension_frame(body->scope.placement).inverse_point(point);
+            }
+            return container_dimension_frame(pending->placement).inverse_point(point);
+        }}));
     dialog->setProperty("retainForSketchEditing",true);
     dialog->findChild<QComboBox*>("featureType")->setEnabled(false);
     dialog->set_commit_required(true);
-    dialog->set_profile_plane_selection(sketcher::Sketch::from_serialized(draft->sketch_serialized),[draft](auto plane,bool automatic){
-        auto sketch=sketcher::Sketch::from_serialized(draft->sketch_serialized);sketch.plane=plane;sketch.plane_auto=automatic;draft->sketch_serialized=sketch.serialized();
+    dialog->set_profile_plane_selection(profile->value(),[draft,profile](auto plane,bool automatic){
+        auto& sketch=profile->value();sketch.plane=plane;sketch.plane_auto=automatic;draft->sketch_serialized=sketch.serialized();
     });
+    bind_profile_sketch_input(dialog,workspace_,viewer_,state_,*profile,workspace_.active_document_id(),properties_dialog_instance_path_,pending->id);
     // Keep the common picker and placement solver, adapting only this owned
     // editor's initial face-click position from the scene to its parent frame.
-    const auto local_pick=[this,guard,dialog](const viewer::ViewerCandidate& candidate) {
+    const auto local_pick=[this,guard,pending,dialog](const viewer::ViewerCandidate& candidate) {
         if(!guard||!pending_primitive_reference_index_||primitive_reference_dialog_!=dialog)return;
         if(*pending_primitive_reference_index_==0&&dialog->references_without(0).empty()&&
             candidate.kind==viewer::CandidateKind::Face) {
@@ -56,11 +102,11 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(SweepPlacementDialog*
                 const auto path=assembly::InstancePath::decode(workspace_.active_occurrence_path());
                 if(!path.occurrence_ids.empty())*hit=workspace_.occurrence_point_from_scene(workspace_.displayed_document_id(),path,*hit);
                 if(const auto* part=workspace_.open_part(workspace_.active_document_id())) {
-                    const auto& doc=part->session.document();auto* body=doc.body_owner_for_object(guard->pending.id);
+                    const auto& doc=part->session.document();auto* body=doc.body_owner_for_object((*pending).id);
                     if(!body)body=doc.body_history.find(doc.body_history.active_body_id());
                     if(body)*hit=container_dimension_frame(body->scope.placement).inverse_point(*hit);
                 }
-                *hit=container_dimension_frame(guard->pending.placement).inverse_point(*hit);
+                *hit=container_dimension_frame((*pending).placement).inverse_point(*hit);
                 const auto seed=dialog->placement_seed();
                 if(!seed.value_locks.contains("x"))dialog->set_inline_parameter_value("placement:x",hit->x);
                 if(!seed.value_locks.contains("y"))dialog->set_inline_parameter_value("placement:y",hit->y);
@@ -69,20 +115,67 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(SweepPlacementDialog*
         }
         accept_primitive_reference(candidate,false);
     };
-    dialog->set_edit_sketch_callback([this,dialog,guard,stage,framed,draft,local_pick](auto owned) {
+    dialog->set_edit_sketch_callback([this,dialog,guard,pending,stage,framed,draft,profile,local_pick](auto owned) {
         if(!guard)return;
-        if(feature_reference_end_){auto end=feature_reference_end_;end();}
+        // Placement entry belongs to Properties, not to the embedded Sketcher.
+        // In particular, automatic next-reference entry after one support must
+        // not consume the endpoints subsequently selected while drawing.
+        static_cast<void>(finish_active_reference_selection());
+        set_local_origin_selection_mode(false);
+        primitive_reference_dialog_=nullptr;
         auto feature=framed(owned);
         *draft=feature.general_surface.boundaries.at(stage);
+        *profile=sketcher::Sketch::from_serialized(draft->sketch_serialized);
         sweep_profile_sketch_draft_=document::general_surface_display_sketch(feature,*draft);
         helical_sketch_context_=document::general_surface_definition_mesh(feature);
+        auto preceding=feature;preceding.general_surface.boundaries.resize(stage);
+        owned_sketch_reference_geometry_=document::general_surface_definition_mesh(preceding).original_references;
+        owned_sketch_reference_parent_=feature;
+        // Inactive siblings are context, with their original identities and
+        // exact supports retained separately for explicit reference entry.
+        auto references=std::move(helical_sketch_context_->original_references);
+        std::set<std::string> curve_owners;
+        for(const auto& boundary:feature.general_surface.boundaries)if(boundary.curve) {
+            curve_owners.insert(boundary.curve->id);curve_owners.insert(boundary.curve->entity_id);
+        }
+        std::vector<kernel::ViewerEdge> curves;
+        std::vector<kernel::ViewerPoint> curve_points;
+        for(const auto& edge:helical_sketch_context_->edges)
+            if(curve_owners.contains(edge.reference.owner_id)&&edge.reference.semantic_key.starts_with("curve:"))curves.push_back(edge);
+        for(const auto& point:helical_sketch_context_->points)
+            if(curve_owners.contains(point.display_owner_id)&&point.reference.semantic_key=="point")curve_points.push_back(point);
+        keep_only_inactive_sketch_profile(*helical_sketch_context_,{});
+        helical_sketch_context_->original_references=std::move(references);
+        for(auto& edge:helical_sketch_context_->edges)edge.display_owner_id=edge.reference.owner_id;
+        helical_sketch_context_->edges.insert(helical_sketch_context_->edges.end(),curves.begin(),curves.end());
+        helical_sketch_context_->points.insert(helical_sketch_context_->points.end(),curve_points.begin(),curve_points.end());
+        loft_profile_reference_geometry_={};
+        if((*pending).feature_kind==document::FeatureKind::Loft) {
+            // Other owned Sketches are read-only profile context. Their
+            // construction/reference aids belong only to their own editor,
+            // just as for ordinary inactive Part Sketches. Retain the exact
+            // source packet for reference resolution, without drawing its aids.
+            auto loft=(*pending);loft.loft.sketches=feature.general_surface.boundaries;
+            const auto anchors=document::loft_profile_anchor_mesh(loft,stage);
+            loft_profile_reference_geometry_=anchors.original_references;
+            // These numbered points are exact native profile supports. Publish
+            // their reference packet with the visible markers so Sketcher's
+            // shared source validation can resolve the same identities.
+            append_reference_geometry(helical_sketch_context_->original_references,
+                anchors.original_references);
+            for(const auto& point:anchors.points) {
+                std::erase_if(helical_sketch_context_->points,[&](const auto& old){return old.reference==point.reference;});
+                helical_sketch_context_->points.push_back(point);
+            }
+        }
         const auto id=sweep_profile_sketch_draft_->id;
         std::erase_if(helical_sketch_context_->edges,[&](const auto& edge){return edge.reference.owner_id==id;});
         std::erase_if(helical_sketch_context_->points,[&](const auto& point){return point.reference.owner_id==id;});
         QPointer<PrimitivePropertiesDialog> sketch_guard(dialog);
-        embedded_sketch_finished_=[this,sketch_guard,draft,local_pick](auto sketch) {
-            helical_sketch_context_.reset();if(!sketch_guard)return;
+        embedded_sketch_finished_=[this,sketch_guard,draft,profile,local_pick](auto sketch) {
+            helical_sketch_context_.reset();loft_profile_reference_geometry_={};owned_sketch_reference_geometry_={};owned_sketch_reference_parent_.reset();if(!sketch_guard)return;
             draft->sketch_serialized=sketch.serialized();
+            *profile=std::move(sketch);
             properties_dialog_=sketch_guard;sketch_guard->show();sketch_guard->raise();
             primitive_reference_dialog_=sketch_guard;
             feature_reference_pick_=local_pick;
@@ -95,31 +188,42 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(SweepPlacementDialog*
         preserve_view_on_refresh_=true;refresh_scene();align_active_sketch_view();
         state_->setText(tr("Nakreslete geometrii a potom zvolte Dokončit skicu."));
     });
-    parent->set_active_reference_index(std::nullopt);parent->clear_reference_highlights();
+    if(auto* placement=dynamic_cast<PlacementReferenceDialog*>(parent)) {
+        placement->set_active_reference_index(std::nullopt);placement->clear_reference_highlights();
+    }
     pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
     feature_reference_pick_=local_pick;feature_reference_end_={};set_local_origin_selection_mode(false);
     local_origin_selection_dialog_=nullptr;primitive_reference_dialog_=dialog;
     primitive_origin_preview_mesh_.reset();parameter_dimension_preview_.reset();
+    primitive_origin_preview_in_overlay_=false;
+    viewer_->set_transient_context_mesh({});viewer_->set_transient_dimensions({});
     viewer_->set_constraint_reference_highlights({},{});viewer_->clear_selection();
     parent->hide();properties_dialog_=dialog;primitive_parameter_owner_id_=draft->sketch_feature->id;track_tree_edit(dialog);
     dialog->set_reference_request_callback([this](std::size_t i){start_primitive_reference_selection(i);});
     dialog->set_reference_highlights_changed_callback([this,dialog]{viewer_->set_constraint_reference_highlights({},highlighted_reference_edge_keys(*dialog));});
-    connect(dialog,&QObject::destroyed,this,[this,guard,sketch_id,source_geometry] {
+    connect(dialog,&QObject::destroyed,this,[this,guard,pending,sketch_id,source_geometry,resume] {
         feature_reference_pick_={};feature_reference_end_={};
+        owned_sketch_origin_ids_.clear();
         helical_sketch_context_.reset();
+        loft_profile_reference_geometry_={};
+        owned_sketch_reference_geometry_={};
+        owned_sketch_reference_parent_.reset();
         if(active_sketch_id_==sketch_id)active_sketch_id_.clear();
         if(selected_sketch_id_==sketch_id)selected_sketch_id_.clear();
-        properties_dialog_=guard;primitive_reference_dialog_=guard;
-        primitive_reference_geometry_=source_geometry;pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
+        properties_dialog_=guard;primitive_reference_dialog_=dynamic_cast<PlacementReferenceDialog*>(guard.data());
+        set_primitive_reference_geometry(source_geometry);pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
         set_local_origin_selection_mode(false);local_origin_selection_dialog_=nullptr;
         viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();viewer_->set_constraint_reference_highlights({},{});
-        if(guard)primitive_parameter_owner_id_=guard->pending.id;
-        if(guard){guard->show();guard->raise();guard->changed();}
+        if(guard)primitive_parameter_owner_id_=(*pending).id;
+        if(guard){guard->show();guard->raise();resume();}
     });
-    dialog->set_preview_callback([this,guard,dialog,framed,stage,source_geometry](const auto& owned) {
+    dialog->set_preview_callback([this,guard,pending,dialog,framed,stage,source_geometry](const auto& owned) {
         if(!guard||!dialog->isVisible())return;
         auto feature=framed(owned);const auto& placement=feature.general_surface.boundaries.at(stage).sketch_feature->placement;
-        primitive_reference_geometry_=document::general_surface_boundary_reference_geometry(feature,stage,source_geometry);
+        auto inputs=document::general_surface_boundary_reference_geometry(feature,stage,source_geometry);
+        if(const auto* part=workspace_.open_part(workspace_.active_document_id()))
+            append_placement_entry_geometry(inputs,owned.placement.references,&part->session.document(),{},external_placement_entry_frame(dialog));
+        set_primitive_reference_geometry(std::move(inputs));
         const kernel::Vec3 point{placement.x,placement.y,placement.z};kernel::Vec3 base;
         auto resolved=placement;static_cast<void>(document::resolve_placement(resolved,primitive_reference_geometry_,&base));
         dialog->set_translation_constraint_state(document::point_constraint_state(placement.references,primitive_reference_geometry_,point),point);
@@ -131,7 +235,7 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(SweepPlacementDialog*
         const auto& value=*feature.general_surface.boundaries.at(stage).sketch_feature;
         origin.id=value.id;origin.entity_id=value.feature_id;origin.container_origin=value.container_origin;origin.name=value.name;
         origin.origin=point;origin.rotation={placement.rotation_x,placement.rotation_y,placement.rotation_z};origin.reference_valid=false;
-        if(guard->pending.feature_kind==document::FeatureKind::Loft) {
+        {
             // Reuse the ordinary Plane presentation from the resolved owned
             // Sketch frame, including the chosen plane and its offset. The
             // same frame is handed to Sketcher; no second placement solve or
@@ -159,37 +263,70 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(SweepPlacementDialog*
         primitive_origin_preview_mesh_->edges.insert(primitive_origin_preview_mesh_->edges.end(),parent_origin.edges.begin(),parent_origin.edges.end());
         primitive_origin_preview_mesh_->points.insert(primitive_origin_preview_mesh_->points.end(),parent_origin.points.begin(),parent_origin.points.end());
         primitive_origin_preview_mesh_->axes.insert(primitive_origin_preview_mesh_->axes.end(),parent_origin.axes.begin(),parent_origin.axes.end());
-        if(guard->pending.feature_kind==document::FeatureKind::Loft) {
-            auto loft=guard->pending;loft.loft.sketches=feature.general_surface.boundaries;
-            if(const auto* live=workspace_.open_part(workspace_.active_document_id()))
-                primitive_origin_preview_mesh_->dimensions=document::loft_definition_mesh(live->session.document(),loft,source_geometry).dimensions;
+        // These origins belong to preceding children of the draft parent;
+        // they do not exist as top-level history containers during creation.
+        auto sibling_origins=local_origin_display_mesh(primitive_reference_geometry_,visible_local_origin_ids_);
+        append_mesh(*primitive_origin_preview_mesh_,document::general_surface_place_definition_mesh(feature.placement,std::move(sibling_origins)));
+        std::optional<kernel::ViewerMesh> loft_preview;
+        if((*pending).feature_kind==document::FeatureKind::Loft) {
+            auto loft=(*pending);loft.loft.sketches=feature.general_surface.boundaries;
+            append_mesh(*primitive_origin_preview_mesh_,document::loft_profile_anchor_mesh(loft,stage));
+            if(const auto* live=workspace_.open_part(workspace_.active_document_id())) {
+                loft_preview=document::loft_definition_mesh(live->session.document(),loft,source_geometry);
+                primitive_origin_preview_mesh_->dimensions=loft_preview->dimensions;
+            }
         }
+        // Owned-profile Properties uses the parent's authored preview too;
+        // the raw Sketch editor packet also contains read-only reference lines.
+        // Publish its native points, curves and exact reference identities in
+        // the command scene. Transient edges alone cannot supply picker data.
+        // The existing placement source still admits only preceding children.
+        auto mesh=loft_preview?std::move(*loft_preview):document::general_surface_definition_mesh(feature);
+        for(auto& edge:mesh.edges)edge.color=interaction::selected.name().toStdString();
+        kernel::ViewerMesh loft_wire;
+        if(loft_preview) {
+            // Loft-prefixed identities are native picker supports, but are
+            // not ordinary Sketch strokes in the shaded renderer. Retain
+            // them in the command scene and publish the same authored wire
+            // through the parent's transient preview path in every mode.
+            for(auto& edge:mesh.edges)edge.overlay=true;
+            loft_wire.edges=mesh.edges;
+            if(sketch_properties_body_id_.empty())
+                if(const auto* live=workspace_.open_part(workspace_.active_document_id())) {
+                    const auto& doc=live->session.document();
+                    const auto* body=doc.body_owner_for_object(pending->id);
+                    if(!body)body=doc.body_history.find(doc.body_history.active_body_id());
+                    if(body)loft_wire=doc.place_body_mesh(std::move(loft_wire),body->scope.id);
+                }
+        }
+        mesh.dimensions.clear(); // Placement/Loft annotations already have their owner above.
+        append_mesh(*primitive_origin_preview_mesh_,std::move(mesh));
         viewer_->set_feature_preview_owners({value.id,value.feature_id,value.container_origin.id});
         preserve_view_on_refresh_=true;refresh_scene();
-        auto mesh=document::general_surface_definition_mesh(feature);
-        if(const auto* part=workspace_.open_part(workspace_.active_document_id()))
-            if(const auto* body=part->session.document().body_owner_for_object(feature.id))mesh=part->session.document().place_body_mesh(std::move(mesh),body->scope.id);
-            else if(const auto* body=part->session.document().body_history.find(part->session.document().body_history.active_body_id()))mesh=part->session.document().place_body_mesh(std::move(mesh),body->scope.id);
-        for(auto& edge:mesh.edges) {
-            edge.reference.instance_path=properties_dialog_instance_path_;
-            if(!properties_dialog_instance_path_.empty())for(auto& point:edge.points)point=workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),assembly::InstancePath::decode(properties_dialog_instance_path_),point);
-        }
-        viewer_->set_transient_edges(std::move(mesh.edges));
+        viewer_->set_transient_edges(std::move(loft_wire.edges));
     });
     // Label validation runs immediately when the shared rows are bound. The
     // owned editor must already expose its pending parent's local datum;
     // the outer scene cannot resolve references to an uncommitted Loft.
-    primitive_reference_geometry_=document::general_surface_boundary_reference_geometry(carrier(parent->pending),stage,source_geometry);
+    set_primitive_reference_geometry(document::general_surface_boundary_reference_geometry(carrier((*pending)),stage,source_geometry));
+    owned_sketch_origin_ids_.clear();
+    for(std::size_t i=0;i<stage;++i)if(const auto& owned=boundaries(*pending)[i].sketch_feature) {
+        for(const auto& id:{owned->id,owned->feature_id,owned->feature.sketch_id})
+            owned_sketch_origin_ids_.emplace(id,owned->container_origin.id);
+    }
+    connect(dialog,&QDialog::finished,this,[this]{owned_sketch_origin_ids_.clear();});
     bind_local_origin_selection(dialog);
-    if(parent->pending.feature_kind==document::FeatureKind::Loft) {
+    {
         // The automatically inherited parent frame is one attachment bundle.
         // View-plane authoring replaces that bundle only after a confirmed
         // pick; merely arming or cancelling entry must retain all three rows.
         auto* plane_input=dialog->findChild<QTableWidget*>("featureProfilePlaneView");
         auto* plane_choice=dialog->findChild<QComboBox*>("featureProfilePlane");
         const auto end_plane_entry=[this,dialog,plane_input,local_pick] {
-            if(auto* item=dynamic_cast<ui::ReferenceCellItem*>(plane_input->item(0,1)))item->set_active_input(false);
-            plane_input->viewport()->update();
+            // Default Origin may end entry without changing the plane combo.
+            // Retire both its visual and command state before restoring picks.
+            if(auto* selector=dynamic_cast<WorkPlaneSelector*>(plane_input->parentWidget()))
+                selector->set_entry_active(false);
             feature_reference_end_={};feature_reference_pick_=local_pick;
             pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
             dialog->set_active_reference_index({});dialog->clear_reference_highlights();
@@ -209,22 +346,25 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(SweepPlacementDialog*
             if(feature_reference_end_)end_plane_entry();
         });
         for(auto* widget:dialog->findChildren<QWidget*>())if(auto* panel=dynamic_cast<FeatureParameterPanel*>(widget))
-            panel->on_work_plane_reference([this,dialog,guard,plane_input,plane_choice,local_pick,end_plane_entry,selected_plane] {
+            panel->on_work_plane_reference([this,dialog,guard,pending,plane_input,plane_choice,local_pick,end_plane_entry,selected_plane] {
                 if(!guard)return;
                 const auto references=dialog->pending_value().placement.references;
                 const bool inherited=document::placement_references_use_whole_origin(references)&&
-                    std::ranges::all_of(references,[&](const auto& ref){return ref.owner_id==guard->pending.container_origin.id;});
-                if(!inherited){start_primitive_reference_selection(0);return;}
+                    std::ranges::all_of(references,[&](const auto& ref){return ref.owner_id==(*pending).container_origin.id;});
                 pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
                 dialog->set_active_reference_index({});dialog->clear_reference_highlights();
-                if(auto* item=dynamic_cast<ui::ReferenceCellItem*>(plane_input->item(0,1)))item->set_active_input(true);
+                if(auto* selector=dynamic_cast<WorkPlaneSelector*>(plane_input->parentWidget()))selector->set_entry_active(true);
                 plane_input->viewport()->update();tree_->setProperty("commandSelectionActive",true);
                 viewer_->set_original_face_selection(false);
-                viewer_->set_selection_contract({viewer::CandidateKind::Plane,viewer::CandidateKind::Face});
-                viewer_->set_candidate_filter([selected_plane](const auto& candidate){return selected_plane(candidate).has_value();});
+                viewer_->set_selection_contract({viewer::CandidateKind::Plane,viewer::CandidateKind::Face,
+                    viewer::CandidateKind::Container,viewer::CandidateKind::SketchSegment,viewer::CandidateKind::SketchCurve});
+                viewer_->set_candidate_filter([dialog,selected_plane](const auto& candidate){return
+                    (dialog->profile_source_candidate&&dialog->profile_source_candidate(candidate,false))||selected_plane(candidate).has_value();});
                 feature_reference_end_=[end_plane_entry]{auto end=end_plane_entry;end();};
-                feature_reference_pick_=[this,dialog,plane_choice,local_pick,end_plane_entry,selected_plane](const auto& offered) {
+                feature_reference_pick_=[this,dialog,plane_choice,local_pick,end_plane_entry,selected_plane,inherited](const auto& offered) {
+                    if(dialog->profile_source_candidate&&dialog->profile_source_candidate(offered,true)) {end_plane_entry();return;}
                     const auto reference=selected_plane(offered);if(!reference)return;
+                    if(!inherited) {start_primitive_reference_selection(0);local_pick(offered);end_plane_entry();return;}
                     const auto original=dialog->pending_value().placement;const int original_choice=plane_choice->currentIndex();
                     for(auto* child:dialog->findChildren<QObject*>())if(auto* section=dynamic_cast<ui::ContainerPlacementSection*>(child)) {
                         section->initialize_from_references({},{});
@@ -249,12 +389,12 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(SweepPlacementDialog*
         if(button) {
             QObject::disconnect(button,&QPushButton::clicked,nullptr,nullptr);
             button->setIcon(resource_icon("origin-document"));
-            connect(button,&QPushButton::clicked,this,[this,guard,dialog,end_plane_entry] {
+            connect(button,&QPushButton::clicked,this,[this,guard,pending,dialog,end_plane_entry] {
                 if(!guard||primitive_reference_dialog_!=dialog)return;
                 end_plane_entry();
                 set_local_origin_selection_mode(false);pending_primitive_reference_index_.reset();
                 dialog->set_active_reference_index({});dialog->clear_reference_highlights();
-                const auto definition=document::create_loft_sketch(guard->pending);
+                const auto definition=document::create_loft_sketch((*pending));
                 for(auto* object:dialog->findChildren<QObject*>())
                     if(auto* section=dynamic_cast<ui::ContainerPlacementSection*>(object))
                         section->initialize_from_references(definition.sketch_feature->placement.references,

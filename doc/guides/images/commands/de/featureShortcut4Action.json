@@ -1,0 +1,10 @@
+{
+    "action": "featureShortcut4Action",
+    "enabled": true,
+    "height": 23,
+    "image": "featureShortcut4Action.png",
+    "language": "de",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Extrudieren",
+    "width": 162
+}

@@ -91,6 +91,14 @@ component first, optionally in the same command. Existing `value_lock.set` edits
 `placement_references` is the complete list of at most three rows; an empty array
 removes mate rows. `component.get` returns the same list.
 
+Each row now has a stable `id` within its owning occurrence. Keep the ID returned
+by `component.get` when replacing a support or reordering rows; this preserves
+native mechanism bindings. Explicit unknown or repeated IDs are rejected before
+the transaction. Omit `id` for a new row. Geometry-only input reuses each matching
+existing row at most once, so separate redundant rows receive distinct IDs.
+An unchanged get/set round trip remains a no-op. Row IDs are independent of
+display numbers and do not change ordinary placement equations.
+
 ```json
 {"command":"component.set","arguments":{"instance_path":"MOVING-PART-PATH","placement_references":[{
   "kind":"plane_coincident",

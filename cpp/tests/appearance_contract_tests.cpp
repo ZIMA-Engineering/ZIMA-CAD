@@ -1,4 +1,5 @@
 #include "appearance_dialog.hpp"
+#include <QTableWidget>
 #include <zima/document/component_source.hpp>
 #include <QApplication>
 #include <QComboBox>
@@ -18,8 +19,10 @@
 #include <set>
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/document/part_document.hpp>
+#include <zima/document/object_annotation_frames.hpp>
 #include <zima/kernel/pattern_geometry.hpp>
 #include <zima/kernel/axis_display.hpp>
+#include <zima/kernel/appearance_resolution.hpp>
 using namespace zima;
 void require(bool ok, const char *message) {
   if (!ok)
@@ -33,6 +36,63 @@ void render() {
     QThread::msleep(5);
   }
 }
+void mirrored_appearance() {
+  kernel::Appearance appearance;
+  appearance.bodies["source-body"]={"#E53935",.32,.7};
+  appearance.owner_bodies={{"source","source-body"},{"mirror","mirror-body"},{"nested","nested-body"}};
+  appearance.groups.push_back({"white","White face","source-body",{"#ECEFF1",.1,.2},{"source::cap"}});
+  const kernel::FaceReference face{"mirror",kernel::mirror_source_key("source","cap"),{}};
+  const kernel::FaceReference other{"mirror",kernel::mirror_source_key("source","side"),{}};
+  require(*kernel::copied_face_style(appearance,face)==appearance.groups.front().style,"Mirror lost its source face finish");
+  require(*kernel::copied_face_style(appearance,other)==appearance.bodies.at("source-body"),"Mirror lost its source Body finish");
+  const kernel::FaceReference nested{"nested",kernel::mirror_source_key("mirror",face.semantic_key),{}};
+  require(*kernel::copied_face_style(appearance,nested)==appearance.groups.front().style,"Nested Mirror lost face ancestry");
+  appearance.groups.front().style.color="#2277CC";
+  require(kernel::copied_face_style(appearance,nested)->color=="#2277CC","Mirror retained stale source colors");
+  appearance.bodies["mirror-body"]={"#CCAA22",.5,0};
+  require(*kernel::copied_face_style(appearance,face)==appearance.bodies.at("mirror-body"),"Explicit Mirror appearance does not override inheritance");
+  appearance.groups.push_back({"override","Override","mirror-body",{"#226644",.2,.4},{face.owner_id+"::"+face.semantic_key}});
+  require(*kernel::copied_face_style(appearance,face)==appearance.groups.back().style,"Explicit Mirror face style lost precedence");
+  const auto roundtrip=document::deserialize_appearance(document::serialize_appearance(appearance));
+  require(*kernel::copied_face_style(roundtrip,face)==appearance.groups.back().style,"Mirror colors lost native persistence");
+  std::cout<<"Mirror source Body/face finish, nested copies, changed source, explicit overrides and persistence passed\n";
+}
+void mirrored_view_presentation() {
+  kernel::ViewerMesh source;
+  source.vertices={{-2,-1,0},{2,-1,0},{0,2,0}};source.triangles={0,1,2};
+  source.triangle_references={{"source","cap",{}}};
+  for(int i=0;i<3;++i) {
+    kernel::ViewerEdge edge;edge.points={source.vertices[i],source.vertices[(i+1)%3]};
+    edge.reference={"source","edge:"+std::to_string(i),{}};source.edges.push_back(edge);
+    kernel::ViewerPoint point;point.position=source.vertices[i];point.reference={"source","vertex:"+std::to_string(i),{}};
+    point.always_visible=false;point.display_owner_id="source";source.points.push_back(point);
+  }
+  source.original_references={source.vertices,source.triangles,source.triangle_references,source.edges,source.points,{}};
+  const auto copied=kernel::mirrored_viewer_mesh(source,{{0,0,0},{1,0,0}},"mirror");
+  viewer::MeshView view;view.resize(600,450);view.show();
+  view.set_candidate_filter([](const auto&){return false;});view.set_mesh(copied);view.set_standard_view(viewer::StandardView::Top);
+  view.set_body_surface_styles({}, {},{{"\x1fsource",{"#E53935",.35,.6}}},{{"\x1fsource\x1f" "cap",{"#ECEFF1",.1,.2}}});
+  for(int i=0;i<4;++i)render();const auto inherited=view.grabFramebuffer();
+  view.set_body_surface_styles({}, {},{{"\x1fmirror",{"#ECEFF1",.1,.2}}});render();
+  require(inherited==view.grabFramebuffer(),"Mirror View does not inherit source face color and finish");
+  view.set_body_surface_styles({}, {},{{"\x1fsource",{"#E53935",.35,.6}}});render();const auto inherited_body=view.grabFramebuffer();
+  view.set_body_surface_styles({}, {},{{"\x1fmirror",{"#E53935",.35,.6}}});render();
+  require(inherited_body==view.grabFramebuffer()&&inherited_body!=inherited,"Mirror View does not inherit source Body color and finish");
+  view.set_container_preview_provider([&](const auto&,const auto&){return copied.edges;},[](const auto&,const auto&){return true;});
+  for(const bool component:{false,true}) {
+    const auto select=[&] {
+      if(component)view.confirm_container_component_wire("mirror","body",copied.edges,{});
+      else view.confirm_container("mirror");
+      render();
+    };
+    view.set_mesh(copied,false);select();const auto with_points=view.grabFramebuffer();
+    auto without=copied;without.points.clear();without.original_references.points.clear();
+    view.set_mesh(without,false);select();
+    require(with_points==view.grabFramebuffer(),"Whole Mirror selection exposed its topology points");
+    require(with_points!=inherited_body,"Whole Mirror selection has no wire feedback");
+  }
+  std::cout<<"Mirror View face/Body appearance and whole-container selection without topology points passed\n";
+}
 void copied_axis_presentation() {
   kernel::ViewerMesh source;
   source.axes.push_back({{0,0,0},{1,0,0},12,{"source","axis:primary",{}}});
@@ -40,10 +100,13 @@ void copied_axis_presentation() {
   kernel::ViewerEdge curve;curve.reference={"source","centerline:from:centroid:curve",{}};
   curve.construction=curve.overlay=curve.dash_dot=true;
   curve.points={{-5,-4,0},{0,-2,0},{5,-4,0}};source.edges.push_back(curve);
-  for(const bool mirror:{false,true}) {
+  for(const int operation:{0,1,2,3,4}) {
     kernel::PatternRequest pattern;pattern.linear[0].count=2;pattern.linear[0].spacing=20;
-    auto copied=mirror?kernel::mirrored_viewer_mesh(source,{{10,0,0},{1,0,0}},"copy"):
-      kernel::pattern_copy_mesh(source,pattern,1,"copy");
+    auto copied=operation==0?kernel::mirrored_viewer_mesh(source,{{10,0,0},{1,0,0}},"copy"):
+      operation==1?kernel::pattern_copy_mesh(source,pattern,1,"copy"):
+      kernel::scaled_body_mesh(source,2,{-20,0,0},"copy");
+    if(operation==3)copied=kernel::mirrored_viewer_mesh(copied,{{20,0,0},{1,0,0}},"nested");
+    if(operation==4)copied=kernel::scaled_body_mesh(kernel::pattern_copy_mesh(copied,pattern,1,"nested"),.5,{20,0,0},"final");
     auto control=copied;
     for(auto& axis:control.axes) {std::string storage;axis.reference.semantic_key=kernel::construction_source_key(axis.reference.semantic_key,storage);}
     for(auto& edge:control.edges) {std::string storage;edge.reference.semantic_key=kernel::construction_source_key(edge.reference.semantic_key,storage);}
@@ -55,7 +118,7 @@ void copied_axis_presentation() {
     view.set_mesh(copied,false);render();
     if(view.grabFramebuffer()!=expected) {
       expected.save("pattern-axis-expected.png");view.grabFramebuffer().save("pattern-axis-actual.png");
-      std::cerr<<"Copied presentation mirror="<<mirror<<'\n';
+      std::cerr<<"Copied presentation operation="<<operation<<'\n';
       throw std::runtime_error("Copied construction presentation differs from its source types");
     }
     view.set_reference_visibility(viewer::ReferenceVisibility::Axes,false);render();
@@ -63,12 +126,65 @@ void copied_axis_presentation() {
     view.set_reference_visibility(viewer::ReferenceVisibility::Axes,true);render();
     require(view.grabFramebuffer()==expected,"Copied axes do not restore after visibility toggle");
   }
-  std::cout<<"Pattern/Mirror axes and curved centerlines: identical presentation and visibility toggles passed\n";
+  std::cout<<"Scale/Pattern/Mirror axes and curved centerlines: identical presentation and visibility toggles passed\n";
 }
+void coincident_transparent_surface() {
+  kernel::ViewerMesh opaque;
+  opaque.vertices={{-2,-2,0},{2,-2,0},{2,2,0},{-2,2,0},{0,0,0}};
+  opaque.triangles={0,1,2,0,2,3};
+  opaque.triangle_references={{"target","face",{}},{"target","face",{}}};
+  auto together=opaque;
+  together.triangles.insert(together.triangles.end(),{0,1,4,1,2,4,2,3,4,3,0,4});
+  for(int i=0;i<4;++i)together.triangle_references.push_back({"stock","face",{}});
+  viewer::MeshView view;view.resize(600,450);view.show();
+  view.set_candidate_filter([](const auto&){return false;});
+  view.set_display_mode(viewer::DisplayMode::Shaded);
+  view.set_body_surface_styles({"#CC4422",.5,0},{},{{"\x1f" "stock",{"#402244CC",.5,0}}});
+  for(const auto orientation:{viewer::StandardView::Top,viewer::StandardView::Isometric}) {
+    view.set_mesh(opaque);view.set_standard_view(orientation);
+    for(int frame=0;frame<4;++frame)render();
+    const auto expected=view.grabFramebuffer();
+    view.set_mesh(together,false);render();
+    require(expected==view.grabFramebuffer(),"Coincident transparent stock fights opaque target pixels");
+    // Distinct foreground material must still blend, not disappear with ties.
+    auto nearer=together;
+    for(const auto& p:opaque.vertices)nearer.vertices.push_back({p.x,p.y,p.z+.1});
+    for(std::size_t i=opaque.triangles.size();i<nearer.triangles.size();++i)nearer.triangles[i]+=5;
+    view.set_mesh(nearer,false);render();
+    require(expected!=view.grabFramebuffer(),"Nearer transparent stock was hidden");
+    std::reverse(together.triangle_references.begin(),together.triangle_references.end());
+    std::rotate(together.triangles.begin(),together.triangles.begin()+6,together.triangles.end());
+    view.set_mesh(together,false);render();
+    require(expected==view.grabFramebuffer(),"Coincident stock presentation depends on mesh order");
+    together=opaque;together.triangles.insert(together.triangles.end(),{0,1,4,1,2,4,2,3,4,3,0,4});
+    for(int i=0;i<4;++i)together.triangle_references.push_back({"stock","face",{}});
+  }
+  std::cout<<"Coincident stock/target: opaque pixels retained in top/isometric views and both mesh orders; nearer stock blends\n";
+}
+#include "editing_sketch_layer_ui.inc"
+#include "command_reference_layer_ui.inc"
+#include "scene_annotation_layer_ui.inc"
+#include "retained_scene_exchange_ui.inc"
+#include "surface_texture_contract.inc"
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
   try {
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_TEXTURES_ONLY")){surface_texture_contract();return 0;}
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SCENE_ANNOTATION_LAYER_ONLY")) {
+        scene_annotation_layer(app);return 0;
+    }
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMMAND_REFERENCE_LAYER_ONLY")) {
+        command_reference_layer(app);return 0;
+    }
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_EDITING_SKETCH_LAYER_ONLY")) {
+        editing_sketch_layer(app);return 0;
+    }
+    mirrored_appearance();
+    surface_texture_contract();
+    mirrored_view_presentation();
+    coincident_transparent_surface();
     copied_axis_presentation();
+    retained_scene_exchange();
     kernel::Appearance a;
     a.body = {"#4DC57D5C", .12, 1};
     a.bodies["body"] = {"#225FC2", .3, 0};
@@ -153,12 +269,31 @@ int main(int argc, char **argv) {
           preview = p;
           saved = colors;
         },
-        [](const auto &) {}, &owner);
+        [](const auto &) {}, &owner,false,palette.size());
     dialog.show();
     render();
     auto* categories=dialog.findChild<QComboBox*>("appearanceCategory");
     auto* swatches=dialog.findChild<QListWidget*>("appearancePalette");
     require(categories&&swatches,"Missing appearance category controls");
+    categories->setCurrentIndex(categories->findData(QString::fromUtf8("Plasty")));render();
+    for(const auto& [id,alpha,rgb]:{std::tuple{"plastic-clear",51,0xffffffu},std::tuple{"plastic-smoked",128,0u}}) {
+      const auto item=std::ranges::find(palette,id,&kernel::NamedStyle::id);
+      require(item!=palette.end(),"Transparent plastic preset missing");
+      auto* row=swatches->findItems(QString::fromStdString(item->name),Qt::MatchExactly).value(0);
+      require(row,"Transparent plastic preset is not shown in Plastics");
+      const auto pixel=swatches->visualItemRect(row).center();
+      for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+        QMouseEvent event(type,pixel,swatches->viewport()->mapToGlobal(pixel),Qt::LeftButton,
+          type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(swatches->viewport(),&event);
+      }
+      const auto style=preview.bodies.at("body");const QColor color(QString::fromStdString(style.color));
+      require(color.alpha()==alpha&&(color.rgb()&0xffffffu)==rgb&&style.metallic==0&&commits==0,
+        "Transparent plastic did not preview its tint and opacity");
+      auto native=document::PartDocument::create_default();native.appearance=preview;
+      require(document::PartDocument::from_serialized(native.serialized()).appearance==preview,
+        "Native document lost transparent plastic appearance");
+    }
     categories->setCurrentIndex(categories->findData("RAL"));render();
     require(swatches->count()==23,"RAL category does not filter its swatches");
     auto* ral=swatches->item(0);const auto local=swatches->visualItemRect(ral).center();
@@ -174,14 +309,24 @@ int main(int argc, char **argv) {
       require(b, "Missing control");
       b->click();
     };
-    click("appearanceAddGroup");
+    auto* groups=dialog.findChild<QTableWidget*>("appearanceGroups");
+    const auto arm_new_group=[&] {
+      auto* cell=groups->item(groups->rowCount()-1,4);groups->scrollToItem(cell);render();
+      const auto at=groups->visualItemRect(cell).center();
+      for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+        QMouseEvent event(type,at,groups->viewport()->mapToGlobal(at),Qt::LeftButton,type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(groups->viewport(),&event);
+      }
+    };
+    arm_new_group();require(dialog.pending().groups.empty(),"Empty reference entry created a group");
     viewer::ViewerCandidate face{
         viewer::CandidateKind::Face,       0, 0, "result", "cap", {},
         viewer::CandidateGeometry::Display};
     dialog.select_face(face);
+    require(dialog.pending().groups.size()==1,"Reference field did not arm new group entry");
     require(dialog.pending().groups.at(0).faces.size() == 1,
             "Result face assignment");
-    click("appearanceAddGroup");
+    arm_new_group();
     dialog.select_face(face);
     require(dialog.pending().groups.at(0).faces.empty() &&
                 dialog.pending().groups.at(1).faces.size() == 1,
@@ -191,10 +336,8 @@ int main(int argc, char **argv) {
     dialog.select_face(face);
     require(dialog.pending().groups.at(1).faces.size() == 1,
             "Disarmed entry accepted a face");
-    click("appearanceClearFaces");
-    require(dialog.pending().groups.size() == 2 &&
-                dialog.pending().groups.at(1).faces.empty(),
-            "Clear should keep groups");
+    auto* group_remove=groups->cellWidget(1,1)->findChild<QPushButton*>();require(group_remove,"Group indicator has no clear action");
+    group_remove->click();require(dialog.pending().groups.size()==1,"Leading cross did not delete the whole group");
     click("appearanceDefaults");
     require(dialog.pending().groups.empty(), "Reset should remove groups");
     dialog.findChild<QLineEdit *>("appearanceName")->setText("My bronze");
@@ -205,6 +348,15 @@ int main(int argc, char **argv) {
     require(transparency && percent,"Missing transparency controls");
     percent->setValue(70);
     require(transparency->value()==70 && QColor(QString::fromStdString(preview.bodies.at("body").color)).alpha()==77,"Transparency preview or slider synchronization");
+    click("appearanceAddColor");
+    auto* update_color=dialog.findChild<QPushButton*>("appearanceUpdateColor");
+    auto* remove_color=dialog.findChild<QPushButton*>("appearanceRemoveColor");
+    require(update_color->isEnabled()&&remove_color->isEnabled(),"New custom colour is not editable");
+    dialog.findChild<QLineEdit*>("appearanceName")->setText("My bronze revised");
+    click("appearanceUpdateColor");
+    require(swatches->currentItem()&&swatches->currentItem()->text()=="My bronze revised","Custom colour update was not retained");
+    const auto kept=dialog.pending();click("appearanceRemoveColor");
+    require(dialog.pending()==kept&&!remove_color->isEnabled(),"Palette deletion changed the assigned appearance");
     click("appearanceAddColor");
     require(commits == 0, "Palette committed before OK");
     render();
@@ -298,13 +450,16 @@ int main(int argc, char **argv) {
                     QPointF(view.mapToGlobal(QPoint(20, 20))), Qt::MiddleButton,
                     Qt::MiddleButton, Qt::NoModifier);
     QApplication::sendEvent(&view, &dbl);
+    // Shared confirmation is queued until mouse dispatch has finished so a
+    // commit may safely replace the owning View.
+    QApplication::processEvents();
     require(commits == 1 && saved.size() == palette.size() + 1,
             "MMB double click outside dialog did not commit palette");
     require(QColor(QString::fromStdString(saved.back().style.color)).alpha()==77,"Custom palette lost transparency");
     app::AppearanceDialog cancel(
         a, "body", palette, [&](const auto &p) { preview = p; },
         [&](const auto &, const auto &) { ++commits; }, [](const auto &) {},
-        &owner);
+        &owner,false,palette.size());
     cancel.show();
     cancel.findChild<QSlider *>("appearanceGloss")->setValue(50);
     cancel.findChild<QSpinBox*>("appearanceTransparencyValue")->setValue(100);

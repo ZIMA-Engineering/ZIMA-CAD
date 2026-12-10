@@ -5,10 +5,13 @@
 #include "rectilinear_template_solver.hpp"
 #include <zima/sketcher/template_image_json.hpp>
 #include <zima/sketcher/sketch.hpp>
+#include <zima/sketcher/point_presentation.hpp>
 #include <zima/sketcher/face_curve_reference.hpp>
 #include <zima/sketcher/curve_geometry.hpp>
+#include <zima/sketcher/curve_fillet.hpp>
 #include <zima/sketcher/external_curve_center.hpp>
 #include "exact_external_circle.hpp"
+#include "derived_curve_contact.hpp"
 #include "exact_spline_coincidence.hpp"
 #include <zima/kernel/stable_id.hpp>
 #include <zima/kernel/boolean_face_ancestry.hpp>
@@ -1193,6 +1196,7 @@ std::optional<double> circular_curve_radius(
         if (reference.id != geometry_id) continue;
         if (const auto circle = external_reference_circle(reference)) return (*circle)[2];
     }
+    if(const auto circle=detail::exact_derived_circle(sketch,geometry_id))return circle->radius;
     return std::nullopt;
 }
 
@@ -1266,6 +1270,16 @@ std::optional<std::array<double, 2>> tangent_curve_center(
 
 std::optional<TangentCurveData> tangent_curve_data(
     const Sketch& sketch, const std::string& geometry_id) {
+    if(const auto circle=detail::exact_derived_circle(sketch,geometry_id)) {
+        TangentCurveData result{"",circle->radius,0.,0.,circle->radius};
+        result.circular_radius=circle->radius;result.external_center=circle->center;
+        if(!circle->closed) {
+            const double start=std::atan2(circle->first[1]-circle->center[1],circle->first[0]-circle->center[0]);
+            result.parameter_domain=circle->sweep>=0. ? std::pair{start,start+circle->sweep}
+                : std::pair{start+circle->sweep,start};
+        }
+        return result;
+    }
     if (const auto circle = std::find_if(
             sketch.circles.begin(), sketch.circles.end(),
             [&](const auto& value) { return value.id == geometry_id; });
@@ -1343,19 +1357,53 @@ std::optional<TangentCurveData> tangent_curve_data(
     return std::nullopt;
 }
 
-bool native_circular_tangent_contact(const Sketch& sketch,const SketchConstraint& constraint) {
+bool circular_tangent_contact(const Sketch& sketch,const SketchConstraint& constraint,bool native_only) {
     if(constraint.kind!=ConstraintKind::Tangent||constraint.first_point_id.empty()||!sketch.find_point(constraint.first_point_id))return false;
+    if(detail::radial_derived_contact(sketch,constraint))return false;
     for(const auto& geometry:{constraint.geometry_id,constraint.second_geometry_id}) {
         const auto curve=tangent_curve_data(sketch,geometry);
-        if(!curve||!curve->circular_radius||curve->external_center||curve->center_point_id==constraint.first_point_id)return false;
+        if(!curve||!curve->circular_radius||(native_only&&curve->external_center)||curve->center_point_id==constraint.first_point_id)return false;
         if(!geometry_owns_point(sketch,geometry,constraint.first_point_id)&&
             !std::ranges::any_of(sketch.constraints,[&](const auto& c){return !c.suppressed&&c.kind==ConstraintKind::PointOnCircle&&c.first_point_id==constraint.first_point_id&&c.geometry_id==geometry;}))return false;
     }
     return true;
 }
 
+bool native_circular_tangent_contact(const Sketch& sketch,const SketchConstraint& constraint) {
+    return circular_tangent_contact(sketch,constraint,true);
+}
+
+struct EllipticalArcContact {
+    std::string contact, circle_center;
+    double nx{}, ny{}, radius{};
+};
+std::optional<EllipticalArcContact> elliptical_arc_contact(const Sketch& sketch,const SketchConstraint& relation) {
+    if(relation.kind!=ConstraintKind::Tangent||relation.first_point_id.empty())return {};
+    for(bool reverse:{false,true}) {
+        const auto& ellipse_id=reverse?relation.second_geometry_id:relation.geometry_id;
+        const auto& circle_id=reverse?relation.geometry_id:relation.second_geometry_id;
+        const auto ellipse=std::ranges::find(sketch.elliptical_arcs,ellipse_id,&SketchEllipticalArc::id);
+        const auto circle=std::ranges::find(sketch.arcs,circle_id,&SketchArc::id);
+        if(ellipse==sketch.elliptical_arcs.end()||circle==sketch.arcs.end())continue;
+        const auto& id=relation.first_point_id;
+        if((id!=ellipse->start_point_id&&id!=ellipse->end_point_id)||
+           (id!=circle->start_point_id&&id!=circle->end_point_id))continue;
+        const auto* p=sketch.find_point(id);const auto* c=sketch.find_point(ellipse->center_point_id);
+        const auto* a=sketch.find_point(ellipse->major_point_id);const auto* b=sketch.find_point(ellipse->minor_point_id);
+        const double ax=a->x-c->x,ay=a->y-c->y,bx=b->x-c->x,by=b->y-c->y;
+        const double det=ax*by-ay*bx;if(std::abs(det)<1e-12)return {};
+        const double u=((p->x-c->x)*by-(p->y-c->y)*bx)/det;
+        const double v=(ax*(p->y-c->y)-ay*(p->x-c->x))/det;
+        const double nx=(by*u-ay*v)/det,ny=(ax*v-bx*u)/det,length=std::hypot(nx,ny);
+        if(length<1e-12)return {};
+        return EllipticalArcContact{id,circle->center_point_id,nx/length,ny/length,circle->radius};
+    }
+    return {};
+}
+
 struct SplineJunction {
     std::string contact, first_arm, second_arm;
+    bool perpendicular{}; // Spline tangent arm against a circular radius.
 };
 std::optional<SplineJunction> spline_junction(const Sketch& sketch,
     const std::string& first_id, const std::string& second_id) {
@@ -1363,6 +1411,18 @@ std::optional<SplineJunction> spline_junction(const Sketch& sketch,
         [&](const auto& spline){return spline.id==first_id;});
     const auto second=std::ranges::find_if(sketch.bsplines,
         [&](const auto& spline){return spline.id==second_id;});
+    if ((first==sketch.bsplines.end()) != (second==sketch.bsplines.end())) {
+        const auto spline=first!=sketch.bsplines.end()?first:second;
+        const auto arc=std::ranges::find(sketch.arcs,
+            first!=sketch.bsplines.end()?second_id:first_id,&SketchArc::id);
+        if (arc==sketch.arcs.end() || spline->closed || spline->interpolating ||
+            spline->control_point_ids.size()<2) return std::nullopt;
+        const auto& points=spline->control_point_ids;
+        for (const auto index : {std::size_t{0},points.size()-1})
+            if (points[index]==arc->start_point_id || points[index]==arc->end_point_id)
+                return SplineJunction{points[index],points[index==0?1:points.size()-2],arc->center_point_id,true};
+        return std::nullopt;
+    }
     if(first==sketch.bsplines.end() || second==sketch.bsplines.end() ||
        first->closed || second->closed || first->degree<2 || second->degree<2 ||
        first->control_point_ids.size()<3 || second->control_point_ids.size()<3)
@@ -1571,8 +1631,18 @@ std::optional<CircularConstraintTarget> sampled_curve_constraint_target(
 std::optional<CircularConstraintTarget> circular_constraint_target(
     const Sketch& sketch, const std::string& geometry_id,
     double point_x, double point_y) {
+    if(detail::noncircular_derived_curve(sketch,geometry_id)) {
+        const auto curve=detail::derived_curve_geometry(sketch,geometry_id);
+        const auto projected=detail::project_derived_curve(*curve,{point_x,point_y,0});
+        return CircularConstraintTarget{{projected.point.x,projected.point.y},std::sqrt(projected.squared_distance)};
+    }
     const auto curve = tangent_curve_data(sketch, geometry_id);
     if (!curve) {
+        if(const auto derived=detail::derived_curve_geometry(sketch,geometry_id)) {
+            const auto projected=detail::project_derived_curve(*derived,{point_x,point_y,0});
+            return CircularConstraintTarget{{projected.point.x,projected.point.y},
+                std::sqrt(projected.squared_distance)};
+        }
         const auto spline = std::find_if(
             sketch.bsplines.begin(), sketch.bsplines.end(),
             [&](const auto& value) { return value.id == geometry_id; });
@@ -2516,20 +2586,11 @@ void Sketch::validate() const {
     };
     ids.clear();
     for (const auto& radius : corner_radii) {
-        const auto first = std::find_if(segments.begin(), segments.end(),
-            [&](const auto& value) { return value.id == radius.first_segment_id; });
-        const auto second = std::find_if(segments.begin(), segments.end(),
-            [&](const auto& value) { return value.id == radius.second_segment_id; });
-        const bool first_owns_vertex = first != segments.end() &&
-            (first->first_point_id == radius.vertex_id ||
-             first->second_point_id == radius.vertex_id);
-        const bool second_owns_vertex = second != segments.end() &&
-            (second->first_point_id == radius.vertex_id ||
-             second->second_point_id == radius.vertex_id);
+        const auto junction=fillet_curve_junction(*this,radius.first_segment_id,radius.second_segment_id);
         if (radius.id.empty() || !ids.insert(radius.id).second ||
             radius.vertex_id.empty() || find_point(radius.vertex_id) == nullptr ||
-            first == segments.end() || second == segments.end() ||
-            first == second || !first_owns_vertex || !second_owns_vertex ||
+            radius.first_segment_id == radius.second_segment_id ||
+            !junction || (radius.vertex_id!=(*junction)[0]&&radius.vertex_id!=(*junction)[1]) ||
             !std::isfinite(radius.radius) || radius.radius < 0.0) {
             throw std::runtime_error("Sketch corner radius is invalid");
         }
@@ -2680,7 +2741,7 @@ void Sketch::validate() const {
     ids.clear();
     for (const auto& text : texts) {
         if (text.id.empty() || !ids.insert(text.id).second || text.value.empty() ||
-            text.font.empty() || !std::isfinite(text.anchor_x) ||
+            text.font.empty() || text.embedded_font.encoded().size()>24*1024*1024 || !std::isfinite(text.anchor_x) ||
             !std::isfinite(text.anchor_y) || !std::isfinite(text.height) ||
             text.height <= 0.0 || !std::isfinite(text.angle_degrees) ||
             text.contours.empty()) {
@@ -2869,8 +2930,9 @@ void Sketch::validate() const {
             ? spline_junction(*this,constraint.geometry_id,constraint.second_geometry_id)
             : std::nullopt;
         const bool tangent_curve_pair_valid =
-            !first_is_line && !second_is_line &&
-            first_tangent_curve && second_tangent_curve;
+            (!first_is_line && !second_is_line && first_tangent_curve && second_tangent_curve)||
+            (tangent&&detail::radial_derived_contact(*this,constraint)&&
+             !constraint.first_point_id.empty());
         const auto symmetry_axis = symmetric
             ? sketch_axis_line(*this, constraint.geometry_id) : std::nullopt;
         const bool symmetry_axis_valid = symmetry_axis &&
@@ -2880,7 +2942,9 @@ void Sketch::validate() const {
                 external_point_position(*this, point_id).has_value();
         };
         const bool points_valid = tangent
-            ? constraint.second_point_id.empty() &&
+            ? (constraint.second_point_id.empty() ||
+               (detail::radial_derived_contact(*this,constraint) &&
+                find_point(constraint.second_point_id) != nullptr)) &&
               (constraint.first_point_id.empty() ||
                find_point(constraint.first_point_id) != nullptr)
             : pair_constraint || midpoint_on_line || concentric || equal_radius
@@ -3269,32 +3333,7 @@ void Sketch::set_geometry_construction(
     if (geometry_id.empty()) {
         throw std::invalid_argument("Geometry ID is required");
     }
-    bool found = false;
-    const auto update = [&](auto& values) {
-        const auto item = std::find_if(values.begin(), values.end(),
-            [&](const auto& value) { return value.id == geometry_id; });
-        if (item == values.end()) return;
-        item->construction = construction;
-        item->centerline = false;
-        found = true;
-    };
-    update(points);
-    update(segments);
-    update(circles);
-    update(arcs);
-    update(ellipses);
-    update(elliptical_arcs);
-    update(bsplines);
-    if (!construction) {
-        const auto segment = std::find_if(segments.begin(), segments.end(),
-            [&](const auto& value) { return value.id == geometry_id; });
-        if (segment != segments.end()) segment->centerline = false;
-    }
-    if (!found) {
-        throw std::invalid_argument(
-            "Sketch geometry does not support a construction role");
-    }
-    validate();
+    set_geometry_role({geometry_id},construction?GeometryRole::Construction:GeometryRole::Profile);
 }
 
 namespace {
@@ -3308,16 +3347,35 @@ template<class S,class F> bool visit_sketch_geometry(S& sketch,const std::string
 bool Sketch::geometry_is_centerline(const std::string& id) const {
     bool result=false;visit_sketch_geometry(*this,id,[&](const auto& v){result=v.centerline;});return result;
 }
+std::optional<GeometryRole> Sketch::geometry_role(const std::string& id) const {
+    std::optional<GeometryRole> result;
+    visit_sketch_geometry(*this,id,[&](const auto& v){result=v.centerline?GeometryRole::Centerline:
+        v.construction?GeometryRole::Construction:GeometryRole::Profile;});
+    return result;
+}
+void Sketch::set_geometry_role(const std::vector<std::string>& ids,GeometryRole role) {
+    auto next=*this;
+    for(const auto& id:ids)if(!visit_sketch_geometry(next,id,[&](auto& v){
+        if(role==GeometryRole::Centerline&&!v.centerline)v.visible_in_3d=false;
+        v.centerline=role==GeometryRole::Centerline;
+        v.construction=role!=GeometryRole::Profile;
+    }))throw std::invalid_argument("Sketch geometry does not support a construction role");
+    // Test the final batch state. Changing both legs together must not disable
+    // their corner merely because an intermediate single-leg state differs.
+    for(auto& corner:next.corner_radii)
+        if(next.geometry_role(corner.first_segment_id)!=next.geometry_role(corner.second_segment_id))
+            corner.suppressed=true;
+    next.validate();
+    *this=std::move(next);
+}
 bool Sketch::geometry_visible_in_3d(const std::string& id) const {
     bool result=false;visit_sketch_geometry(*this,id,[&](const auto& v){result=v.visible_in_3d;});return result;
 }
 void Sketch::set_geometry_centerline(const std::string& id,bool enabled) {
-    if(!visit_sketch_geometry(*this,id,[&](auto& v){
-        if(enabled&&!v.centerline)v.visible_in_3d=false;
-        v.centerline=enabled;if(enabled)v.construction=true;
-    }))
-        throw std::invalid_argument("Sketch geometry does not support a construction role");
-    validate();
+    const auto role=geometry_role(id);
+    if(!role)throw std::invalid_argument("Sketch geometry does not support a construction role");
+    set_geometry_role({id},enabled?GeometryRole::Centerline:
+        *role==GeometryRole::Centerline?GeometryRole::Construction:*role);
 }
 void Sketch::set_geometry_visible_in_3d(const std::string& id,bool visible) {
     if(!visit_sketch_geometry(*this,id,[&](auto& v){v.visible_in_3d=visible;}))
@@ -3327,6 +3385,19 @@ void Sketch::set_segment_centerline(const std::string& id,bool enabled) {
     if (std::none_of(segments.begin(), segments.end(), [&](const auto& value) { return value.id == id; })) throw std::invalid_argument("Sketch segment not found");
     set_geometry_centerline(id,enabled);
 }
+namespace {
+// Real C contacts participate in a curve's presentation just like its native
+// endpoints. In particular a three-point Arc's through point must follow its
+// centerline role. This changes neither authored point roles nor constraints.
+std::unordered_multimap<std::string,std::string> presentation_curve_contacts(const Sketch& sketch) {
+    std::unordered_multimap<std::string,std::string> result;
+    for(const auto& contact:sketch.constraints)
+        if(!contact.suppressed && (contact.kind==ConstraintKind::PointOnCircle ||
+                contact.kind==ConstraintKind::PointOnLine))
+            result.emplace(contact.geometry_id,contact.first_point_id);
+    return result;
+}
+}
 void Sketch::filter_hidden_3d_geometry(zima::kernel::ViewerMesh& mesh, bool construction_only) const {
     std::erase_if(mesh.edges,[&](const auto& edge){
         if(!edge.construction)return construction_only;
@@ -3335,9 +3406,15 @@ void Sketch::filter_hidden_3d_geometry(zima::kernel::ViewerMesh& mesh, bool cons
         return !geometry_is_centerline(curve)||!geometry_visible_in_3d(curve);
     });
     std::set<std::string> shown_points, owned_points;
-    const auto include=[&](const auto& values,auto ids){for(const auto& v:values)for(const auto& p:ids(v)) {
-        owned_points.insert(p);
-        if((!construction_only&&!v.construction)||(v.centerline&&v.visible_in_3d))shown_points.insert(p);
+    const auto contacts=presentation_curve_contacts(*this);
+    const auto include=[&](const auto& values,auto ids){for(const auto& v:values) {
+        const auto append=[&](const auto& p) {
+            owned_points.insert(p);
+            if((!construction_only&&!v.construction)||(v.centerline&&v.visible_in_3d))shown_points.insert(p);
+        };
+        for(const auto& p:ids(v))append(p);
+        const auto [first,last]=contacts.equal_range(v.id);
+        for(auto it=first;it!=last;++it)append(it->second);
     }};
     include(segments,[](const auto& v){return std::vector{v.first_point_id,v.second_point_id};});
     include(circles,[](const auto& v){return std::vector{v.center_point_id};});
@@ -3741,6 +3818,23 @@ bool Sketch::move_point(const std::string& point_id, double x, double y) {
                     }
                 }
             }
+            // A shared endpoint also connects an elliptical arc or spline.
+            // Translate its complete native frame/control polygon; moving
+            // only the contact leaves the solver an unnecessarily distorted
+            // initial graph and can collapse a neighbouring unlocked arc.
+            const auto include_curve = [&](const auto& ids) {
+                if (std::ranges::any_of(ids, [&](const auto& id) {
+                        return component.contains(id);
+                    })) for (const auto& id : ids) insert(id);
+            };
+            for (const auto& arc : next.elliptical_arcs)
+                include_curve(std::array{arc.center_point_id, arc.major_point_id,
+                    arc.minor_point_id, arc.start_point_id, arc.end_point_id});
+            for (const auto& ellipse : next.ellipses)
+                include_curve(std::array{ellipse.center_point_id,
+                    ellipse.major_point_id, ellipse.minor_point_id});
+            for (const auto& spline : next.bsplines)
+                include_curve(spline.control_point_ids);
             for (const auto& circle : next.circles) {
                 bool connected = component.contains(circle.center_point_id);
                 for (const auto& constraint : next.constraints) {
@@ -4068,19 +4162,41 @@ bool Sketch::move_point(const std::string& point_id, double x, double y) {
             point->y = center->y + (y - center->y) * circle->radius / cursor_radius;
         }
     }
-    // An immutable native circular support owns the permitted cursor locus,
+    // An immutable circular support owns the permitted cursor locus,
     // independent of which curve was selected first for C+T. A later free
     // circle's radial projection must not pull the solver anchor off it.
-    if(dragging_native_curve_contact&&!translated_drag_component)for(const auto& support:next.constraints) {
+    const bool dragging_circular_arc_contact=std::ranges::any_of(next.constraints,[&](const auto& c) {
+        return !c.suppressed&&c.first_point_id==point_id&&circular_tangent_contact(next,c,false)&&
+            std::ranges::any_of(next.arcs,[&](const auto& arc) {
+                return (arc.id==c.geometry_id||arc.id==c.second_geometry_id)&&
+                    (arc.start_point_id==point_id||arc.end_point_id==point_id);
+            });
+    });
+    if((dragging_native_curve_contact||dragging_circular_arc_contact)&&!translated_drag_component)for(const auto& support:next.constraints) {
         if(support.suppressed||support.kind!=ConstraintKind::PointOnCircle||support.first_point_id!=point_id)continue;
         const auto circle=std::ranges::find(next.circles,support.geometry_id,&SketchCircle::id);
-        if(circle==next.circles.end())continue;
-        const auto* center=next.find_point(circle->center_point_id);
-        const bool locked_radius=std::ranges::any_of(next.dimensions,[&](const auto& d){return !d.suppressed&&d.driving&&d.locked&&d.geometry_id==circle->id&&
-            (d.kind==DimensionKind::Radius||d.kind==DimensionKind::Diameter);});
-        if(!center||(!center->fixed&&!externally_linked.contains(center->id))||!locked_radius)continue;
-        const auto target=circular_constraint_target(next,circle->id,x,y);if(!target)return false;
-        point->x=target->position[0];point->y=target->position[1];break;
+        if(circle!=next.circles.end()) {
+            const auto* center=next.find_point(circle->center_point_id);
+            const bool locked_radius=std::ranges::any_of(next.dimensions,[&](const auto& d){return !d.suppressed&&d.driving&&d.locked&&d.geometry_id==circle->id&&
+                (d.kind==DimensionKind::Radius||d.kind==DimensionKind::Diameter);})||
+                std::ranges::any_of(next.constraints,[&](const auto& c) {
+                    if(c.suppressed||c.kind!=ConstraintKind::EqualRadius)return false;
+                    const auto other=c.geometry_id==circle->id?c.second_geometry_id:c.second_geometry_id==circle->id?c.geometry_id:std::string{};
+                    const auto source=std::ranges::find(next.external_references,other,&SketchExternalReference::id);
+                    return source!=next.external_references.end()&&external_reference_circle(*source).has_value();
+                });
+            if(!center||(!center->fixed&&!externally_linked.contains(center->id))||!locked_radius)continue;
+        } else {
+            const auto source=std::ranges::find(next.external_references,support.geometry_id,&SketchExternalReference::id);
+            if(source==next.external_references.end()||!external_reference_circle(*source))continue;
+        }
+        const auto target=circular_constraint_target(next,support.geometry_id,x,y);if(!target)return false;
+        point->x=target->position[0];point->y=target->position[1];
+        // Trimming retains the same contact as an owned Arc endpoint. Its
+        // radial/sweep seed must use the permitted support locus too, rather
+        // than immediately replacing the projected contact by the mouse ray.
+        if(dragging_circular_arc_contact){x=point->x;y=point->y;}
+        break;
     }
     for (const auto& constraint : next.constraints) {
         if (constraint.suppressed ||
@@ -4699,6 +4815,217 @@ bool Sketch::move_point(const std::string& point_id, double x, double y) {
     const auto* moved_point=next.find_point(point_id);
     if (std::hypot(cursor_x-original_x,cursor_y-original_y)>1e-12 &&
         std::hypot(moved_point->x-original_x,moved_point->y-original_y)<1e-9) return false;
+    *this = std::move(next);
+    return true;
+}
+
+bool Sketch::drag_contour(const std::string& geometry_id,
+    const std::array<double, 2>& press, const std::array<double, 2>& target) {
+    for (double value : {press[0], press[1], target[0], target[1]})
+        if (!std::isfinite(value)) return false;
+    const double dx = target[0] - press[0], dy = target[1] - press[1];
+    if (std::hypot(dx, dy) <= 1e-9) return false;
+    const auto segment = std::ranges::find(segments, geometry_id, &SketchSegment::id);
+    if (segment != segments.end()) {
+        const auto a = *find_point(segment->first_point_id);
+        const auto b = *find_point(segment->second_point_id);
+        const double vx = b.x-a.x, vy = b.y-a.y, length = std::hypot(vx, vy);
+        if (length <= 1e-9) return false;
+        const double u = std::clamp(((press[0]-a.x)*vx+(press[1]-a.y)*vy)/(length*length), 0., 1.);
+        const std::array goal{a.x+u*vx+dx, a.y+u*vy+dy};
+        const auto linked = externally_linked_point_ids(*this);
+        const auto anchored = [&](const SketchPoint& p) {
+            return p.fixed || linked.contains(p.id) || std::ranges::any_of(constraints, [&](const auto& ref) {
+                return !ref.suppressed && ref.kind == ConstraintKind::PointReference && ref.first_point_id == p.id;
+            });
+        };
+        const bool has_pin = std::ranges::any_of(constraints, [&](const auto& c) {
+            const auto* p = find_point(c.first_point_id);
+            return !c.suppressed && (c.kind == ConstraintKind::PointOnLine || c.kind == ConstraintKind::Midpoint) && c.geometry_id == geometry_id &&
+                p && p->id != a.id && p->id != b.id && anchored(*p);
+        });
+        // The ordinary group move is exact and cheap when translation is free.
+        auto translated = *this;
+        const bool has_editable_symmetry = std::ranges::any_of(dimensions, [](const auto& d) {
+            return !d.suppressed && d.driving && !d.locked &&
+                (d.kind == DimensionKind::DistanceSymmetric || d.kind == DimensionKind::DistanceLineSymmetric || d.kind == DimensionKind::AngleSymmetric);
+        });
+        bool translation_ok = !has_pin && translated.translate_selection({}, {geometry_id}, dx, dy);
+        if (translation_ok && has_editable_symmetry) {
+            const auto restored = translated.solve_impl(100, false);
+            translation_ok = restored.status != SolveStatus::Conflicting && restored.status != SolveStatus::Invalid;
+            if (translation_ok) {
+                const auto* na = translated.find_point(a.id);
+                const auto* nb = translated.find_point(b.id);
+                translation_ok = std::hypot((na->x-a.x)-(nb->x-b.x),(na->y-a.y)-(nb->y-b.y)) <= 1e-8 &&
+                    std::hypot(na->x-a.x,na->y-a.y) > 1e-9 && refresh_reference_dimensions(translated);
+            }
+        }
+        if (translation_ok) {
+            try {
+                translated.refresh_curve_dependencies();
+                translated.validate();
+            } catch (const std::exception&) { return false; }
+            *this = std::move(translated);
+            return true;
+        }
+        // Reuse point manipulation's native constraint/path projection. A
+        // disposable length driver makes an outline drag a rigid-line gesture;
+        // it is never part of the persisted definition or the Undo snapshot.
+        auto source = *this;
+        auto extent = source.create_segment_dimension(geometry_id);
+        extent.locked = true;
+        const auto extent_id = extent.id;
+        source.dimensions.push_back(extent);
+        std::set<std::string> temporary_dimensions{extent_id};
+        std::optional<SketchPoint> pivot;
+        for (const auto& c : constraints) {
+            if (c.suppressed || (c.kind != ConstraintKind::PointOnLine && c.kind != ConstraintKind::Midpoint) || c.geometry_id != geometry_id) continue;
+            const auto* p = find_point(c.first_point_id);
+            if (!p || p->id == a.id || p->id == b.id) continue;
+            if (!anchored(*p)) continue;
+            // C leaves sliding along the supporting line free. For an outline
+            // gesture prefer a lever rotating around its existing anchored
+            // contact, retaining both arms instead of sliding through the pin.
+            if (c.kind == ConstraintKind::PointOnLine) {
+                auto arm = source.create_point_dimension(p->id, a.id);
+                arm.locked = true;
+                temporary_dimensions.insert(arm.id);
+                source.dimensions.push_back(arm);
+            }
+            pivot = *p;
+        }
+        if (pivot && std::hypot(a.x+u*vx-pivot->x, a.y+u*vy-pivot->y) <= 1e-9) return false;
+        if (!pivot && !anchored(a) && !anchored(b)) {
+            // A blocked normal component may still leave a whole-line slide.
+            // Seed both ends together so a singular aligned configuration is
+            // not asked to discover that translation from one moving end.
+            auto slide = source;
+            for (const auto& id : {a.id,b.id}) { auto* p=slide.find_point(id); p->x+=dx; p->y+=dy; }
+            const auto result = slide.solve_impl(100,false);
+            const auto* na=slide.find_point(a.id); const auto* nb=slide.find_point(b.id);
+            const double tx=na->x-a.x,ty=na->y-a.y;
+            if (result.status!=SolveStatus::Conflicting && result.status!=SolveStatus::Invalid &&
+                std::hypot(tx,ty)>1e-9 && std::hypot(tx-(nb->x-b.x),ty-(nb->y-b.y))<=1e-8 &&
+                std::hypot(dx-tx,dy-ty)<std::hypot(dx,dy) && refresh_reference_dimensions(slide)) {
+                std::erase_if(slide.dimensions,[&](const auto& d){return temporary_dimensions.contains(d.id);});
+                try { slide.refresh_curve_dependencies(); slide.validate(); }
+                catch(const std::exception&) { return false; }
+                *this=std::move(slide);return true;
+            }
+        }
+        std::optional<Sketch> best;
+        double best_error = std::hypot(dx, dy);
+        for (const auto& [point, weight] : {std::pair{a, 1.-u}, std::pair{b, u}}) {
+            if (anchored(point) || weight <= 1e-6) continue;
+            const double influence = anchored(point.id == a.id ? b : a) || pivot ? weight : 1.;
+            double x = point.x + dx/influence, y = point.y + dy/influence;
+            if (pivot) {
+                const double t = ((pivot->x-a.x)*vx+(pivot->y-a.y)*vy)/(length*length);
+                const double ratio = ((point.id == a.id ? 0. : 1.)-t)/(u-t);
+                x = pivot->x + (goal[0]-pivot->x)*ratio;
+                y = pivot->y + (goal[1]-pivot->y)*ratio;
+            }
+            // Bounded correction keeps the original grabbed fraction under the
+            // cursor where possible, even when the opposite end is constrained.
+            // Every candidate starts from the same branch and is independently
+            // accepted by move_point; no intermediate failed solve is retained.
+            for (unsigned iteration = 0; iteration < 4; ++iteration) {
+                auto next = source;
+                if (!next.move_point(point.id, x, y)) break;
+                const auto* na = next.find_point(a.id);
+                const auto* nb = next.find_point(b.id);
+                const double ex = goal[0] - ((1.-u)*na->x+u*nb->x);
+                const double ey = goal[1] - ((1.-u)*na->y+u*nb->y);
+                const double error = std::hypot(ex, ey);
+                // A constrained normal component can dominate this distance.
+                // Do not use a geometric tolerance on its improvement: that
+                // would discard meaningful small tangential corrections.
+                if (error >= best_error - 1e-14*std::max(1.,best_error)) break;
+                best_error = error;
+                const double tx = na->x-a.x, ty = na->y-a.y, displacement = std::hypot(tx,ty);
+                if (displacement > 1e-9 && std::hypot((nb->x-b.x)-tx,(nb->y-b.y)-ty) <= 1e-8) {
+                    // For a permitted translation refine only its free cursor
+                    // component. Accumulating the blocked normal component
+                    // merely increases the projection distance and its noise.
+                    const double correction = (ex*tx+ey*ty)/(displacement*displacement*influence);
+                    x += correction*tx;
+                    y += correction*ty;
+                } else {
+                    x = next.find_point(point.id)->x + ex/influence;
+                    y = next.find_point(point.id)->y + ey/influence;
+                }
+                std::erase_if(next.dimensions, [&](const auto& d) { return temporary_dimensions.contains(d.id); });
+                best = std::move(next);
+                if (error <= 1e-8) break;
+            }
+        }
+        if (!best) return false;
+        *this = std::move(*best);
+        return true;
+    }
+    const auto circle = std::ranges::find(circles, geometry_id, &SketchCircle::id);
+    if (circle == circles.end()) return false; // external and derived curves are read-only
+    if (externally_linked_point_ids(*this).contains(circle->center_point_id)) return false;
+    const auto* center = find_point(circle->center_point_id);
+    const double radius = circle->radius + std::hypot(target[0]-center->x, target[1]-center->y)
+        - std::hypot(press[0]-center->x, press[1]-center->y);
+    if (radius <= 1e-9 || std::abs(radius-circle->radius) <= 1e-9) return false;
+    auto next = *this;
+    std::unordered_set<std::string> relaxed;
+    std::unordered_set<std::string> parallels;
+    for (auto& d : next.dimensions) {
+        if (d.suppressed || !d.driving || d.locked) continue;
+        relaxed.insert(d.id);
+        d.driving = false;
+        // Retain the structural part of a freely editable line distance, just
+        // as point dragging does; only its scalar value becomes a measurement.
+        if (d.kind == DimensionKind::DistanceLine || d.kind == DimensionKind::DistanceLineSymmetric)
+            for (const auto& id : {d.second_geometry_id, d.third_geometry_id}) {
+                if (id.empty()) continue;
+                SketchConstraint c;
+                c.id = make_id(); c.kind = ConstraintKind::Parallel;
+                c.geometry_id = d.geometry_id; c.second_geometry_id = id;
+                parallels.insert(c.id); next.constraints.push_back(std::move(c));
+            }
+    }
+    auto driver = next.create_circle_radius_dimension(geometry_id);
+    driver.locked = true;
+    const auto driver_id = driver.id;
+    // Editing this transient existing driver uses the established radial
+    // dimension solver without computing a new constraint rank per mouse move.
+    next.dimensions.push_back(driver);
+    if (!next.set_dimension_value(driver_id, radius)) return false;
+    std::erase_if(next.constraints, [&](const auto& c) { return parallels.contains(c.id); });
+    for (auto& d : next.dimensions) if (relaxed.contains(d.id)) {
+        if (d.kind == DimensionKind::DistanceSymmetric && !d.second_point_id.empty()) {
+            // The radial solve moved one participant before its symmetric
+            // partner. Restore the editable distance from that participant,
+            // not the average of its new distance and its partner's old one.
+            double largest_change = -1.;
+            for (const auto& point : {d.first_point_id, d.second_point_id}) {
+                const double previous = create_point_line_dimension(point, d.geometry_id).value;
+                const double current = next.create_point_line_dimension(point, d.geometry_id).value;
+                if (std::abs(current-previous) > largest_change) {
+                    largest_change = std::abs(current-previous); d.value = 2*current;
+                }
+            }
+        }
+        const double displayed = dimension_display_value(d, next.plane);
+        if ((d.lower_limit && displayed < *d.lower_limit) || (d.upper_limit && displayed > *d.upper_limit)) return false;
+        d.driving = true;
+    }
+    if (std::ranges::any_of(next.dimensions, [&](const auto& d) { return relaxed.contains(d.id) &&
+        (d.kind == DimensionKind::DistanceSymmetric || d.kind == DimensionKind::DistanceLineSymmetric || d.kind == DimensionKind::AngleSymmetric); })) {
+        const auto restored = next.solve_impl(100, false);
+        if (restored.status == SolveStatus::Conflicting || restored.status == SolveStatus::Invalid) return false;
+    }
+    std::erase_if(next.dimensions, [&](const auto& d) { return d.id == driver_id; });
+    if (!refresh_reference_dimensions(next)) return false;
+    try {
+        next.refresh_curve_dependencies();
+        next.validate();
+    } catch (const std::exception&) { return false; }
     *this = std::move(next);
     return true;
 }
@@ -5630,6 +5957,19 @@ std::optional<double> Sketch::circular_radius(
     return circular_curve_radius(*this, geometry_id);
 }
 
+bool Sketch::derived_circle_tangent_pair(const std::string& first_id,
+        const std::string& second_id) const {
+    const auto derived=[&](const auto& id) {
+        return find_offset(id)!=nullptr ||
+            std::ranges::find(curve_trims,id,&SketchCurveTrim::id)!=curve_trims.end();
+    };
+    const auto circular=[&](const auto& id) {
+        return std::ranges::find(circles,id,&SketchCircle::id)!=circles.end() ||
+            std::ranges::find(arcs,id,&SketchArc::id)!=arcs.end();
+    };
+    return (derived(first_id)&&circular(second_id)) || (derived(second_id)&&circular(first_id));
+}
+
 std::string Sketch::add_point_on_circle_constraint(
     const std::string& point_id, const std::string& circle_id,
     bool retain_redundant_contact) {
@@ -5683,6 +6023,12 @@ std::optional<std::array<double, 2>> Sketch::project_point_to_curve(
 std::optional<std::array<double, 2>> Sketch::curve_tangent_at_point(
     const std::string& geometry_id, double x, double y) const {
     const auto curve = tangent_curve_data(*this, geometry_id);
+    if(!curve)if(const auto derived=detail::derived_curve_geometry(*this,geometry_id)) {
+        const auto projected=detail::project_derived_curve(*derived,{x,y,0});
+        const double length=std::hypot(projected.tangent.x,projected.tangent.y);
+        if(!projected.unique_tangent||length<1e-12)return {};
+        return std::array{projected.tangent.x/length,projected.tangent.y/length};
+    }
     const auto target = circular_constraint_target(*this, geometry_id, x, y);
     if (!target) return std::nullopt;
     if (!curve) {
@@ -6471,10 +6817,73 @@ std::string Sketch::add_tangent_constraint(
     const std::string& reference_input_id,
     const std::string& driven_input_id,
     const std::string& contact_point_id) {
+    detail::DerivedCurveEvaluationScope evaluation_scope;
+    if(const auto pair=detail::derived_circle_pair(*this,reference_input_id,driven_input_id)) {
+        if(std::ranges::any_of(constraints,[&](const auto& c) {
+            return !c.suppressed&&c.kind==ConstraintKind::Tangent&&
+                ((c.geometry_id==reference_input_id&&c.second_geometry_id==driven_input_id)||
+                 (c.geometry_id==driven_input_id&&c.second_geometry_id==reference_input_id));
+        }))throw std::invalid_argument("Geometry already owns this tangent constraint");
+        const auto attached=[&](const std::string& geometry,const std::string& point) {
+            return geometry_owns_point(*this,geometry,point)||std::ranges::any_of(constraints,[&](const auto& c) {
+                return !c.suppressed&&c.kind==ConstraintKind::PointOnCircle&&c.geometry_id==geometry&&c.first_point_id==point;
+            });
+        };
+        auto next=*this;
+        std::string contact=contact_point_id;
+        if(!contact.empty()&&(!find_point(contact)||contact==pair->center_id))
+            throw std::invalid_argument("Tangent constraint input is invalid");
+        if(contact.empty())for(const auto& c:constraints) {
+            if(!c.suppressed&&c.kind==ConstraintKind::PointOnCircle&&
+               attached(pair->support_id,c.first_point_id)&&attached(pair->circle_id,c.first_point_id)) {
+                contact=c.first_point_id;break;
+            }
+        }
+        if(contact.empty()) {
+            const auto* center=find_point(pair->center_id);
+            const auto curve=detail::derived_curve_geometry(*this,pair->support_id);
+            const auto projection=detail::project_derived_curve(*curve,{center->x,center->y,0});
+            if(!projection.unique_tangent)throw std::invalid_argument("Selected curves do not own a valid tangential contact");
+            auto point=create_point(projection.point.x,projection.point.y);contact=point.id;
+            next.points.push_back(std::move(point));
+        }
+        for(const auto& geometry:{pair->support_id,pair->circle_id})if(!attached(geometry,contact)) {
+            SketchConstraint c;c.id=make_id();c.kind=ConstraintKind::PointOnCircle;
+            c.first_point_id=contact;c.geometry_id=geometry;next.constraints.push_back(std::move(c));
+        }
+        SketchConstraint tangent;tangent.id=make_id();tangent.kind=ConstraintKind::Tangent;
+        tangent.geometry_id=pair->support_id;tangent.second_geometry_id=pair->circle_id;tangent.first_point_id=contact;
+        tangent.second_point_id=pair->center_id;
+        const auto geometry=detail::derived_circle_contact(next,tangent);
+        if(!geometry)throw std::invalid_argument("Selected curves do not own a valid tangential contact");
+        const auto* center=find_point(pair->center_id);const auto* p=next.find_point(contact);
+        // For this new support kind, the existing persisted side bit selects
+        // the negative normal. Circle/circle side semantics remain unchanged.
+        tangent.tangent_internal=(center->x-p->x)*geometry->normal[0]+(center->y-p->y)*geometry->normal[1]<0;
+        const auto id=tangent.id;next.constraints.push_back(std::move(tangent));
+        auto seeded=next;
+        if(std::ranges::none_of(seeded.dimensions,[&](const auto& d) {
+            return !d.suppressed&&d.driving&&d.geometry_id==pair->circle_id&&
+                (d.kind==DimensionKind::Radius||d.kind==DimensionKind::Diameter);
+        })) {
+            SketchDimension size;size.id="tangent-seed-radius:"+pair->circle_id;
+            size.geometry_id=pair->circle_id;size.kind=DimensionKind::Radius;size.value=pair->radius;
+            seeded.dimensions.push_back(std::move(size));
+        }
+        if(seed_circular_equations(seeded,{})) {
+            seeded.dimensions=next.dimensions;next=std::move(seeded);
+        }
+        const auto result=next.solve();
+        if(result.status==SolveStatus::Invalid||result.status==SolveStatus::Conflicting)
+            throw std::runtime_error("Tangent constraint conflicts with existing geometry");
+        require_constraint_dof_reduction(*this,result,"Tangent constraint is redundant");
+        *this=std::move(next);return id;
+    }
     auto reference_geometry_id = reference_input_id;
     auto driven_geometry_id = driven_input_id;
     const auto is_external = [&](const std::string& id) {
-        return std::ranges::any_of(external_references, [&](const auto& ref) { return ref.id == id; });
+        return detail::exact_derived_circle(*this,id).has_value() ||
+            std::ranges::any_of(external_references, [&](const auto& ref) { return ref.id == id; });
     };
     // An external reference is immutable regardless of selection order.
     if (is_external(driven_geometry_id) && !is_external(reference_geometry_id))
@@ -6543,6 +6952,15 @@ std::string Sketch::add_tangent_constraint(
             });
     };
     if(resolved_contact_point_id.empty() && curve_pair) {
+        for(const auto& contact:constraints) {
+            if(contact.suppressed || contact.kind!=ConstraintKind::PointOnCircle)continue;
+            if(persisted_curve_contact(reference_geometry_id,contact.first_point_id) &&
+               persisted_curve_contact(driven_geometry_id,contact.first_point_id)) {
+                resolved_contact_point_id=contact.first_point_id;break;
+            }
+        }
+    }
+    if(resolved_contact_point_id.empty() && curve_pair) {
         for(const auto& arc:arcs) {
             if(arc.id!=reference_geometry_id && arc.id!=driven_geometry_id)continue;
             for(const auto& id:{arc.start_point_id,arc.end_point_id}) {
@@ -6552,6 +6970,43 @@ std::string Sketch::add_tangent_constraint(
                 }
             }
             if(!resolved_contact_point_id.empty())break;
+        }
+    }
+    if (curve_pair) {
+        // A copied native circle and its external source retain distinct
+        // identities. Reuse an arc endpoint attached to that source, but add
+        // the independent C to the selected native support before solving T.
+        // Equal radius alone is insufficient: the current centres must match.
+        // Keep both relations atomic and reuse ordinary contact/tangent solving.
+        for (const auto& arc : arcs) {
+            if (arc.id != reference_geometry_id && arc.id != driven_geometry_id) continue;
+            const auto circle_id = arc.id == reference_geometry_id
+                ? driven_geometry_id : reference_geometry_id;
+            const auto circle = std::ranges::find(circles, circle_id, &SketchCircle::id);
+            if (circle == circles.end()) continue;
+            const auto* center = find_point(circle->center_point_id);
+            for (const auto& point : {arc.start_point_id, arc.end_point_id}) {
+                if ((!resolved_contact_point_id.empty() && point != resolved_contact_point_id) ||
+                    persisted_curve_contact(circle_id, point)) continue;
+                for (const auto& equal : constraints) {
+                    if (equal.suppressed || equal.kind != ConstraintKind::EqualRadius) continue;
+                    const auto source_id = equal.geometry_id == circle_id ? equal.second_geometry_id
+                        : equal.second_geometry_id == circle_id ? equal.geometry_id : std::string{};
+                    if (!is_external(source_id) || !persisted_curve_contact(source_id, point)) continue;
+                    const auto source = tangent_curve_data(*this, source_id);
+                    if (!source || !source->external_center || !source->circular_radius) continue;
+                    const double tolerance = 1e-9 * std::max(1., circle->radius);
+                    if (std::abs(circle->radius - *source->circular_radius) > tolerance ||
+                        std::hypot(center->x - (*source->external_center)[0],
+                                   center->y - (*source->external_center)[1]) > tolerance) continue;
+                    auto candidate = *this;
+                    static_cast<void>(candidate.add_point_on_circle_constraint(point, circle_id, true));
+                    const auto id = candidate.add_tangent_constraint(
+                        reference_geometry_id, driven_geometry_id, point);
+                    *this = std::move(candidate);
+                    return id;
+                }
+            }
         }
     }
     if (resolved_contact_point_id.empty() && line_curve &&
@@ -6668,12 +7123,12 @@ std::string Sketch::add_tangent_constraint(
     std::vector<std::string> creation_anchors;
     if(line_curve && !resolved_contact_point_id.empty() && (reference_is_axis||driven_is_axis))
         static_cast<void>(seed_circular_equations(next,{}));
-    if(curve_pair&&reference_curve->circular_radius&&driven_curve->circular_radius&&
-        !reference_curve->external_center&&!driven_curve->external_center) {
+    if(curve_pair&&reference_curve->circular_radius&&driven_curve->circular_radius) {
         // Fit the native point graph together before sequential corrections
         // can collapse an otherwise feasible shared arc junction.
         auto candidate=next;
         for(const auto& geometry:{reference_geometry_id,driven_geometry_id}) {
+            if(tangent_curve_data(next,geometry)->external_center)continue;
             if(std::ranges::any_of(candidate.dimensions,[&](const auto& d){return !d.suppressed&&d.driving&&d.geometry_id==geometry&&
                 (d.kind==DimensionKind::Radius||d.kind==DimensionKind::Diameter);}))continue;
             SketchDimension size;size.id="tangent-seed-radius:"+geometry;size.geometry_id=geometry;
@@ -6681,13 +7136,22 @@ std::string Sketch::add_tangent_constraint(
         }
         // Prefer moving centres at the entered radii where feasible. These
         // seed-only equations do not become constraints in the document.
-        if(!geometry_owns_point(next,reference_geometry_id,resolved_contact_point_id)&&
+        if(!reference_curve->external_center&&
+           !geometry_owns_point(next,reference_geometry_id,resolved_contact_point_id)&&
            !geometry_owns_point(next,driven_geometry_id,resolved_contact_point_id))
             creation_anchors.push_back(reference_curve->center_point_id);
         const bool seeded=seed_circular_equations(candidate,creation_anchors);
         if(seeded) {
             candidate.dimensions=next.dimensions;next=std::move(candidate);
-        } else if(creation_anchors.empty())static_cast<void>(seed_circular_equations(next,{}));
+        } else {
+            // The first selection is only a creation preference. A previously
+            // constrained second support may require the first circle to move.
+            // External centres remain immutable inputs to this same fitter.
+            creation_anchors.clear();
+            if(seed_circular_equations(candidate,{})) {
+                candidate.dimensions=next.dimensions;next=std::move(candidate);
+            } else static_cast<void>(seed_circular_equations(next,{}));
+        }
     }
     if (line_curve && !resolved_contact_point_id.empty()) {
         const auto& segment_id = reference_is_line
@@ -6957,10 +7421,25 @@ void Sketch::remove_dimension(const std::string& dimension_id) {
 }
 
 void Sketch::remove_geometry(const std::string& geometry_id) {
+    remove_geometry_impl(geometry_id,true);
+}
+
+void Sketch::retire_external_references(const std::vector<std::string>& reference_ids) {
+    auto next=*this;
+    const std::set<std::string> ids(reference_ids.begin(),reference_ids.end());
+    for(const auto& id:ids) {
+        const auto source=std::ranges::find(next.external_references,id,&SketchExternalReference::id);
+        if(source==next.external_references.end())throw std::invalid_argument("Sketch geometry does not exist");
+    }
+    for(const auto& id:ids)next.remove_geometry_impl(id,false);
+    next.validate();*this=std::move(next);
+}
+
+void Sketch::remove_geometry_impl(const std::string& geometry_id,bool remove_external_endpoints) {
     if (geometry_id.empty()) throw std::invalid_argument("Geometry ID is required");
     auto next = *this;
     const auto source_edge=std::ranges::find(next.external_references,geometry_id,&SketchExternalReference::id);
-    if(source_edge!=next.external_references.end() &&
+    if(remove_external_endpoints&&source_edge!=next.external_references.end() &&
             (source_edge->kind==ExternalReferenceKind::Edge ||
              (source_edge->kind==ExternalReferenceKind::Face &&
               is_face_curve_key(source_edge->source_semantic_key)))) {
@@ -6986,7 +7465,7 @@ void Sketch::remove_geometry(const std::string& geometry_id) {
         if (block != next.import_blocks.end()) {
             // Detach the dependency, retaining the owned geometry and its IDs.
             next.import_blocks.erase(block);
-            next.remove_geometry(geometry_id);
+            next.remove_geometry_impl(geometry_id,remove_external_endpoints);
             *this = std::move(next);
             return;
         }
@@ -7082,8 +7561,10 @@ void Sketch::remove_geometry(const std::string& geometry_id) {
     const auto external_reference_count = std::erase_if(next.external_references,
         [&](const auto& value) { return value.id == geometry_id; });
     std::set<std::string> removed_corner_ids;
-    const auto corner_radius_count = std::erase_if(next.corner_radii,
+    bool selected_corner_removed = false;
+    std::erase_if(next.corner_radii,
         [&](const auto& value) {
+        selected_corner_removed |= value.id == geometry_id;
         const bool remove = value.id == geometry_id ||
             value.first_segment_id == geometry_id ||
             value.second_segment_id == geometry_id;
@@ -7093,7 +7574,7 @@ void Sketch::remove_geometry(const std::string& geometry_id) {
     if (segment_count + circle_count + arc_count + ellipse_count +
             elliptical_arc_count + spline_count + text_count +
             external_reference_count +
-            (corner_radius_count != 0 && segment_count == 0 ? 1 : 0) != 1) {
+            (selected_corner_removed ? 1 : 0) != 1) {
         throw std::invalid_argument("Sketch geometry does not exist");
     }
     const auto point_has_geometry_owner = [&](const std::string& point_id) {
@@ -8006,6 +8487,8 @@ static CornerFilletResult materialize_corner_fillet(
         first_segment_id == second_segment_id) {
         throw std::invalid_argument("Corner fillet input is invalid");
     }
+    if(source.geometry_role(first_segment_id)!=source.geometry_role(second_segment_id))
+        throw std::invalid_argument("Fillet requires curves of the same type.");
     auto next = source;
     auto first_segment = std::find_if(next.segments.begin(), next.segments.end(),
         [&](const auto& value) { return value.id == first_segment_id; });
@@ -8013,7 +8496,8 @@ static CornerFilletResult materialize_corner_fillet(
         [&](const auto& value) { return value.id == second_segment_id; });
     if (first_segment == next.segments.end() ||
         second_segment == next.segments.end()) {
-        throw std::invalid_argument("Corner fillet segments do not exist");
+        return fillet_sketch_curves(source, first_segment_id,
+            second_segment_id, radius, true);
     }
     std::string corner_id;
     if (first_segment->first_point_id == second_segment->first_point_id ||
@@ -8175,6 +8659,12 @@ static CornerFilletResult materialize_corner_fillet(
         : next.add_arc(center[0], center[1],
             first_tangent[0], first_tangent[1],
             second_tangent[0], second_tangent[1], false, snap_tolerance);
+    auto& rounded=*std::ranges::find(next.arcs,result.arc_id,&SketchArc::id);
+    const auto role=*source.geometry_role(first_segment_id);
+    rounded.construction=role!=GeometryRole::Profile;
+    rounded.centerline=role==GeometryRole::Centerline;
+    rounded.visible_in_3d=!rounded.centerline ||
+        (source.geometry_visible_in_3d(first_segment_id)&&source.geometry_visible_in_3d(second_segment_id));
     if (analytically_derived) {
         // The construction above computes the two tangent points and the arc
         // centre analytically.  A materialized profile is a disposable view of
@@ -8222,27 +8712,20 @@ CornerFilletResult Sketch::add_corner_fillet(
         throw std::invalid_argument("Corner radius input is invalid");
     }
     auto next = *this;
-    auto first = std::find_if(next.segments.begin(), next.segments.end(),
-        [&](const auto& value) { return value.id == first_segment_id; });
-    auto second = std::find_if(next.segments.begin(), next.segments.end(),
-        [&](const auto& value) { return value.id == second_segment_id; });
-    if (first == next.segments.end() || second == next.segments.end()) {
+    const auto first = fillet_curve_endpoints(next, first_segment_id);
+    const auto second = fillet_curve_endpoints(next, second_segment_id);
+    if (!first || !second) {
         throw std::invalid_argument("Corner radius segments do not exist");
     }
-    std::string vertex_id;
-    for (const auto& point_id : {first->first_point_id, first->second_point_id}) {
-        if (point_id == second->first_point_id || point_id == second->second_point_id) {
-            vertex_id = point_id;
-            break;
-        }
-    }
+    const auto junction=fillet_curve_junction(next,first_segment_id,second_segment_id);
+    const std::string vertex_id=junction?(*junction)[0]:std::string{};
     if (vertex_id.empty()) {
         throw std::invalid_argument(
             "Corner radius segments do not share one topology vertex");
     }
     auto existing = std::find_if(next.corner_radii.begin(), next.corner_radii.end(),
         [&](const auto& value) {
-            return value.vertex_id == vertex_id &&
+            return (value.vertex_id == (*junction)[0] || value.vertex_id == (*junction)[1]) &&
                 ((value.first_segment_id == first_segment_id &&
                   value.second_segment_id == second_segment_id) ||
                  (value.first_segment_id == second_segment_id &&
@@ -8350,6 +8833,14 @@ Sketch Sketch::evaluated_profile_sketch(bool allow_broken_axis_points) const {
                 if (value.start_point_id == old_id) value.start_point_id = new_id;
                 if (value.end_point_id == old_id) value.end_point_id = new_id;
             }
+            for (auto& value : result.elliptical_arcs) {
+                if (value.center_point_id == old_id) value.center_point_id = new_id;
+                if (value.start_point_id == old_id) value.start_point_id = new_id;
+                if (value.end_point_id == old_id) value.end_point_id = new_id;
+            }
+            for (auto& value : result.bsplines)
+                for (auto& point : value.control_point_ids)
+                    if (point == old_id) point = new_id;
             for (auto& constraint : result.constraints) {
                 if (constraint.first_point_id == old_id)
                     constraint.first_point_id = new_id;
@@ -8416,7 +8907,15 @@ Sketch::visible_segment_endpoints(const std::string& segment_id) const {
         const auto other_segment = std::find_if(segments.begin(), segments.end(),
             [&](const auto& value) { return value.id == other_segment_id; });
         const auto* vertex = find_point(vertex_id);
-        if (other_segment == segments.end() || vertex == nullptr) return;
+        if (vertex == nullptr) return;
+        if (other_segment == segments.end()) {
+            if (radius->radius <= 1e-9) return;
+            const auto trim = curve_fillet_geometry(*this, radius->first_segment_id,
+                radius->second_segment_id, radius->radius, radius->vertex_id);
+            const auto p = trim.contacts[radius->first_segment_id == segment_id ? 0 : 1];
+            endpoint = {p.x, p.y};
+            return;
+        }
         const auto outer_point = [&](const SketchSegment& value) {
             return find_point(value.first_point_id == vertex_id
                 ? value.second_point_id : value.first_point_id);
@@ -9602,7 +10101,8 @@ bool Sketch::refresh_external_references(
             }
             if (match_count > 0) {
                 const bool circular_support=reference.kind==ExternalReferenceKind::Face&&reference.exact_spline&&
-                    !is_face_curve_key(reference.source_semantic_key)&&detail::exact_external_circle(*reference.exact_spline).has_value();
+                    (!is_face_curve_key(reference.source_semantic_key)||is_analytic_section_key(reference.source_semantic_key))&&
+                    detail::exact_external_circle(*reference.exact_spline).has_value();
                 auto cylinder_reference=reference;
                 if(circular_support&&next.cache_external_cylinder_support(cylinder_reference,source_geometry)) {
                     face_projection_resolved=true;
@@ -10660,7 +11160,12 @@ void Sketch::apply_dimension(SketchDimension dimension) {
                 }
                 corner->radius = dimension_kind == DimensionKind::Diameter
                     ? dimension_value * 0.5 : dimension_value;
-            } else {
+            } else if (!std::ranges::any_of(next.elliptical_arcs,[&](const auto& ellipse) {
+                    return ellipse.start_point_id==arc->start_point_id||ellipse.start_point_id==arc->end_point_id||
+                        ellipse.end_point_id==arc->start_point_id||ellipse.end_point_id==arc->end_point_id;
+                })) {
+                // A shared elliptical endpoint must enter the coupled solve
+                // from its last valid geometry, not a radial-only deformation.
                 const auto linked = externally_linked_point_ids(next);
                 const auto anchored = [&](const SketchPoint& point) {
                     return point.fixed || linked.contains(point.id) ||
@@ -11231,7 +11736,11 @@ SolveResult Sketch::solve(std::size_t maximum_iterations) {
             return reference!=external_references.end()&&
                 external_reference_circle(*reference).has_value();
         });
-    if(result.status==SolveStatus::Conflicting&&(symmetric_external_circle_component||
+    const bool derived_circle_contact=std::ranges::any_of(constraints,[&](const auto& c) {
+        return !c.suppressed&&(c.kind==ConstraintKind::PointOnCircle||c.kind==ConstraintKind::Tangent)&&
+            (detail::derived_curve_geometry(*this,c.geometry_id)||detail::derived_curve_geometry(*this,c.second_geometry_id));
+    });
+    if(result.status==SolveStatus::Conflicting&&(derived_circle_contact||symmetric_external_circle_component||
        std::ranges::any_of(dimensions,[](const auto& d){
         return !d.suppressed&&d.driving&&d.kind==DimensionKind::AngleBetween;
     })||std::ranges::any_of(constraints,[&](const auto& c){return !c.suppressed&&
@@ -11256,6 +11765,7 @@ SolveResult Sketch::solve_impl(
     std::size_t maximum_iterations, bool calculate_degrees_of_freedom,
     const std::vector<std::string>& preferred_point_ids,
     const std::string& preferred_radius_id) {
+    detail::DerivedCurveEvaluationScope evaluation_scope;
     if(std::ranges::any_of(external_references,has_frozen_support)) {
         // Solve against immutable last-known geometry without declaring its
         // source link resolved. Public reference queries still report it lost.
@@ -11945,6 +12455,16 @@ SolveResult Sketch::solve_impl(
                 end->x - center->x, end->y - center->y);
             if (start_radius <= tolerance || end_radius <= tolerance ||
                 std::abs(start_radius - end_radius) > 1.0e-7) return false;
+            // Contacts were evaluated before synchronizing these parameters.
+            // A changed chord can already satisfy its dimension while its
+            // attached point still lies on the previous circle. Account for
+            // the changed support so the next iteration verifies the contact
+            // against the current radius and finite angular interval.
+            maximum_residual = std::max({maximum_residual,
+                std::hypot(start->x-center->x-arc.radius*std::cos(arc.start_angle),
+                           start->y-center->y-arc.radius*std::sin(arc.start_angle)),
+                std::hypot(end->x-center->x-arc.radius*std::cos(arc.end_angle),
+                           end->y-center->y-arc.radius*std::sin(arc.end_angle))});
             arc.radius = (start_radius + end_radius) * 0.5;
             arc.start_angle = std::atan2(
                 start->y - center->y, start->x - center->x);
@@ -12274,6 +12794,33 @@ SolveResult Sketch::solve_impl(
         for (const auto& constraint : constraints) {
             if (constraint.suppressed) continue;
             if (constraint.kind == ConstraintKind::Tangent) {
+                if(const auto contact=detail::derived_circle_contact(*this,constraint)) {
+                    auto* center=find_point(contact->pair.center_id);
+                    const double side=constraint.tangent_internal?-1.:1.;
+                    // C on the circle can pull the shared contact back to its
+                    // previous radius before T is visited. Anchor the radial
+                    // correction at the live support projection, so C and T
+                    // converge together after the support changes shape.
+                    const double x=contact->position[0]+side*contact->pair.radius*contact->normal[0];
+                    const double y=contact->position[1]+side*contact->pair.radius*contact->normal[1];
+                    const double residual=std::hypot(center->x-x,center->y-y);
+                    maximum_residual=std::max(maximum_residual,residual);
+                    if(residual>tolerance) {
+                        if(!immutable(*center)){center->x=x;center->y=y;}else immovable_conflict=true;
+                    }
+                    continue;
+                }
+                if(const auto contact=elliptical_arc_contact(*this,constraint)) {
+                    const auto* p=find_point(contact->contact);auto* c=find_point(contact->circle_center);
+                    const double side=(c->x-p->x)*contact->nx+(c->y-p->y)*contact->ny<0?-1.:1.;
+                    const double x=p->x+side*contact->radius*contact->nx,y=p->y+side*contact->radius*contact->ny;
+                    const double residual=std::hypot(c->x-x,c->y-y);
+                    maximum_residual=std::max(maximum_residual,residual);
+                    if(residual>tolerance) {
+                        if(!immutable(*c)){c->x=x;c->y=y;}else immovable_conflict=true;
+                    }
+                    continue;
+                }
                 if(const auto junction=spline_junction(*this,
                         constraint.geometry_id,constraint.second_geometry_id)) {
                     auto* contact=find_point(junction->contact);
@@ -12287,6 +12834,22 @@ SolveResult Sketch::solve_impl(
                     }
                     const double ax=(first->x-contact->x)/a, ay=(first->y-contact->y)/a;
                     const double bx=(second->x-contact->x)/b, by=(second->y-contact->y)/b;
+                    if (junction->perpendicular) {
+                        const double residual=std::abs(ax*bx+ay*by);
+                        maximum_residual=std::max(maximum_residual,residual);
+                        if(residual<=tolerance)continue;
+                        const double side=ax*by-ay*bx>=0?1.:-1.;
+                        // Keep the current contact side; a radius edit must
+                        // never flip the arc across the native spline arm.
+                        if(!immutable(*second)) {
+                            second->x=contact->x-side*b*ay;
+                            second->y=contact->y+side*b*ax;
+                        } else if(!immutable(*first)) {
+                            first->x=contact->x+side*a*by;
+                            first->y=contact->y-side*a*bx;
+                        } else immovable_conflict=true;
+                        continue;
+                    }
                     const double residual=std::hypot(ax+bx,ay+by);
                     maximum_residual=std::max(maximum_residual,residual);
                     if(residual<=tolerance) continue;
@@ -14024,6 +14587,21 @@ SolveResult Sketch::solve_impl(
                         // its old support on every iteration. Carry only local
                         // movable supports; external geometry remains read-only.
                         auto translated=directional_translation_closure(point->id,dimension.kind);
+                        // Moving a curve centre also moves its native frame and
+                        // contacts. Keep their H/V incidence, just as a centre
+                        // drag does, before validating the curve equations.
+                        bool expanded=true;
+                        while(expanded) {
+                            const auto previous=translated;
+                            for(const auto& id:previous) {
+                                const auto owned=point_translation_closure(*this,id);
+                                for(const auto& owned_id:owned) {
+                                    const auto connected=directional_translation_closure(owned_id,dimension.kind);
+                                    translated.insert(connected.begin(),connected.end());
+                                }
+                            }
+                            expanded=translated.size()!=previous.size();
+                        }
                         const auto contacts=translated;
                         for(const auto& support:constraints) {
                             if(support.suppressed||!contacts.contains(support.first_point_id))continue;
@@ -14184,6 +14762,19 @@ SolveResult Sketch::solve_impl(
                 if (!moved) immovable_conflict = true;
             }
         }
+        // Dimensions can update the live source after C/T have been visited.
+        // Recheck derived contacts on that final source before accepting the
+        // iteration, including an ellipse becoming exactly circular.
+        for(const auto& relation:constraints)if(!relation.suppressed&&detail::radial_derived_contact(*this,relation)) {
+            const auto contact=detail::derived_circle_contact(*this,relation);
+            if(!contact){immovable_conflict=true;break;}
+            const auto* point=find_point(relation.first_point_id);
+            const auto* center=find_point(contact->pair.center_id);
+            const double radius=(relation.tangent_internal?-1.:1.)*contact->pair.radius;
+            maximum_residual=std::max({maximum_residual,
+                std::hypot(point->x-contact->position[0],point->y-contact->position[1]),
+                std::hypot(center->x-point->x-radius*contact->normal[0],center->y-point->y-radius*contact->normal[1])});
+        }
         if (immovable_conflict) {
             points = original_points;
             circles = original_circles;
@@ -14275,12 +14866,14 @@ SolveResult Sketch::solve_impl(
         return segment_or_external_line(*this,id);
     };
     const auto circular_rank_contact=[&](const SketchConstraint& constraint) {
-        if(constraint.kind!=ConstraintKind::PointOnCircle)return false;
+        if(constraint.kind!=ConstraintKind::PointOnCircle&&constraint.kind!=ConstraintKind::PointOnLine)return false;
         // Tangent supports can have isolated contacts with zero first-order
         // radial motion. Keep their established rank treatment; this smooth
         // equation is for ordinary circular incidence (including C + H/V).
         if(std::ranges::any_of(constraints,[&](const auto& relation) {
             return !relation.suppressed&&relation.kind==ConstraintKind::Tangent&&
+                relation.first_point_id==constraint.first_point_id&&
+                !circular_tangent_contact(*this,relation,false)&&
                 (relation.geometry_id==constraint.geometry_id||
                  relation.second_geometry_id==constraint.geometry_id);
         }))return false;
@@ -14310,6 +14903,16 @@ SolveResult Sketch::solve_impl(
     }
     const auto residuals = [&]() {
         std::vector<double> result;
+        // The two native ellipse axes remain perpendicular. Their points are
+        // rank variables, so use the same intrinsic equation as the solver
+        // instead of counting a nonphysical shear as a free degree of freedom.
+        for(const auto& ellipse:ellipses) {
+            const auto* c=find_point(ellipse.center_point_id);
+            const auto* a=find_point(ellipse.major_point_id);
+            const auto* b=find_point(ellipse.minor_point_id);
+            const double ax=a->x-c->x,ay=a->y-c->y,bx=b->x-c->x,by=b->y-c->y;
+            result.push_back((ax*bx+ay*by)/std::max(1.,std::hypot(ax,ay)));
+        }
         // Endpoint incidence is part of a native Arc definition, rather than
         // a user C constraint. Include its real equations in the same rank
         // calculation so shared points and dimensioned arcs have truthful DOF.
@@ -14326,6 +14929,17 @@ SolveResult Sketch::solve_impl(
             // geometric residual above still validate both persisted relations.
             if (constraint.suppressed || implied_keypoint_contact(constraint)) continue;
             if (constraint.kind == ConstraintKind::Tangent) {
+                if(const auto contact=detail::derived_circle_contact(*this,constraint)) {
+                    const auto* p=find_point(constraint.first_point_id);const auto* c=find_point(contact->pair.center_id);
+                    result.push_back(((c->x-p->x)*contact->normal[1]-(c->y-p->y)*contact->normal[0])/
+                        std::max(1.,contact->pair.radius));
+                    continue;
+                }
+                if(const auto contact=elliptical_arc_contact(*this,constraint)) {
+                    const auto* p=find_point(contact->contact);const auto* c=find_point(contact->circle_center);
+                    result.push_back(((c->x-p->x)*contact->ny-(c->y-p->y)*contact->nx)/std::max(1.,contact->radius));
+                    continue;
+                }
                 if(const auto junction=spline_junction(*this,
                         constraint.geometry_id,constraint.second_geometry_id)) {
                     const auto* c=find_point(junction->contact);
@@ -14334,7 +14948,8 @@ SolveResult Sketch::solve_impl(
                     const double ax=a->x-c->x, ay=a->y-c->y;
                     const double bx=b->x-c->x, by=b->y-c->y;
                     const double length=std::hypot(ax,ay)*std::hypot(bx,by);
-                    result.push_back(length>1e-24?(ax*by-ay*bx)/length:1e12);
+                    result.push_back(length>1e-24?
+                        (junction->perpendicular?ax*bx+ay*by:ax*by-ay*bx)/length:1e12);
                     continue;
                 }
 
@@ -14363,13 +14978,7 @@ SolveResult Sketch::solve_impl(
                         const auto* contact=find_point(constraint.first_point_id);
                         const auto reference_center=tangent_curve_center(*this,*reference_curve);
                         const auto driven_center=tangent_curve_center(*this,*driven_curve);
-                        if(contact && reference_curve->external_center && reference_center && driven_center) {
-                            result.push_back((((*reference_center)[0]-contact->x)*((*driven_center)[1]-contact->y)-
-                                ((*reference_center)[1]-contact->y)*((*driven_center)[0]-contact->x))/
-                                std::max(1.0,*reference_curve->circular_radius));
-                            continue;
-                        }
-                        if(native_circular_tangent_contact(*this,constraint)&&reference_center&&driven_center) {
+                        if(circular_tangent_contact(*this,constraint,false)&&reference_center&&driven_center) {
                             // Native endpoint incidence (or C) already owns
                             // both radial equations. T adds one angular
                             // equation. Repeating centre distance here gives
@@ -14521,6 +15130,13 @@ SolveResult Sketch::solve_impl(
             }
             if (constraint.kind == ConstraintKind::PointOnCircle) {
                 const auto* point = find_point(constraint.first_point_id);
+                if(detail::noncircular_derived_curve(*this,constraint.geometry_id)) {
+                    const auto curve=detail::derived_curve_geometry(*this,constraint.geometry_id);
+                    const auto p=detail::project_derived_curve(*curve,{point->x,point->y,0});
+                    const double length=std::hypot(p.tangent.x,p.tangent.y);
+                    result.push_back(length>1e-12?((point->x-p.point.x)*p.tangent.y-(point->y-p.point.y)*p.tangent.x)/length:1e12);
+                    continue;
+                }
                 const auto target = circular_constraint_target(
                     *this, constraint.geometry_id, point->x, point->y);
                 result.push_back(target ? target->residual
@@ -14593,8 +15209,10 @@ SolveResult Sketch::solve_impl(
             if (dimension.kind == DimensionKind::EllipseRotation) {
                 const auto ellipse = std::find_if(ellipses.begin(), ellipses.end(),
                     [&](const auto& value) { return value.id == dimension.geometry_id; });
+                const auto* center=find_point(ellipse->center_point_id);
+                const auto* major=find_point(ellipse->major_point_id);
                 result.push_back(wrapped_degrees(
-                    ellipse->rotation * 180.0 / 3.14159265358979323846 -
+                    std::atan2(major->y-center->y,major->x-center->x) * 180.0 / 3.14159265358979323846 -
                     dimension.value));
                 continue;
             }
@@ -14602,8 +15220,10 @@ SolveResult Sketch::solve_impl(
                 dimension.kind == DimensionKind::EllipseMinorRadius) {
                 const auto ellipse = std::find_if(ellipses.begin(), ellipses.end(),
                     [&](const auto& value) { return value.id == dimension.geometry_id; });
-                result.push_back((dimension.kind == DimensionKind::EllipseMajorRadius
-                    ? ellipse->major_radius : ellipse->minor_radius) - dimension.value);
+                const auto* center=find_point(ellipse->center_point_id);
+                const auto* axis=find_point(dimension.kind==DimensionKind::EllipseMajorRadius?
+                    ellipse->major_point_id:ellipse->minor_point_id);
+                result.push_back(std::hypot(axis->x-center->x,axis->y-center->y)-dimension.value);
                 continue;
             }
             if (dimension.kind == DimensionKind::Radius ||
@@ -14913,6 +15533,14 @@ SolveResult Sketch::solve_impl(
             append_entity(spline.id, point_id);
         }
     }
+    // Derived supports read their current native source in C/T
+    // equations. Colour those source columns together with the contact;
+    // perturbing both independently in one batch would cancel their residual.
+    for(const auto& offset:offsets) {
+        auto source=offset.source_id;
+        while(const auto* parent=find_offset(source))source=parent->source_id;
+        append_entity(offset.id,source);
+    }
 
     // Generated keypoint coordinates depend on the curve's native variables.
     // Include those columns when colouring the numerical Jacobian; otherwise
@@ -14994,6 +15622,8 @@ SolveResult Sketch::solve_impl(
         equation_columns.insert(equation_columns.end(), count, columns);
         centered_equations.insert(centered_equations.end(),count,centered);
     };
+    for(const auto& ellipse:ellipses)
+        append_equations(1,{ellipse.id},true);
     for(const auto& arc:arcs)for(const auto& endpoint:{arc.start_point_id,arc.end_point_id})
         append_equations(1,{arc.id,arc.center_point_id,endpoint},true);
     for (const auto& constraint : constraints) {
@@ -15004,13 +15634,15 @@ SolveResult Sketch::solve_impl(
             constraint.kind == ConstraintKind::Symmetric ||
             constraint.kind == ConstraintKind::PointReference ? 2 : 1;
         const bool smooth_tangent=constraint.kind==ConstraintKind::Tangent&&
-            (native_circular_tangent_contact(*this,constraint)||
+            (detail::radial_derived_contact(*this,constraint)||
+             circular_tangent_contact(*this,constraint,false)||
              segment_curve_endpoint_tangent_residual(*this,constraint.geometry_id,constraint.second_geometry_id).has_value()||
              segment_curve_endpoint_tangent_residual(*this,constraint.second_geometry_id,constraint.geometry_id).has_value());
         append_equations(count,
             {constraint.first_point_id, constraint.second_point_id,
              constraint.geometry_id, constraint.second_geometry_id},
             constraint.kind==ConstraintKind::Symmetric||constraint.kind==ConstraintKind::EqualLength||smooth_tangent||circular_rank_contact(constraint)||
+            (constraint.kind==ConstraintKind::PointOnCircle&&detail::noncircular_derived_curve(*this,constraint.geometry_id))||
             (constraint.kind==ConstraintKind::PointOnLine&&immutable_rank_line(constraint.geometry_id).has_value())||
             (constraint.kind==ConstraintKind::MidpointOnLine&&immutable_rank_line(constraint.second_geometry_id).has_value()));
     }
@@ -15444,11 +16076,16 @@ zima::kernel::ViewerMesh Sketch::viewer_mesh(
     result.points.reserve(points.size() + segments.size() + 1);
     result.points.push_back(
         {origin, {id, "external_point:sketch_origin", {}}, {}, true});
-    std::set<std::string> hidden_derived_poles;
+    const auto hidden_derived_poles=hidden_derived_control_points(*this);
     std::set<std::string> auxiliary_points,profile_points;
+    const auto contacts=presentation_curve_contacts(*this);
     const auto point_roles=[&](const auto& values,auto ids) {
-        for(const auto& value:values)for(const auto& point:ids(value))
-            (value.construction?auxiliary_points:profile_points).insert(point);
+        for(const auto& value:values) {
+            auto& target=value.construction?auxiliary_points:profile_points;
+            for(const auto& point:ids(value))target.insert(point);
+            const auto [first,last]=contacts.equal_range(value.id);
+            for(auto it=first;it!=last;++it)target.insert(it->second);
+        }
     };
     point_roles(segments,[](const auto& v){return std::vector{v.first_point_id,v.second_point_id};});
     point_roles(circles,[](const auto& v){return std::vector{v.center_point_id};});
@@ -15456,9 +16093,6 @@ zima::kernel::ViewerMesh Sketch::viewer_mesh(
     point_roles(ellipses,[](const auto& v){return std::vector{v.center_point_id,v.major_point_id,v.minor_point_id};});
     point_roles(elliptical_arcs,[](const auto& v){return std::vector{v.center_point_id,v.major_point_id,v.minor_point_id,v.start_point_id,v.end_point_id};});
     point_roles(bsplines,[](const auto& v){return v.control_point_ids;});
-    for(const auto& spline:bsplines)if(find_offset(spline.id) || std::ranges::any_of(curve_trims,[&](const auto& c){return c.id==spline.id;})) {
-        if(spline.control_point_ids.size()>2)hidden_derived_poles.insert(spline.control_point_ids.begin()+1,spline.control_point_ids.end()-1);
-    }
     for (const auto& point : points) {
         if(hidden_derived_poles.contains(point.id))continue;
         result.points.push_back(
@@ -16417,8 +17051,7 @@ zima::kernel::ViewerMesh Sketch::viewer_mesh(
                 world_point(point->x, point->y),
                 world_point(first_anchor[0] + shift[0], first_anchor[1] + shift[1]),
                 world_point(point->x + shift[0], point->y + shift[1]),
-                dimension.value, {id, "dimension:" + dimension.id, {}},
-                dimension.kind == DimensionKind::DistanceSymmetric ? "⌀" : ""});
+                dimension.value, {id, "dimension:" + dimension.id, {}}});
             result.dimensions.back().value = dimension_display_value(dimension,plane);
             continue;
         }
@@ -16950,10 +17583,10 @@ zima::kernel::ViewerMesh Sketch::viewer_mesh(
             rendered.unit_suffix += " " + dimension->single_tolerance;
         } else if (dimension->tolerance_mode == "deviations") {
             if (!dimension->upper_tolerance.empty()) {
-                rendered.unit_suffix += " +" + dimension->upper_tolerance;
+                rendered.unit_suffix += " " + zima::kernel::dimension_signed_deviation(dimension->upper_tolerance,'+');
             }
             if (!dimension->lower_tolerance.empty()) {
-                rendered.unit_suffix += " /-" + dimension->lower_tolerance;
+                rendered.unit_suffix += " /" + zima::kernel::dimension_signed_deviation(dimension->lower_tolerance,'-');
             }
         }
         for (const auto& point_id : {dimension->first_point_id,
@@ -16999,8 +17632,14 @@ zima::kernel::ViewerMesh Sketch::viewer_mesh(
         const auto radius=std::ranges::find_if(corner_radii,
             [&](const auto& value) { return value.id==radius_id; });
         if (radius==corner_radii.end()) continue;
+        const auto key = [&](const std::string& id) {
+            if (std::ranges::any_of(arcs, [&](const auto& c) { return c.id == id; })) return "arc:" + id;
+            if (std::ranges::any_of(elliptical_arcs, [&](const auto& c) { return c.id == id; })) return "elliptical_arc:" + id;
+            if (std::ranges::any_of(bsplines, [&](const auto& c) { return c.id == id; })) return "bspline:" + id;
+            return "segment:" + id;
+        };
         rendered.participant_semantic_keys={"point:"+radius->vertex_id,
-            "segment:"+radius->first_segment_id,"segment:"+radius->second_segment_id};
+            key(radius->first_segment_id),key(radius->second_segment_id)};
     }
     const auto append_image=[&](const TemplateImage& image) {
         image.validate();if(!image.visible)return;
@@ -17254,6 +17893,10 @@ nlohmann::json Sketch::serialized_json() const {
             {"angle_degrees", text.angle_degrees}, {"flipped", text.flipped},
             {"color", text_color_name(text.color)}, {"font", text.font},
             {"contours", std::move(contours)},{"anchor_point_id",text.anchor_point_id}});
+        if(!text.embedded_font.empty()) {
+            text_values.back()["embedded_font"]=text.embedded_font.encoded();
+            text_values.back()["font_y_up"]=text.font_y_up;
+        }
     }
     nlohmann::json external_reference_values = nlohmann::json::array();
     for (const auto& reference : external_references) {
@@ -17556,6 +18199,8 @@ Sketch Sketch::from_serialized_json(const nlohmann::json& root) {
         text.flipped = value.at("flipped").get<bool>();
         text.color = text_color_from_name(value.at("color").get<std::string>());
         text.font = value.at("font").get<std::string>();
+        text.embedded_font=EmbeddedFont(value.value("embedded_font",std::string{}));
+        text.font_y_up=value.value("font_y_up",false);
         for (const auto& contour_value : value.at("contours")) {
             std::vector<std::array<double, 2>> contour;
             for (const auto& point : contour_value) {

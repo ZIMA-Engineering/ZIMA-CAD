@@ -1,0 +1,10 @@
+{
+    "action": "loftAction",
+    "enabled": true,
+    "height": 23,
+    "image": "loftAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Переход / Loft",
+    "width": 187
+}

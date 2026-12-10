@@ -1,0 +1,769 @@
+[
+  {
+    "directory": "",
+    "source": "",
+    "labels": {
+      "cs": "Knihovny výrobců",
+      "en": "Manufacturer libraries",
+      "de": "Herstellerbibliotheken",
+      "fr": "Bibliothèques de fabricants",
+      "ru": "Библиотеки производителей"
+    }
+  },
+  {
+    "directory": "00-GOOGLE",
+    "source": "00-GOOGLE",
+    "labels": {
+      "cs": "Google",
+      "en": "Google",
+      "de": "Google",
+      "fr": "Google",
+      "ru": "Google"
+    },
+    "logo": {
+      "file": "logo.png",
+      "source": "00-GOOGLE/0000-index/logo.png",
+      "sha256": "ba9d8bf7a352f3d2648abf06296e75f051749b9c838aef65632b587ab12bb5c6"
+    },
+    "website": "https://www.google.com/",
+    "website_source": "00-GOOGLE/0000-index/index_cs.html"
+  },
+  {
+    "directory": "00-TRACEPARTS",
+    "source": "00-TRACEPARTS",
+    "labels": {
+      "cs": "TraceParts",
+      "en": "TraceParts",
+      "de": "TraceParts",
+      "fr": "TraceParts",
+      "ru": "TraceParts"
+    },
+    "logo": {
+      "file": "logo.png",
+      "source": "00-TRACEPARTS/0000-index/logo.png",
+      "sha256": "2ba977671d1963330a81984d7128a1b3dca975a437207a5753bbd687f3f9c22b"
+    },
+    "website": "https://www.traceparts.com/en",
+    "website_source": "00-TRACEPARTS/0000-index/index_cs.html"
+  },
+  {
+    "directory": "01-FASTENERS",
+    "source": "01-Spojovaci_material",
+    "labels": {
+      "cs": "Spojovací materiál",
+      "en": "Fasteners",
+      "de": "Verbindungselemente",
+      "fr": "Éléments de fixation",
+      "ru": "Крепёжные изделия"
+    }
+  },
+  {
+    "directory": "01-FASTENERS/01-FABORY",
+    "source": "01-Spojovaci_material/01-FABORY",
+    "name": "FABORY",
+    "logo": {
+      "file": "logo.png",
+      "source": "01-Spojovaci_material/01-FABORY/0000-index/logo.png",
+      "sha256": "e18fd1aef17e9a17f3c3da652a12d67388bf3203d2eed80aa4c3a68e60c4aea8"
+    },
+    "website": "https://www.fabory.com/cs",
+    "website_source": "01-Spojovaci_material/01-FABORY/0000-index/index_cs.html"
+  },
+  {
+    "directory": "01-FASTENERS/04-NORDLOCK",
+    "source": "01-Spojovaci_material/04-NORDLOCK",
+    "name": "NORDLOCK",
+    "logo": {
+      "file": "logo.png",
+      "source": "01-Spojovaci_material/04-NORDLOCK/0000-index/logo.png",
+      "sha256": "1a8ee24a4d1fadb1d1a6ce5d235bc790b130e54714e53589e9c38d8f78990c26"
+    },
+    "website": "https://www.nord-lock.com/cs-cz/superbolt/?gclid=Cj0KCQjwy9-kBhCHARIsAHpBjHizKyacwQDO1wIbj3d8_3upcgtUV7WvaRRGBOU8w3L39DddfGQJpMkaAjXSEALw_wcB",
+    "website_source": "01-Spojovaci_material/04-NORDLOCK/0000-index/index_cs.html"
+  },
+  {
+    "directory": "02-METAL-STOCK",
+    "source": "02-Hutni material",
+    "labels": {
+      "cs": "Hutní materiál",
+      "en": "Metal stock",
+      "de": "Metallhalbzeuge",
+      "fr": "Demi-produits métalliques",
+      "ru": "Металлопрокат"
+    },
+    "logo": {
+      "file": "logo-text.png",
+      "source": "02-Hutni material/0000-index/logo-text.png",
+      "sha256": "b00ba2115c5198e12a2e446ae57314fbc1bcf55576256179911a749cb09a9191"
+    }
+  },
+  {
+    "directory": "02-METAL-STOCK/00-GOOGLE",
+    "source": "02-Hutni material/00-GOOGLE",
+    "name": "GOOGLE",
+    "website": "https://www.google.com/",
+    "website_source": "02-Hutni material/00-GOOGLE/0000-index/index_cs.html"
+  },
+  {
+    "directory": "02-METAL-STOCK/01-FERONA",
+    "source": "02-Hutni material/01-FERONA",
+    "name": "FERONA",
+    "logo": {
+      "file": "logo.png",
+      "source": "02-Hutni material/01-FERONA/0000-index/logo.png",
+      "sha256": "dc2d1e60821d6df1b55d5b04119292928286562a9055d383dcfe59729802823b"
+    },
+    "website": "https://www.ferona.cz//",
+    "website_source": "02-Hutni material/01-FERONA/0000-index/index_cs.html"
+  },
+  {
+    "directory": "02-METAL-STOCK/02-KONDOR",
+    "source": "02-Hutni material/02-KONDOR",
+    "name": "KONDOR",
+    "logo": {
+      "file": "logo.png",
+      "source": "02-Hutni material/02-KONDOR/0000-index/logo.png",
+      "sha256": "4ac1768ba47c4324c1b769dc26ea02cb6b6ba5462e51b627316b1b5e2457bb66"
+    },
+    "website": "https://www.kondor.cz/",
+    "website_source": "02-Hutni material/02-KONDOR/0000-index/index_cs.html"
+  },
+  {
+    "directory": "02-METAL-STOCK/03-ALUPA",
+    "source": "02-Hutni material/03-ALUPA",
+    "name": "ALUPA",
+    "logo": {
+      "file": "logo.png",
+      "source": "02-Hutni material/03-ALUPA/0000-index/logo.png",
+      "sha256": "6df0b3cc8018c0ed27011a3df33de29cf80b1927e1b26eb24bf0e68e6b00a0ef",
+      "background": "#ffffff"
+    },
+    "website": "https://www.alupa.cz/",
+    "website_source": "02-Hutni material/03-ALUPA/0000-index/index_cs.html"
+  },
+  {
+    "directory": "02-METAL-STOCK/04-ALMS",
+    "source": "02-Hutni material/04-ALMS",
+    "name": "ALMS",
+    "logo": {
+      "file": "logo.png",
+      "source": "02-Hutni material/04-ALMS/0000-index/logo.png",
+      "sha256": "cac00e4b748f8bf6ecfb3d4becba90682a86a2e118cb95bdd5c07042b07d7d38"
+    },
+    "website": "https://www.alms-brno.cz/",
+    "website_source": "02-Hutni material/04-ALMS/0000-index/index_cs.html"
+  },
+  {
+    "directory": "02-METAL-STOCK/05-NEREZMATERIAL",
+    "source": "02-Hutni material/05-NEREZMATERIAL",
+    "name": "NEREZMATERIAL",
+    "logo": {
+      "file": "logo.png",
+      "source": "02-Hutni material/05-NEREZMATERIAL/0000-index/logo.png",
+      "sha256": "a517738fe0a9fbdd58e7905dd2a4138aa0dbe974f292f5a9d32480113fdf11f6"
+    },
+    "website": "https://www.nerezmaterial.cz/",
+    "website_source": "02-Hutni material/05-NEREZMATERIAL/0000-index/index_cs.html"
+  },
+  {
+    "directory": "02-METAL-STOCK/06-INEREZ",
+    "source": "02-Hutni material/06-INEREZ",
+    "name": "INEREZ",
+    "logo": {
+      "file": "logo.png",
+      "source": "02-Hutni material/06-INEREZ/0000-index/logo.png",
+      "sha256": "61b76a8bc0ee5e9c617ecb8b9ffbc2bff6ffa0b4b6debe9ce8e3acddec5ccfc3",
+      "background": "#20262d"
+    },
+    "website": "https://www.inerez.cz/?gclid=Cj0KCQjwy9-kBhCHARIsAHpBjHiSMM2pdy2FS85pn0fvBmp9cd_v4nGxbwIu_Q9DYg0XxUm0mWRFM5UaAow-EALw_wcB",
+    "website_source": "02-Hutni material/06-INEREZ/0000-index/index_cs.html"
+  },
+  {
+    "directory": "03-MODULAR-SYSTEMS",
+    "source": "03-Stavebnicove systemy",
+    "labels": {
+      "cs": "Stavebnicové systémy",
+      "en": "Modular systems",
+      "de": "Modulsysteme",
+      "fr": "Systèmes modulaires",
+      "ru": "Модульные системы"
+    }
+  },
+  {
+    "directory": "03-MODULAR-SYSTEMS/0011-ITEM",
+    "source": "03-Stavebnicove systemy/0011-ITEM",
+    "name": "ITEM",
+    "logo": {
+      "file": "logo.png",
+      "source": "03-Stavebnicove systemy/0011-ITEM/0000-index/logo.png",
+      "sha256": "53733697bed969387e1220e9c9f25525e2d48d7708fb407883fc59ab1084e2b4"
+    },
+    "website": "https://www.item24.com/cs-cz",
+    "website_source": "03-Stavebnicove systemy/0011-ITEM/0000-index/index_cs.html"
+  },
+  {
+    "directory": "03-MODULAR-SYSTEMS/0012-ALUTEC",
+    "source": "03-Stavebnicove systemy/0012-ALUTEC",
+    "name": "ALUTEC",
+    "logo": {
+      "file": "logo.png",
+      "source": "03-Stavebnicove systemy/0012-ALUTEC/0000-index/logo.png",
+      "sha256": "adf6d927e84ce0bb426d52f71332b0d65f6422936ca28240e82ef6be3b03fdcf"
+    },
+    "website": "https://www.aluteckk.cz/",
+    "website_source": "03-Stavebnicove systemy/0012-ALUTEC/0000-index/index_cs.html"
+  },
+  {
+    "directory": "04-GUIDE-RAILS",
+    "source": "04-Kolejnice",
+    "labels": {
+      "cs": "Kolejnice",
+      "en": "Guide rails",
+      "de": "Führungsschienen",
+      "fr": "Rails de guidage",
+      "ru": "Направляющие рельсы"
+    }
+  },
+  {
+    "directory": "04-GUIDE-RAILS/01-HIWIN",
+    "source": "04-Kolejnice/01-HIWIN",
+    "name": "HIWIN",
+    "logo": {
+      "file": "logo.png",
+      "source": "04-Kolejnice/01-HIWIN/0000-index/logo.png",
+      "sha256": "e9e80accb3c6f1a0757105c4962d32d1466a77e241efeb252cbcb677cd6923ab"
+    },
+    "website": "https://www.hiwin.cz/en/Products/c/3952",
+    "website_source": "04-Kolejnice/01-HIWIN/0000-index/index_cs.html"
+  },
+  {
+    "directory": "05-PNEUMATICS",
+    "source": "05-Pneumatika",
+    "labels": {
+      "cs": "Pneumatika",
+      "en": "Pneumatics",
+      "de": "Pneumatik",
+      "fr": "Pneumatique",
+      "ru": "Пневматика"
+    },
+    "logo": {
+      "file": "logo-text.png",
+      "source": "05-Pneumatika/0000-index/logo-text.png",
+      "sha256": "012fe73eb431a7eb8afb6200342a715ed6d4395139d8e8b157160bc76726d922"
+    }
+  },
+  {
+    "directory": "05-PNEUMATICS/01-FESTO",
+    "source": "05-Pneumatika/01-FESTO",
+    "name": "FESTO",
+    "website": "https://www.festo.com/cz/cs/",
+    "website_source": "05-Pneumatika/01-FESTO/0000-index/index_cs.html"
+  },
+  {
+    "directory": "05-PNEUMATICS/02-STRANSKY_A_PETRZIK",
+    "source": "05-Pneumatika/02-STRANSKY_A_PETRZIK",
+    "name": "Stránský a Petržík",
+    "website": "https://www.stranskyapetrzik.cz/pneu/uvod/menu/",
+    "website_source": "05-Pneumatika/02-STRANSKY_A_PETRZIK/0000-index/index_cs.html"
+  },
+  {
+    "directory": "05-PNEUMATICS/03-CKD",
+    "source": "05-Pneumatika/03-CKD",
+    "name": "CKD",
+    "website": "https://www.ckd.co.jp/kiki/en/download/",
+    "website_source": "05-Pneumatika/03-CKD/0000-index/index_cs.html"
+  },
+  {
+    "directory": "05-PNEUMATICS/04-BIBUS",
+    "source": "05-Pneumatika/04-BIBUS",
+    "name": "BIBUS"
+  },
+  {
+    "directory": "05-PNEUMATICS/11-STASTO",
+    "source": "05-Pneumatika/11-STASTO",
+    "name": "STASTO"
+  },
+  {
+    "directory": "06-HYDRAULICS",
+    "source": "06-Hydraulika",
+    "labels": {
+      "cs": "Hydraulika",
+      "en": "Hydraulics",
+      "de": "Hydraulik",
+      "fr": "Hydraulique",
+      "ru": "Гидравлика"
+    },
+    "logo": {
+      "file": "logo-text.png",
+      "source": "06-Hydraulika/0000-index/logo-text.png",
+      "sha256": "444ce0b979777d40caad74630f9b9eb3a9b53d9dea3e41b3f5e608b7020e99e9"
+    }
+  },
+  {
+    "directory": "06-HYDRAULICS/01-ROHEMHELD",
+    "source": "06-Hydraulika/01-ROHEMHELD",
+    "name": "ROHEMHELD",
+    "logo": {
+      "file": "logo.png",
+      "source": "06-Hydraulika/01-ROHEMHELD/0000-index/logo.png",
+      "sha256": "49fccc0bf65ac23137839ba8af9ecb041faf482f7496f8a8f2fc64fbb146e3b4"
+    },
+    "website": "https://www.roemheld.de/en",
+    "website_source": "06-Hydraulika/01-ROHEMHELD/0000-index/index_cs.html"
+  },
+  {
+    "directory": "07-SHAFT-SEALS",
+    "source": "07-Gufera",
+    "labels": {
+      "cs": "Gufera",
+      "en": "Shaft seals",
+      "de": "Wellendichtringe",
+      "fr": "Joints à lèvres",
+      "ru": "Манжетные уплотнения валов"
+    }
+  },
+  {
+    "directory": "07-SHAFT-SEALS/01-GUFERO",
+    "source": "07-Gufera/01-Gufero",
+    "name": "Gufero",
+    "website": "https://www.gufero.cz/2407-gufera-hridelova-tesneni?_gl=1*1v7q3xi*_up*MQ..&gclid=Cj0KCQjw0MexBhD3ARIsAEI3WHLRXdXHAMXhC9vxccHr3DUOGvCFncnmRgOnDq3mNpXBT5G0WPUYcwIaAnrIEALw_wcB",
+    "website_source": "07-Gufera/01-Gufero/0000-index/index_cs.html"
+  },
+  {
+    "directory": "07-SHAFT-SEALS/02-ARKOV",
+    "source": "07-Gufera/02-ARKOV",
+    "name": "ARKOV",
+    "website": "https://www.arkov.cz/hridelova-gufera?gad_source=1&gclid=Cj0KCQjw_-GxBhC1ARIsADGgDjsHDuENiTrKAsNaDV6YhlcqJY7GJCeagjAgEbbUO6ki8Oo3Iip8N6saAqHwEALw_wcB",
+    "website_source": "07-Gufera/02-ARKOV/0000-index/index_cs.html"
+  },
+  {
+    "directory": "08-BEARINGS",
+    "source": "08-Loziska",
+    "labels": {
+      "cs": "Ložiska",
+      "en": "Bearings",
+      "de": "Lager",
+      "fr": "Roulements",
+      "ru": "Подшипники"
+    }
+  },
+  {
+    "directory": "08-BEARINGS/01-SKF",
+    "source": "08-Loziska/01-SKF",
+    "name": "SKF",
+    "website": "https://www.skf.com/cz",
+    "website_source": "08-Loziska/01-SKF/0000-index/index_cs.html"
+  },
+  {
+    "directory": "08-BEARINGS/02-ZVL",
+    "source": "08-Loziska/02-ZVL",
+    "name": "ZVL",
+    "website": "https://www.zvlslovakia.cz/",
+    "website_source": "08-Loziska/02-ZVL/0000-index/index_cs.html"
+  },
+  {
+    "directory": "08-BEARINGS/03-MTM",
+    "source": "08-Loziska/03-MTM",
+    "name": "MTM",
+    "website": "https://www.lozyskamtm.pl/cs",
+    "website_source": "08-Loziska/03-MTM/0000-index/index_cs.html"
+  },
+  {
+    "directory": "09-MAGNETS",
+    "source": "09-Magnety",
+    "labels": {
+      "cs": "Magnety",
+      "en": "Magnets",
+      "de": "Magnete",
+      "fr": "Aimants",
+      "ru": "Магниты"
+    }
+  },
+  {
+    "directory": "09-MAGNETS/0030-SELOS",
+    "source": "09-Magnety/0030-SELOS",
+    "name": "SELOS"
+  },
+  {
+    "directory": "09-MAGNETS/01-NEOMAG",
+    "source": "09-Magnety/01-NEOMAG",
+    "name": "NEOMAG",
+    "website": "https://www.neomag.cz/cs/",
+    "website_source": "09-Magnety/01-NEOMAG/0000-index/index_cs.html"
+  },
+  {
+    "directory": "09-MAGNETS/02-SELOS",
+    "source": "09-Magnety/02-SELOS",
+    "name": "SELOS"
+  },
+  {
+    "directory": "10-SPRINGS",
+    "source": "10-Pruziny",
+    "labels": {
+      "cs": "Pružiny",
+      "en": "Springs",
+      "de": "Federn",
+      "fr": "Ressorts",
+      "ru": "Пружины"
+    }
+  },
+  {
+    "directory": "10-SPRINGS/FEVOS",
+    "source": "10-Pruziny/pruziny-fevos",
+    "name": "FEVOS",
+    "website": "https://www.fevos.cz/",
+    "website_source": "10-Pruziny/pruziny-fevos/0000-index/index_cs.html"
+  },
+  {
+    "directory": "10-SPRINGS/JPV",
+    "source": "10-Pruziny/pruzinyjpv",
+    "name": "JPV",
+    "website": "https://www.pruzinyjpv.cz/",
+    "website_source": "10-Pruziny/pruzinyjpv/0000-index/index_cs.html"
+  },
+  {
+    "directory": "10-SPRINGS/SODEMANN",
+    "source": "10-Pruziny/sodemann",
+    "name": "Sodemann",
+    "website": "https://www.sodemann-pruziny.cz/?gad_source=1&gclid=CjwKCAiAopuvBhBCEiwAm8jaMT9htG1KGuvrhMDFXb6_1jQYurvINNUxW3_USih7mlxr4umjchxIdhoCXHoQAvD_BwE",
+    "website_source": "10-Pruziny/sodemann/0000-index/index_cs.html"
+  },
+  {
+    "directory": "11-DRIVES-GEARBOXES-CONVEYORS",
+    "source": "11-Pohony-prevody-dopravniky",
+    "labels": {
+      "cs": "Pohony, převodovky a dopravníky",
+      "en": "Drives, gearboxes and conveyors",
+      "de": "Antriebe, Getriebe und Fördertechnik",
+      "fr": "Entraînements, réducteurs et convoyeurs",
+      "ru": "Приводы, редукторы и конвейеры"
+    }
+  },
+  {
+    "directory": "11-DRIVES-GEARBOXES-CONVEYORS/01-NORD_DRIVESYSTEMS",
+    "source": "11-Pohony-prevody-dopravniky/01-NORD_DRIVESYSTEMS",
+    "name": "NORD",
+    "website": "https://shop.nord.com/CZ-cs/mynord/configurator#/configurator/a9d726b2-cbca-4414-a5d3-e432c5ab2b59",
+    "website_source": "11-Pohony-prevody-dopravniky/01-NORD_DRIVESYSTEMS/0000-index/index_cs.html"
+  },
+  {
+    "directory": "11-DRIVES-GEARBOXES-CONVEYORS/0100-MOTORS",
+    "source": "11-Pohony-prevody-dopravniky/0100-motory",
+    "labels": {
+      "cs": "Motory",
+      "en": "Motors",
+      "de": "Motoren",
+      "fr": "Moteurs",
+      "ru": "Двигатели"
+    }
+  },
+  {
+    "directory": "11-DRIVES-GEARBOXES-CONVEYORS/02-SEW",
+    "source": "11-Pohony-prevody-dopravniky/02-SEW",
+    "name": "SEW",
+    "website": "https://www.sew-eurodrive.cz/os/dud/?tab=cad&country=CZ&language=cs_cz",
+    "website_source": "11-Pohony-prevody-dopravniky/02-SEW/0000-index/index_cs.html"
+  },
+  {
+    "directory": "11-DRIVES-GEARBOXES-CONVEYORS/03-FLEXLINK",
+    "source": "11-Pohony-prevody-dopravniky/03-FLEXLINK",
+    "name": "FLEXLINK"
+  },
+  {
+    "directory": "11-DRIVES-GEARBOXES-CONVEYORS/04-AMGPICHA",
+    "source": "11-Pohony-prevody-dopravniky/04-AMGPICHA",
+    "name": "AMGPICHA"
+  },
+  {
+    "directory": "11-DRIVES-GEARBOXES-CONVEYORS/05-KOVO-PALAN",
+    "source": "11-Pohony-prevody-dopravniky/05-kovo-palan",
+    "name": "kovo-palan"
+  },
+  {
+    "directory": "11-DRIVES-GEARBOXES-CONVEYORS/06-TOS-ZNOJMO",
+    "source": "11-Pohony-prevody-dopravniky/06-TOS-ZNOJMO",
+    "name": "TOS-ZNOJMO",
+    "website": "https://d2.tos-znojmo.cz/",
+    "website_source": "11-Pohony-prevody-dopravniky/06-TOS-ZNOJMO/0000-index/index_cs.html"
+  },
+  {
+    "directory": "11-DRIVES-GEARBOXES-CONVEYORS/07-RAVEO",
+    "source": "11-Pohony-prevody-dopravniky/07-RAVEO",
+    "name": "RAVEO"
+  },
+  {
+    "directory": "11-DRIVES-GEARBOXES-CONVEYORS/08-STEIN",
+    "source": "11-Pohony-prevody-dopravniky/08-STEIN",
+    "name": "STEIN"
+  },
+  {
+    "directory": "12-PROTECTIVE-ELEMENTS",
+    "source": "12-Ochranne_prvky",
+    "labels": {
+      "cs": "Ochranné prvky",
+      "en": "Protective elements",
+      "de": "Schutzelemente",
+      "fr": "Éléments de protection",
+      "ru": "Защитные элементы"
+    }
+  },
+  {
+    "directory": "12-PROTECTIVE-ELEMENTS/01-KAISERKRAFT",
+    "source": "12-Ochranne_prvky/01-Kaiserkraft",
+    "name": "Kaiserkraft"
+  },
+  {
+    "directory": "12-PROTECTIVE-ELEMENTS/02-3CSYSTEMS",
+    "source": "12-Ochranne_prvky/02-3csystems",
+    "name": "3csystems"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS",
+    "source": "13-Strojni soucasti",
+    "labels": {
+      "cs": "Strojní součásti",
+      "en": "Machine components",
+      "de": "Maschinenkomponenten",
+      "fr": "Composants de machines",
+      "ru": "Детали машин"
+    }
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/01-CLAMPS",
+    "source": "13-Strojni soucasti/01-Upinky",
+    "labels": {
+      "cs": "Upínky",
+      "en": "Clamps",
+      "de": "Spannelemente",
+      "fr": "Brides de serrage",
+      "ru": "Прижимы"
+    }
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/02-MATIS",
+    "source": "13-Strojni soucasti/02-MATIS",
+    "name": "MATIS",
+    "website": "https://www.matis.cz/",
+    "website_source": "13-Strojni soucasti/02-MATIS/0000-index/index_cs.html"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/03-MAREK",
+    "source": "13-Strojni soucasti/03-MAREK",
+    "name": "MAREK",
+    "website": "https://www.marek.eu/",
+    "website_source": "13-Strojni soucasti/03-MAREK/0000-index/index_cs.html"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/04-NORELEM",
+    "source": "13-Strojni soucasti/04-NORELEM",
+    "name": "NORELEM"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/05-KIPP",
+    "source": "13-Strojni soucasti/05-KIPP",
+    "name": "KIPP",
+    "website": "https://www.kipp.cz/cs/",
+    "website_source": "13-Strojni soucasti/05-KIPP/0000-index/index_cs.html"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/06-FIBRO",
+    "source": "13-Strojni soucasti/06-FIBRO",
+    "name": "FIBRO"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/11-KOVO-BRNO",
+    "source": "13-Strojni soucasti/11-KOVO-BRNO",
+    "name": "KOVO-BRNO"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/12-LUBTEC",
+    "source": "13-Strojni soucasti/12-LUBTEC",
+    "name": "LUBTEC"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/13-SCHMIDTECHNOLOGY",
+    "source": "13-Strojni soucasti/13-SCHMIDTECHNOLOGY",
+    "name": "SCHMIDTECHNOLOGY"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/14-MISUMI",
+    "source": "13-Strojni soucasti/14-MISUMI",
+    "name": "MISUMI"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/15-RUBENA",
+    "source": "13-Strojni soucasti/15-RUBENA",
+    "name": "RUBENA"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/16-FAB",
+    "source": "13-Strojni soucasti/16-FAB",
+    "name": "FAB"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/17-LIDOKOV",
+    "source": "13-Strojni soucasti/17-LIDOKOV",
+    "name": "LIDOKOV"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/18-PROPRUMYSL",
+    "source": "13-Strojni soucasti/18-PROPRUMYSL",
+    "name": "PROPRUMYSL"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/19-RITTAL",
+    "source": "13-Strojni soucasti/19-RITTAL",
+    "name": "RITTAL"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/20-EQUIP-TEST",
+    "source": "13-Strojni soucasti/20-EQUIP-TEST",
+    "name": "EQUIP-TEST"
+  },
+  {
+    "directory": "13-MACHINE-COMPONENTS/21-LINAK",
+    "source": "13-Strojni soucasti/21-LINAK",
+    "name": "LINAK"
+  },
+  {
+    "directory": "14-TOOL-BALANCERS",
+    "source": "14-Balancery",
+    "labels": {
+      "cs": "Balancery",
+      "en": "Tool balancers",
+      "de": "Gewichtsausgleicher",
+      "fr": "Équilibreurs d’outils",
+      "ru": "Пружинные балансиры"
+    }
+  },
+  {
+    "directory": "14-TOOL-BALANCERS/01-KOMPRESORY-NARADI",
+    "source": "14-Balancery/01-Kompresory-naradi",
+    "name": "Kompresory-naradi"
+  },
+  {
+    "directory": "80-PLC",
+    "source": "80-PLC",
+    "labels": {
+      "cs": "PLC",
+      "en": "PLC",
+      "de": "SPS",
+      "fr": "API",
+      "ru": "ПЛК"
+    }
+  },
+  {
+    "directory": "80-PLC/0044-FCC-PS",
+    "source": "80-PLC/0044-FCC-PS",
+    "name": "FCC-PS"
+  },
+  {
+    "directory": "81-ROBOTS",
+    "source": "81-Roboti",
+    "labels": {
+      "cs": "Roboti",
+      "en": "Robots",
+      "de": "Roboter",
+      "fr": "Robots",
+      "ru": "Роботы"
+    }
+  },
+  {
+    "directory": "81-ROBOTS/01-KUKA",
+    "source": "81-Roboti/01-KUKA",
+    "name": "KUKA"
+  },
+  {
+    "directory": "81-ROBOTS/02-YASKAWA",
+    "source": "81-Roboti/02-YASKAWA",
+    "name": "YASKAWA"
+  },
+  {
+    "directory": "82-SENSORS",
+    "source": "82-Cidla",
+    "labels": {
+      "cs": "Čidla",
+      "en": "Sensors",
+      "de": "Sensoren",
+      "fr": "Capteurs",
+      "ru": "Датчики"
+    }
+  },
+  {
+    "directory": "82-SENSORS/01-BALLUFF",
+    "source": "82-Cidla/01-BALLUFF",
+    "name": "BALLUFF"
+  },
+  {
+    "directory": "82-SENSORS/02-SCHMERSAL",
+    "source": "82-Cidla/02-SCHMERSAL",
+    "name": "SCHMERSAL"
+  },
+  {
+    "directory": "82-SENSORS/03-TURCK",
+    "source": "82-Cidla/03-TURCK",
+    "name": "TURCK"
+  },
+  {
+    "directory": "82-SENSORS/04-BANNER",
+    "source": "82-Cidla/04-BANNER",
+    "name": "BANNER"
+  },
+  {
+    "directory": "82-SENSORS/05-OMRON",
+    "source": "82-Cidla/05-OMRON",
+    "name": "OMRON"
+  },
+  {
+    "directory": "82-SENSORS/06-EUCHNER",
+    "source": "82-Cidla/06-EUCHNER",
+    "name": "EUCHNER"
+  },
+  {
+    "directory": "82-SENSORS/07-EOLA",
+    "source": "82-Cidla/07-EOLA",
+    "name": "EOLA"
+  },
+  {
+    "directory": "82-SENSORS/08-COGNEX",
+    "source": "82-Cidla/08-COGNEX",
+    "name": "COGNEX"
+  },
+  {
+    "directory": "83-LASER-WELDING",
+    "source": "83-Laserove svareni",
+    "labels": {
+      "cs": "Laserové svařování",
+      "en": "Laser welding",
+      "de": "Laserschweißen",
+      "fr": "Soudage laser",
+      "ru": "Лазерная сварка"
+    }
+  },
+  {
+    "directory": "83-LASER-WELDING/0050-BOTTLINGPRINTING",
+    "source": "83-Laserove svareni/0050-BOTTLINGPRINTING",
+    "name": "BOTTLINGPRINTING"
+  },
+  {
+    "directory": "83-LASER-WELDING/0051-LINTECH",
+    "source": "83-Laserove svareni/0051-LINTECH",
+    "name": "LINTECH"
+  },
+  {
+    "directory": "83-LASER-WELDING/0052-LIFTEC",
+    "source": "83-Laserove svareni/0052-LIFTEC",
+    "name": "LIFTEC"
+  },
+  {
+    "directory": "99-HUMANOIDS",
+    "source": "99-humanoid",
+    "labels": {
+      "cs": "Humanoidi",
+      "en": "Humanoids",
+      "de": "Humanoide",
+      "fr": "Humanoïdes",
+      "ru": "Гуманоиды"
+    }
+  }
+]

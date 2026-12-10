@@ -10,7 +10,7 @@ inline auto snapshot(const zima::drawing::DrawingDocument& doc) {
 inline zima::drawing::DrawingDocument fixture() {
     using namespace zima;auto doc=drawing::DrawingDocument::create_default();
     auto view=drawing::DrawingDocument::create_view("unavailable-source","missing.prtz",{});
-    view.camera={{1,0,0},{0,1,0},{0,0,-1}};
+    view.camera={{1,0,0},{0,1,0},{0,0,1}};
     zima::workspace::validate_drawing_view(view);
     kernel::ViewerDimension dimension;dimension.reference={"profile","dimension:length",{}};
     dimension.witness_first={0,0,0};dimension.witness_second={10,0,0};dimension.line_first={0,4,0};dimension.line_second={10,4,0};

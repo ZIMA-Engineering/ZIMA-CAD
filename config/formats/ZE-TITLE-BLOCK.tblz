@@ -135,6 +135,7 @@ items=01a15404a0a17906a488ae1193a15b0b,01a15404a0a17906a488ae1193a15b0d,01a15404
 
 [Document]
 appearance={"bodies":{},"body":{"color":"#B9C2CC","metallic":0.0,"roughness":0.55},"groups":[],"owners":{}}
+bending_tool_default=null
 body_color=#B9C2CC
 body_history={"active":"01a15404a0a17906a488ae1193a15b0a","bodies":[{"cursor":6,"dependencies":[],"derived_copy":null,"entries":[{"id":"01a15404a0a17906a488ae1193a15b0b","kind":0},{"id":"01a15404a0a17906a488ae1193a15b0d","kind":0},{"id":"01a15404a0a17906a488ae1193a15b0f","kind":0},{"id":"01a15404a0a17906a488ae1193a15b11","kind":0},{"id":"01a15404a0a17906a488ae1193a15b13","kind":0},{"id":"01a15404a0a17906a488ae1193a15b15","kind":0}],"id":"01a15404a0a17906a488ae1193a15b0a","link":null,"name":"Title Block","placement":{"absolute_rotation_x":0.0,"absolute_rotation_y":0.0,"absolute_rotation_z":0.0,"orientation_back":false,"orientation_quarter_turns":0,"reference_valid":true,"references":[],"rotation_offset_x":0.0,"rotation_offset_y":0.0,"rotation_offset_z":0.0,"rotation_x":0.0,"rotation_y":-0.0,"rotation_z":0.0,"value_locks":[],"x":0.0,"y":0.0,"z":0.0},"scale":null,"suppressed":false,"visible":true}],"booleans":[],"cursor":1,"order":["01a15404a0a17906a488ae1193a15b0a"]}
 body_properties=[]
@@ -144,9 +145,10 @@ dimension_layouts=[]
 document_id=ze-title-block-family
 family={"evaluated":{},"parent":"","row":""}
 family_table={"bindings":{"CS":{"key":"","kind":"feature","owner":"01a15404a0a17906a488ae1193a15b0d"},"DE":{"key":"","kind":"feature","owner":"01a15404a0a17906a488ae1193a15b11"},"EN":{"key":"","kind":"feature","owner":"01a15404a0a17906a488ae1193a15b0f"},"FR":{"key":"","kind":"feature","owner":"01a15404a0a17906a488ae1193a15b13"},"Frame":{"key":"","kind":"feature","owner":"01a15404a0a17906a488ae1193a15b0b"},"RU":{"key":"","kind":"feature","owner":"01a15404a0a17906a488ae1193a15b15"}},"columns":["Frame","CS","EN","DE","FR","RU"],"instances":[{"id":"ze-title-block-variant-CS","labels":{},"name":"CS","shared_name":true,"values":{"CS":"yes","DE":"no","EN":"no","FR":"no","Frame":"yes","RU":"no"}},{"id":"ze-title-block-variant-EN","labels":{},"name":"EN","shared_name":true,"values":{"CS":"no","DE":"no","EN":"yes","FR":"no","Frame":"yes","RU":"no"}},{"id":"ze-title-block-variant-DE","labels":{},"name":"DE","shared_name":true,"values":{"CS":"no","DE":"yes","EN":"no","FR":"no","Frame":"yes","RU":"no"}},{"id":"ze-title-block-variant-FR","labels":{},"name":"FR","shared_name":true,"values":{"CS":"no","DE":"no","EN":"no","FR":"yes","Frame":"yes","RU":"no"}},{"id":"ze-title-block-variant-RU","labels":{},"name":"RU","shared_name":true,"values":{"CS":"no","DE":"no","EN":"no","FR":"no","Frame":"yes","RU":"yes"}}]}
+flexibility=[]
 form_corner_finish=false
 form_outward=false
-format_version=54
+format_version=60
 history_cursor=6
 measurements=[]
 name=ZE-TITLE-BLOCK

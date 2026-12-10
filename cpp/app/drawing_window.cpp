@@ -1,3 +1,4 @@
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/drawing/view_orientation.hpp>
 #include "standard_view_labels.hpp"
 #include "drawing_view_description_fields.hpp"
@@ -391,11 +392,11 @@ public:
         scale_mode_->addItem(QObject::tr("Podle listu"));
         scale_mode_->addItem(QObject::tr("Vlastní"));
         scale_mode_->setCurrentIndex(value_.use_sheet_scale ? 0 : 1);
-        scale_ = new QDoubleSpinBox(content);
+        scale_ = new ui::DecimalDoubleSpinBox(content);
         scale_->setObjectName("drawingViewScale");
         scale_->setDecimals(3); scale_->setRange(0.001,1000.0); scale_->setValue(value_.scale);
         scale_->setEnabled(!value_.use_sheet_scale);
-        x_ = new QDoubleSpinBox(content); y_ = new QDoubleSpinBox(content);
+        x_ = new ui::DecimalDoubleSpinBox(content); y_ = new ui::DecimalDoubleSpinBox(content);
         for (auto* field : {x_, y_}) { field->setDecimals(3); field->setRange(-10000,10000); }
         x_->setValue(value_.x); y_->setValue(value_.y);
         x_->setObjectName("drawingViewX"); y_->setObjectName("drawingViewY");
@@ -415,6 +416,7 @@ public:
             auto* spin=new ExpressionDoubleSpinBox(row);rotation_values_[axis]=spin;
             spin->setObjectName(axis==0?"drawingRotationHorizontal":axis==1?"drawingRotationVertical":"drawingRotationRoll");
             spin->setRange(-3600,3600);spin->setDecimals(3);spin->setSingleStep(1);
+            spin->setProperty("zimaFixedNumericStep",true);
             spin->setToolTip(tr("Pootočení vůči pohledu při otevření vlastností. Krok šipek je 1°."));
             layout->addWidget(spin,1);
             for(int sign:{-1,1}) {
@@ -435,16 +437,11 @@ public:
         auto* placement=group(tr("Měřítko a poloha na listu"));
         field(placement,0,0,tr("Měřítko"),scale_mode_);field(placement,0,1,tr("Hodnota"),scale_);
         field(placement,1,0,tr("X [mm]"),x_);field(placement,1,1,tr("Y [mm]"),y_);
-        guides_=new QCheckBox(tr("Zobrazovat vodítka i mimo přesouvání"),content);guides_->setObjectName("drawingDimensionGuides");guides_->setChecked(value_.show_dimension_guides);
-        guide_offset_=new QDoubleSpinBox(content);guide_spacing_=new QDoubleSpinBox(content);guide_offset_->setObjectName("drawingGuideOffset");guide_spacing_->setObjectName("drawingGuideSpacing");
-        guide_offset_->setDecimals(3);guide_offset_->setRange(.001,1000);guide_spacing_->setDecimals(3);guide_spacing_->setRange(.1,1000);guide_offset_->setValue(value_.dimension_guide_offset);guide_spacing_->setValue(value_.dimension_guide_spacing);
-        guide_count_=new QSpinBox(content);guide_count_->setObjectName("drawingGuideCount");guide_count_->setRange(0,100);guide_count_->setValue(value_.dimension_guide_count);
-        auto* guides=group(tr("Vodítka kót"));field(guides,0,0,tr("Počet"),guide_count_);connect(guide_count_,&QSpinBox::valueChanged,this,[this]{preview_values();});
-        field(guides,0,1,tr("Odsazení [mm]"),guide_offset_);field(guides,0,2,tr("Rozteč [mm]"),guide_spacing_);guides->addWidget(guides_,2,0,1,3);
-        connect(guides_,&QCheckBox::toggled,this,[this]{preview_values();});for(auto* control:{guide_offset_,guide_spacing_})connect(control,&QDoubleSpinBox::valueChanged,this,[this]{preview_values();});
+        guide_fields_=new DrawingDimensionGuideFields(value_,content);
+        guide_fields_->changed=[this]{preview_values();};
         auto* metrics=new QHBoxLayout;metrics->setSpacing(10);
-        form->removeWidget(placement->parentWidget());form->removeWidget(guides->parentWidget());
-        metrics->addWidget(placement->parentWidget(),1);metrics->addWidget(guides->parentWidget(),1);form->addLayout(metrics);
+        form->removeWidget(placement->parentWidget());
+        metrics->addWidget(placement->parentWidget(),1);metrics->addWidget(guide_fields_,1);form->addLayout(metrics);
         section_=new QComboBox(content);section_->setObjectName("drawingSection");
         section_label_=new QCheckBox(tr("Zobrazit označení řezu"),content);section_label_->setObjectName("drawingSectionLabel");section_label_->setChecked(value_.show_section_label);
         components_=new SectionComponentsWidget(content);
@@ -514,7 +511,7 @@ public:
         if(crop)value_.section_hatch_crops[section]=std::move(*crop);else value_.section_hatch_crops.erase(section);
         preview_values();
     }
-    void set_breaks(std::vector<drawing::ViewBreak> breaks) {value_.breaks=std::move(breaks);preview_values();}
+    void set_breaks(std::vector<drawing::ViewBreak> breaks,bool inherited) {value_.breaks=std::move(breaks);value_.inherit_parent_breaks=inherited;preview_values();}
     void resume_preview() {preview_values();}
     void set_error(const QString& error) { error_->setText(error);error_->setVisible(!error.isEmpty()); }
     zima::drawing::DrawingView values() const {
@@ -522,7 +519,7 @@ public:
         result.name = name_->text().trimmed().toStdString();
         result.show_caption = caption_->isChecked();result.show_thread_leadins=thread_leadins_->isChecked();
         result.description_rows=descriptions_->values();
-        result.dimension_guide_count=guide_count_->value();result.show_dimension_guides=guides_->isChecked();result.dimension_guide_offset=guide_offset_->value();result.dimension_guide_spacing=guide_spacing_->value();
+        guide_fields_->apply(result);
         result.show_section_label=section_label_->isChecked();
         result.tangent_edge_style=static_cast<zima::drawing::TangentEdgeStyle>(tangent_style_->currentIndex());
         if (const int i = source_->currentIndex(); i>=0 && i<static_cast<int>(sources_.size())) {
@@ -568,15 +565,15 @@ private:
             v.show_dimension_guides,v.dimension_guide_count,v.dimension_guide_offset,v.dimension_guide_spacing,
             descriptions,v.value_locks,v.section_id,document::serialize_sections(v.section_markers),
             document::serialize_sections(v.section_snapshot?std::vector{*v.section_snapshot}:std::vector<document::SectionDefinition>{}),
-            v.hidden_hatch_components,breaks,crop(v.crop),hatch}).dump();
+            v.hidden_hatch_components,breaks,v.inherit_parent_breaks,crop(v.crop),hatch}).dump();
     }
     static drawing::ProjectionCamera named_camera(const document::NamedView& view) {
         const auto& q=view.camera;
         const auto inverse=QQuaternion(q[0],q[1],q[2],q[3]).normalized().conjugated();
         const auto axis=[&](QVector3D v){const auto p=inverse.rotatedVector(v);return kernel::Vec3{p.x(),p.y(),p.z()};};
-        // Model screen X/Y become local view X/Y. Depth points into the screen;
+        // Model screen X/Y become local view X/Y. Depth points towards the eye;
         // the sheet's right-hand anchor remains a separate rendering transform.
-        return {axis({1,0,0}),axis({0,1,0}),axis({0,0,-1})};
+        return {axis({1,0,0}),axis({0,1,0}),axis({0,0,1})};
     }
     void refresh_named_orientations() {
         const QSignalBlocker block(orientation_);
@@ -595,7 +592,7 @@ private:
     std::vector<DrawingSourceChoice> sources_;
     std::function<std::vector<zima::document::SectionDefinition>(const std::string&,const std::filesystem::path&)> sections_;
     std::vector<zima::document::SectionDefinition> available_sections_;
-    QSpinBox* guide_count_{};QCheckBox* guides_{};QDoubleSpinBox *guide_offset_{},*guide_spacing_{};
+    DrawingDimensionGuideFields* guide_fields_{};
     QComboBox *section_{};QCheckBox *section_label_{};
     std::vector<QPushButton*> rotation_buttons_;
     std::array<QDoubleSpinBox*,3> rotation_values_{};
@@ -671,7 +668,7 @@ public:
         projection_->addItem(QObject::tr("První kvadrant"), 0);
         projection_->addItem(QObject::tr("Třetí kvadrant"), 1);
         projection_->setCurrentIndex(value_.projection_method == zima::drawing::ProjectionMethod::FirstAngle ? 0 : 1);
-        scale_ = new QDoubleSpinBox(content); scale_->setRange(0.001, 1000.0);
+        scale_ = new ui::DecimalDoubleSpinBox(content); scale_->setRange(0.001, 1000.0);
         scale_->setObjectName("drawingSheetScale");scale_->setDecimals(3); scale_->setValue(value_.default_scale);
         form->addRow(QObject::tr("Formát"), format_);
         form->addRow(QObject::tr("Promítání"), projection_);
@@ -680,7 +677,7 @@ public:
         language_->addItems({"cs","en","de","fr","ru"});language_->setEditable(true);
         language_->setCurrentText(QString::fromStdString(value_.title_block_locale));
         form->addRow(QObject::tr("Jazyk razítka"),language_);
-        thick_=new QDoubleSpinBox(content);thin_=new QDoubleSpinBox(content);red_=new QDoubleSpinBox(content);
+        thick_=new ui::DecimalDoubleSpinBox(content);thin_=new ui::DecimalDoubleSpinBox(content);red_=new ui::DecimalDoubleSpinBox(content);
         for(auto* spin:{thick_,thin_,red_}){spin->setRange(0.05,2.0);spin->setDecimals(2);spin->setSingleStep(0.05);spin->setSuffix(" mm");}
         thick_->setObjectName("drawingThickLine");thin_->setObjectName("drawingThinLine");red_->setObjectName("drawingRedLine");
         thick_->setValue(value_.thick_line_mm);thin_->setValue(value_.thin_line_mm);red_->setValue(value_.red_line_mm);
@@ -779,9 +776,12 @@ private:
 
 using zima::workspace::projection_placement;
 
-// Placement uses already stored bounds data and never loads source geometry.
-// A new view receives its authoritative geometry only when OK commits it.
+// Placement uses the prepared viewer packet and crop, without loading sources.
 QRectF placement_frame(const zima::drawing::DrawingView& view) {
+    if(view.crop) {
+        const auto bounds=zima::drawing_render::crop_screen_path(view,{},1).boundingRect();
+        return {bounds.left(),-bounds.bottom(),bounds.width(),bounds.height()};
+    }
     std::optional<zima::drawing::Point2> low,high;
     const auto include=[&](zima::kernel::Vec3 p) {
         const zima::drawing::Point2 q{zima::kernel::dimension_dot(p,view.camera.horizontal),zima::kernel::dimension_dot(p,view.camera.vertical)};
@@ -880,6 +880,10 @@ class DrawingCanvas final : public QWidget, public SheetRenderer {
         return sheet_&&!align_mode_&&!witness_tool_&&!crop_edit_&&!preview_&&!placed_&&!choose_view_&&!dimension_command_&&!dimension_mode_&&!balloon_command_&&!text_editor_&&!symbol_editor_&&!model_pick_;
     }
     void select_entity(std::optional<AnnotationKey> key,bool toggle) {
+        // A View is an individually selected editing context, never a member
+        // of an annotation selection. Ctrl must not join these two domains.
+        if(key&&key->kind==AnnotationKind::View)toggle=false;
+        else if(key)std::erase_if(entity_selection_,[](const auto& item){return item.kind==AnnotationKind::View;});
         if(key&&key->kind==AnnotationKind::Dimension&&key->end%3==1&&sheet_) {
             const auto found=std::ranges::find(sheet_->dimensions,key->id,&drawing::DrawingDimension::id);
             if(found!=sheet_->dimensions.end()&&!found->chain_group.empty()) {
@@ -897,6 +901,7 @@ class DrawingCanvas final : public QWidget, public SheetRenderer {
             if(it==entity_selection_.end())entity_selection_.push_back(*key);else entity_selection_.erase(it);}
         setProperty("drawingSelectionCount",int(entity_selection_.size()));
     }
+#include "drawing_box_selection.inc"
     void erase_selection() {
         if(!ordinary_selection()||entity_selection_.empty())return;
         // Whole views require the explicit Delete View command.
@@ -971,6 +976,7 @@ public:
     }
     void update(){if(gpu_surface_)gpu_surface_->update();else QWidget::update();}
     void set_sheet(zima::drawing::DrawingSheet* sheet) {
+        selection_box_.reset();
         align_mode_=false;align_first_.clear();
         cancel_witness();witness_handles_.clear();
         select_entity({},false);clear_annotation_snap();sheet_ = sheet;set_render_sheet(sheet);shaded_cache_.clear();annotation_handles_.clear();offered_annotations_.clear();selected_annotation_.reset();hovered_annotation_.reset();dragged_section_end_.reset();
@@ -1188,14 +1194,17 @@ public:
                     menu.addAction(resource_icon("drawing-break"),tr("Vložit přerušení"),this,[this,key]{start_witness_tool(drawing::WitnessEditKind::Break,key.id);})->setObjectName("drawingWitnessBreakContextAction");
                 }
                 if(dimension&&dimension->kind==drawing::DrawingDimensionKind::Linear)
-                    menu.addAction(tr("Převést na řetězovou kótu…"),this,[this,key]{if(manual_properties_)manual_properties_(key.id,2);});
+                    menu.addAction(resource_icon("drawing-chain-dimension"),tr("Převést na řetězovou kótu…"),this,[this,key]{if(manual_properties_)manual_properties_(key.id,2);});
                 if(dimension&&dimension->kind==drawing::DrawingDimensionKind::Chain) {
-                    menu.addAction(tr("Převést na lineární kótu…"),this,[this,key]{if(manual_properties_)manual_properties_(key.id,4);})->setObjectName("convertDrawingLinearAction");
-                    menu.addAction(tr("Přidat větev"),this,[this,key]{if(manual_properties_)manual_properties_(key.id,1);})->setObjectName("drawingAddChainBranchAction");
+                    menu.addAction(resource_icon("drawing-dimension"),tr("Převést na lineární kótu…"),this,[this,key]{if(manual_properties_)manual_properties_(key.id,4);})->setObjectName("convertDrawingLinearAction");
+                    menu.addAction(resource_icon("drawing-chain-dimension"),tr("Přidat větev"),this,[this,key]{if(manual_properties_)manual_properties_(key.id,1);})->setObjectName("drawingAddChainBranchAction");
                 }
             }
             if(key.kind==AnnotationKind::Caption||key.kind==AnnotationKind::SectionLabel||key.kind==AnnotationKind::DetailLabel)
                 properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"),this,[this,key]{select_view_for_test(key.view);if(edit_action_)edit_action_->trigger();});
+            if(key.kind==AnnotationKind::Model)for(const auto& view:sheet_->views)if(view.id==key.view)
+                for(const auto& item:view.model_annotations)if(model_annotation_key(item.source)==key.id&&item.model_symbol&&item.model_symbol->symbol.id.starts_with("bend-note:"))
+                    properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti"),this,[this,key]{if(dimension_properties_)dimension_properties_(key.view,key.id);});
             if(key.kind==AnnotationKind::Model)for(const auto& view:sheet_->views)if(view.id==key.view)
                 for(const auto& item:view.model_annotations)if(model_annotation_key(item.source)==key.id&&item.kind==drawing::ModelAnnotationKind::Dimension) {
                     properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti kóty…"),this,[this,key]{if(dimension_properties_)dimension_properties_(key.view,key.id);});
@@ -1205,7 +1214,7 @@ public:
             if(properties)properties->setObjectName("drawingEntityPropertiesAction");
         }
         if(std::ranges::any_of(entity_selection_,[](const auto& key){return key.kind!=AnnotationKind::View;}))
-            menu.addAction(tr("Odstranit"),this,[this]{erase_selection();})->setObjectName("drawingDeleteSelectionAction");
+            menu.addAction(resource_icon("delete"),tr("Odstranit"),this,[this]{erase_selection();})->setObjectName("drawingDeleteSelectionAction");
     }
     void select_manual(const std::string& view,const std::string& id) {
         select_entity(AnnotationKey{AnnotationKind::Dimension,view,id,0},false);selected_.clear();selected_dimension_id_=id;
@@ -1246,7 +1255,7 @@ public:
                     candidates.push_back({d.view_id,{},d.id});
         }
         hovered_annotation_.reset();
-        if(dimension_command_&&dimension_command_->entering()&&sheet_)for(const auto& view:sheet_->views){
+        if(dimension_command_&&(dimension_command_->entering()||dimension_command_->offers_symmetry())&&sheet_)for(const auto& view:sheet_->views){
             if(!dimension_command_->value().view_id.empty()&&dimension_command_->value().view_id!=view.id)continue;
             if(view.crop&&!drawing_render::crop_screen_path(view,raw_view_origin(view),canvas_zoom()*view.scale).contains(point))continue;
             const double scale=canvas_zoom()*view.scale;
@@ -1302,6 +1311,21 @@ public:
     }
 
     void fit_sheet() { view_zoom_=1;view_pan_={};update(); }
+    void navigate_view(const QPointF& pan_pixels,double logarithmic_zoom_in,const QPointF& anchor) {
+        selection_box_.reset();
+        if(!sheet_||!std::isfinite(pan_pixels.x())||!std::isfinite(pan_pixels.y())||!std::isfinite(logarithmic_zoom_in))return;
+        if(pan_pixels.isNull()&&logarithmic_zoom_in==0)return;
+        view_pan_+=pan_pixels;
+        if(logarithmic_zoom_in!=0) {
+            const double old_zoom=canvas_zoom();
+            const auto local=(anchor-canvas_origin(old_zoom))/old_zoom;
+            view_zoom_=std::clamp(view_zoom_*std::exp(std::clamp(logarithmic_zoom_in,-20.,20.)),.05,100.);
+            const double next_zoom=canvas_zoom();
+            const QPointF centered((width()-sheet_->width_mm()*next_zoom)*.5,(height()-sheet_->height_mm()*next_zoom)*.5);
+            view_pan_=anchor-local*next_zoom-centered;
+        }
+        update();
+    }
     QRectF sheet_rectangle()const {
         if(!sheet_)return {};
         const auto zoom=canvas_zoom();
@@ -1388,6 +1412,16 @@ protected:
         if(align_mode_){if(!offered_annotations_.empty()){offered_annotation_index_=(offered_annotation_index_+1)%offered_annotations_.size();hovered_annotation_=offered_annotations_[offered_annotation_index_].key;}update();event->accept();return;}
         if(witness_tool_){if(witness_owner_.empty()&&*witness_tool_==drawing::WitnessEditKind::Break){if(!offered_annotations_.empty()){offered_annotation_index_=(offered_annotation_index_+1)%offered_annotations_.size();hovered_annotation_=offered_annotations_[offered_annotation_index_].key;}}else if(!witness_offered_.empty())witness_offer_index_=(witness_offer_index_+1)%witness_offered_.size();update();event->accept();return;}
         if(crop_edit_){event->accept();return;}
+        if(dimension_command_&&dimension_command_->placing()) {
+            if(!placement_navigation_context_) {
+                if(dimension_command_->offers_symmetry()&&!measurement_offered_.empty()) {
+                    measurement_index_=(measurement_index_+1)%measurement_offered_.size();
+                    offer_measurements(measurement_pointer_);
+                }else dimension_command_->cycle_placement_presentation();
+            }
+            placement_navigation_context_=false;
+            update();event->accept();return;
+        }
         if(ordinary_selection()&&!entity_selection_.empty()) {
             const auto field=field_at(event->pos());offer_annotations(event->pos());
             const bool on_selection=entity_selected({AnnotationKind::Text,{},field,0})||
@@ -1408,7 +1442,7 @@ protected:
             }
             if(on_selection&&generic){
                 auto* menu=new QMenu(this);menu->setObjectName("drawingSelectionContextMenu");menu->setAttribute(Qt::WA_DeleteOnClose);
-                auto* remove=menu->addAction(tr("Odstranit"),this,[this]{erase_selection();});remove->setObjectName("drawingDeleteSelectionAction");
+                auto* remove=menu->addAction(resource_icon("delete"),tr("Odstranit"),this,[this]{erase_selection();});remove->setObjectName("drawingDeleteSelectionAction");
                 menu->popup(event->globalPos());event->accept();return;
             }
         }
@@ -1422,12 +1456,12 @@ protected:
             selected_field_=field;selected_.clear();selected_annotation_.reset();selected_dimension_id_.clear();update();
             auto* menu=new QMenu(this);menu->setAttribute(Qt::WA_DeleteOnClose);
             menu->addAction(tr("Vlastnosti textu…"),this,[this,field]{if(text_properties_)text_properties_(field.substr(5));});
-            menu->addAction(tr("Odstranit"),this,[this,field]{erase_text(field);});
+            menu->addAction(resource_icon("delete"),tr("Odstranit"),this,[this,field]{erase_text(field);});
             menu->popup(event->globalPos());event->accept();return;
         }
         if(dragged_model_||!dragged_dimension_id_.empty()){event->accept();return;}
         if(dimension_command_){
-            if(dimension_command_->entering()&&!measurement_offered_.empty())measurement_index_=(measurement_index_+1)%measurement_offered_.size();
+            if((dimension_command_->entering()||dimension_command_->offers_symmetry())&&!measurement_offered_.empty())measurement_index_=(measurement_index_+1)%measurement_offered_.size();
             offer_measurements(measurement_pointer_);
             update();event->accept();return;
         }
@@ -1456,7 +1490,7 @@ protected:
             if(view!=sheet_->views.end()&&std::ranges::any_of(view->model_annotations,[&](const auto& a){return a.kind==drawing::ModelAnnotationKind::Dimension&&model_annotation_key(a.source)==key.id;})) {
                 auto* menu=new QMenu(this);menu->setAttribute(Qt::WA_DeleteOnClose);
                 auto* properties=menu->addAction(tr("Vlastnosti kóty…"));properties->setObjectName("dimensionLayoutPropertiesAction");
-                connect(properties,&QAction::triggered,this,[this,key]{dimension_properties_(key.view,key.id);});menu->addAction(tr("Odstranit"),this,[this]{erase_selection();});menu->popup(event->globalPos());event->accept();return;
+                connect(properties,&QAction::triggered,this,[this,key]{dimension_properties_(key.view,key.id);});menu->addAction(resource_icon("delete"),tr("Odstranit"),this,[this]{erase_selection();});menu->popup(event->globalPos());event->accept();return;
             }
         }
         if(selected_annotation_&&selected_annotation_->kind==AnnotationKind::Dimension&&!offered_annotations_.empty()){
@@ -1469,14 +1503,14 @@ protected:
             const auto* dimension=visible_dimension(id);
             if(dimension&&(dimension->kind==drawing::DrawingDimensionKind::Linear||dimension->kind==drawing::DrawingDimensionKind::Chain)){
                 if(dimension->kind==drawing::DrawingDimensionKind::Linear) {
-                    auto* convert=menu->addAction(tr("Převést na řetězovou kótu…"),this,[this,id]{if(manual_properties_)manual_properties_(id,2);});
+                    auto* convert=menu->addAction(resource_icon("drawing-chain-dimension"),tr("Převést na řetězovou kótu…"),this,[this,id]{if(manual_properties_)manual_properties_(id,2);});
                     convert->setObjectName("convertDrawingChainAction");
                 } else {
-                    menu->addAction(tr("Převést na lineární kótu…"),this,[this,id]{if(manual_properties_)manual_properties_(id,4);})->setObjectName("convertDrawingLinearAction");
-                    menu->addAction(tr("Přidat větev"),this,[this,id]{if(manual_properties_)manual_properties_(id,1);})->setObjectName("drawingAddChainBranchAction");
+                    menu->addAction(resource_icon("drawing-dimension"),tr("Převést na lineární kótu…"),this,[this,id]{if(manual_properties_)manual_properties_(id,4);})->setObjectName("convertDrawingLinearAction");
+                    menu->addAction(resource_icon("drawing-chain-dimension"),tr("Přidat větev"),this,[this,id]{if(manual_properties_)manual_properties_(id,1);})->setObjectName("drawingAddChainBranchAction");
                 }
             }
-            menu->addAction(tr("Odstranit"),this,[this,id]{workspace::erase_drawing_dimension(*sheet_,id);selected_dimension_id_.clear();selected_annotation_.reset();if(changed_)changed_();if(selection_changed_)selection_changed_();update();});menu->popup(event->globalPos());event->accept();return;
+            menu->addAction(resource_icon("delete"),tr("Odstranit"),this,[this,id]{workspace::erase_drawing_dimension(*sheet_,id);selected_dimension_id_.clear();selected_annotation_.reset();if(changed_)changed_();if(selection_changed_)selection_changed_();update();});menu->popup(event->globalPos());event->accept();return;
         }
         const auto hit=!offered_annotations_.empty()?offered_annotations_[offered_annotation_index_].key.view:view_at(event->pos());
         if (hit != selected_) {
@@ -1576,6 +1610,13 @@ protected:
         const double pixels=zoom*view.scale;
         if(pixels<=0)return;
         bounds.adjust(-2/pixels,-2/pixels,2/pixels,2/pixels);
+        const QPointF view_origin(origin.x()+(sheet_->width_mm()-view.x)*zoom,
+            origin.y()+(sheet_->height_mm()-view.y)*zoom);
+        const auto crop=drawing_render::crop_screen_path(view,view_origin,pixels);
+        if(view.crop) {
+            bounds=bounds.intersected(placement_frame(view));
+            if(bounds.isEmpty())return;
+        }
         const double device_scale=painter.device()->devicePixelRatioF();
         const bool visible_edges_only=bool(placed_);
         const auto image=drawing_depth_view().render(view,bounds,pixels*device_scale,
@@ -1584,7 +1625,11 @@ protected:
         const QRectF target(origin.x()+(sheet_->width_mm()-view.x+bounds.left()*view.scale)*zoom,
             origin.y()+(sheet_->height_mm()-view.y-bounds.bottom()*view.scale)*zoom,
             bounds.width()*pixels,bounds.height()*pixels);
-        if(!image.isNull()) {painter.drawImage(target,image);return;}
+        // The lightweight placement renderer must use the same local and
+        // inherited crop as the final SheetRenderer, including the GL image.
+        painter.save();
+        if(view.crop)painter.setClipPath(crop,Qt::IntersectClip);
+        if(!image.isNull()) {painter.drawImage(target,image);painter.restore();return;}
 
         // Headless and unsupported GL platforms still show the already
         // projected viewer wire. Precise vector visibility remains reserved
@@ -1594,8 +1639,7 @@ protected:
             const auto fill=drawing_shaded_fill(view,bounds,pixels*device_scale);
             if(!fill.isNull())painter.drawImage(target,fill);
         }
-        if(!visible_edges_only&&view.display_style==drawing::DisplayStyle::Shaded)return;
-        painter.save();
+        if(!visible_edges_only&&view.display_style==drawing::DisplayStyle::Shaded){painter.restore();return;}
         painter.translate(origin.x()+(sheet_->width_mm()-view.x)*zoom,
             origin.y()+(sheet_->height_mm()-view.y)*zoom);
         painter.scale(pixels,-pixels);
@@ -1639,6 +1683,7 @@ protected:
             painter.drawRect(view_bounds(*preview_));painter.restore();
         }else {placement_background_={};paint_sheet(painter,canvas_zoom(),canvas_origin(canvas_zoom()),false);}
         paint_crop(painter);
+        paint_selection_box(painter);
         if(text_editor_&&text_editor_->needs_anchor()&&text_preview_&&underMouse()) {
             const auto zoom=canvas_zoom();const auto p=text_preview_->presentation.position;const auto origin=canvas_origin(zoom);
             const QPointF anchor(origin.x()+(sheet_->width_mm()-p.x)*zoom,origin.y()+(sheet_->height_mm()-p.y)*zoom);
@@ -1687,6 +1732,9 @@ protected:
         }
     }
     void mousePressEvent(QMouseEvent* event) override {
+        if(event->button()!=Qt::LeftButton)selection_box_.reset();
+        if(event->button()==Qt::RightButton)
+            placement_navigation_context_=event->buttons().testFlag(Qt::MiddleButton);
         if(align_mode_&&event->button()==Qt::LeftButton){
             if(!offered_annotations_.empty()) {
                 const auto key=offered_annotations_[offered_annotation_index_].key;
@@ -1753,7 +1801,11 @@ protected:
                     else if(const auto* seed=visible_dimension(candidate.chain_seed))dimension_command_->adopt_chain_seed(*seed);}
                 else {selected_annotation_.reset();selected_.clear();if(selection_changed_)selection_changed_();}
             }else if(dimension_command_->placing()){
-                for(const auto& view:sheet_->views)if(view.id==dimension_command_->value().view_id){const auto p=snap_measurement_point(view,event->position());dimension_command_->position({p.x(),p.y()},true);clear_annotation_snap();}
+                if(dimension_command_->offers_symmetry()&&!measurement_offered_.empty()) {
+                    const auto candidate=measurement_offered_[measurement_index_];
+                    dimension_command_->accept_symmetry(candidate.view,candidate.candidate);update();event->accept();return;
+                }
+                for(const auto& view:sheet_->views)if(view.id==dimension_command_->value().view_id){const auto p=snap_measurement_point(view,event->position());dimension_command_->position({p.x(),p.y()},true);clear_annotation_snap();break;}
             }else{
                 offer_annotations(event->position());
                 if(!offered_annotations_.empty()){const auto candidate=offered_annotations_[offered_annotation_index_];if(candidate.key.kind==AnnotationKind::Dimension&&candidate.key.id==dimension_command_->value().id&&QLineF(candidate.point,event->position()).length()<=8)begin_manual_drag(candidate,event->position());}
@@ -1787,6 +1839,14 @@ protected:
             if(editable_text(field))key=AnnotationKey{AnnotationKind::Text,{},field,0};
             else if(field.empty()&&!offered_annotations_.empty())key=offered_annotations_[offered_annotation_index_].key;
             else if(field.empty())if(const auto view=view_at(event->position());!view.empty())key=AnnotationKey{AnnotationKind::View,view,{},0};
+            // Dragging a selected View retains its ordinary move operation.
+            // An empty area, including an unselected View's interior, can
+            // start an annotation window; a plain click still selects View.
+            if(field.empty()&&(!key||(key->kind==AnnotationKind::View&&!entity_selected(*key)))) {
+                selection_box_=SelectionBox{event->position(),event->position(),false,
+                    event->modifiers().testFlag(Qt::ControlModifier),key};
+                event->accept();return;
+            }
             if(event->modifiers().testFlag(Qt::ControlModifier)||!key||key->kind!=AnnotationKind::Dimension||!entity_selected(*key)||entity_selection_.size()<2)
                 select_entity(key,event->modifiers().testFlag(Qt::ControlModifier));
             if(event->modifiers().testFlag(Qt::ControlModifier)){
@@ -1844,6 +1904,11 @@ protected:
         update();
     }
     void mouseMoveEvent(QMouseEvent* event) override {
+        if(selection_box_&&(event->buttons()&Qt::LeftButton)) {
+            selection_box_->current=event->position();
+            selection_box_->active|=(selection_box_->current-selection_box_->start).manhattanLength()>=QApplication::startDragDistance();
+            update();event->accept();return;
+        }
         if(align_mode_&&!view_panning_){offer_annotations(event->position());update();event->accept();return;}
         if(witness_tool_&&(event->buttons()&Qt::MiddleButton)&&!view_panning_){event->accept();return;}
         if((witness_tool_||witness_drag_end_>=0)&&!view_panning_){
@@ -1958,7 +2023,7 @@ protected:
                     if(const auto movement=viewer::dimension_plane_drag(move,a,b)){const double along=movement->x(),outward=movement->y();
                         std::optional<kernel::Vec3> text_grip;
                         const bool polar=angular||shown.kind==kernel::ViewerDimensionKind::Radius||shown.kind==kernel::ViewerDimensionKind::Diameter;
-                        if(!polar)item.view_layout=kernel::dragged_dimension_layout(shown,item.model_envelope,model_drag_layout_initial_,dragged_model_->key.end,along,outward);
+                        if(!polar)item.view_layout=kernel::dragged_dimension_layout(shown,drawing::drawing_dimension_envelope(view,item),model_drag_layout_initial_,dragged_model_->key.end,along,outward);
                         if(shown.kind==kernel::ViewerDimensionKind::Linear) {
                             // Drawing placement is signed: crossing the object must not
                             // clamp the actual grip to the old envelope's positive side.
@@ -1975,7 +2040,7 @@ protected:
                                 else {item.view_layout->text_along+=offset->x();item.view_layout->text_outward+=offset->y();}
                             }
                         }
-                        if(polar)item.view_layout=kernel::dragged_dimension_layout(shown,item.model_envelope,model_drag_layout_initial_,dragged_model_->key.end,along,outward,angular,text_grip);
+                        if(polar)item.view_layout=kernel::dragged_dimension_layout(shown,drawing::drawing_dimension_envelope(view,item),model_drag_layout_initial_,dragged_model_->key.end,along,outward,angular,text_grip);
                         item.paper_handles.clear();model_moved_=true;
                         if(snap_point_&&dragged_model_->key.end!=0) {
                             const auto placed=drawing::drawing_model_dimension(view,item);
@@ -2075,6 +2140,15 @@ protected:
         update();
     }
     void mouseReleaseEvent(QMouseEvent* event) override {
+        if(selection_box_&&event->button()==Qt::LeftButton) {
+            const auto box=*selection_box_;selection_box_.reset();
+            if(box.active)select_annotation_box(box);
+            else select_entity(box.click_key,box.additive);
+            selected_=!box.active&&box.click_key&&box.click_key->kind==AnnotationKind::View?box.click_key->view:std::string{};
+            selected_annotation_.reset();selected_field_.clear();selected_dimension_id_.clear();
+            hovered_annotation_.reset();offered_annotations_.clear();drag_view_id_.clear();
+            if(selection_changed_)selection_changed_();update();event->accept();return;
+        }
         if(symbol_editor_&&event->button()==Qt::MiddleButton&&(event->position()-symbol_middle_press_).manhattanLength()<QApplication::startDragDistance()){
             symbol_editor_->end_entry();measurement_offered_.clear();update();
         }
@@ -2121,20 +2195,11 @@ protected:
             QWidget::wheelEvent(event);
             return;
         }
-        const double old_zoom = canvas_zoom();
-        const QPointF old_origin = canvas_origin(old_zoom);
-        const QPointF local = (event->position() - old_origin) / old_zoom;
-        const double factor = std::pow(1.0 / 1.15,
-            static_cast<double>(event->angleDelta().y()) / 120.0);
-        view_zoom_ = std::clamp(view_zoom_ * factor, 0.05, 100.0);
-        const double new_zoom = canvas_zoom();
-        const QPointF centered((width() - sheet_->width_mm() * new_zoom) * 0.5,
-            (height() - sheet_->height_mm() * new_zoom) * 0.5);
-        view_pan_ = event->position() - local * new_zoom - centered;
-        update();
+        navigate_view({},-std::log(1.15)*event->angleDelta().y()/120.,event->position());
         event->accept();
     }
     void keyPressEvent(QKeyEvent* event) override {
+        if(selection_box_&&event->key()==Qt::Key_Escape){selection_box_.reset();update();event->accept();return;}
         if(align_mode_&&event->key()==Qt::Key_Escape){start_selection();event->accept();return;}
         if(event->key()==Qt::Key_Escape&&(witness_tool_||witness_draft_)){cancel_witness();if(dimension_command_)dimension_command_->end_entry();event->accept();return;}
         if(event->key()==Qt::Key_Escape&&dragged_detail_label_){
@@ -2269,6 +2334,7 @@ private:
     double view_zoom_{1.0};
     QPointF view_pan_;
     bool view_panning_{};
+    bool placement_navigation_context_{};
     QPointF view_pan_start_;
     QPointF view_pan_pointer_;
 };
@@ -2277,11 +2343,22 @@ DrawingWindow::DrawingWindow(
     zima::workspace::Workspace* workspace, bool create_initial_document)
     : workspace_(workspace) {
     setWindowTitle(tr("ZIMA-CAD – Výkres")); resize(1180, 760);
-    formats_directory_ = ApplicationSettings::load().resolved_paths.value("Formats");
+    const auto settings=ApplicationSettings::load();
+    formats_directory_ = settings.resolved_paths.value("Formats");set_view_defaults(settings);
     create_actions(); create_layout();
     if(create_initial_document) new_document();
 }
 
+void DrawingWindow::set_view_defaults(const ApplicationSettings& settings) {
+    const QStringList orientations{"front","back","left","right","top","bottom","isometric"};
+    default_view_orientation_=static_cast<drawing::ViewOrientation>(std::max<qsizetype>(0,orientations.indexOf(settings.drawing_view_orientation)));
+    const auto& style=settings.drawing_view_style;
+    default_view_style_=style=="visible_edges"?drawing::DisplayStyle::VisibleEdges:
+        style=="shaded"?drawing::DisplayStyle::Shaded:style=="shaded_with_edges"?drawing::DisplayStyle::ShadedWithEdges:drawing::DisplayStyle::HiddenEdges;
+    default_tangent_edges_=settings.drawing_tangent_edges=="visible"?drawing::TangentEdgeStyle::Visible:
+        settings.drawing_tangent_edges=="thin"?drawing::TangentEdgeStyle::Thin:drawing::TangentEdgeStyle::Hidden;
+    properties_after_placement_=settings.drawing_view_properties_after_placement;
+}
 void DrawingWindow::set_formats_directory(const QString& directory) {
     formats_directory_ = directory;
 }
@@ -2330,7 +2407,7 @@ void DrawingWindow::create_actions() {
     insert_detail_action_=drawing->addAction(resource_icon("drawing-detail"),tr("Vložit detail…"),this,[this]{insert_detail();});
     insert_detail_action_->setObjectName("insertDrawingDetailAction");
     projected_view_action_ = drawing->addAction(
-        tr("Projekční pohled"), this,
+        resource_icon("drawing-projected-view"), tr("Projekční pohled"), this,
         [this] { create_projected_view(); });
     projected_view_action_->setObjectName("projectDrawingViewAction");
     edit_view_action_ = drawing->addAction(tr("Vlastnosti pohledu…"), this,
@@ -2366,7 +2443,7 @@ void DrawingWindow::create_actions() {
     dimension_align_action_->setObjectName("drawingDimensionAlignAction");
     text_action_=drawing->addAction(resource_icon("sketch-text"),tr("Text"),this,[this]{show_text_properties();});
     text_action_->setObjectName("drawingTextAction");
-    symbol_action_=drawing->addAction(resource_icon("symbol"),tr("Vložit symbol"),this,[this]{show_symbol_properties();});
+    symbol_action_=drawing->addAction(resource_icon("symbol"),tr("Symbol"),this,[this]{show_symbol_properties();});
     symbol_action_->setObjectName("drawingSymbolAction");
     balloon_action_=drawing->addAction(resource_icon("drawing-balloon"),tr("Pozice"),this,[this]{show_balloon_properties();});
     balloon_action_->setObjectName("drawingBalloonAction");
@@ -2415,6 +2492,7 @@ void DrawingWindow::create_layout() {
     sheets_->setExpanding(false);
     canvas_ = new DrawingCanvas(central); canvas_->setObjectName("drawingCanvas");
     state_ = new QLabel(central); state_->setObjectName("drawingState");
+    canvas_->instruction_changed=[this](const QString& message){set_status_message(message);};
     canvas_->set_balloon_properties([this](const auto& id){show_balloon_properties(id);});
     canvas_->set_manual_properties_callback([this](const auto& id,int end){show_dimension_properties(id,end);});
     canvas_->dimension_value_=[this](const auto& view,const auto& key,QPointF point){edit_model_dimension_value(view,key,point);};
@@ -2444,8 +2522,8 @@ void DrawingWindow::create_layout() {
     remove_sheet->setFixedWidth(34); add_sheet->setFixedWidth(34);
     connect(remove_sheet, &QPushButton::clicked, this, [this] { this->remove_sheet(); });
     connect(add_sheet, &QPushButton::clicked, this, [this] { this->add_sheet(); });
-    scale_numerator_ = new QDoubleSpinBox(central);
-    scale_denominator_ = new QDoubleSpinBox(central);
+    scale_numerator_ = new ui::DecimalDoubleSpinBox(central);
+    scale_denominator_ = new ui::DecimalDoubleSpinBox(central);
     for (auto* spin : {scale_numerator_, scale_denominator_}) {
         spin->setRange(0.001, 1000.0); spin->setDecimals(3); spin->setValue(1.0);
     }
@@ -2727,9 +2805,9 @@ void DrawingWindow::remove_sheet() {
     try{zima::workspace::delete_drawing_sheet(document_,sheet->id);refresh();}catch(const std::exception& e){set_status_message(tr(e.what()));}
 }
 void DrawingWindow::set_sheet_settings(const std::string& id,const zima::workspace::SheetSettings& settings){
-    if(zima::workspace::set_drawing_sheet(document_,id,settings,[this](const auto& view){
-        auto path=view.source_path;if(path.is_relative()&&!path_.empty())path=path_.parent_path()/path;
-        return zima::workspace::read_drawing_source(workspace_,path,view.source_document_id).second;
+    zima::workspace::DrawingProjection projection(workspace_,path_);
+    if(zima::workspace::set_drawing_sheet(document_,id,settings,[&](const auto& view){
+        return projection.placement_source(view);
     }))refresh();
 }
 void DrawingWindow::edit_sheet() {
@@ -2862,11 +2940,8 @@ void DrawingWindow::insert_view() {
         auto projection=std::make_shared<zima::workspace::DrawingProjection>(workspace_,path_);
         if(document_.document_id!=drawing_id)return;
         sheet=document_.find_sheet(sheet_id);if(!sheet)return;
-        auto view=zima::drawing::DrawingDocument::create_view(source_id,source_path,{},
-            zima::drawing::ViewOrientation::Isometric);
-        const auto style=ApplicationSettings::load().drawing_view_style;
-        view.display_style=style=="visible_edges"?drawing::DisplayStyle::VisibleEdges:
-            style=="shaded"?drawing::DisplayStyle::Shaded:style=="shaded_with_edges"?drawing::DisplayStyle::ShadedWithEdges:drawing::DisplayStyle::HiddenEdges;
+        auto view=zima::drawing::DrawingDocument::create_view(source_id,source_path,{},default_view_orientation_);
+        view.display_style=default_view_style_;view.tangent_edge_style=default_tangent_edges_;
         for(const auto& existing:sheet->views)if(existing.source_document_id==source_id){view.output_source=existing.output_source;view.measurement_geometry=existing.measurement_geometry;break;}
         view.name=workspace::next_drawing_view_name(document_,tr("Pohled").toStdString());
         view.scale=sheet->default_scale; view.use_sheet_scale=true;
@@ -2878,8 +2953,11 @@ void DrawingWindow::insert_view() {
                 projection->project(pending,{.interactive=true,.placement_only=true});return pending;
             },canvas_);
         }
-        canvas_->begin_placement(std::move(view), [this,projection](auto placed) {
-            show_view_properties(std::move(placed),true,projection);
+        canvas_->begin_placement(std::move(view), [this,projection,sheet_id,drawing_id,properties=properties_after_placement_](auto placed) {
+            if(document_.document_id!=drawing_id||!document_.find_sheet(sheet_id))return;
+            if(properties)show_view_properties(std::move(placed),true,projection);
+            else try {commit_view(std::move(placed),sheet_id,true,projection.get());start_selection();}
+                catch(const std::exception& error){start_selection();set_status_message(tr(error.what()));}
         }, [this] { start_selection(); });
         set_status_message(tr("Vložit pohled: klikněte na místo na listu. Esc zruší vložení."));
     } catch (const std::exception& error) {
@@ -2921,13 +2999,14 @@ void DrawingWindow::show_detail_properties(drawing::DrawingView view,bool creati
         workspace::edit_drawing_view(document_,sheet_id,value,creating,projection);
         canvas_->set_preview({});refresh();canvas_->select_view_for_test(value.id);
     };
-    const auto resume=[this,guarded] {canvas_->set_preview({});if(guarded){guarded->show();guarded->raise();guarded->resume();}};
+    const auto resume=[this,guarded] {canvas_->set_preview({});set_status_message({});if(guarded){guarded->show();guarded->raise();guarded->resume();}};
     dialog->place=[this,guarded,resume] {
         if(!guarded)return;auto detail=guarded->values();const auto* parent=document_.find_view(detail.parent_view_id);
         if(!parent||!detail.crop)return;
         drawing::refresh_detail_view(detail,*parent);guarded->hide();
         canvas_->begin_placement(std::move(detail),[guarded,resume](auto placed){if(guarded)guarded->set_placed(std::move(placed));resume();},resume,
             [](auto& pending,auto point){pending.x=point.x+pending.crop->anchor.x*pending.scale;pending.y=point.y-pending.crop->anchor.y*pending.scale;});
+        set_status_message(tr("Vložit pohled: klikněte na místo na listu. Esc zruší vložení."));
         canvas_->unsetCursor();
     };
     const auto boundary=[this,guarded,resume](std::optional<drawing::Point2> anchor) {
@@ -2945,12 +3024,14 @@ void DrawingWindow::show_detail_properties(drawing::DrawingView view,bool creati
     dialog->edit_boundary=[boundary]{boundary({});};
     dialog->choose_source=[this,guarded,boundary,resume] {
         if(!guarded)return;guarded->hide();canvas_->set_preview({});
+        set_status_message(tr("Vybrat bod v pohledu"));
         canvas_->choose_view([this,guarded,boundary](const auto& id){
             const auto* parent=document_.find_view(id);if(!guarded||!parent)return;
             guarded->set_source(*parent);boundary(canvas_->chosen_view_point(*parent));
         },resume);
     };
-    if(!creating)dialog->findChild<QPushButton*>("detailSource")->setEnabled(false);
+    if(const auto* parent=document_.find_view(dialog->values().parent_view_id))dialog->set_source_label(QString::fromStdString(parent->name));
+    if(!creating)dialog->findChild<QTableWidget*>("detailSource")->setEnabled(false);
     canvas_->set_preview_move_handler([guarded](auto position){if(guarded)guarded->move(position);});
     connect(dialog,&QDialog::finished,this,[this,guarded] {
         canvas_->start_selection();canvas_->cancel_placement();canvas_->set_preview_move_handler({});canvas_->set_preview({});
@@ -2966,7 +3047,7 @@ void DrawingWindow::show_symbol_properties(const std::string& id) {
     const auto* sheet=active_sheet();if(!sheet)return;
     symbols::Placement initial;auto contact=std::make_shared<std::optional<drawing::SymbolContact>>();
     if(id.empty()) {
-        const auto path=open_file(this,tr("Vložit symbol"),ApplicationSettings::load().resolved_paths.value("Symbols"),tr("Symbol ZIMA-CAD (*.symz)"));
+        const auto path=open_file(this,tr("Symbol"),ApplicationSettings::load().resolved_paths.value("Symbols"),tr("Symbol ZIMA-CAD (*.symz)"));
         if(path.isEmpty())return;
         try {
             const auto definition=symbols::Definition::load(std::filesystem::path(path.toStdU16String()));
@@ -3132,6 +3213,7 @@ void DrawingWindow::show_view_properties(zima::drawing::DrawingView view, bool c
     };
     auto last_geometry=std::make_shared<std::optional<drawing::DrawingView>>(view);
     const auto project=[this,cache,last_geometry,geometry_key](zima::drawing::DrawingView& value,bool pending_settings=false){
+        if(const auto* parent=document_.find_view(value.parent_view_id))drawing::refresh_inherited_view_breaks(value,*parent);
         if(*last_geometry&&geometry_key(**last_geometry)==geometry_key(value)) {
             value.projected_edges=(**last_geometry).projected_edges;value.projected_triangles=(**last_geometry).projected_triangles;
             value.output_source=(**last_geometry).output_source;value.measurement_geometry=(**last_geometry).measurement_geometry;
@@ -3184,7 +3266,7 @@ void DrawingWindow::show_view_properties(zima::drawing::DrawingView view, bool c
         [this,project](ViewPropertiesDialog* properties,drawing::DrawingView pending){
             try{project(pending,true);}catch(const std::exception& e){properties->set_error(tr(e.what()));return;}
             auto sheet=*active_sheet();auto owner=window();QPointer<ViewPropertiesDialog> guarded(properties);
-            auto* editor=new DrawingBreakEditor(owner,std::move(sheet),pending,[guarded](auto breaks){if(guarded)guarded->set_breaks(std::move(breaks));});
+            auto* editor=new DrawingBreakEditor(owner,std::move(sheet),pending,[guarded](auto breaks,bool inherited){if(guarded)guarded->set_breaks(std::move(breaks),inherited);},document_.find_view(pending.parent_view_id));
             properties->hide();canvas_->set_preview({});canvas_->setEnabled(false);
             connect(editor,&QDialog::finished,this,[this,guarded,editor]{canvas_->setEnabled(true);if(guarded){guarded->show();guarded->raise();guarded->resume_preview();}editor->deleteLater();});editor->show();
         },[this,project](ViewPropertiesDialog* properties,drawing::DrawingView pending,int mode,std::string hatch_section){
@@ -3222,6 +3304,7 @@ void DrawingWindow::create_projected_view() {
         auto view=zima::drawing::DrawingDocument::create_view(parent_copy.source_document_id,parent_copy.source_path,{});
         view.output_source=parent_copy.output_source;view.measurement_geometry=parent_copy.measurement_geometry;
         view.name=workspace::next_drawing_view_name(document_,tr("Pohled").toStdString()); view.parent_view_id=parent_copy.id;
+        view.inherit_parent_breaks=true;
         view.scale=parent_copy.scale; view.use_sheet_scale=parent_copy.use_sheet_scale;
         view.display_style=parent_copy.display_style;
         view.hidden_edge_style=parent_copy.hidden_edge_style;view.tangent_edge_style=parent_copy.tangent_edge_style;
@@ -3262,6 +3345,7 @@ void DrawingWindow::create_projected_view() {
             if (direction!=pending.projection_direction) {
                 pending.projection_direction=direction;
                 pending.camera=zima::drawing::projected_camera(parent_copy.camera,direction,method);
+                drawing::refresh_inherited_view_breaks(pending,parent_copy);
                 projection->project(pending,{.interactive=true,.placement_only=true});
                 canvas_->set_placement_frame(placement_frame(pending));
             }
@@ -3284,33 +3368,43 @@ void DrawingWindow::select_model_annotation(const std::string& view,const std::s
     select_view(view);canvas_->select_model(view,key);
 }
 void DrawingWindow::edit_model_dimension_value(const std::string& view_id,const std::string& key,QPointF point) {
-    if(view_dialog_||!workspace_)return;
+    if(view_dialog_)return;
     const auto* view=document_.find_view(view_id);if(!view)return;
     const auto found=std::ranges::find_if(view->model_annotations,[&](const auto& a){return model_annotation_key(a.source)==key;});
-    if(found==view->model_annotations.end()||!found->model_dimension)return;
+    if(found==view->model_annotations.end())return;
+    if(found->model_symbol&&found->model_symbol->symbol.id.starts_with("bend-note:")){edit_model_dimension(view_id,key);return;}
+    if(!workspace_||!found->model_dimension)return;
     const auto& dimension=*found->model_dimension;
     if(found->unresolved||!dimension.driving||dimension.locked||!dimension.display_text_override.empty()) {
         set_status_message(tr("Tato kóta je pouze pro čtení."));return;
     }
     if(inline_dimension_edit_) {inline_dimension_edit_->setProperty("cancelled",true);inline_dimension_edit_->deleteLater();}
     auto* edit=new InlineDimensionEdit(canvas_);inline_dimension_edit_=edit;
-    edit->setText(QString::fromStdString(kernel::dimension_number(dimension.value,ui::numeric_decimal_places(this))));
+    const auto initial_text=QString::fromStdString(kernel::dimension_number(dimension.value,ui::numeric_decimal_places(this)));
+    edit->setText(initial_text);
     edit->move(std::clamp(qRound(point.x())-52,0,std::max(0,canvas_->width()-104)),
         std::clamp(qRound(point.y())-14,0,std::max(0,canvas_->height()-28)));
     const QPointer<InlineDimensionEdit> guarded(edit);
-    const auto commit=[this,guarded,view_id,reference=found->source] {
+    const auto commit=[this,guarded,view_id,reference=found->source,initial_text,original=dimension.value] {
         if(!guarded||guarded->property("cancelled").toBool()||guarded->property("committed").toBool())return;
         double value;
         try {value=numeric_expression_value(guarded->text());if(!std::isfinite(value))throw std::invalid_argument("Invalid value");}
         catch(const std::exception&) {guarded->setStyleSheet(guarded->styleSheet()+" QLineEdit { border-color:#C64B4B; }");guarded->selectAll();return;}
         const double factor=std::pow(10.0,ui::numeric_decimal_places(this));
-        value=std::round(value*factor)/factor;
+        const auto displayed=numeric_expression_value(initial_text);
+        // Re-entering the displayed value (also as an equivalent expression)
+        // must retain any precision hidden by the label's decimal formatting.
+        value=value==displayed&&std::signbit(value)==std::signbit(displayed)
+            ?original:std::round(value*factor)/factor;
         guarded->setProperty("committed",true);
         try {
             kernel::OcctKernel kernel;
-            workspace::set_drawing_model_dimension(*workspace_,kernel,document_,path_,view_id,reference,value);
-            guarded->hide();guarded->deleteLater();refresh();
-            set_status_message(tr("Rozměr modelu i výkres byly aktualizovány."));
+            const bool changed=workspace::set_drawing_model_dimension(*workspace_,kernel,document_,path_,view_id,reference,value);
+            guarded->hide();guarded->deleteLater();
+            if(changed) {
+                refresh();
+                set_status_message(tr("Rozměr modelu i výkres byly aktualizovány."));
+            }
         } catch(const std::exception& error) {
             guarded->hide();guarded->deleteLater();set_status_message(tr(error.what()));
         }
@@ -3323,9 +3417,40 @@ void DrawingWindow::edit_model_dimension(const std::string& view_id,const std::s
     if(view_dialog_)return;
     const auto* view=document_.find_view(view_id);if(!view)return;
     const auto item=std::ranges::find_if(view->model_annotations,[&](const auto& a){return model_annotation_key(a.source)==key;});
-    if(item==view->model_annotations.end()||!item->model_dimension)return;
+    if(item==view->model_annotations.end())return;
+    if(item->model_symbol&&item->model_symbol->symbol.id.starts_with("bend-note:")) {
+        const auto reference=item->source;const auto drawing_id=document_.document_id;
+        auto* dialog=new SymbolAttachmentDialog(*item->model_symbol,[this,view_id,reference,drawing_id](const auto& presentation){
+            if(document_.document_id!=drawing_id)throw std::runtime_error(tr("Dokument již není aktivní.").toStdString());
+            if(workspace::set_drawing_bend_note_presentation(document_,view_id,reference,presentation)) {
+                sync_workspace_document();if(changed_handler_)changed_handler_();
+            }
+        },window(),true);
+        dialog->set_model_owned_presentation();view_dialog_=dialog;
+        const QPointer<SymbolAttachmentDialog> guarded(dialog);
+        dialog->changed=[this,guarded,original=*view,reference]{
+            if(!guarded)return;auto pending=original;
+            workspace::set_drawing_bend_note_presentation(pending,reference,guarded->pending_placement());
+            canvas_->set_preview(pending);
+        };
+        connect(dialog,&QDialog::finished,this,[this,guarded,view_id]{
+            canvas_->set_preview({});canvas_->start_selection();
+            if(view_dialog_==guarded){view_dialog_.clear();if(properties_handler_)properties_handler_(nullptr);}
+            refresh(false);canvas_->select_view_for_test(view_id);
+        });
+        if(properties_handler_)properties_handler_(dialog);dialog->show();dialog->changed();update_action_states();return;
+    }
+    if(!item->model_dimension)return;
     auto* owner=qobject_cast<QMainWindow*>(window());
-    auto* dialog=new DimensionPropertiesDialog(*item->model_dimension,item->view_layout.value_or(item->model_layout),[this,view_id,reference=item->source](auto layout){
+    auto properties_dimension=*item->model_dimension;
+    if(properties_dimension.kind==kernel::ViewerDimensionKind::Diameter&&
+            drawing::drawing_model_dimension(*view,*item).kind==kernel::ViewerDimensionKind::Linear) {
+        // Expose the sheet's linear offset controls while retaining the
+        // authored text style (the diameter sign is derived at rendering).
+        properties_dimension.source_text_style=kernel::dimension_text_style(properties_dimension);
+        properties_dimension.kind=kernel::ViewerDimensionKind::Linear;
+    }
+    auto* dialog=new DimensionPropertiesDialog(properties_dimension,item->view_layout.value_or(item->model_layout),[this,view_id,reference=item->source](auto layout){
         if(workspace::set_drawing_annotation_layout(document_,view_id,reference,layout))sync_workspace_document();
         canvas_->update();
     },owner?owner:this);
@@ -3427,6 +3552,8 @@ void DrawingWindow::show_dimension_properties(const std::string& id,int extend,
     if(extend==4)dialog->findChild<QComboBox*>("drawingDimensionType")->setCurrentIndex(int(drawing::DrawingDimensionKind::Linear));
     else if(extend==2)dialog->findChild<QComboBox*>("drawingDimensionType")->setCurrentIndex(int(drawing::DrawingDimensionKind::Chain));
     else if(extend){dialog->enable_chain_command();if(extend!=3)dialog->extend(extend<0);}
+    else if(id.empty()&&!creation_kind)
+        dialog->findChild<QComboBox*>("drawingDimensionType")->setCurrentIndex(5);
     connect(dialog,&QDialog::finished,this,[this,dialog,id,extend,view=value.view_id,document_id=document_.document_id,sheet_id=sheet->id](int result){
         const bool repeat=id.empty()&&(extend==0||extend==2||extend==3)&&result==QDialog::Accepted&&!dialog->finishing_command();
         const auto kind=dialog->value().kind;
@@ -3440,11 +3567,17 @@ void DrawingWindow::show_dimension_properties(const std::string& id,int extend,
         });
     });
     if(properties_handler_)properties_handler_(dialog);dialog->show();update_action_states();
-    set_status_message(id.empty()&&(extend==0||extend==2||extend==3)
+    set_status_message(dialog->placement_commits()
+        ?tr("Dimension: click to place and save it, then enter the next one. OK ends the command.")
+        :id.empty()&&(extend==0||extend==2||extend==3)
         ?tr("Kóta: OK uloží kótu a připraví další. Dvojklik prostředním tlačítkem příkaz ukončí.")
         :tr("Kóta: vyberte vazby a umístění. OK potvrdí měřenou kótu."));
 }
 void DrawingWindow::fit_sheet() { canvas_->fit_sheet(); }
+void DrawingWindow::navigate_view(const QPointF& pan_fraction,double logarithmic_zoom_in) {
+    canvas_->navigate_view(QPointF(pan_fraction.x()*canvas_->height(),-pan_fraction.y()*canvas_->height()),
+        logarithmic_zoom_in,canvas_->rect().center());
+}
 void DrawingWindow::start_selection() {
     canvas_->start_selection();
     update_action_states();

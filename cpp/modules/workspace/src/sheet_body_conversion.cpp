@@ -3,11 +3,20 @@
 #include <zima/workspace/measurement_operations.hpp>
 #include <zima/workspace/part_transactions.hpp>
 #include <zima/workspace/history_policy.hpp>
+#include <zima/workspace/history_deletion.hpp>
+#include <zima/workspace/flat_operations.hpp>
 #include <zima/document/bend.hpp>
 #include <zima/document/flat.hpp>
 #include <zima/document/sheet_rip.hpp>
+#include <zima/document/sheet_from_body.hpp>
+#include <zima/document/placement_reference_geometry.hpp>
+#include <zima/document/viewer_packet_json.hpp>
+#include <zima/workspace/operation_input.hpp>
+#include <nlohmann/json.hpp>
 #include <zima/kernel/boolean_face_ancestry.hpp>
 #include <zima/kernel/sheet_material.hpp>
+#include <zima/kernel/sheet_exchange.hpp>
+#include <zima/kernel/dimension_layout.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -22,19 +31,69 @@ using namespace kernel::sheet_material;
 using V=kernel::Vec3;
 using Face=kernel::FaceReference;
 constexpr double join_tolerance=.05;
+void assign_conversion_bending_tool(document::HistoryContainer& feature,const document::SheetMetalDefaults& defaults) {
+    auto& p=feature.bend;
+    if(defaults.tooling&&document::bending_tool_matches(*defaults.tooling,p.thickness,p.radius,p.angle_degrees)) {
+        p.tooling=defaults.tooling;p.k_factor=defaults.tooling->k_factor;p.k_factor_override=true;
+    }
+}
+// Automatic conversion keeps its authored outer-skin convention. Interactive
+// Flat attachment also accepts the opposite skin, without changing which
+// reference an existing conversion algorithm chooses for a reproduced wall.
+std::vector<document::ConstructionReference> conversion_flat_references(
+        const kernel::ViewerEdge& edge,const kernel::VertexReference& start={}) {
+    if(std::ranges::none_of(edge.edge_treatment_side_references,[](const auto& face) {
+            return face.sheet_role==kernel::SheetFaceRole::SideA;
+        }))throw std::invalid_argument("Sheet conversion cannot attach a continuation Flat.");
+    return document::flat_sheet_references(edge,start);
+}
 thread_local unsigned sheet_conversion_authoring_depth{};
 struct SheetConversionAuthoringScope {
     SheetConversionAuthoringScope(){++sheet_conversion_authoring_depth;}
     ~SheetConversionAuthoringScope(){--sheet_conversion_authoring_depth;}
 };
+std::string sheet_boundary_source_inputs(const document::PartDocument& part,
+        const document::HistoryContainer& conversion) {
+    const auto operations=part.kernel_operations();
+    const auto boundary=std::ranges::find(operations,conversion.id,&kernel::HistoryOperation::owner_id);
+    if(boundary==operations.end())return {};
+    const auto* target=part.body_owner_for_object(conversion.id);
+    if(!target)return {};
+    const auto& definition=conversion.sheet_from_body;
+    const auto defaults=document::sheet_metal_defaults(part);
+    const auto translation=target->scope.translation(),rotation=target->scope.rotation_degrees();
+    nlohmann::json inputs={
+        {"source",kernel::history_fingerprint(operations,
+            static_cast<std::size_t>(boundary-operations.begin()))},
+        {"body",definition.source_body_id},
+        {"target",{translation.x,translation.y,translation.z,rotation.x,rotation.y,rotation.z}},
+        {"thickness",definition.thickness_override?definition.thickness:defaults.thickness_mm.value_or(1.)},
+        {"k_factor",defaults.k_factor},{"rips",nlohmann::json::array()}};
+    for(const auto& id:definition.rip_sketches) {
+        const auto sketch=std::ranges::find(part.sketches,id,&sketcher::Sketch::id);
+        if(sketch==part.sketches.end()||sketch->suppressed)return {};
+        const auto* owner=part.body_owner_for_object(sketch->owner_container_id);
+        if(!owner)return {};
+        const auto position=owner->scope.translation(),orientation=owner->scope.rotation_degrees();
+        inputs["rips"].push_back({{"sketch",sketch->serialized()},
+            {"body",{position.x,position.y,position.z,orientation.x,orientation.y,orientation.z}}});
+    }
+    return inputs.dump();
+}
 std::vector<kernel::BodyResult> calculate_ripped_source(
         const document::PartDocument& source,
         const std::vector<kernel::BodyResult>& cache,
         const std::string& source_body,
         const std::vector<const sketcher::Sketch*>& rip_sources,
-        const kernel::OcctKernel& kernel) {
+        const kernel::OcctKernel& kernel,const std::string& before={},
+        SheetFromBodySourceCache* reuse=nullptr) {
     if(rip_sources.empty())return {};
     auto operations=source.kernel_operations();
+    if(!before.empty()) {
+        const auto boundary=std::ranges::find(operations,before,&kernel::HistoryOperation::owner_id);
+        if(boundary==operations.end())throw std::invalid_argument("Sheet from Body is missing from Body history");
+        operations.erase(boundary,operations.end());
+    }
     auto insertion=operations.end();
     for(auto operation=operations.begin();operation!=operations.end();
             ++operation)
@@ -47,14 +106,38 @@ std::vector<kernel::BodyResult> calculate_ripped_source(
     const auto source_operation=std::prev(insertion);
     kernel::HistoryOperation rip;
     rip.owner_id="sheet-from-body:rip-analysis:"+source_body;
-    rip.primitive=document::sheet_rip_request(rip_sources,join_tolerance);
+    // Owned RIPs live in the target Body; the transient imprint executes in
+    // the source Body. Transform only the private resolved Sketch frames.
+    const auto& source_scope=source.body_history.find(source_body)->scope;
+    const auto source_frame=kernel::annotation_frame(source_scope.translation(),source_scope.rotation_degrees());
+    std::vector<sketcher::Sketch> framed;framed.reserve(rip_sources.size());
+    for(const auto* sketch:rip_sources) {
+        framed.push_back(*sketch);
+        const auto* owner=source.body_owner_for_object(sketch->owner_container_id);
+        if(!owner||owner->scope.id==source_body)continue;
+        const auto target_frame=kernel::annotation_frame(owner->scope.translation(),owner->scope.rotation_degrees());
+        const auto point=[&](V p){return source_frame.local(target_frame.world(p));};
+        const auto origin=point({});
+        auto& value=framed.back();value.resolved_origin=point(value.resolved_origin);
+        value.resolved_x_axis=sub(point(value.resolved_x_axis),origin);
+        value.resolved_y_axis=sub(point(value.resolved_y_axis),origin);
+        value.resolved_normal=sub(point(value.resolved_normal),origin);
+    }
+    std::vector<const sketcher::Sketch*> inputs;for(const auto& sketch:framed)inputs.push_back(&sketch);
+    rip.primitive=document::sheet_rip_request(inputs,join_tolerance);
     rip.boolean_tolerance=source_operation->boolean_tolerance;
     rip.mesh_deflection=source_operation->mesh_deflection;
     rip.body=source_operation->body;
     operations.insert(insertion,std::move(rip));
+    // Include the complete source history and transformed RIP definition.
+    // The conversion marker alone omits these geometry inputs.
+    const auto key=reuse?kernel::history_fingerprint(operations,operations.size()):std::string{};
+    if(reuse)if(const auto retained=reuse->ripped_sources.find(key);
+            retained!=reuse->ripped_sources.end())return retained->second;
     auto result=kernel.evaluate_history_incremental(operations,cache);
     if(result.empty())throw std::runtime_error(
         "RIP preprocessing produced no calculated source boundary.");
+    if(reuse)reuse->ripped_sources.emplace(key,result);
     return result;
 }
 std::string key(const Face& face){return face.owner_id+":"+face.semantic_key;}
@@ -304,6 +387,44 @@ struct Node {
     std::optional<std::size_t> parent;
     kernel::ViewerEdge entry;
 };
+kernel::ViewerEdge complete_straight_boundary(const kernel::ViewerMesh& mesh,
+        const kernel::ViewerEdge& seed) {
+    if(!straight(seed)||seed.edge_treatment_side_references.size()!=2)return seed;
+    const auto first=edge_face_fragment(mesh,seed.edge_treatment_side_references[0],seed);
+    const auto second=edge_face_fragment(mesh,seed.edge_treatment_side_references[1],seed);
+    if(!first||!second)return seed;
+    const auto origin=seed.points.front();
+    const auto delta=sub(seed.points.back(),origin);
+    const double length=std::sqrt(dot(delta,delta));
+    const auto direction=mul(delta,1/length);
+    constexpr double tolerance=1e-6;
+    double low=0,high=length;
+    bool extended=true;
+    while(extended) {
+        extended=false;
+        for(const auto& edge:mesh.edges) {
+            if(edge.parameter_seam||!straight(edge)||edge.edge_treatment_side_references.size()!=2)continue;
+            const auto a=sub(edge.points.front(),origin),b=sub(edge.points.back(),origin);
+            if(std::sqrt(dot(cross(a,direction),cross(a,direction)))>tolerance||
+                    std::sqrt(dot(cross(b,direction),cross(b,direction)))>tolerance)continue;
+            const double start=std::min(dot(a,direction),dot(b,direction));
+            const double end=std::max(dot(a,direction),dot(b,direction));
+            if(start>high+tolerance||end<low-tolerance||
+                    (start>=low-tolerance&&end<=high+tolerance))continue;
+            const auto side_a=edge_face_fragment(mesh,edge.edge_treatment_side_references[0],edge);
+            const auto side_b=edge_face_fragment(mesh,edge.edge_treatment_side_references[1],edge);
+            if(!side_a||!side_b||!((same_fragment(*first,*side_a)&&same_fragment(*second,*side_b))||
+                    (same_fragment(*first,*side_b)&&same_fragment(*second,*side_a))))continue;
+            low=std::min(low,start);high=std::max(high,end);extended=true;
+        }
+    }
+    auto result=seed;
+    // This is a private geometric span, not a replacement topology identity.
+    // Source bindings below still record every original edge and its endpoints.
+    if(low< -tolerance||high>length+tolerance)
+        result.points={add(origin,mul(direction,low)),add(origin,mul(direction,high))};
+    return result;
+}
 std::optional<V> sampled_normal(const kernel::ViewerMesh& mesh,const Face& face,V at) {
     double best=INFINITY;std::optional<V> result;
     for(std::size_t i=0;i<mesh.triangle_references.size();++i) {
@@ -333,12 +454,23 @@ bool has_sheet_bend_exit(const kernel::ViewerMesh& mesh,
     }
     return false;
 }
-std::vector<Node> skin(const kernel::ViewerMesh& mesh,const Face& first) {
-    std::vector<Node> result{{first,std::nullopt,{}}};
-    std::vector<Face> visited{first};
+std::vector<Node> skin(const kernel::ViewerMesh& mesh,const std::vector<const Face*>& roots) {
+    std::vector<Node> result;
+    std::vector<Face> visited;
+    // Reserve all RIP roots before traversal. A connected skin can reach the
+    // other side of a local seam by going around a Bend; independent searches
+    // would author the same exact source region more than once.
+    for(const auto* root:roots) {
+        result.push_back({*root,std::nullopt,{}});
+        visited.push_back(*root);
+    }
     for(std::size_t i=0;i<result.size();++i) {
         const auto current=result[i].face;
         for(const auto& edge:mesh.edges) {
+            // An imprinted RIP is a branch boundary even when its two source
+            // regions have equal normals. Crossing it would duplicate the
+            // same material in the independent roots on either side.
+            if(edge.reference.semantic_key.starts_with("rip:curve:"))continue;
             if(edge.parameter_seam||edge.points.size()<2||edge.edge_treatment_side_references.size()!=2)continue;
             const auto& sides=edge.edge_treatment_side_references;
             const auto first=edge_face_fragment(mesh,sides[0],edge);
@@ -375,7 +507,7 @@ std::vector<Node> skin(const kernel::ViewerMesh& mesh,const Face& first) {
                             mesh,result[*result[i].parent].face,current))
                     continue;
             }
-            visited.push_back(*next);result.push_back({*next,i,edge});
+            visited.push_back(*next);result.push_back({*next,i,complete_straight_boundary(mesh,edge)});
         }
     }
     return result;
@@ -747,7 +879,47 @@ void append_source_binding(document::PartDocument& part,
                 existing.region_id==binding.region_id;
         }))throw std::invalid_argument(
             "Sheet conversion produced a duplicate source region.");
+    if(binding.bend)part.find_container(binding.feature_id)->bend.
+        conversion_base_extensions=std::array{0.,0.};
     bindings.push_back(std::move(binding));
+}
+
+void capture_conversion_allowances(SheetBodyConversion& result) {
+    for(const auto& id:result.created) {
+        auto* feature=result.document.find_container(id);
+        if(!feature||feature->feature_kind!=document::FeatureKind::Bend||
+                !result.document.sheet_from_body_child_bound(id))continue;
+        const auto sketch=std::ranges::find(result.document.sketches,id,
+            &sketcher::Sketch::owner_container_id);
+        if(sketch==result.document.sketches.end())throw std::invalid_argument("Bend requires its own Sketch.");
+        document::rebase_bend_profile_extensions(*feature,*sketch,
+            document::bend_profile_extensions(*feature),document::sheet_metal_defaults(result.document));
+    }
+}
+
+void retain_converted_bend_start(sketcher::Sketch& generated,const sketcher::Sketch& authored) {
+    // The source owns the attachment frame and exact endpoint references;
+    // the native Sketch retains its authored equations and topology IDs.
+    auto draft=authored;
+    draft.plane=generated.plane;draft.plane_auto=generated.plane_auto;
+    draft.plane_offset=generated.plane_offset;
+    draft.plane_reference_owner_id=generated.plane_reference_owner_id;
+    draft.resolved_origin=generated.resolved_origin;
+    draft.resolved_x_axis=generated.resolved_x_axis;
+    draft.resolved_y_axis=generated.resolved_y_axis;
+    draft.resolved_normal=generated.resolved_normal;
+    for(const auto suffix:{":attachment:first",":attachment:last"}) {
+        const auto id=generated.id+suffix;
+        const auto next=std::ranges::find(generated.external_references,id,&sketcher::SketchExternalReference::id);
+        const auto old=std::ranges::find(draft.external_references,id,&sketcher::SketchExternalReference::id);
+        if(next==generated.external_references.end()||old==draft.external_references.end())
+            throw std::invalid_argument("Incomplete Bend sheet attachment.");
+        *old=*next;
+    }
+    const auto status=draft.solve().status;
+    if(status==sketcher::SolveStatus::Conflicting||status==sketcher::SolveStatus::Invalid)
+        throw std::invalid_argument("Bend endpoint offsets leave no profile width.");
+    generated=std::move(draft);
 }
 
 struct ContinuationBend {
@@ -1135,11 +1307,15 @@ void outline(sketcher::Sketch& sketch,const kernel::ViewerMesh& mesh,const Face&
             edge.points[edge.points.size()/2])),radius};
     };
     std::vector<bool> consumed(boundary.size());
+    std::vector<kernel::ViewerEdge> straight_boundaries;
     for(std::size_t edge_index=0;edge_index<boundary.size();++edge_index) {
         if(consumed[edge_index])continue;
         const auto& edge=*boundary[edge_index].edge;
         if(straight(edge)) {
-            const auto a=sketch.local_point(edge.points.front()),b=sketch.local_point(edge.points.back());
+            const auto joined=complete_straight_boundary(mesh,edge);
+            if(std::ranges::any_of(straight_boundaries,[&](const auto& existing){return same_edge_geometry(existing,joined);}))continue;
+            straight_boundaries.push_back(joined);
+            const auto a=sketch.local_point(joined.points.front()),b=sketch.local_point(joined.points.back());
             static_cast<void>(sketch.add_segment(a[0],a[1],b[0],b[1],1e-6,false));continue;
         }
         if(const auto circle=circular(boundary[edge_index])) {
@@ -1206,12 +1382,20 @@ void outline(sketcher::Sketch& sketch,const kernel::ViewerMesh& mesh,const Face&
             std::vector<std::array<double,2>> poles;for(auto p:exact->poles)poles.push_back(sketch.local_point(p));
             const auto id=sketch.add_bspline(poles,exact->degree,false,false,1e-6,false);
             auto& spline=*std::ranges::find(sketch.bsplines,id,&sketcher::SketchBSpline::id);spline.knots=exact->knots;spline.weights=exact->weights;
-        }else for(std::size_t i=1;i<edge.points.size();++i){const auto a=sketch.local_point(edge.points[i-1]),b=sketch.local_point(edge.points[i]);static_cast<void>(sketch.add_segment(a[0],a[1],b[0],b[1],1e-6,false));}
+        } else for(std::size_t i=1;i<edge.points.size();++i) {
+            // Collapsed topology at a Fillet end has no contour interval.
+            // Preserve every exact nonzero interval and native curve.
+            if(edge.points[i-1]==edge.points[i])continue;
+            const auto a=sketch.local_point(edge.points[i-1]);
+            const auto b=sketch.local_point(edge.points[i]);
+            static_cast<void>(sketch.add_segment(a[0],a[1],b[0],b[1],1e-6,false));
+        }
     }
 }
 void split_outline(sketcher::Sketch& sketch,const kernel::ViewerMesh& mesh,
         const Face& face,const std::vector<kernel::ViewerEdge>& incoming,
-        std::size_t region) {
+        std::size_t region,const kernel::BodyResult& native_source,
+        const kernel::ModelEnvelope& body_frame,const kernel::OcctKernel& engine) {
     if(incoming.size()<2||region>=incoming.size()) {
         outline(sketch,mesh,face);
         return;
@@ -1219,6 +1403,7 @@ void split_outline(sketcher::Sketch& sketch,const kernel::ViewerMesh& mesh,
     constexpr double point_tolerance=1e-6;
     std::vector<V> vertices;
     std::vector<std::array<std::size_t,2>> segments;
+    bool curved{};
     const auto vertex=[&](V point) {
         const auto found=std::ranges::find_if(vertices,[&](V candidate) {
             const auto delta=sub(candidate,point);
@@ -1240,11 +1425,9 @@ void split_outline(sketcher::Sketch& sketch,const kernel::ViewerMesh& mesh,
             }
         }
         if(!belongs)continue;
-        // A corner partition must retain exact editable source geometry. The
-        // current rule is intentionally limited to straight planar borders;
-        // do not replace a curved border by display tessellation.
-        if(!straight(edge))throw std::invalid_argument(
-            "Sheet conversion cannot split a curved continuation face.");
+        // Endpoints order the loop and orient its entry distances. Curved
+        // borders are clipped from the native face below, never these chords.
+        curved|=!straight(edge);
         const std::array connection{vertex(edge.points.front()),
             vertex(edge.points.back())};
         if(connection[0]==connection[1])continue;
@@ -1328,6 +1511,36 @@ void split_outline(sketcher::Sketch& sketch,const kernel::ViewerMesh& mesh,
                 "Sheet conversion cannot bisect a concave continuation face.");
         borders.push_back(line);
     }
+    if(curved) {
+        std::vector<std::array<double,3>> half_planes;
+        for(std::size_t other=0;other<borders.size();++other)if(other!=region)
+            half_planes.push_back({borders[other].normal[0]-borders[region].normal[0],
+                borders[other].normal[1]-borders[region].normal[1],
+                borders[other].constant-borders[region].constant});
+        kernel::ModelEnvelope frame;frame.origin=sketch.resolved_origin;
+        frame.axes={sketch.resolved_x_axis,sketch.resolved_y_axis,sketch.resolved_normal};
+        frame=kernel::composed_annotation_frame(body_frame,frame);
+        const auto contour=kernel::clip_sheet_face_contour(
+            engine.capture_reference_face(native_source,face),frame,half_planes,point_tolerance);
+        for(const auto& arc:contour.arcs) {
+            if(arc.full)static_cast<void>(sketch.add_circle(arc.center.x,arc.center.y,arc.radius));
+            else static_cast<void>(sketch.add_arc(arc.center.x,arc.center.y,arc.start.x,arc.start.y,
+                arc.end.x,arc.end.y,false,point_tolerance,arc.clockwise));
+        }
+        for(const auto& curve:contour.curves) {
+            if(curve.degree==1&&curve.poles.size()==2) {
+                const auto a=curve.poles.front(),b=curve.poles.back();
+                static_cast<void>(sketch.add_segment(a.x,a.y,b.x,b.y,point_tolerance,false));
+            }else {
+                std::vector<std::array<double,2>> poles;
+                for(const auto p:curve.poles)poles.push_back({p.x,p.y});
+                const auto id=sketch.add_bspline(poles,curve.degree,false,false,point_tolerance,false);
+                auto& spline=*std::ranges::find(sketch.bsplines,id,&sketcher::SketchBSpline::id);
+                spline.knots=curve.knots;spline.weights=curve.weights;
+            }
+        }
+        return;
+    }
     const auto clip=[&](std::vector<P> input,const Line& keep,
             const Line& other) {
         std::vector<P> output;
@@ -1370,6 +1583,21 @@ void split_outline(sketcher::Sketch& sketch,const kernel::ViewerMesh& mesh,
     for(const auto point:polygon)
         if(clean.empty()||!same(clean.back(),point))clean.push_back(point);
     if(clean.size()>1&&same(clean.front(),clean.back()))clean.pop_back();
+    // A two-sided source can subdivide a straight border at its sketch plane.
+    // Clipping retains that redundant vertex, but the new Flat attaches to
+    // one complete Bend end. Remove only forward collinear subdivisions of
+    // this private polygon before authoring its native Sketch segments.
+    for(std::size_t index=0;clean.size()>3&&index<clean.size();) {
+        const auto& a=clean[(index+clean.size()-1)%clean.size()];
+        const auto& b=clean[index];const auto& c=clean[(index+1)%clean.size()];
+        const P ab{b[0]-a[0],b[1]-a[1]},bc{c[0]-b[0],c[1]-b[1]};
+        const double chord=std::hypot(c[0]-a[0],c[1]-a[1]);
+        if(chord>point_tolerance&&ab[0]*bc[0]+ab[1]*bc[1]>0&&
+                std::abs(ab[0]*bc[1]-ab[1]*bc[0])/chord<=1e-9) {
+            clean.erase(clean.begin()+static_cast<std::ptrdiff_t>(index));
+            index=0;
+        } else ++index;
+    }
     double area{};
     for(std::size_t index=0;index<clean.size();++index) {
         const auto& first=clean[index];
@@ -1452,6 +1680,10 @@ void bind_flat_outline_to_attachment(sketcher::Sketch& sketch,
         if(!joining)throw std::invalid_argument(
             "Flat profile conflicts with its sheet endpoint references.");
         const std::array delta{target[0]-joining->x,target[1]-joining->y};
+        if(std::hypot(delta[0],delta[1])<=1e-9) {
+            joining->x=target[0];joining->y=target[1];
+            return;
+        }
         if(!translate_adjacent_sides) {
             joining->x=target[0];joining->y=target[1];
             return;
@@ -1503,6 +1735,7 @@ void bind_flat_outline_to_attachment(sketcher::Sketch& sketch,
         throw std::invalid_argument("Flat profile conflicts with its sheet endpoint references.");
     for(const auto& [id,fixed]:retained_fixed_state)
         if(auto* point=sketch.find_point(id))point->fixed=fixed;
+    initialize_converted_flat_corrections(sketch);
 }
 const kernel::ViewerEdge& bend_preview_edge(const kernel::ViewerMesh& preview,
         std::string_view role) {
@@ -1673,7 +1906,6 @@ bool apply_measured_bend_corner_corrections(document::PartDocument& part,
                 extensions[end]-=*correction.setback[end];
                 if(clear_meeting_extensions) {
                     feature->bend.corner[end]=true;
-                    feature->bend.corner_gap=0;
                 }
             }
         document::set_bend_profile_extensions(
@@ -1682,17 +1914,59 @@ bool apply_measured_bend_corner_corrections(document::PartDocument& part,
     return !corrections.empty();
 }
 
+bool resolve_bend_corner_directions(document::PartDocument& part,
+        const std::vector<std::string>& created) {
+    struct End {std::string id;std::size_t side;V first,last,outer_first,outer_last,radial,end_radial;};
+    std::vector<End> ends;
+    const auto defaults=document::sheet_metal_defaults(part);
+    for(const auto& id:created) {
+        const auto* feature=part.find_container(id);
+        if(!feature||feature->feature_kind!=document::FeatureKind::Bend)continue;
+        const auto& sketch=*std::ranges::find(part.sketches,feature->bend.sketch_id,&sketcher::Sketch::id);
+        const auto material=document::bend_material_definition(*feature,sketch,defaults);
+        const auto preview=document::bend_preview(*feature,sketch,defaults);
+        const auto end_radial=add(mul(material.radial,std::cos(material.angle)),
+            mul(material.tangent,std::sin(material.angle)));
+        for(std::size_t side=0;side<2;++side)if(feature->bend.corner[side]) {
+            const auto& edge=bend_preview_edge(preview,side?"inner-last":"inner-first");
+            const auto& outer=bend_preview_edge(preview,side?"outer-last":"outer-first");
+            ends.push_back({id,side,edge.points.front(),edge.points.back(),
+                outer.points.front(),outer.points.back(),material.radial,end_radial});
+        }
+    }
+    const auto near=[](V a,V b){const auto d=sub(a,b);return dot(d,d)<1e-12;};
+    bool changed=false;
+    for(std::size_t i=0;i<ends.size();++i)for(std::size_t j=i+1;j<ends.size();++j) {
+        const auto& a=ends[i];const auto& b=ends[j];
+        if(a.id==b.id||!((near(a.first,b.first)&&near(a.last,b.last))||
+            (near(a.outer_first,b.outer_first)&&near(a.outer_last,b.outer_last))))continue;
+        // The common tangent plane determines which end of the cylindrical
+        // arc drives the seam. Extension sign alone cannot distinguish an
+        // inward return from an outward return on a later level of the part.
+        std::optional<bool> reverse;
+        if(std::abs(dot(a.radial,b.radial))>1-1e-8)reverse=false;
+        else if(std::abs(dot(a.end_radial,b.end_radial))>1-1e-8)reverse=true;
+        if(!reverse)continue;
+        for(const auto* end:{&a,&b}) {
+            auto& value=part.find_container(end->id)->bend.corner_reversed[end->side];
+            if(value!=reverse){value=reverse;changed=true;}
+        }
+    }
+    return changed;
+}
+
 bool apply_remaining_bend_corner_corrections(document::PartDocument& part,
         const std::vector<std::string>& created) {
     // Continuation Bends bridge planar regions after a deleted common corner
     // fillet. They are not represented by a cylinder Node above, so close any
     // remaining zero-gap corner from the authored Bend geometry itself. The
-    // measured inner-end motion is the same source of truth as for direct
+    // measured skin-end motion is the same source of truth as for direct
     // cylinder branches and supports both shortening and extension.
     struct BendEndpoint {
         std::string feature_id;
         std::size_t end{};
         V point;
+        V outer_point;
         V motion;
         double thickness{};
     };
@@ -1708,8 +1982,7 @@ bool apply_remaining_bend_corner_corrections(document::PartDocument& part,
     constexpr double probe=.25;
     for(const auto& id:created) {
         const auto* feature=part.find_container(id);
-        if(!feature||feature->feature_kind!=document::FeatureKind::Bend||
-                feature->bend.corner_gap!=0)
+        if(!feature||feature->feature_kind!=document::FeatureKind::Bend)
             continue;
         const auto sketch=std::ranges::find(part.sketches,
             feature->bend.sketch_id,&sketcher::Sketch::id);
@@ -1722,6 +1995,9 @@ bool apply_remaining_bend_corner_corrections(document::PartDocument& part,
         for(std::size_t end=0;end<2;++end) {
             if(!feature->bend.corner[end])continue;
             const V point=bend_inner_end(*feature,*sketch,end,defaults);
+            const auto preview=document::bend_preview(*feature,*sketch,defaults);
+            const V outer_point=bend_preview_edge(preview,
+                end?"outer-last":"outer-first").points.back();
             auto probed=*feature;
             auto probed_extensions=extensions;
             probed_extensions[end]-=probe;
@@ -1729,7 +2005,7 @@ bool apply_remaining_bend_corner_corrections(document::PartDocument& part,
                 probed_extensions[0],probed_extensions[1]);
             const V motion=mul(sub(bend_inner_end(
                 probed,*sketch,end,defaults),point),1/probe);
-            endpoints.push_back({id,end,point,motion,
+            endpoints.push_back({id,end,point,outer_point,motion,
                 parameters.thickness});
         }
     }
@@ -1740,8 +2016,9 @@ bool apply_remaining_bend_corner_corrections(document::PartDocument& part,
             if(first==second||endpoints[first].feature_id==
                     endpoints[second].feature_id)
                 continue;
-            const double gap=distance(
-                endpoints[first].point,endpoints[second].point);
+            const double gap=std::min(distance(
+                endpoints[first].point,endpoints[second].point),distance(
+                endpoints[first].outer_point,endpoints[second].outer_point));
             if(gap<nearest_distance[first]) {
                 nearest_distance[first]=gap;
                 nearest[first]=second;
@@ -1756,11 +2033,9 @@ bool apply_remaining_bend_corner_corrections(document::PartDocument& part,
         const auto& first=endpoints[first_index];
         const auto& second=endpoints[second_index];
         const double gap=nearest_distance[first_index];
-        if(gap<=1e-7)continue;
         const double maximum_gap=2*std::max(
             first.thickness,second.thickness)+join_tolerance;
         if(gap>maximum_gap)continue;
-        const V right=sub(second.point,first.point);
         const V first_column=first.motion;
         const V second_column=mul(second.motion,-1);
         const double a=dot(first_column,first_column);
@@ -1768,17 +2043,27 @@ bool apply_remaining_bend_corner_corrections(document::PartDocument& part,
         const double c=dot(second_column,second_column);
         const double determinant=a*c-b*b;
         if(determinant<=1e-12)continue;
-        const double first_rhs=dot(first_column,right);
-        const double second_rhs=dot(second_column,right);
-        const double first_setback=(first_rhs*c-b*second_rhs)/determinant;
-        const double second_setback=(a*second_rhs-b*first_rhs)/determinant;
-        const V first_intersection=add(first.point,
-            mul(first.motion,first_setback));
-        const V second_intersection=add(second.point,
-            mul(second.motion,second_setback));
-        if(!std::isfinite(first_setback)||!std::isfinite(second_setback)||
-                distance(first_intersection,second_intersection)>1e-5)
-            continue;
+        std::optional<std::array<double,2>> setbacks;
+        // Convex branches meet on the inner skin; concave branches meet on
+        // the outer skin. Closing only the inner curves of a concave corner
+        // leaves a full thickness-by-thickness overlap in the following Flats.
+        // Intersect both exact skin endpoints and retain the shorter material
+        // span. This also covers oblique corners without a 90-degree formula.
+        for(bool outer:{false,true}) {
+            const V p=outer?first.outer_point:first.point;
+            const V q=outer?second.outer_point:second.point;
+            const V right=sub(q,p);
+            const double first_rhs=dot(first_column,right);
+            const double second_rhs=dot(second_column,right);
+            const double s=(first_rhs*c-b*second_rhs)/determinant;
+            const double t=(a*second_rhs-b*first_rhs)/determinant;
+            if(!std::isfinite(s)||!std::isfinite(t)||
+                    distance(add(p,mul(first.motion,s)),add(q,mul(second.motion,t)))>1e-5)
+                continue;
+            if(!setbacks||(s>=(*setbacks)[0]-1e-7&&t>=(*setbacks)[1]-1e-7))
+                setbacks=std::array{s,t};
+        }
+        if(!setbacks||(std::abs((*setbacks)[0])<=1e-7&&std::abs((*setbacks)[1])<=1e-7))continue;
         const auto store=[&](const BendEndpoint& endpoint,double value) {
             auto& existing=residual[endpoint.feature_id].setback[endpoint.end];
             if(existing&&std::abs(*existing-value)>1e-5)
@@ -1786,8 +2071,8 @@ bool apply_remaining_bend_corner_corrections(document::PartDocument& part,
                     "Sheet conversion found conflicting continuation Bend corners.");
             existing=value;
         };
-        store(first,first_setback);
-        store(second,second_setback);
+        store(first,(*setbacks)[0]);
+        store(second,(*setbacks)[1]);
     }
     for(const auto& [id,correction]:residual) {
         auto* feature=part.find_container(id);
@@ -1801,6 +2086,10 @@ bool apply_remaining_bend_corner_corrections(document::PartDocument& part,
     return !residual.empty();
 }
 }
+namespace {
+#include "sheet_boundary_skeleton.inc"
+}
+
 double suggest_sheet_thickness(const kernel::ViewerMesh& mesh,const Face& selected) {
     const auto available=faces(mesh);const auto it=available.find(key(selected));
     return it==available.end()?0:planar_pair_distance(available,it->second);
@@ -1817,11 +2106,38 @@ double suggest_sheet_thickness(const Workspace& live,const std::string& id,
     }
     return suggest_sheet_thickness(analysis,selected);
 }
-SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source,
+SheetBodyConversion prepare_sheet_from_body_boundary(
+        const document::PartDocument& source,
+        const std::vector<kernel::BodyResult>& cache,double thickness,
+        const kernel::OcctKernel& kernel,bool thickness_override) {
+    const auto* target=source.body_history.find(source.body_history.active_body_id());
+    if(!target||target->derived_copy)
+        throw std::invalid_argument("Sheet from Body requires an editable active Body.");
+    if(!thickness_override)
+        thickness=document::sheet_metal_defaults(source).thickness_mm.value_or(1.);
+    if(!std::isfinite(thickness)||thickness<.001||thickness>1000000)
+        throw std::invalid_argument("Sheet thickness must be between 0.001 and 1000000 mm.");
+    SheetBodyConversion result;result.document=source;
+    auto marker=document::PartDocument::create_sheet_from_body_container();
+    marker.sheet_from_body.source_body_id=target->scope.id;
+    marker.sheet_from_body.replaces_body=true;
+    marker.sheet_from_body.thickness=thickness;
+    marker.sheet_from_body.thickness_override=thickness_override;
+    result.container_id=marker.id;
+    result.document.insert_history_entry(document::PartHistoryKind::Feature,marker.id);
+    result.document.history.push_back(std::move(marker));
+    result.document.validate_sheet_from_body();
+    result.calculated=calculate_part_with_resolved_references(
+        kernel,result.document,&cache);
+    return result;
+}
+
+static SheetBodyConversion prepare_sheet_from_body_impl(const document::PartDocument& source,
         const std::vector<kernel::BodyResult>& cache,const Face& selected,
         double thickness,const kernel::OcctKernel& kernel,
         bool thickness_override,std::vector<Face> included_faces,
-        std::vector<std::string> rip_sketches) {
+        std::vector<std::string> rip_sketches,SheetBodyPreparation preparation,
+        SheetFromBodySourceCache* reuse) {
     SheetConversionAuthoringScope authoring_scope;
     const auto* target=source.body_history.find(source.body_history.active_body_id());
     if(!target||target->derived_copy)throw std::invalid_argument("Sheet from Body requires an editable active Body.");
@@ -1831,8 +2147,13 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
     if(!(thickness>=.001)||thickness>1000000||!std::isfinite(thickness))throw std::invalid_argument("Sheet thickness must be between 0.001 and 1000000 mm.");
     if(cache.empty())throw std::invalid_argument("Sheet from Body requires a calculated source body.");
     const auto source_owner=source.body_owner_for_object(selected.owner_id);
-    const bool replaces_body=!target->entries.empty();
-    if(!source_owner||(replaces_body&&source_owner->scope.id!=target->scope.id))throw std::invalid_argument("Select a planar face of the active Body.");
+    const bool replaces_body=source_owner&&source_owner->scope.id==target->scope.id;
+    const bool target_has_features=std::ranges::any_of(target->entries,[&](const auto& entry) {
+        const auto* feature=source.find_container(entry.id);
+        return feature&&feature->feature_kind!=document::FeatureKind::Sketch&&
+            !(feature->feature_kind==document::FeatureKind::Feature&&feature->feature.type==document::FeatureType::Sketch);
+    });
+    if(!source_owner||(!replaces_body&&target_has_features))throw std::invalid_argument("Select a planar face of the active Body.");
     std::set<std::pair<std::string,std::string>> selected_face_ids;
     selected_face_ids.emplace(selected.owner_id,selected.semantic_key);
     for(const auto& face:included_faces) {
@@ -1860,7 +2181,7 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
                 "A selected RIP Sketch is missing or suppressed.");
         const auto owner=source.body_owner_for_object(
             sketch->owner_container_id);
-        if(!owner||owner->scope.id!=source_owner->scope.id)
+        if(!owner||(owner->scope.id!=source_owner->scope.id&&owner->scope.id!=target->scope.id))
             throw std::invalid_argument(
                 "RIP Sketches must precede the conversion in the selected source Body.");
         const auto entry=std::ranges::find(owner->entries,
@@ -1942,7 +2263,7 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
     std::vector<kernel::BodyResult> ripped_cache;
     if(!rip_sources.empty()) {
         ripped_cache=calculate_ripped_source(source,cache,
-            source_owner->scope.id,rip_sources,kernel);
+            source_owner->scope.id,rip_sources,kernel,{},reuse);
         source_cache=&ripped_cache;
     }
     const auto input=source_cache->back().body_outputs.find(
@@ -1954,16 +2275,44 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
     // Body outputs already include their Body placement. Convert that world
     // packet once to the active Body's local coordinates through the public API.
     auto mesh=input->second->mesh;
+    // A joined two-sided wall has one current face and two native aliases.
+    // Cap guides retain their authored Start/End side. For traversal of this
+    // private conversion skin, resolve both through the same native locator
+    // to the single published current face. Never rewrite the source packet,
+    // the selected source reference, or a user's persisted side choice.
+    std::map<std::string,std::vector<Face>> native_aliases;
+    for(const auto& binding:input->second->kernel_faces)
+        native_aliases[binding.locator].push_back(binding.reference);
+    std::map<std::string,Face> current_faces;
+    for(const auto& face:mesh.triangle_references)if(face.valid())current_faces.emplace(key(face),face);
+    std::map<std::string,Face> joined_faces;
+    for(const auto& [locator,aliases]:native_aliases)if(aliases.size()==2) {
+        const Face* current=nullptr;std::size_t matches{};
+        for(const auto& alias:aliases)if(const auto found=current_faces.find(key(alias));found!=current_faces.end()) {
+            current=&found->second;++matches;
+        }
+        if(matches==1)for(const auto& alias:aliases)joined_faces.emplace(key(alias),*current);
+    }
+    const auto current_face=[&](Face face) {
+        if(const auto found=joined_faces.find(key(face));found!=joined_faces.end()) {
+            face.owner_id=found->second.owner_id;face.semantic_key=found->second.semantic_key;
+            face.instance_path=found->second.instance_path;
+        }
+        return face;
+    };
+    for(auto& face:mesh.original_references.triangle_references)face=current_face(std::move(face));
+    for(auto* edges:{&mesh.edges,&mesh.original_references.edges})
+        for(auto& edge:*edges)for(auto& face:edge.edge_treatment_side_references)face=current_face(std::move(face));
     auto local_context=sketcher::Sketch::create_default();local_context.owner_container_id=target->scope.id;
     kernel::ViewerReferenceGeometry packet{std::move(mesh.vertices),std::move(mesh.triangles),std::move(mesh.triangle_references),std::move(mesh.edges),std::move(mesh.points),std::move(mesh.axes)};
     packet=source.sketch_reference_geometry_for(local_context,std::move(packet));
     mesh.vertices=std::move(packet.vertices);mesh.triangles=std::move(packet.triangles);mesh.triangle_references=std::move(packet.triangle_references);
     mesh.edges=std::move(packet.edges);mesh.points=std::move(packet.points);mesh.axes=std::move(packet.axes);
     mesh.original_references=source.sketch_reference_geometry_for(local_context,std::move(mesh.original_references));
-    auto local_selected=selected;
+    auto local_selected=current_face(selected);
     if(selected.surface) {
         kernel::ViewerReferenceGeometry selection;
-        selection.triangle_references.push_back(selected);
+        selection.triangle_references.push_back(local_selected);
         selection=source.sketch_reference_geometry_for(
             local_context,std::move(selection));
         if(!selection.triangle_references.empty())
@@ -2027,18 +2376,10 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
             std::isfinite(measured_source_thickness)&&
             measured_source_thickness>.001?
         measured_source_thickness:thickness;
-    std::vector<Node> nodes;
+    auto nodes=skin(mesh,roots);
     std::vector<std::size_t> root_indices;
-    for(const auto* branch_root:roots) {
-        auto branch=skin(mesh,*branch_root);
-        if(branch.empty())continue;
-        const auto offset=nodes.size();
-        root_indices.push_back(offset);
-        for(auto& node:branch) {
-            if(node.parent)*node.parent+=offset;
-            nodes.push_back(std::move(node));
-        }
-    }
+    for(std::size_t index=0;index<nodes.size();++index)
+        if(!nodes[index].parent)root_indices.push_back(index);
     if(root_indices.empty())throw std::invalid_argument(
         "Sheet conversion found no material branch on the selected face.");
     if(!included_faces.empty()) {
@@ -2121,6 +2462,39 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
     const auto continuations=imported_step_source?
         std::vector<ContinuationBend>{}:
         infer_corner_continuations(mesh,nodes);
+    // A visited exit is a closed material loop, not an implicit manufacturing
+    // seam. Dropping its returning Bend would silently discard a branch.
+    // Explicitly excluded faces remain permitted; only retained exits count.
+    for(std::size_t index=0;!imported_step_source&&index<nodes.size();++index) {
+        const auto& node=nodes[index];
+        if(!node.parent||!node.face.surface||node.face.surface->kind!=
+                kernel::SurfaceGeometry::Kind::Cylinder||bend_exit_edge(nodes,index))continue;
+        for(const auto& edge:mesh.edges) {
+            if(edge.parameter_seam||edge.reference.semantic_key.starts_with("rip:curve:")||
+                    edge.edge_treatment_side_references.size()!=2||!straight(edge))continue;
+            const auto first=edge_face_fragment(mesh,edge.edge_treatment_side_references[0],edge);
+            const auto second=edge_face_fragment(mesh,edge.edge_treatment_side_references[1],edge);
+            if(!first||!second)continue;
+            const Face* other=same_fragment(*first,node.face)?&*second:
+                same_fragment(*second,node.face)?&*first:nullptr;
+            if(!other||same_fragment(*other,nodes[*node.parent].face)||!other->surface||
+                    other->surface->kind!=kernel::SurfaceGeometry::Kind::Plane)continue;
+            const auto at=edge.points[edge.points.size()/2];
+            if(dot(normal(node.face,at),normal(*other,at))<1-1e-6)continue;
+            const auto exit=std::ranges::find_if(nodes,[&](const auto& candidate){return same_fragment(candidate.face,*other);});
+            if(exit==nodes.end())continue;
+            const auto exit_index=static_cast<std::size_t>(exit-nodes.begin());
+            // A crossing corner fillet can already have an exact reconstructed
+            // continuation. That transition is retained, not a discarded loop.
+            const bool reconstructed=std::ranges::any_of(continuations,[&](const auto& continuation) {
+                return continuation.transition==node.face&&
+                    ((continuation.planes[0]==*node.parent&&continuation.planes[1]==exit_index)||
+                     (continuation.planes[1]==*node.parent&&continuation.planes[0]==exit_index));
+            });
+            if(!reconstructed)
+                throw std::invalid_argument("Closed sheet branches require an explicit RIP Sketch.");
+        }
+    }
     std::map<std::size_t,std::vector<std::size_t>> continuations_by_target;
     for(std::size_t index=0;index<continuations.size();++index)
         continuations_by_target[continuations[index].planes[1]].
@@ -2133,6 +2507,13 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
                 result.push_back(continuations[index].edges[1]);
         return result;
     };
+    const bool skeleton_supported=!imported_step_source&&continuations.empty()&&
+        target->scope.translation()==V{}&&target->scope.rotation_degrees()==V{};
+    const bool use_skeleton=preparation!=SheetBodyPreparation::Materialized&&skeleton_supported;
+    if(preparation==SheetBodyPreparation::BoundarySkeleton&&!skeleton_supported)
+        throw std::runtime_error("Authored boundary preparation is unavailable for this source");
+    const auto skeleton_source_geometry=use_skeleton?
+        construction_reference_source_geometry(cache):kernel::ViewerReferenceGeometry{};
     SheetBodyConversion result;result.document=source;result.calculated=cache;
     // Imported STEP sheet reconstruction remains an ordinary editable Flat /
     // Bend sequence.  It needs the non-geometric replacement boundary only
@@ -2211,7 +2592,7 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
         result.document.find_container(result.container_id)->
             sheet_from_body.generated_features=result.created;
     result.document.resolve_constructions(construction_reference_source_geometry(cache));
-    try {
+    if(!use_skeleton)try {
         result.calculated=kernel.evaluate_history_incremental(
             result.document.kernel_operations(),cache);
     } catch(const std::exception& error) {
@@ -2365,7 +2746,7 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
                         continue;
                     try {
                         static_cast<void>(
-                            document::flat_sheet_references(edge));
+                            conversion_flat_references(edge));
                     } catch(const std::invalid_argument&) {continue;}
                     const double error=edge_distance(edge,output_end);
                     if(error<attachment_error) {
@@ -2428,7 +2809,7 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
                 added.flat.thickness=thickness;
                 added.flat.direction=document::ExtrusionDirection::Reverse;
                 added.placement.references=
-                    document::flat_sheet_references(
+                    conversion_flat_references(
                         *attachment,attachment_anchor);
             }
             next.insert_history_entry(document::PartHistoryKind::Feature,
@@ -2448,6 +2829,7 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
                 outline(placed,mesh,node.face);
                 bind_flat_outline_to_attachment(placed,0,false);
             } else {
+                assign_conversion_bending_tool(next.history.back(),document::sheet_metal_defaults(next));
                 document::prepare_bend_sketches(next.history.back(),placed,
                     document::sheet_metal_defaults(next));
                 const auto end=sketcher::Sketch::from_serialized(
@@ -2474,7 +2856,6 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
                                 std::abs(local[0]-source_start)<=
                                     std::abs(local[0]-source_end)?0:1;
                             next.history.back().bend.corner[endpoint]=true;
-                            next.history.back().bend.corner_gap=0;
                         }
                 }
                 document::set_bend_profile_extensions(next.history.back(),
@@ -2492,6 +2873,7 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
             result.created.push_back(added.id);
             imported_authored[index]=added.id;
         }
+        capture_conversion_allowances(result);
         result.document.validate_sheet_from_body();
         return result;
     }
@@ -2511,8 +2893,8 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
     bool imported_corner_fallback_used{};
     for(std::size_t current_depth=1;current_depth<=maximum_depth;
             ++current_depth) {
-        const auto wave_geometry=construction_reference_source_geometry(
-            result.calculated);
+        const auto wave_geometry=use_skeleton?skeleton_reference_geometry(result.document,result.created,skeleton_source_geometry):
+            construction_reference_source_geometry(result.calculated);
         const auto local_geometry=source.sketch_reference_geometry_for(
             local_context,wave_geometry);
         auto wave_document=result.document;
@@ -2522,7 +2904,8 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
     for(std::size_t i=1;i<nodes.size();++i) {
         if(depth[i]!=current_depth)continue;
         const auto& node=nodes[i];
-        const auto skip=[&](const char*) {
+        const auto skip=[&](const char* reason) {
+            if(use_skeleton)throw std::runtime_error("Skeleton node "+std::to_string(i)+" depth "+std::to_string(current_depth)+": "+reason);
             ++result.skipped;
         };
         if(!node.parent||*node.parent>=authored.size()||
@@ -2544,7 +2927,7 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
         const kernel::ViewerEdge* attachment=nullptr;double best=INFINITY;
         for(const auto& edge:local_geometry.edges) {
             if(edge.reference.owner_id!=parent||!straight(edge))continue;
-            try {if(bend)static_cast<void>(document::bend_sheet_references(edge));else static_cast<void>(document::flat_sheet_references(edge));}
+            try {if(bend)static_cast<void>(document::bend_sheet_references(edge));else static_cast<void>(conversion_flat_references(edge));}
             catch(const std::invalid_argument&){continue;}
             const auto mismatch=[&](V p,V q) {
                 if(bend)return distance(p,q);
@@ -2564,7 +2947,13 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
         }
         // Reuse the native parent's exact joining edge within the agreed
         // 0.05 mm sheet conversion tolerance; never widen general CAD snapping.
-        if(!attachment||best>join_tolerance){skip("attachment");continue;}
+        if(!attachment||best>join_tolerance){
+            if(use_skeleton)throw std::runtime_error("Skeleton node "+std::to_string(i)+" depth "+std::to_string(current_depth)+
+                " attachment mismatch="+std::to_string(best)+" source="+nlohmann::json{{a.x,a.y,a.z},{b.x,b.y,b.z}}.dump()+
+                (attachment?" nearest="+nlohmann::json{{attachment->points.front().x,attachment->points.front().y,attachment->points.front().z},
+                    {attachment->points.back().x,attachment->points.back().y,attachment->points.back().z}}.dump():" no candidate"));
+            skip("attachment");continue;
+        }
         auto next=wave_document;auto profile=sketcher::Sketch::create_default();
         auto added=document::PartDocument::create_sketch_container();profile.owner_container_id=added.id;
         added.feature_kind=bend?document::FeatureKind::Bend:document::FeatureKind::Flat;
@@ -2590,7 +2979,7 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
             added.flat.thickness_override=thickness_override;
             added.flat.thickness=thickness;
             added.flat.direction=document::ExtrusionDirection::Reverse;
-            added.placement.references=document::flat_sheet_references(*attachment);
+            added.placement.references=conversion_flat_references(*attachment);
         }
         next.insert_history_entry(document::PartHistoryKind::Feature,added.id);
         next.history.push_back(added);next.sketches.push_back(profile);
@@ -2616,7 +3005,8 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
         if(!bend) {
             if(std::abs(dot(placed.resolved_normal,surface.axis))<1-1e-6){skip("flat frame");continue;}
             if(continuations_by_target.contains(i))
-                split_outline(placed,mesh,node.face,incoming_edges(i),0);
+                split_outline(placed,mesh,node.face,incoming_edges(i),0,input->second.get(),
+                    kernel::annotation_frame(target->scope.translation(),target->scope.rotation_degrees()),kernel);
             else outline(placed,mesh,node.face);
             // A converted outline is real editable Sketch geometry.  Bind its
             // two joining vertices to the stable End vertices exactly like a
@@ -2627,6 +3017,7 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
                 imported_step_source&&!imported_corner_fallback_used?
                     0.:thickness,!imported_step_source);
         }else {
+            assign_conversion_bending_tool(next.history.back(),document::sheet_metal_defaults(next));
             document::prepare_bend_sketches(next.history.back(),placed,document::sheet_metal_defaults(next));
             // The imported cylinder may widen or narrow between its two
             // generatrices. Preserve that end span with the native Bend's
@@ -2658,7 +3049,6 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
                         // Bend angle instead of sweeping overlapping end
                         // sections.
                         next.history.back().bend.corner[endpoint]=true;
-                        next.history.back().bend.corner_gap=0;
                     }
             }
             // First author the exact basic Bend reaching the source solid's
@@ -2695,6 +3085,10 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
         result.created.push_back(added.id);authored[i]=added.id;
     }
         if(wave_changed) {
+            if(use_skeleton) {
+                result.document=std::move(wave_document);
+                continue;
+            }
             PartCalculationPolicy policy;policy.reject_errors=true;
             try {
                 auto calculated=calculate_part_with_resolved_references(
@@ -2771,7 +3165,7 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
                 try {
                     if(bend_attachment)
                         static_cast<void>(document::bend_sheet_references(edge));
-                    else static_cast<void>(document::flat_sheet_references(edge));
+                    else static_cast<void>(conversion_flat_references(edge));
                 } catch(const std::invalid_argument&) {continue;}
                 const double error=edge_distance(edge,source_edge);
                 if(error<best_error) {
@@ -2834,6 +3228,7 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
                     document::SheetFromBodyEdgeRole::Exit}}));
         next.resolve_constructions(geometry);
         auto& placed_bend=next.sketches.back();
+        assign_conversion_bending_tool(next.history.back(),document::sheet_metal_defaults(next));
         document::prepare_bend_sketches(next.history.back(),placed_bend,
             document::sheet_metal_defaults(next));
         const auto preview=document::bend_preview(next.history.back(),
@@ -2878,7 +3273,6 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
             meeting_scores[1]<meeting_scores[0]?1:0;
         next.history.back().bend.corner[
             preview_first_source==source_meeting?0:1]=true;
-        next.history.back().bend.corner_gap=0;
         document::prepare_bend_sketches(next.history.back(),placed_bend,
             document::sheet_metal_defaults(next));
         PartCalculationPolicy policy;
@@ -2898,7 +3292,7 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
         for(const auto& edge:local_flat_geometry.edges) {
             if(edge.reference.owner_id!=bend.id||!straight(edge))continue;
             try {
-                static_cast<void>(document::flat_sheet_references(edge));
+                static_cast<void>(conversion_flat_references(edge));
             } catch(const std::invalid_argument&) {continue;}
             const double error=edge_distance(edge,continuation.edges[1]);
             if(error<flat_attachment_error) {
@@ -2920,7 +3314,7 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
         flat.flat.thickness=thickness;
         flat.flat.direction=document::ExtrusionDirection::Reverse;
         flat.placement.references=
-            document::flat_sheet_references(*flat_attachment);
+            conversion_flat_references(*flat_attachment);
         flat_profile.owner_container_id=flat.id;
         flat_profile.name=flat.name;
         flat_next.insert_history_entry(document::PartHistoryKind::Feature,
@@ -2951,7 +3345,8 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
         const std::size_t region=1+static_cast<std::size_t>(
             position-target_group.begin());
         split_outline(placed_flat,mesh,nodes[target_index].face,
-            target_incoming,region);
+            target_incoming,region,input->second.get(),
+            kernel::annotation_frame(target->scope.translation(),target->scope.rotation_degrees()),kernel);
         bind_flat_outline_to_attachment(placed_flat,thickness,
             !imported_step_source);
         auto flat_calculated=calculate_part_with_resolved_references(
@@ -2963,17 +3358,77 @@ SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source
     if(!imported_step_source&&apply_measured_bend_corner_corrections(
             result.document,nodes,authored)) {
         PartCalculationPolicy policy;policy.reject_errors=true;
-        result.calculated=calculate_part_with_resolved_references(
+        if(use_skeleton)settle_skeleton(result.document,result.created,skeleton_source_geometry);
+        else result.calculated=calculate_part_with_resolved_references(
             kernel,result.document,&result.calculated,policy);
     }
-    if(!imported_step_source&&apply_remaining_bend_corner_corrections(
-            result.document,result.created)) {
+    if(!imported_step_source) {
+        // A corrected parent moves the attachment of a subsequent Bend.
+        // Re-measure after that dependency has regenerated; simultaneous
+        // corrections based on the previous frames do not close deeper rings.
+        for(std::size_t pass=0;apply_remaining_bend_corner_corrections(
+                result.document,result.created);++pass) {
+            if(pass>=result.created.size())throw std::invalid_argument(
+                "Sheet conversion cannot close the measured Bend corner.");
+            PartCalculationPolicy policy;policy.reject_errors=true;
+            if(use_skeleton)settle_skeleton(result.document,result.created,skeleton_source_geometry);
+            else result.calculated=calculate_part_with_resolved_references(
+                kernel,result.document,&result.calculated,policy);
+        }
+    }
+    if(!imported_step_source&&resolve_bend_corner_directions(result.document,result.created)) {
         PartCalculationPolicy policy;policy.reject_errors=true;
+        if(use_skeleton)settle_skeleton(result.document,result.created,skeleton_source_geometry);
+        else result.calculated=calculate_part_with_resolved_references(
+            kernel,result.document,&result.calculated,policy);
+    }
+    capture_conversion_allowances(result);
+    if(use_skeleton)freeze_skeleton(result);
+    else prepare_sheet_boundary_graph(result.document,result.calculated,result.container_id);
+    {
+        PartCalculationPolicy policy;policy.reject_errors=true;
+        policy.publish_complete_history=use_skeleton;
         result.calculated=calculate_part_with_resolved_references(
             kernel,result.document,&result.calculated,policy);
     }
+    if(use_skeleton)reconcile_skeleton(result);
+    result.boundary_prepared_before_material=use_skeleton;
     result.document.validate_sheet_from_body();
     return result;
+}
+
+
+static SheetBodyConversion prepare_sheet_from_body_cached(const document::PartDocument& source,
+        const std::vector<kernel::BodyResult>& cache,const Face& selected,
+        double thickness,const kernel::OcctKernel& kernel,bool thickness_override,
+        std::vector<Face> included_faces,std::vector<std::string> rip_sketches,
+        SheetBodyPreparation preparation,SheetFromBodySourceCache* reuse) {
+    if(preparation!=SheetBodyPreparation::Automatic)
+        return prepare_sheet_from_body_impl(source,cache,selected,thickness,kernel,
+            thickness_override,std::move(included_faces),std::move(rip_sketches),preparation,reuse);
+    // Both preparations own private drafts and use the same authoring algorithm.
+    // If an exact lightweight boundary cannot be obtained or reconciled, retain
+    // the established materialized path. Its existing errors remain authoritative;
+    // no unsupported optimization diagnostic is exposed in the user interface.
+    try {
+        return prepare_sheet_from_body_impl(source,cache,selected,thickness,kernel,
+            thickness_override,included_faces,rip_sketches,preparation,reuse);
+    } catch(const std::runtime_error&) {
+    } catch(const std::invalid_argument&) {
+    }
+    return prepare_sheet_from_body_impl(source,cache,selected,thickness,kernel,
+        thickness_override,std::move(included_faces),std::move(rip_sketches),
+        SheetBodyPreparation::Materialized,reuse);
+}
+
+SheetBodyConversion prepare_sheet_from_body(const document::PartDocument& source,
+        const std::vector<kernel::BodyResult>& cache,const Face& selected,
+        double thickness,const kernel::OcctKernel& kernel,bool thickness_override,
+        std::vector<Face> included_faces,std::vector<std::string> rip_sketches,
+        SheetBodyPreparation preparation) {
+    SheetFromBodySourceCache reuse;
+    return prepare_sheet_from_body_cached(source,cache,selected,thickness,kernel,
+        thickness_override,std::move(included_faces),std::move(rip_sketches),preparation,&reuse);
 }
 
 namespace {
@@ -3050,14 +3505,14 @@ bool same_edge_endpoints(const std::array<V,2>& first,
 kernel::ViewerMesh source_mesh_in_target_coordinates(
         const document::PartDocument& source,
         const std::vector<kernel::BodyResult>& calculated,
-        const document::HistoryContainer& conversion) {
+        const document::HistoryContainer& conversion,bool imprinted=false) {
     if(calculated.empty())return {};
     const auto* target=source.body_owner_for_object(conversion.id);
     const auto* source_body=source.body_history.find(
         conversion.sheet_from_body.source_body_id);
     if(!target||!source_body)return {};
     kernel::ViewerMesh mesh;
-    if(source_body==target) {
+    if(source_body==target&&!imprinted) {
         std::size_t operation_count{};
         for(const auto& entry:target->entries) {
             if(entry.id==conversion.id)break;
@@ -3085,10 +3540,6 @@ kernel::ViewerMesh source_mesh_in_target_coordinates(
         if(output==calculated.back().body_outputs.end())return {};
         mesh=output->second->mesh;
     }
-    // Intermediate Body boundaries deliberately compact their authored
-    // reference database. The final aggregate retains the exact source
-    // supports in world coordinates; use those supports for association
-    // comparison while keeping the pre-conversion current edges above.
     // Keep the exact pre-conversion references: Boolean split edges that
     // define a converted region may no longer be published by the final
     // aggregate after the generated sheet replaces the source Body. Add the
@@ -3115,7 +3566,8 @@ kernel::ViewerMesh source_mesh_in_target_coordinates(
 
 const Face* find_source_face(const kernel::ViewerMesh& mesh,
         const kernel::FaceReference& reference,
-        const document::SheetFromBodySurfaceSignature* previous=nullptr) {
+        const document::SheetFromBodySurfaceSignature* previous=nullptr,
+        bool adjacent=false) {
     const Face* result=nullptr;
     double best=std::numeric_limits<double>::infinity();
     const auto consider=[&](const auto& candidates) {
@@ -3139,14 +3591,21 @@ const Face* find_source_face(const kernel::ViewerMesh& mesh,
                             previous->origin),a);
                         score+=std::sqrt(dot(offset,offset));
                     }
-                    if(current.reversed!=previous->reversed)score+=1e9;
                 }
             }
-            if(score<best) {best=score;result=&candidate;}
+            if(score<best-1e-7) {best=score;result=&candidate;}
         }
     };
-    consider(mesh.original_references.triangle_references);
+    // Adjacency is authored from edge_face_fragment(), which resolves the
+    // original analytic support packet. Use that same source and orientation
+    // when checking its association, rather than a rendered Boolean face.
+    if(adjacent)consider(mesh.original_references.triangle_references);
     consider(mesh.triangle_references);
+    // One ancestry identity can describe several analytic face fragments.
+    // Resolve the support as well as its identity. Prefer the current input
+    // on equal support distance, including its actual Boolean orientation;
+    // reversal is a property of that current face, not a different support.
+    consider(mesh.original_references.triangle_references);
     return result;
 }
 
@@ -3172,8 +3631,8 @@ const kernel::ViewerEdge* find_source_edge(const kernel::ViewerMesh& mesh,
             if(score<best) {best=score;result=&candidate;}
         }
     };
-    consider(mesh.original_references.edges);
     consider(mesh.edges);
+    if(!result)consider(mesh.original_references.edges);
     return result;
 }
 
@@ -3222,6 +3681,26 @@ void replace_generated_reference(document::ConstructionReference& reference,
             replace_generated_identity(field,replacements);
 }
 
+void retain_bend_start_identities(const sketcher::Sketch& generated,
+        const sketcher::Sketch& authored,
+        std::vector<std::pair<std::string,std::string>>& replacements) {
+    // The first section has one authored material segment. Its endpoint
+    // roles, rather than generated array positions or geometric proximity,
+    // define the identities retained by source reconstruction.
+    for(const auto suffix:{":position:first",":position:last"}) {
+        const auto next=std::ranges::find(generated.dimensions,generated.id+suffix,
+            &sketcher::SketchDimension::id);
+        const auto old=std::ranges::find(authored.dimensions,authored.id+suffix,
+            &sketcher::SketchDimension::id);
+        if(next!=generated.dimensions.end()&&old!=authored.dimensions.end())
+            replacements.emplace_back(next->second_point_id,old->second_point_id);
+    }
+    const auto next=std::ranges::find_if(generated.segments,[](const auto& line){return !line.construction;});
+    const auto old=std::ranges::find_if(authored.segments,[](const auto& line){return !line.construction;});
+    if(next!=generated.segments.end()&&old!=authored.segments.end())
+        replacements.emplace_back(next->id,old->id);
+}
+
 const sketcher::Sketch* owned_sketch(
         const document::PartDocument& source,const std::string& owner) {
     const auto found=std::ranges::find(source.sketches,owner,
@@ -3237,10 +3716,26 @@ sketcher::Sketch* owned_sketch(
 }
 }
 
+#include "sheet_body_edit.inc"
+
+std::optional<std::pair<std::string,std::string>> changed_sheet_from_body_source(
+        const document::PartDocument& source) {
+    if(sheet_conversion_authoring_depth)return {};
+    for(const auto& feature:source.history) {
+        if(feature.feature_kind!=document::FeatureKind::SheetFromBody||feature.suppressed||
+                std::ranges::none_of(feature.sheet_from_body.child_bindings,
+                    [](const auto& binding){return !binding.detached;}))continue;
+        const auto inputs=sheet_boundary_source_inputs(source,feature);
+        if(!inputs.empty()&&inputs!=feature.sheet_from_body.boundary_source_inputs)
+            return std::pair{feature.id,inputs};
+    }
+    return {};
+}
+
 bool refresh_sheet_from_body_associations(
         document::PartDocument& source,
         const std::vector<kernel::BodyResult>& calculated,
-        const kernel::OcctKernel& kernel) {
+        const kernel::OcctKernel& kernel,SheetFromBodySourceCache* reuse) {
     if(calculated.empty()||sheet_conversion_authoring_depth)return false;
     bool document_changed{};
     // Work from stable parent IDs because a successful refresh replaces the
@@ -3248,11 +3743,51 @@ bool refresh_sheet_from_body_associations(
     std::vector<std::string> conversions;
     for(const auto& feature:source.history)
         if(feature.feature_kind==document::FeatureKind::SheetFromBody&&
-                !feature.sheet_from_body.child_bindings.empty())
+                (!feature.sheet_from_body.child_bindings.empty()||feature.sheet_from_body.source_face.reference.valid()))
             conversions.push_back(feature.id);
     for(const auto& conversion_id:conversions) {
         auto* conversion=source.find_container(conversion_id);
         if(!conversion)continue;
+        if(conversion->sheet_from_body.child_bindings.empty()) {
+            // A confirmed failed creation owns its inputs but no fabricated
+            // sheet children. Explicit calculation retries the ordinary
+            // creation path against its real source boundary.
+            const auto definition=conversion->sheet_from_body;
+            try {
+                const auto mesh=source_mesh_in_target_coordinates(source,calculated,*conversion);
+                const auto* selected=find_source_face(mesh,definition.source_face.reference,&definition.source_face.last_valid_surface);
+                if(!selected)continue;
+                std::vector<Face> included;
+                for(const auto& binding:definition.included_faces) {
+                    const auto* face=find_source_face(mesh,binding.reference,&binding.last_valid_surface);
+                    if(!face)throw std::runtime_error("An included Sheet from Body source face is unavailable");
+                    included.push_back(*face);
+                }
+                auto input=source;const auto active=input.body_history.active_body_id();
+                const auto insertion=input.body_history.insertion_cursor();
+                const auto* owner=input.body_owner_for_object(conversion_id);
+                input.body_history.activate(owner->scope.id);
+                auto repaired=prepare_edited_sheet_from_body(input,calculated,conversion_id,*selected,
+                    definition.thickness,kernel,definition.thickness_override,std::move(included),definition.rip_sketches);
+                if(!active.empty())repaired.document.body_history.activate(active);
+                repaired.document.body_history.set_insertion_cursor(insertion);
+                source=std::move(repaired.document);document_changed=true;
+            }catch(const std::exception&) {
+                // Preserve the unresolved definition and its source material.
+            }
+            continue;
+        }
+        if(std::ranges::none_of(conversion->sheet_from_body.child_bindings,
+                [](const auto& binding){return !binding.detached;}))continue;
+        const auto source_inputs=sheet_boundary_source_inputs(source,*conversion);
+        const auto defaults=document::sheet_metal_defaults(source);
+        const double thickness=conversion->sheet_from_body.thickness_override?
+            conversion->sheet_from_body.thickness:defaults.thickness_mm.value_or(1.);
+        const bool thickness_changed=thickness!=conversion->sheet_from_body.thickness;
+        if(!thickness_changed&&!source_inputs.empty()&&source_inputs==conversion->sheet_from_body.boundary_source_inputs&&
+                calculated.back().calculation_errors.empty()&&
+                std::ranges::all_of(conversion->sheet_from_body.child_bindings,
+                    [](const auto& binding){return binding.detached||binding.references_valid;}))continue;
         std::vector<kernel::BodyResult> ripped_source;
         if(!conversion->sheet_from_body.rip_sketches.empty()) {
             std::vector<const sketcher::Sketch*> rip_sources;
@@ -3276,7 +3811,7 @@ bool refresh_sheet_from_body_associations(
             try {
                 ripped_source=calculate_ripped_source(source,calculated,
                     conversion->sheet_from_body.source_body_id,rip_sources,
-                    kernel);
+                    kernel,conversion_id,reuse);
             } catch(const std::exception&) {
                 for(auto& binding:conversion->sheet_from_body.child_bindings)
                     if(!binding.detached&&binding.references_valid) {
@@ -3287,9 +3822,17 @@ bool refresh_sheet_from_body_associations(
             }
         }
         auto source_mesh=source_mesh_in_target_coordinates(source,
-            ripped_source.empty()?calculated:ripped_source,*conversion);
+            ripped_source.empty()?calculated:ripped_source,*conversion,!ripped_source.empty());
         bool missing{};
-        bool changed_source{};
+        // Attached children inherit the calculated boundary's thickness, not
+        // the Part default directly. Rebuild that boundary when its material
+        // inputs change even if every source face/edge remains identical.
+        // Keep the last calculated thickness separate from the input key so
+        // a previously saved stale attached boundary is also recalculated.
+        const auto previous_inputs=nlohmann::json::parse(
+            conversion->sheet_from_body.boundary_source_inputs,nullptr,false);
+        bool changed_source=thickness_changed||!previous_inputs.is_object()||
+            previous_inputs.value("k_factor",defaults.k_factor)!=defaults.k_factor;
         for(auto& binding:conversion->sheet_from_body.child_bindings) {
             if(binding.detached)continue;
             bool binding_missing{};
@@ -3298,7 +3841,8 @@ bool refresh_sheet_from_body_associations(
                     ++face_index) {
                 const auto& face=binding.faces[face_index];
                 const auto* current=find_source_face(source_mesh,
-                    face.reference,&face.last_valid_surface);
+                    face.reference,&face.last_valid_surface,
+                    face.role==document::SheetFromBodyFaceRole::Adjacent);
                 if(!current) {
                     // The primary source support owns the stable region. Its
                     // loss is broken topology. Opposite/adjacent supports may
@@ -3334,7 +3878,14 @@ bool refresh_sheet_from_body_associations(
         }
         // Broken topology retains every last-valid Flat/Bend. A later source
         // repair is detected by the same stable references and can refresh it.
-        if(missing||!changed_source)continue;
+        if(missing)continue;
+        if(!changed_source) {
+            if(conversion->sheet_from_body.boundary_source_inputs!=source_inputs) {
+                conversion->sheet_from_body.boundary_source_inputs=source_inputs;
+                document_changed=true;
+            }
+            continue;
+        }
 
         const auto old_definition=conversion->sheet_from_body;
         const auto* target=source.body_owner_for_object(conversion_id);
@@ -3360,7 +3911,10 @@ bool refresh_sheet_from_body_associations(
         source_policy.reject_errors=true;
         SheetBodyConversion rebuilt;
         try {
-            auto source_cache=calculate_part(kernel,prefix,nullptr,
+            // The settling pass has already calculated this source history.
+            // Reuse only the prefix accepted by the kernel's complete input
+            // fingerprints; changed frames and references still invalidate it.
+            auto source_cache=calculate_part(kernel,prefix,&calculated,
                 source_policy);
             if(source_cache.empty())throw std::runtime_error(
                 "Sheet from Body source prefix has no calculated output");
@@ -3385,10 +3939,10 @@ bool refresh_sheet_from_body_associations(
                     "An included Sheet from Body source face is unavailable");
                 included.push_back(*face);
             }
-            rebuilt=prepare_sheet_from_body(prefix,source_cache,*selected,
+            rebuilt=prepare_sheet_from_body_cached(prefix,source_cache,*selected,
                 old_definition.thickness,kernel,
                 old_definition.thickness_override,std::move(included),
-                old_definition.rip_sketches);
+                old_definition.rip_sketches,SheetBodyPreparation::Automatic,reuse);
         } catch(const std::exception&) {
             // A changed source that can no longer be represented is a broken
             // association, not permission to discard the last valid sheet.
@@ -3458,6 +4012,8 @@ bool refresh_sheet_from_body_associations(
                 const auto* old_sketch=owned_sketch(source,old_feature->id);
                 if(new_sketch&&old_sketch)
                     replacements.emplace_back(new_sketch->id,old_sketch->id);
+                if(new_sketch&&old_sketch&&new_binding->bend)
+                    retain_bend_start_identities(*new_sketch,*old_sketch,replacements);
             }
         }
 
@@ -3485,10 +4041,23 @@ bool refresh_sheet_from_body_associations(
                 replace_generated_identity(next.bend.sketch_id,replacements);
                 for(auto& sketch:next.bend.auxiliary_sketches)
                     replace_generated_identity(sketch,replacements);
+                // Source geometry owns the computed allowance and frame;
+                // the native output Sketch owns the user's delta/constraints.
+                next.bend.auxiliary_sketches[1]=current->bend.auxiliary_sketches[1];
+                next.bend.corner=current->bend.corner;
+                next.bend.k_factor=current->bend.k_factor;
+                next.bend.k_factor_override=current->bend.k_factor_override;
+                next.bend.tooling=current->bend.tooling;
             }
             std::string sketch_data=generated_sketch->serialized();
             replace_generated_identity(sketch_data,replacements);
             auto next_sketch=sketcher::Sketch::from_serialized(sketch_data);
+            if(next.feature_kind==document::FeatureKind::Flat)
+                retain_converted_flat_corrections(next_sketch,*current_sketch);
+            if(next.feature_kind==document::FeatureKind::Bend) {
+                retain_converted_bend_start(next_sketch,*current_sketch);
+                document::prepare_bend_sketches(next,next_sketch,document::sheet_metal_defaults(source));
+            }
             if(next!=*current) {
                 *current=std::move(next);
                 document_changed=true;
@@ -3501,11 +4070,18 @@ bool refresh_sheet_from_body_associations(
 
         conversion=source.find_container(conversion_id);
         auto next_definition=conversion->sheet_from_body;
+        next_definition.thickness=rebuilt_parent->sheet_from_body.thickness;
+        next_definition.boundary_source_inputs=source_inputs;
+        next_definition.boundary_graph=rebuilt_parent->sheet_from_body.boundary_graph;
+        replace_generated_identity(next_definition.boundary_graph,replacements);
         next_definition.generated_features=std::move(mapped_order);
         next_definition.child_bindings.clear();
         for(const auto& new_binding:
                 rebuilt_parent->sheet_from_body.child_bindings) {
             auto next=new_binding;
+            replace_generated_identity(next.parent_feature_id,replacements);
+            for(auto& reference:next.ordinary_attachment)
+                replace_generated_reference(reference,replacements);
             const auto* old_binding=old_regions.at(next.region_id);
             next.feature_id=old_binding->feature_id;
             next.detached=old_binding->detached;
@@ -3543,6 +4119,288 @@ bool refresh_sheet_from_body_associations(
     return document_changed;
 }
 
+void prepare_sheet_boundary_graph(document::PartDocument& part,
+        const std::vector<kernel::BodyResult>& calculated,const std::string& id) {
+    auto* conversion=part.find_container(id);
+    if(!conversion||conversion->feature_kind!=document::FeatureKind::SheetFromBody)
+        throw std::invalid_argument("Sheet from Body does not exist.");
+    if(!conversion->sheet_from_body.boundary_graph.empty())return;
+    kernel::ViewerReferenceGeometry graph;
+    const auto rename=[&](auto& reference) {
+        if(reference.owner_id.empty()||reference.semantic_key.empty())return;
+        reference.semantic_key="generated:sheet-boundary:"+reference.owner_id+":"+reference.semantic_key;
+        reference.owner_id=id;
+    };
+    for(auto& binding:conversion->sheet_from_body.child_bindings) {
+        if(binding.root||binding.detached)continue;
+        auto* feature=part.find_container(binding.feature_id);
+        if(!feature||feature->placement.references.empty())
+            throw std::runtime_error("The calculated sheet boundary is unavailable. Regenerate the model.");
+        if(!binding.bend)
+            if(auto* sketch=owned_sketch(part,feature->id))
+                initialize_converted_flat_corrections(*sketch);
+        binding.ordinary_attachment=feature->placement.references;
+        binding.parent_feature_id=feature->placement.references.front().owner_id;
+        const auto* input=calculated_operation_input(part,calculated,feature->id);
+        if(!input)throw std::runtime_error("The calculated sheet boundary is unavailable. Regenerate the model.");
+        auto source=input->mesh.original_references;
+        auto requests=feature->placement.references;
+        const auto* edge=document::current_sheet_attachment_edge(requests,source);
+        if(!edge) {
+            source=document::sheet_attachment_reference_geometry(input->mesh);
+            edge=document::current_sheet_attachment_edge(requests,source);
+        }
+        if(!edge||edge->points.size()<2||edge->edge_treatment_endpoint_references.size()!=2)
+            throw std::runtime_error("The calculated sheet boundary is unavailable. Regenerate the model.");
+        // Conversion attachment edges are exact straight boundaries. Retain
+        // their native endpoints and analytic joining plane, not a silhouette.
+        const auto along=unit(sub(edge->points.back(),edge->points.front()));
+        const auto straight=[&](V point) {
+            const auto deviation=cross(sub(point,edge->points.front()),along);
+            return dot(deviation,deviation)<=1e-14;
+        };
+        if(!std::ranges::all_of(edge->points,straight)||
+                (edge->exact_spline&&!std::ranges::all_of(edge->exact_spline->poles,straight)))
+            throw std::runtime_error("Sheet from Body requires exact straight attachment boundaries.");
+        bool exact_line=edge->exact_spline.has_value();
+        // Certify a straight native support independently of display samples:
+        // two intersecting planes, or a cylinder generatrix in a plane. The
+        // authored endpoint pair selects the finite interval and solution side.
+        for(const auto& a:edge->edge_treatment_side_references)
+            for(const auto& b:edge->edge_treatment_side_references) {
+                if(!a.surface||!b.surface||a.surface->kind!=kernel::SurfaceGeometry::Kind::Plane)continue;
+                const auto an=unit(a.surface->axis),bn=unit(b.surface->axis);
+                if(std::abs(dot(an,along))>1e-7)continue;
+                if(b.surface->kind==kernel::SurfaceGeometry::Kind::Plane) {
+                    const auto axis=cross(an,bn);
+                    if(dot(axis,axis)>1e-14&&std::abs(dot(unit(axis),along))>1-1e-7)exact_line=true;
+                } else if(b.surface->kind==kernel::SurfaceGeometry::Kind::Cylinder&&
+                        std::abs(dot(bn,along))>1-1e-7)exact_line=true;
+            }
+        if(!exact_line)throw std::runtime_error("Sheet from Body requires exact straight attachment boundaries.");
+        for(const auto& reference:edge->edge_treatment_endpoint_references)
+            requests.push_back({reference.instance_path,reference.owner_id,reference.semantic_key});
+        for(const auto& reference:edge->edge_treatment_side_references)
+            requests.push_back({reference.instance_path,reference.owner_id,reference.semantic_key});
+        auto selected=document::PlacementReferenceGeometryIndex(source).select(requests);
+        for(std::size_t endpoint=0;endpoint<2;++endpoint) {
+            const auto& reference=edge->edge_treatment_endpoint_references[endpoint];
+            if(std::ranges::none_of(selected.points,[&](const auto& point) {
+                    return point.reference==reference;
+                }))selected.points.push_back({endpoint?edge->points.back():edge->points.front(),reference});
+        }
+        for(auto& face:selected.triangle_references)rename(face);
+        for(auto& value:selected.edges) {
+            rename(value.reference);
+            for(auto& reference:value.edge_treatment_endpoint_references)rename(reference);
+            for(auto& reference:value.edge_treatment_side_references)rename(reference);
+        }
+        for(auto& value:selected.points)rename(value.reference);
+        for(auto& value:selected.axes)rename(value.reference);
+        document::history_reference_detail::append(graph,selected);
+        for(auto& reference:feature->placement.references)rename(reference);
+        if(auto* sketch=owned_sketch(part,feature->id))
+            for(auto& reference:sketch->external_references) {
+                const document::ConstructionReference current{reference.source_instance_path,
+                    reference.source_owner_id,reference.source_semantic_key};
+                if(std::ranges::none_of(requests,[&](const auto& wanted) {
+                    return wanted.owner_id==current.owner_id&&wanted.semantic_key==current.semantic_key&&
+                        wanted.instance_path==current.instance_path;
+                }))continue;
+                reference.source_semantic_key="generated:sheet-boundary:"+reference.source_owner_id+":"+
+                    reference.source_semantic_key;
+                reference.source_owner_id=id;
+            }
+    }
+    conversion->sheet_from_body.boundary_graph=
+        document::serialize_viewer_reference_geometry(graph).dump();
+    conversion->sheet_from_body.boundary_source_inputs=sheet_boundary_source_inputs(part,*conversion);
+}
+
+namespace {
+void restore_boundary_attachment(document::PartDocument& part,
+        document::SheetFromBodyChildBinding& binding,
+        const std::vector<kernel::BodyResult>& calculated) {
+    if(binding.ordinary_attachment.empty())return;
+    auto* feature=part.find_container(binding.feature_id);
+    auto* sketch=feature?owned_sketch(part,feature->id):nullptr;
+    const auto* input=calculated_operation_input(part,calculated,binding.feature_id);
+    if(!feature||!sketch||!input)throw std::runtime_error("The calculated sheet boundary is unavailable. Regenerate the model.");
+    const auto before=*sketch;
+    document::PartDocument carrier;
+    carrier.document_id=part.document_id;
+    carrier.history={*feature};carrier.sketches={before};
+    carrier.history.front().placement.references=binding.ordinary_attachment;
+    auto geometry=input->mesh.original_references;
+    const document::PlacementReferenceGeometryIndex original(geometry);
+    std::vector<document::ConstructionReference> missing;
+    for(const auto& reference:binding.ordinary_attachment)
+        if(!original.contains(reference))missing.push_back(reference);
+    const auto visible=document::sheet_attachment_reference_geometry(input->mesh);
+    document::history_reference_detail::append(geometry,
+        document::PlacementReferenceGeometryIndex(visible).select(missing));
+    if(const auto* edge=document::current_sheet_attachment_edge(binding.ordinary_attachment,geometry);
+            edge&&edge->points.size()>=2&&edge->edge_treatment_endpoint_references.size()==2)
+        for(std::size_t end=0;end<2;++end) {
+            const auto& reference=edge->edge_treatment_endpoint_references[end];
+            if(std::ranges::none_of(geometry.points,[&](const auto& point){return point.reference==reference;}))
+                geometry.points.push_back({end?edge->points.back():edge->points.front(),reference});
+        }
+    carrier.resolve_constructions(std::move(geometry));
+    auto restored=carrier.sketches.front();
+    auto& placed=carrier.history.front();
+    if(!placed.placement.reference_valid)
+        throw std::runtime_error("The calculated sheet boundary is unavailable. Regenerate the model.");
+    // Release rebases the two endpoint corrections to the current parent.
+    // Reproject every native point, including fixed construction guides, so
+    // changing the origin cannot move or shear the authored profile.
+    for(auto& point:restored.points) {
+        const auto* old=before.find_point(point.id);
+        if(!old)throw std::runtime_error("Sheet from Body cannot restore its attachments without changing the geometry.");
+        const auto world=before.world_point(old->x,old->y);
+        const auto local=restored.local_point(world);
+        if(std::abs(dot(sub(world,restored.resolved_origin),restored.resolved_normal))>1e-7)
+            throw std::runtime_error("Sheet from Body cannot restore its attachments without changing the geometry.");
+        point.x=local[0];point.y=local[1];
+    }
+    for(auto& dimension:restored.dimensions) {
+        const auto prefix=restored.id+(binding.bend?":position:":":flat-correction:");
+        if(dimension.id!=prefix+"first"&&dimension.id!=prefix+"last")continue;
+        const auto reference=std::ranges::find(restored.external_references,
+            dimension.first_point_id,&sketcher::SketchExternalReference::id);
+        const auto* point=restored.find_point(dimension.second_point_id);
+        if(reference==restored.external_references.end()||!point||reference->cached_points.size()!=1)
+            throw std::runtime_error("Sheet from Body cannot restore its attachments without changing the geometry.");
+        const double value=point->x-reference->cached_points.front()[0];
+        dimension.value=std::abs(value)<=1e-12?std::copysign(0.,dimension.value):value;
+        dimension.solution_side=std::signbit(dimension.value)?-1:1;
+    }
+    const auto solved=restored.solve().status;
+    if(solved==sketcher::SolveStatus::Conflicting||solved==sketcher::SolveStatus::Invalid)
+        throw std::runtime_error("Sheet from Body cannot restore its attachments without changing the geometry.");
+    for(const auto& point:restored.points) {
+        const auto* old=before.find_point(point.id);
+        const auto delta=sub(restored.world_point(point.x,point.y),before.world_point(old->x,old->y));
+        if(dot(delta,delta)>1e-12)
+            throw std::runtime_error("Sheet from Body cannot restore its attachments without changing the geometry.");
+    }
+    if(binding.bend)document::prepare_bend_sketches(placed,restored,document::sheet_metal_defaults(part));
+    *feature=std::move(placed);*sketch=std::move(restored);
+    binding.ordinary_attachment.clear();
+}
+}
+
+std::vector<kernel::BodyResult> sheet_from_body_release_inputs(
+        const document::PartDocument& part,const kernel::OcctKernel& kernel) {
+    auto requested=part;
+    for(const auto& conversion:part.history)
+        if(conversion.feature_kind==document::FeatureKind::SheetFromBody)
+            for(const auto& binding:conversion.sheet_from_body.child_bindings)
+                if(!binding.detached&&!binding.ordinary_attachment.empty())
+                    requested.find_container(binding.feature_id)->placement.references=binding.ordinary_attachment;
+    // Demand the actual current parent boundaries while retaining every
+    // resolved frame and native profile. This private packet plan must not
+    // resolve attachments or change a single material operation.
+    const auto actual=part.kernel_operations();
+    const auto planned=requested.kernel_operations();
+    if(kernel::history_fingerprint(actual,actual.size())!=kernel::history_fingerprint(planned,planned.size()))
+        throw std::runtime_error("Invalid Sheet from Body definition");
+    PartCalculationPolicy policy;policy.reject_errors=true;
+    return calculate_part(kernel,requested,nullptr,policy);
+}
+
+bool release_sheet_from_body_bindings(document::PartDocument& document,
+        const std::string& conversion_id,
+        const std::vector<kernel::BodyResult>* complete_inputs) {
+    auto* conversion=document.find_container(conversion_id);
+    if(!conversion||conversion->feature_kind!=document::FeatureKind::SheetFromBody)
+        throw std::invalid_argument("Sheet from Body does not exist.");
+    const auto* owner=document.body_owner_for_object(conversion_id);
+    if(!owner)throw std::invalid_argument("Sheet from Body is missing from Body history");
+    std::set<std::string> previously_detached;
+    for(const auto& binding:conversion->sheet_from_body.child_bindings)
+        if(binding.detached)previously_detached.insert(binding.feature_id);
+    std::set<std::string> restored_children;
+    if(!conversion->sheet_from_body.boundary_graph.empty()) {
+        if(!complete_inputs)throw std::runtime_error("The calculated sheet boundary is unavailable. Regenerate the model.");
+        for(auto& binding:conversion->sheet_from_body.child_bindings)
+            if(!binding.detached&&!binding.ordinary_attachment.empty()) {
+                restore_boundary_attachment(document,binding,*complete_inputs);
+                restored_children.insert(binding.feature_id);
+            }
+    }
+    if(std::ranges::all_of(conversion->sheet_from_body.child_bindings,
+            [](const auto& binding){return binding.detached;}))return false;
+    const auto body=*document.body_history.find(owner->scope.id);
+    const auto row=std::ranges::find(body.entries,conversion_id,
+        &document::PartHistoryEntry::id);
+    if(row==body.entries.end())
+        throw std::invalid_argument(
+            "Sheet from Body is missing from Body history");
+    for(const auto& id:conversion->sheet_from_body.rip_sketches) {
+        if(document::sheet_from_body_rip_owner(document,id)!=conversion)continue;
+        auto sketch=std::ranges::find(document.sketches,id,&sketcher::Sketch::id);
+        auto* feature=document.find_container(sketch->owner_container_id);
+        const auto origin=sketch->resolved_origin,x=sketch->resolved_x_axis,
+            y=sketch->resolved_y_axis,normal=sketch->resolved_normal;
+        feature->placement={};
+        feature->feature.profile_plane_offset=0;sketch->plane_offset=0;
+        numeric_frame(*feature,*sketch,origin,x,y,normal);
+    }
+    if(conversion->sheet_from_body.replaces_body) {
+        // The conversion marker is an empty replacement operation: it
+        // removes the same-Body source solid before the generated sheet
+        // starts. Exploding the marker must preserve that exact material
+        // boundary. Retain the authored source prefix for inspection and
+        // Undo, but suppress its material-producing features.
+        for(auto entry=body.entries.begin();entry!=row;++entry)
+            if(entry->kind==document::PartHistoryKind::Feature)
+                if(auto* source=document.find_container(entry->id);source&&
+                        source->feature_kind!=document::FeatureKind::Sketch&&
+                        !(source->feature_kind==document::FeatureKind::Feature&&source->feature.type==document::FeatureType::Sketch))
+                    source->suppressed=true;
+    }
+    // A complete explode releases every generated child but retains this
+    // command boundary in the Tree. It remains the explicit divider
+    // between the suppressed source construction and the independent
+    // native sheet features. Freeze the already resolved authored frame
+    // into ordinary numeric placement so no child asks the retained
+    // association marker to resolve its placement again.
+    for(const auto& generated:
+            conversion->sheet_from_body.generated_features) {
+        if(previously_detached.contains(generated))continue;
+        auto* child=document.find_container(generated);
+        auto* sketch=child?owned_sketch(document,child->id):nullptr;
+        if(!child||!sketch)continue;
+        if(child->feature_kind==document::FeatureKind::Bend)
+            document::rebase_bend_profile_extensions(*child,*sketch,std::nullopt,
+                document::sheet_metal_defaults(document));
+        if(restored_children.contains(child->id))continue;
+        const auto origin=sketch->resolved_origin;
+        const auto x=sketch->resolved_x_axis;
+        const auto y=sketch->resolved_y_axis;
+        const auto normal=sketch->resolved_normal;
+        child->placement.references.clear();
+        child->placement.reference_valid=true;
+        child->placement.orientation_back=false;
+        child->placement.orientation_quarter_turns=0;
+        child->placement.rotation_offset_x=0;
+        child->placement.rotation_offset_y=0;
+        child->placement.rotation_offset_z=0;
+        numeric_frame(*child,*sketch,origin,x,y,normal);
+        if(child->feature_kind==document::FeatureKind::Flat)
+            child->flat.sheet_attachment=false;
+        else if(child->feature_kind==document::FeatureKind::Bend)
+            child->bend.sheet_attachment=false;
+    }
+    bool changed=false;
+    for(auto& binding:conversion->sheet_from_body.child_bindings)
+        changed|=!std::exchange(binding.detached,true);
+    conversion->sheet_from_body.boundary_graph.clear();
+    conversion->sheet_from_body.boundary_source_inputs.clear();
+    if(!changed)return false;
+    return true;
+}
 bool explode_sheet_from_body(Workspace& live,const kernel::OcctKernel& kernel,
         const std::string& id,const std::string& conversion_id,
         std::optional<std::string> child_id) {
@@ -3571,70 +4429,38 @@ bool explode_sheet_from_body(Workspace& live,const kernel::OcctKernel& kernel,
         if(binding->detached)return false;
         const auto descendants=part_history_dependency_closure(
             next,*child_id,true);
+        std::vector<kernel::BodyResult> complete;
+        if(!next_conversion->sheet_from_body.boundary_graph.empty()) {
+            kernel::OcctKernel inputs;
+            complete=sheet_from_body_release_inputs(next,inputs);
+        }
         bool changed=false;
         for(auto& candidate:
                 next_conversion->sheet_from_body.child_bindings)
-            if(descendants.contains(candidate.feature_id))
+            if(descendants.contains(candidate.feature_id)) {
+                if(!candidate.detached&&!candidate.ordinary_attachment.empty())
+                    restore_boundary_attachment(next,candidate,complete);
                 changed|=!std::exchange(candidate.detached,true);
+                auto* feature=next.find_container(candidate.feature_id);
+                if(feature&&feature->feature_kind==document::FeatureKind::Bend)
+                    document::rebase_bend_profile_extensions(*feature,*owned_sketch(next,feature->id),
+                        std::nullopt,document::sheet_metal_defaults(next));
+            }
         if(!changed)return false;
-        // Detaching changes only the association owner and Tree nesting. The
-        // selected native Flat/Bend and every generated consumer keep their
-        // calculated material byte-for-byte unchanged. Publishing the current
-        // cache avoids an unrelated OCCT replay and still creates exactly one
-        // Undo transaction for the complete released branch.
-        commit_part_document(live,id,std::move(next),
-            state->session.calculated_boundaries());
+        // Rebinding consumes exact current parent boundaries, then verifies
+        // the ordinary linked definitions in one explicit release transaction.
+        PartCalculationPolicy policy;policy.reject_errors=true;
+        auto calculated=calculate_part_with_resolved_references(kernel,next,
+            &state->session.calculated_boundaries(),policy);
+        commit_part_document(live,id,std::move(next),std::move(calculated));
         return true;
     } else {
-        const auto body=*next.body_history.find(owner->scope.id);
-        const auto row=std::ranges::find(body.entries,conversion_id,
-            &document::PartHistoryEntry::id);
-        if(row==body.entries.end())
-            throw std::invalid_argument(
-                "Sheet from Body is missing from Body history");
-        if(next_conversion->sheet_from_body.replaces_body) {
-            // The conversion marker is an empty replacement operation: it
-            // removes the same-Body source solid before the generated sheet
-            // starts. Exploding the marker must preserve that exact material
-            // boundary. Retain the authored source prefix for inspection and
-            // Undo, but suppress its material-producing features.
-            for(auto entry=body.entries.begin();entry!=row;++entry)
-                if(entry->kind==document::PartHistoryKind::Feature)
-                    if(auto* source=next.find_container(entry->id))
-                        source->suppressed=true;
+        std::vector<kernel::BodyResult> complete;
+        if(!next_conversion->sheet_from_body.boundary_graph.empty()) {
+            kernel::OcctKernel inputs;
+            complete=sheet_from_body_release_inputs(next,inputs);
         }
-        // A complete explode releases every generated child but retains this
-        // command boundary in the Tree. It remains the explicit divider
-        // between the suppressed source construction and the independent
-        // native sheet features. Freeze the already resolved authored frame
-        // into ordinary numeric placement so no child asks the retained
-        // association marker to resolve its placement again.
-        for(const auto& generated:
-                next_conversion->sheet_from_body.generated_features) {
-            auto* child=next.find_container(generated);
-            auto* sketch=child?owned_sketch(next,child->id):nullptr;
-            if(!child||!sketch)continue;
-            const auto origin=sketch->resolved_origin;
-            const auto x=sketch->resolved_x_axis;
-            const auto y=sketch->resolved_y_axis;
-            const auto normal=sketch->resolved_normal;
-            child->placement.references.clear();
-            child->placement.reference_valid=true;
-            child->placement.orientation_back=false;
-            child->placement.orientation_quarter_turns=0;
-            child->placement.rotation_offset_x=0;
-            child->placement.rotation_offset_y=0;
-            child->placement.rotation_offset_z=0;
-            numeric_frame(*child,*sketch,origin,x,y,normal);
-            if(child->feature_kind==document::FeatureKind::Flat)
-                child->flat.sheet_attachment=false;
-            else if(child->feature_kind==document::FeatureKind::Bend)
-                child->bend.sheet_attachment=false;
-        }
-        bool changed=false;
-        for(auto& binding:next_conversion->sheet_from_body.child_bindings)
-            changed|=!std::exchange(binding.detached,true);
-        if(!changed)return false;
+        if(!release_sheet_from_body_bindings(next,conversion_id,&complete))return false;
     }
 
     PartCalculationPolicy policy;

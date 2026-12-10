@@ -3,8 +3,10 @@
 #include <QElapsedTimer>
 #include <zima/document/bend.hpp>
 #include "../sketch_point_pick_priority.hpp"
+#include "../occurrence_annotation_mesh.hpp"
 #include "../surface_wire_visibility.hpp"
 #include "../sketch_external_reference_kind.hpp"
+#include "../assembly_scene_reference.hpp"
 #include <zima/workspace/sketch_operations.hpp>
 #include <zima/workspace/sketch_reference_operations.hpp>
 #include <zima/workspace/family_operations.hpp>
@@ -81,6 +83,8 @@ void AssemblyWorkspaceWindow::accept_sketch_external_reference(
     if (!sketch_external_reference_active_ ||
         (sketch_external_profile_active_ &&
          candidate.kind != zima::viewer::CandidateKind::Edge&&
+         candidate.kind != zima::viewer::CandidateKind::SketchSegment&&
+         candidate.kind != zima::viewer::CandidateKind::SketchCurve&&
          candidate.kind != zima::viewer::CandidateKind::Face) ||
         !sketch_external_reference_has_stable_geometry(candidate,sketch_external_profile_active_,false,&viewer_->mesh()) ||
         !kind) return;
@@ -100,8 +104,26 @@ void AssemblyWorkspaceWindow::accept_sketch_external_reference(
             (sketch_external_profile_active_||
              (candidate.geometry==viewer::CandidateGeometry::Display&&
               sketcher::is_edge_treatment_body_edge_key(source.semantic_key)));
-        auto reference=workspace::prepare_sketch_external_reference(workspace_,owner,pending,*kind,
-            source.owner_id,source.semantic_key,path,sketch_reference_draft_body_id(),section_dialog_!=nullptr,body_edge);
+        auto reference=[&] {
+            if(is_owned_sketch_reference(source)) {
+                auto reference=sketcher::Sketch::create_external_reference(*kind);
+                reference.source_document_id=owner;reference.source_owner_id=source.owner_id;
+                reference.source_semantic_key=source.semantic_key;
+                workspace::populate_external_reference_cache(pending,reference,owned_sketch_reference_geometry_);
+                return reference;
+            }
+            if(is_loft_profile_point_reference(source)) {
+                // Only real points of preceding owned profiles are published
+                // by this command-local draft context. Use the ordinary exact
+                // projection and persisted reference representation.
+                auto point=sketcher::Sketch::create_external_reference(sketcher::ExternalReferenceKind::Point);
+                point.source_document_id=owner;point.source_owner_id=source.owner_id;point.source_semantic_key=source.semantic_key;
+                workspace::populate_external_reference_cache(pending,point,loft_profile_reference_geometry_);
+                return point;
+            }
+            return workspace::prepare_sketch_external_reference(workspace_,owner,pending,*kind,
+                source.owner_id,source.semantic_key,path,sketch_reference_draft_body_id(),section_dialog_!=nullptr,body_edge);
+        }();
         if(candidate.kind==viewer::CandidateKind::Face&&!reference.infinite&&
            !(reference.exact_spline&&sketcher::external_reference_circle(reference)))
             throw std::runtime_error("Source face cannot be projected into the Sketch plane");
@@ -178,7 +200,8 @@ void AssemblyWorkspaceWindow::accept_sketch_intersection_reference(const viewer:
             const auto found=std::ranges::find_if(sketch_intersection_choices_,[&](const auto& branch) {
                 return candidate.semantic_key==(sketcher::is_external_point_kind(branch.kind)?"external_point:":"external_edge:")+branch.id;
             });
-            auto pending=*active;const auto branch=*found;pending.add_external_reference(branch);
+            auto pending=*active;const auto branch=*found;
+            pending.add_external_reference(branch);
             if(sketch_external_profile_active_) {
                 if(sketcher::is_external_point_kind(branch.kind)) {
                     const auto& p=branch.cached_points.front();auto point=sketcher::Sketch::create_point(p[0],p[1]);
@@ -189,8 +212,9 @@ void AssemblyWorkspaceWindow::accept_sketch_intersection_reference(const viewer:
             if(!mutate_active_sketch([&](auto& target){target=std::move(pending);}))return;
             std::erase_if(sketch_intersection_choices_,[&](const auto& value){return value.id==branch.id;});sketch_intersection_inputs_=sketch_intersection_inputs();
             preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
-            state_->setText(sketch_intersection_choices_.empty()?tr("Intersection reference saved. Select another face or curve."):
-                tr("Select another intersection branch. Short middle click returns to source selection."));return;
+            auto message=sketch_intersection_choices_.empty()?tr("Intersection reference saved. Select another face or curve."):
+                tr("Select another intersection branch. Short middle click returns to source selection.");
+            state_->setText(message);return;
         }
         if(!sketch_external_reference_has_stable_geometry(candidate,false,true))return;
         const auto source=candidate.kind==viewer::CandidateKind::Face?sketch_external_reference_source_candidate(candidate):candidate;
@@ -203,7 +227,12 @@ void AssemblyWorkspaceWindow::accept_sketch_intersection_reference(const viewer:
         if(candidate.kind==viewer::CandidateKind::Face)sketch_intersection_choices_=workspace::prepare_sketch_intersection_branches(workspace_,kernel_,owner,*active,
             {candidate.owner_id,candidate.semantic_key,path},{source.owner_id,source.semantic_key,path},
             sketch_reference_draft_body_id(),section_dialog_!=nullptr);
-        else sketch_intersection_choices_=workspace::prepare_sketch_curve_intersection_branches(workspace_,owner,*active,
+        else if(is_owned_sketch_reference(source)&&owned_sketch_reference_parent_) {
+            const auto* part=workspace_.open_part(owner);if(!part)return;
+            sketch_intersection_choices_=workspace::prepare_owned_sketch_curve_intersection_branches(
+                part->session.document(),*owned_sketch_reference_parent_,*active,
+                {source.owner_id,source.semantic_key,{}},sketch_reference_draft_body_id());
+        } else sketch_intersection_choices_=workspace::prepare_sketch_curve_intersection_branches(workspace_,owner,*active,
             {candidate.owner_id,candidate.semantic_key,path},sketch_reference_draft_body_id(),section_dialog_!=nullptr);
         if(sketch_intersection_choices_.empty()){state_->setText(tr("The selected source does not intersect the Sketch plane."));return;}
         sketch_intersection_inputs_=sketch_intersection_inputs();
@@ -316,6 +345,8 @@ void AssemblyWorkspaceWindow::align_active_sketch_view(bool fit_view) {
     const double frame_roll = camera_roll_for_direction(
         direction, screen_x, 0.0);
     const bool assembly_context=workspace_.open_assembly(workspace_.displayed_document_id())!=nullptr;
+    // Own the entry transition here: a profile dialog can request alignment
+    // before its deferred close publishes the new active Sketch to the View.
     viewer_->set_view_direction(direction, static_cast<float>(
         frame_roll + sketch_view_quarter_turns_ * 90.0 + (sketch->drawing_template ? 180.0 : 0.0)),assembly_context&&!fit_view);
     if(fit_view) {
@@ -529,7 +560,30 @@ zima::kernel::ViewerMesh AssemblyWorkspaceWindow::sketch_input_mesh(
     return count && count <= calculated.size() ? calculated[count-1].mesh : zima::kernel::ViewerMesh{};
 }
 
+bool AssemblyWorkspaceWindow::publish_retained_sketch_mesh(const std::string& owner,
+        zima::kernel::ViewerMesh mesh) {
+    const auto path=workspace_.active_occurrence_path();
+    if(!place_occurrence_annotations(workspace_,mesh,path))return false;
+    std::vector<std::string> context_owners;
+    if(helical_sketch_context_&&owner==active_sketch_id_) {
+        const auto collect=[&](const auto& items) {
+            for(const auto& item:items)if(!item.reference.owner_id.empty()&&item.reference.owner_id!=owner)
+                context_owners.push_back(item.reference.owner_id);
+        };
+        collect(helical_sketch_context_->edges);collect(helical_sketch_context_->points);
+        collect(helical_sketch_context_->axes);collect(helical_sketch_context_->dimensions);
+        collect(helical_sketch_context_->constraint_markers);collect(helical_sketch_context_->images);
+    }
+    return viewer_->set_editing_sketch_mesh(owner,std::move(mesh),path,std::move(context_owners));
+}
+
 void AssemblyWorkspaceWindow::show_sketch_drag_preview(const zima::sketcher::Sketch& sketch) {
+    if(retain_sketch_scene_&&retain_sketch_scene_()&&
+            !sketch_external_reference_active_&&!sketch_external_intersection_active_&&
+            publish_retained_sketch_mesh(sketch.id,place_sketch_mesh(sketch,sketch.viewer_mesh(false)))) {
+        sketch_drag_overlay_active_=true;
+        return;
+    }
     const bool interactive_drag = sketch_drag_document_ ||
         assembly_sketch_drag_document_ || !section_drag_sketches_.empty();
     if (interactive_drag) {
@@ -545,7 +599,7 @@ void AssemblyWorkspaceWindow::show_sketch_drag_preview(const zima::sketcher::Ske
         if (!sketch_drag_overlay_active_) {
             zima::kernel::ViewerMesh base;
             if (section_dialog_ && sweep_profile_sketch_draft_) {
-                base = section_preview_source_;
+                base = section_display_scene(section_preview_source_,section_document_id_);
             } else if (const auto* part =
                            workspace_.open_part(workspace_.active_document_id())) {
                 base = sketch_input_mesh(part->session);
@@ -589,7 +643,7 @@ void AssemblyWorkspaceWindow::show_sketch_drag_preview(const zima::sketcher::Ske
         return;
     }
     zima::kernel::ViewerMesh display;
-    if(section_dialog_&&sweep_profile_sketch_draft_){display=section_preview_source_;append_mesh(display,sketch.viewer_mesh());}
+    if(section_dialog_&&sweep_profile_sketch_draft_){display=section_preview_source_;append_mesh(display,sketch.viewer_mesh());display=section_display_scene(std::move(display),section_document_id_);}
     else if (const auto* part = workspace_.open_part(workspace_.active_document_id())) {
         display = sketch_input_mesh(part->session);
         append_mesh(display, place_sketch_mesh(sketch, sketch.viewer_mesh()));
@@ -610,6 +664,22 @@ void AssemblyWorkspaceWindow::show_sketch_drag_preview(const zima::sketcher::Ske
                 zima::assembly::InstancePath::decode(workspace_.active_occurrence_path()),
                 *assembly_sketch_drag_document_, &display);
         }
+    } else if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id())) {
+        // Commands such as Fillet preview a private Sketch without starting a
+        // point drag. Use the same Assembly input boundary as ordinary editing.
+        auto source=assembly->session.document();
+        if(assembly_cut_rollback_&&assembly_cut_rollback_->assembly_document_id==source.document_id) {
+            for(auto& component:source.components)
+                if(const auto found=assembly_cut_rollback_->input_component_bodies.find(component.occurrence_id);
+                        found!=assembly_cut_rollback_->input_component_bodies.end())
+                    component.calculated_source=found->second;
+            source.cuts.resize(assembly_cut_rollback_->cut_index);
+        } else if(source.effective_history_cursor()<source.complete_history_order().size())
+            source=source.history_view_document();
+        display=source.build_scene();append_mesh(display,sketch.viewer_mesh());
+        if(source.document_id!=workspace_.displayed_document_id()&&!workspace_.active_occurrence_path().empty())
+            display=workspace::build_scene_with_assembly_override(workspace_,workspace_.displayed_document_id(),
+                assembly::InstancePath::decode(workspace_.active_occurrence_path()),source,&display);
     }
     viewer_->set_mesh(std::move(display), false);
 }
@@ -619,6 +689,8 @@ void AssemblyWorkspaceWindow::clear_sketch_drag_preview() {
     viewer_->set_transient_context_mesh({});
     viewer_->set_transient_dimensions({});
     sketch_drag_overlay_active_ = false;
+    if(retain_sketch_scene_&&retain_sketch_scene_())if(const auto* sketch=active_sketch())
+        static_cast<void>(publish_retained_sketch_mesh(sketch->id,sketch_viewer_mesh(*sketch)));
 }
 
 zima::kernel::ViewerMesh AssemblyWorkspaceWindow::sketch_viewer_mesh(
@@ -812,10 +884,21 @@ bool AssemblyWorkspaceWindow::accept_sketch_text_ray(
     return true;
 }
 
+void AssemblyWorkspaceWindow::cancel_active_sketch() {
+    if(properties_dialog_||!sketch_edit_initial_||!sweep_profile_sketch_draft_||
+            active_sketch_id_!=sketch_edit_initial_->id)return;
+    cancel_sketch_segment();
+    sweep_profile_sketch_draft_=*sketch_edit_initial_;
+    section_sketch_undo_.clear();section_sketch_redo_.clear();
+    finish_active_sketch();
+}
 void AssemblyWorkspaceWindow::finish_active_sketch() {
     if (active_sketch_id_.empty() || properties_dialog_ != nullptr) return;
     // Flush a pending trim before validating or copying an embedded Sketch.
     if (sketch_trim_active_ && !finish_sketch_trim()) return;
+    // Keep exact external bindings in the private draft. The parent's atomic
+    // commit validates dependencies and publishes the owning Assembly summary.
+    sketch_edit_initial_.reset();
     if (sweep_profile_sketch_draft_ && embedded_sketch_finished_) {
         // Returning to Properties must also allow an incomplete Section draft,
         // so its owning dialog can be cancelled. OK validates the final cut.
@@ -895,6 +978,14 @@ void AssemblyWorkspaceWindow::finish_active_sketch() {
             }
         }
     }
+    // The creation editor owns an unchanged material base. Retire only its
+    // private Sketch layer before returning to the parent's ordinary preview.
+    // Actual rollback/source changes fail the existing generation guard.
+    auto retain_input=retain_sketch_scene_&&retain_sketch_scene_()
+        ? retain_active_assembly_input(workspace_,*viewer_) : std::function<bool()>{};
+    if(retain_sketch_scene_) {
+        viewer_->clear_editing_sketch_mesh();retain_sketch_scene_={};
+    }
     selected_sketch_id_ = active_sketch_id_;
     cancel_sketch_segment();
     first_empty_sketch_entry_id_.clear();
@@ -909,7 +1000,20 @@ void AssemblyWorkspaceWindow::finish_active_sketch() {
     selected_sketch_point_id_.clear();
     viewer_->clear_selection();
     preserve_view_on_refresh_ = true;
-    refresh_scene();
+    // A private material-profile draft returns straight to Properties, which
+    // initializes the Tree, selection and preview from this same retained
+    // input. Do not initialize that identical Assembly context twice. Existing
+    // history/rollback editors and invalidated inputs keep their normal path.
+    const auto* returning_part=workspace_.open_part(workspace_.active_document_id());
+    const bool parent_publishes_input=retain_input && retain_input() && returning_part &&
+        !workspace_.active_occurrence_path().empty() && pending_profile_feature_ &&
+        property_owned_sketch_draft_ && !return_container_id.empty() &&
+        !returning_part->session.document().find_container(return_container_id) &&
+        (return_feature_kind==document::FeatureKind::Extrusion ||
+            return_feature_kind==document::FeatureKind::Revolution) &&
+        visible_local_origin_ids_.empty() && viewer_->mesh().dimensions.empty() &&
+        !part_rollback_ && !construction_parameter_preview_;
+    if(!parent_publishes_input)refresh_scene({},true,std::move(retain_input));
     state_->setText(tr("Skica dokončena. Návrat do vlastností kontejneru."));
     if (return_feature_kind && !return_container_id.empty()) {
         QTimer::singleShot(0, this,

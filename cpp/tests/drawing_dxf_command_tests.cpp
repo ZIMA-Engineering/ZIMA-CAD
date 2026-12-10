@@ -17,17 +17,77 @@ commands::Result run(command_host::Host& host,const char* name,Json args=Json::o
 }
 QByteArray read(const fs::path& path){QFile file(QString::fromStdString(document::path_to_utf8(path)));require(file.open(QIODevice::ReadOnly),"Cannot read DXF");return file.readAll();}
 using Entity=std::map<int,QByteArray>;
-std::vector<Entity> entities(const QByteArray& data) {
+std::vector<Entity> entities(const QByteArray& data,const QByteArray& section_name="ENTITIES") {
     const auto lines=data.split('\n');std::vector<Entity> result;bool section=false;
     for(int i=0;i+1<lines.size();i+=2) {
         const auto code=lines[i].toInt();const auto value=lines[i+1].trimmed();
-        if(code==2&&value=="ENTITIES"){section=true;continue;}
+        if(code==2&&value==section_name){section=true;continue;}
         if(!section)continue;if(code==0&&value=="ENDSEC")break;
         if(code==0)result.push_back({});if(!result.empty())result.back()[code]=value;
     }
     return result;
 }
 bool near(double a,double b){return std::abs(a-b)<1e-7;}
+void verify_hidden_layers() {
+    QTemporaryDir temp;require(temp.isValid(),"Hidden-layer directory unavailable");
+    const auto directory=fs::u8path(temp.path().toStdString());
+    workspace::Workspace live;auto part=document::PartDocument::create_default();
+    live.add_part(part,{},directory/"layer-source.prtz");
+    for(const auto style:{drawing::HiddenEdgeStyle::Dashed,drawing::HiddenEdgeStyle::Gray})
+    for(const bool cropped:{false,true}) {
+        auto doc=drawing::DrawingDocument::create_default();auto& sheet=doc.sheets.front();
+        doc.source_document_id=part.document_id;doc.source_path="layer-source.prtz";
+        sheet.frame_lines.clear();sheet.frame_circles.clear();sheet.frame_texts.clear();
+        drawing::DrawingView view;view.id="layer-view";view.x=100;view.y=100;
+        view.source_document_id=part.document_id;view.source_path="layer-source.prtz";
+        view.scale=2;view.use_sheet_scale=false;view.show_caption=false;
+        view.display_style=drawing::DisplayStyle::HiddenEdges;view.hidden_edge_style=style;
+        drawing::ProjectedEdge edge;edge.points={{-10,-1},{10,-1}};edge.hidden=true;
+        view.projected_edges.push_back(edge);
+        edge.hidden=false;edge.points={{-10,0},{10,0}};view.projected_edges.push_back(edge);
+        edge.hatch=true;edge.hatch_pattern=2;edge.points={{-10,1},{10,1}};view.projected_edges.push_back(edge);
+        if(cropped)view.crop=drawing::ViewCrop{drawing::ViewCropShape::Circle,{0,0},{{3,3}}};
+        sheet.views={view};
+        drawing::TemplateText text;text.text="LAYER RESET";text.position={20,20};sheet.frame_texts={text};
+        const auto native=directory/"layers.drwz";doc.save(native);const auto original=read(native);
+        const auto reopened=drawing::DrawingDocument::load(native);
+        const auto path=directory/"layers.dxf";
+        static_cast<void>(drawing_render::export_dxf(reopened,sheet.id,path,native,&live,true));
+        const auto bytes=read(path);
+        std::map<QByteArray,QByteArray> layers;
+        for(const auto& e:entities(bytes,"TABLES"))if(e.at(0)=="LAYER") {
+            require(layers.emplace(e.at(2),e.at(6)).second,"Duplicate DXF layer");
+            require(e.at(70)=="0","Exported layer is frozen or locked");
+        }
+        require(layers.size()==2&&layers.at("0")=="CONTINUOUS"&&layers.at("HIDDEN")=="DASHED",
+            "DXF lacks the separate hidden-edge layer table record");
+        bool hidden=false,visible=false,hatch=false,label=false;
+        for(const auto& e:entities(bytes)) {
+            if(e.at(0)=="TEXT") {require(e.at(8)=="0","Hidden layer leaked into text");label=true;}
+            if(e.at(0)!="LINE")continue;
+            const auto y=e.at(20).toDouble(),yy=e.at(21).toDouble();
+            if(!near(y,yy)) {require(e.at(8)=="0","Hidden layer leaked into crop border");continue;}
+            if(near(y,98)) {
+                require(e.at(8)=="HIDDEN"&&e.at(6)=="DASHED"&&e.at(370)=="25","Hidden edge lost layer, dash type or thin width");hidden=true;
+                if(cropped) {
+                    const double extent=2*std::sqrt(8.0),center=sheet.width_mm()-100;
+                    // The existing paint-device crop flattens a Qt path at fixed
+                    // paper resolution. Retain its 0.01 mm output tolerance;
+                    // native curve/reference geometry is not changed here.
+                    const double error=std::max(std::abs(e.at(10).toDouble()-(center-extent)),std::abs(e.at(11).toDouble()-(center+extent)));
+                    std::cout<<"Cropped hidden edge paper endpoint error: "<<error<<" mm\n";
+                    require(error<.01,"Cropped hidden edge exceeds the paper-space clipping tolerance");
+                }
+            } else {
+                require(e.at(8)=="0","Hidden layer leaked into a non-hidden line");
+                if(near(y,100)) {require(e.at(6)=="CONTINUOUS","Visible edge became dashed");visible=true;}
+                if(near(y,102)) {require(e.at(6)=="DASHED","Dashed hatch changed type");hatch=true;}
+            }
+        }
+        require(hidden&&visible&&hatch&&label,"DXF hidden-layer fixture lost geometry or text");
+        require(read(native)==original,"DXF export changed its native source");
+    }
+}
 void verify_view_descriptions() {
     QTemporaryDir temp;require(temp.isValid(),"Description test directory unavailable");const auto dir=fs::u8path(temp.path().toStdString());
     workspace::Workspace live;auto part=document::PartDocument::create_default();part.user_parameters["REV"]="B";
@@ -141,8 +201,8 @@ void verify() {
     for(const auto& e:parsed)if(e.at(0)=="LINE") {
         const auto x=e.at(10).toDouble(),y=e.at(20).toDouble(),xx=e.at(11).toDouble(),yy=e.at(21).toDouble();
         if(near(x,370)&&near(y,30)&&near(xx,350)&&near(yy,45))frame=e.at(370)=="70";
-        if(near(x,320)&&near(y,100)&&near(xx,340)&&near(yy,100))visible=e.at(370)=="50"&&e.at(6)=="CONTINUOUS";
-        if(near(x,320)&&near(y,104)&&near(xx,340)&&near(yy,104))hidden=e.at(370)=="25"&&e.at(6)=="DASHED";
+        if(near(x,320)&&near(y,100)&&near(xx,340)&&near(yy,100))visible=e.at(370)=="50"&&e.at(6)=="CONTINUOUS"&&e.at(8)=="0";
+        if(near(x,320)&&near(y,104)&&near(xx,340)&&near(yy,104))hidden=e.at(370)=="25"&&e.at(6)=="DASHED"&&e.at(8)=="HIDDEN";
         if(std::abs(std::hypot(x-320,y-50)-5)<.01)++circle_points;
     }
     require(frame&&visible&&hidden&&circle_points>20,"DXF changed paper scale, axes, lineweights, hidden edges or circular outline");
@@ -187,4 +247,4 @@ void verify() {
     std::cout<<"Drawing DXF sheet selection, millimetres, styles, UTF-8, live metadata and atomic errors passed\n";
 }
 }
-int main(int argc,char** argv){QGuiApplication app(argc,argv);try{verify();verify_view_descriptions();return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(int argc,char** argv){QGuiApplication app(argc,argv);try{verify();verify_view_descriptions();verify_hidden_layers();return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

@@ -1,5 +1,6 @@
 #include "workspace_internal.hpp"
 #include "../../browser/browser.hpp"
+#include "../documentation.hpp"
 #include <QWebEnginePage>
 
 namespace zima::app {
@@ -26,8 +27,13 @@ browser::Tab* AssemblyWorkspaceWindow::open_browser(const QUrl& requested) {
     }
     ensure_browser_runtime();
     const auto id=QStringLiteral("web:%1").arg(++browser_tab_sequence_,8,10,QLatin1Char('0'));
-    auto* page=new browser::Tab(*browser_runtime_,browser_stack_);
-    active_preview_=nullptr;
+    const auto guide_root=documentation::root(application_settings_);
+    const auto site_root=QFileInfo(guide_root).dir().canonicalPath();
+    const auto relative=QDir(guide_root).relativeFilePath(requested.toLocalFile());
+    const bool local_guide=requested.isLocalFile()&&!guide_root.isEmpty()&&
+        !QDir::isAbsolutePath(relative)&&relative!=".."&&!relative.startsWith("../");
+    auto* page=new browser::Tab(*browser_runtime_,browser_stack_,local_guide?site_root:QString{});
+    active_preview_=nullptr;active_render_page_=nullptr;
     active_file_manager_=nullptr;if(file_manager_stack_)file_manager_stack_->hide();
     browser_tabs_[id]=page;browser_stack_->addWidget(page);active_browser_=page;
     connect(page,&browser::Tab::title_changed,this,[this,id,page]{
@@ -37,7 +43,7 @@ browser::Tab* AssemblyWorkspaceWindow::open_browser(const QUrl& requested) {
         show_global_settings();if(auto* dialog=dynamic_cast<GlobalSettingsDialog*>(global_settings_dialog_))dialog->show_browser();
     });
     refresh_tabs();browser_stack_->setCurrentWidget(page);update_document_area_visibility();
-    page->navigate(requested.isEmpty()?QUrl(application_settings_.browser.home.isEmpty()?"about:blank":application_settings_.browser.home):requested);
+    page->navigate(requested.isEmpty()?browser::home_url(application_settings_.browser):requested);
     return page;
 }
 void AssemblyWorkspaceWindow::select_browser(const QString& id) {
@@ -45,7 +51,7 @@ void AssemblyWorkspaceWindow::select_browser(const QString& id) {
     if(properties_dialog_||!active_sketch_id_.empty()) {
         refresh_tabs();return;
     }
-    active_preview_=nullptr;
+    active_preview_=nullptr;active_render_page_=nullptr;
     active_file_manager_=nullptr;if(file_manager_stack_)file_manager_stack_->hide();
     active_browser_=found->second;browser_stack_->setCurrentWidget(found->second);
     QString error;if(!browser_runtime_->bookmarks.reload(&error))state_->setText(error);

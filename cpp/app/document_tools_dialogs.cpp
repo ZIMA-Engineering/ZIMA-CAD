@@ -1,3 +1,6 @@
+#include <zima/ui/decimal_spin_box.hpp>
+#include "k_factor_calibration.hpp"
+#include "bending_tools_editor.hpp"
 #include "document_tools_dialogs.hpp"
 #include "relation_text_editor.hpp"
 #include "numeric_expression_edit.hpp"
@@ -319,7 +322,7 @@ FileSettingsDialog::FileSettingsDialog(
     auto* annotation_note=new QLabel(tr("Manufacturing limits remain unchanged. ≈ marks an approximate secondary value when exact conversion is not possible."),this);
     annotation_note->setObjectName("fileAnnotationUnitsNote");annotation_note->setWordWrap(true);form->addRow(annotation_note);
     const auto precision = [&](const char* key, const char* fallback) {
-        auto* spin = new QDoubleSpinBox(this);
+        auto* spin = new ui::DecimalDoubleSpinBox(this);
         spin->setObjectName(QStringLiteral("filePrecision")+QString::fromLatin1(key));
         spin->setDecimals(9); spin->setRange(0.0, 1000000.0);
         spin->setValue(value_or(data_.precision, key, fallback).toDouble());
@@ -340,14 +343,42 @@ FileSettingsDialog::FileSettingsDialog(
         auto* general=new QWidget(pages_);general->setLayout(form);pages_->addTab(general,tr("Obecné"));
         auto* sheet=new QWidget(pages_);sheet->setObjectName("sheetMetalSettingsPage");
         auto* sheet_form=new QFormLayout(sheet);
-        thickness_=new QDoubleSpinBox(sheet);thickness_->setObjectName("sheetMetalThickness");
+        thickness_=new ui::DecimalDoubleSpinBox(sheet);thickness_->setObjectName("sheetMetalThickness");
         thickness_->setDecimals(6);thickness_->setRange(.000001,1000000);thickness_->setSuffix(" mm");
         thickness_->setValue(data_.sheet_metal->thickness_mm.value_or(1));
         sheet_form->addRow(tr("Výchozí tloušťka materiálu"),thickness_);
-        k_factor_=new QDoubleSpinBox(sheet);k_factor_->setObjectName("sheetMetalKFactor");
-        k_factor_->setDecimals(6);k_factor_->setRange(0,1);k_factor_->setSingleStep(.01);k_factor_->setValue(data_.sheet_metal->k_factor);
+        auto* exact_factor=new zima::ui::UnitDoubleSpinBox(zima::ui::InputQuantity::Scalar,sheet);exact_factor->set_display_decimals(6);k_factor_=exact_factor;k_factor_->setObjectName("sheetMetalKFactor");
+        k_factor_->setRange(0,1);k_factor_->setSingleStep(.01);k_factor_->setValue(data_.sheet_metal->k_factor);
         sheet_form->addRow(tr("Výchozí K faktor"),k_factor_);
-        sheet_cut_tolerance_=new QDoubleSpinBox(sheet);sheet_cut_tolerance_->setObjectName("sheetCutTolerance");
+        auto* test_angle=new zima::ui::UnitDoubleSpinBox(zima::ui::InputQuantity::Angle,sheet);
+        test_angle->setObjectName("kFactorTestBendAngle");test_angle->setRange(.001,180);test_angle->setValue(90);test_angle->set_display_decimals(3);
+        auto* calibration=new KFactorCalibration(k_factor_,[this]{return thickness_->value();},[test_angle]{return test_angle->value();},sheet);
+        sheet_form->addRow(tr("Correction"),calibration);
+        sheet_form->addRow(tr("Test bend angle"),test_angle);
+        document::BendingCatalogue catalogue;
+        try {catalogue=read_bending_catalogue(settings.resolved_paths.value("Bending"));}
+        catch(const std::exception&){show_submission_error(tr("Cannot read the bending catalogue."));}
+        auto* tools=new BendingToolPicker(std::move(catalogue),settings.language,
+            data_.sheet_metal->tooling,[this](auto tool){
+                data_.sheet_metal->tooling=tool;
+                if(tool)k_factor_->setValue(tool->k_factor);
+            },sheet);
+        const auto refresh_tools=[this,tools,test_angle] {
+            tools->set_context(thickness_->value(),tools->selection()?tools->selection()->inside_radius_mm:0,
+                k_factor_->value(),test_angle->value(),false);
+        };
+        connect(thickness_,&QDoubleSpinBox::valueChanged,tools,refresh_tools);
+        connect(k_factor_,&QDoubleSpinBox::valueChanged,tools,refresh_tools);
+        connect(test_angle,&QDoubleSpinBox::valueChanged,tools,refresh_tools);
+        refresh_tools();sheet_form->addRow(tools);
+        const auto refresh_calibration_units=[this,sheet,test_angle,calibration] {
+            QVariantMap values;for(const auto& [key,combo]:units_)values.insert(QString::fromStdString(key),combo->currentText());
+            sheet->setProperty("zimaDocumentUnits",values);calibration->refresh_units();test_angle->set_quantity(zima::ui::InputQuantity::Angle);
+        };
+        refresh_calibration_units();
+        for(const auto* key:{"Length","Angle"})if(const auto found=units_.find(key);found!=units_.end())
+            connect(found->second,&QComboBox::currentTextChanged,this,refresh_calibration_units);
+        sheet_cut_tolerance_=new ui::DecimalDoubleSpinBox(sheet);sheet_cut_tolerance_->setObjectName("sheetCutTolerance");
         sheet_cut_tolerance_->setDecimals(6);sheet_cut_tolerance_->setRange(.000001,1.);
         sheet_cut_tolerance_->setSingleStep(.01);sheet_cut_tolerance_->setSuffix(" mm");
         sheet_cut_tolerance_->setValue(value_or(data_.precision,"sheet_cut_tolerance","0.05").toDouble());
@@ -743,6 +774,11 @@ void FamilyTableDialog::choose_reference(const zima::workspace::FamilyReference&
     columns_[active_column_]=std::move(selected);refresh_references();if(entry_changed)entry_changed();
 }
 void FamilyTableDialog::end_entry(){active_column_=-1;inspected_.clear();refresh_references();if(entry_changed)entry_changed();}
+void FamilyTableDialog::select_instance(const std::string& name) {
+    for(int row=1;row<table_->rowCount();++row)if(table_->item(row,1)->text().toStdString()==name) {
+        table_->setCurrentCell(row,1);table_->scrollToItem(table_->item(row,1));return;
+    }
+}
 std::vector<zima::document::FamilyColumn> FamilyTableDialog::inspected_references() const {
     std::vector<zima::document::FamilyColumn> result;for(const auto i:inspected_)if(columns_[i])result.push_back(columns_[i]->binding);return result;
 }

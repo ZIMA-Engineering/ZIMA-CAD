@@ -21,6 +21,8 @@ struct ComponentRemovalDependencies {
     const assembly::AssemblyDocument&,const std::string& occurrence);
 // Explicit removal preserves the GUI dependency/cut policy and publishes one
 // final candidate. Source documents and their files remain untouched.
+[[nodiscard]] assembly::AssemblyDocument prepare_component_removal(const Workspace&,
+    const kernel::OcctKernel&,const std::string& owner,const std::string& occurrence);
 void remove_component(Workspace&,const kernel::OcctKernel&,const std::string& owner,
     const std::string& occurrence);
 // Explicit insertion consumes the existing native Part/Assembly insertion contract.

@@ -1,0 +1,290 @@
+{
+  "version": "2026120901",
+  "commit": "0a65c62d85a78bd437adfec2126f9d5427b8ac50",
+  "release_url": "https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026120901",
+  "published_at": "2026-12-09T02:05:52Z",
+  "assets": [
+    {
+      "name": "ZIMA-CAD-2026120901.zip",
+      "size": 1342604380,
+      "sha256": "3d7d3ac1971528a644a690c1bf2279ddc83222b4fece81166e0e44742ad99e09",
+      "github_digest_matches": true,
+      "anonymous_download_matches": true,
+      "download_mode": "streamed-sha256"
+    },
+    {
+      "name": "update-manifest.json",
+      "size": 704,
+      "sha256": "574dc1ef4672d8e02dd96f10085aef9602fa5ca0ce2bd90db82f31231b6a61c6",
+      "github_digest_matches": true,
+      "anonymous_download_matches": true,
+      "download_mode": "retained-file"
+    },
+    {
+      "name": "update-manifest.sig",
+      "size": 176,
+      "sha256": "3410953b446a4ee1d64f9842d9b363ad0a42e9e9fc9e21a48c6387e684cbcb43",
+      "github_digest_matches": true,
+      "anonymous_download_matches": true,
+      "download_mode": "retained-file"
+    }
+  ],
+  "publisher_signature": {
+    "key_id": "zcp-8fa1f825cbde5d81",
+    "verification": "passed"
+  },
+  "candidate_windows_smoke": "passed",
+  "signed_windows_smoke": "passed",
+  "public_safe_extraction": "passed",
+  "binary_identities": {
+    "zima-cad-cpp.exe": {
+      "product": "ZIMA-CAD",
+      "version": "2026120901",
+      "commit": "0a65c62d85a78bd437adfec2126f9d5427b8ac50",
+      "source_modified": false,
+      "platform": "windows-x64",
+      "qt": "6.11.0",
+      "occt": "8.0.1",
+      "compiler": "MSVC 19.51.36248.0",
+      "configuration": "Release"
+    },
+    "zima-cad-cli.exe": {
+      "product": "ZIMA-CAD",
+      "version": "2026120901",
+      "commit": "0a65c62d85a78bd437adfec2126f9d5427b8ac50",
+      "source_modified": false,
+      "platform": "windows-x64",
+      "qt": "6.11.0",
+      "occt": "8.0.1",
+      "compiler": "MSVC 19.51.36248.0",
+      "configuration": "Release"
+    }
+  },
+  "updater_binary_version": "2026120901",
+  "current_updater_status": "trusted/current",
+  "previous_installation_check": "not-run: previous complete extraction was retired during verified disk cleanup",
+  "native_gate_counts": {
+    "sheet": 17,
+    "fem": 3,
+    "sketch_toolbar": 1,
+    "spline": 2,
+    "gear": 3
+  },
+  "additional_packaged_gui": [
+    {
+      "name": "packaged-part-skeleton-limits-1208",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 10.855,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 337633280,
+      "peak_sampled_private_bytes": 841211904
+    },
+    {
+      "name": "packaged-placement-scope-1208",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 13.741,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 451579904,
+      "peak_sampled_private_bytes": 1108713472
+    },
+    {
+      "name": "packaged-robot-pose-1208",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 49.758,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 5439033344,
+      "peak_sampled_private_bytes": 6683811840
+    },
+    {
+      "name": "packaged-saved-spring-1208",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 8.204,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 624324608,
+      "peak_sampled_private_bytes": 1089888256
+    },
+    {
+      "name": "packaged-flexibility-lifecycle-1208",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 23.908,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 860598272,
+      "peak_sampled_private_bytes": 1410809856
+    },
+    {
+      "name": "packaged-rotation-rings-1208",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 36.351,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 564629504,
+      "peak_sampled_private_bytes": 1642684416
+    },
+    {
+      "name": "packaged-external-profile-return-1208",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 8.844,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 395345920,
+      "peak_sampled_private_bytes": 812617728
+    },
+    {
+      "name": "packaged-face-sketch-part-1208",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 16.821,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 2933063680,
+      "peak_sampled_private_bytes": 3236130816
+    },
+    {
+      "name": "packaged-face-sketch-standalone-1208",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 24.988,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 3047026688,
+      "peak_sampled_private_bytes": 3297157120
+    },
+    {
+      "name": "packaged-face-sketch-root-1208",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 13.706,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 2594836480,
+      "peak_sampled_private_bytes": 2860449792
+    },
+    {
+      "name": "packaged-start-mm-1208",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 43.354,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 1199742976,
+      "peak_sampled_private_bytes": 1535610880
+    },
+    {
+      "name": "packaged-start-in-1208",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 52.21,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 1206484992,
+      "peak_sampled_private_bytes": 1553207296
+    }
+  ],
+  "factory_export_verification": {
+    "commit": "0a65c62d85a78bd437adfec2126f9d5427b8ac50",
+    "verified_native_assets": 1705,
+    "tracked_object_and_git_export_checks": "passed",
+    "drawing_header_line_endings": [
+      {
+        "path": "config/templates/START_DRAWING_cs.drwz",
+        "git_blob_sha256": "28cb287bd217188b76204e5eca81538da2dfb49a5e6a8af6bdaba91fc114aa2a",
+        "published_sha256": "99110bc5135a3616c7a757e41668e258bea341f919d81eebf19f92e828b84139",
+        "converted_newlines": 9
+      },
+      {
+        "path": "config/templates/START_DRAWING_de.drwz",
+        "git_blob_sha256": "39804f6178de9c367737100d3ce4a4adcf3677f10e6063fe8b2f3ab9fcb1dbc9",
+        "published_sha256": "e2b7114a3b23058cf126479537ec70217a0b07212a9f6e2d1619ff2e38522958",
+        "converted_newlines": 9
+      },
+      {
+        "path": "config/templates/START_DRAWING_en.drwz",
+        "git_blob_sha256": "fce118df921df674d7ba97ebbe52450967e8898ca31b05ebc74f47a5b146873f",
+        "published_sha256": "1ea82a54f4d19fa2c1aa4e6e3288e887f2585181fa2f850ebaa529c4b3c23e46",
+        "converted_newlines": 9
+      },
+      {
+        "path": "config/templates/START_DRAWING_fr.drwz",
+        "git_blob_sha256": "887dcdcc4ac0bf3fc789941d54e95b883641a043d1b6cde3c84499d798b0b2ff",
+        "published_sha256": "c6dbd40b8c1f2b198f4d058ad643de0517e6883faf0618f0da995a3c56841328",
+        "converted_newlines": 9
+      },
+      {
+        "path": "config/templates/START_DRAWING_ru.drwz",
+        "git_blob_sha256": "36707fae725cda7dd529adc7f75847d8b5995e39753d1ddfa08601be2dae61ee",
+        "published_sha256": "a24e042e49842df99bdde1e44787fe23cdbbacfad3e0a7cf0f77900011f84f2e",
+        "converted_newlines": 9
+      }
+    ]
+  },
+  "local_delivery": {
+    "complete": true,
+    "binaries": [
+      {
+        "name": "zima-cad-cpp.exe",
+        "before_sha256": "8c27623d60f9a860ee0777297eda8d79b0e10767ce24481d9549f1e7508df12e",
+        "accepted_sha256": "2b2b017658a4eccab9aef29b189761da03527fc44cb6e6b5e8ce3c28ff1d43b9"
+      },
+      {
+        "name": "zima-cad-cli.exe",
+        "before_sha256": "c43b34e94f5c6f63b1b3144b91de451e10cf799479a135164576c106fe12c552",
+        "accepted_sha256": "39762b1756b0677de9b3c73ffa6ef384804d89fbdbe7b0c4cf799b20582e4abf"
+      },
+      {
+        "name": "zima-cad-update.exe",
+        "before_sha256": "ab39f4481cc6313f936ef542b1fcd35c6e1223b1803af2f4248b1365020e4d34",
+        "accepted_sha256": "9e957e2da277300a12bb6d9afe40498726cd5919c420c41bc71c7a19ff8551ef"
+      }
+    ],
+    "dlls_verified": 350,
+    "protected_files_preserved": true
+  },
+  "original_model_preservation": {
+    "files": 271,
+    "originals_unchanged": true,
+    "inventory_sha256": "01887e2ce6797a79d4441d24adcd70ba2b912acb5232e618cb4b024bb8ff7eae"
+  },
+  "linux_runtime_verification": "not-run",
+  "retained_logs": [
+    {
+      "path": "build/verification/release-9-final-sheet-gates-1209.log",
+      "bytes": 2697,
+      "sha256": "dfb84ffbb1131e59516eea65dc36f732af3add5e3c177e4e7c766c1ee5c24cc3"
+    },
+    {
+      "path": "build/verification/release-9-candidate-midpoint-final-1209.log",
+      "bytes": 5833,
+      "sha256": "29e51962cf1414441f91d35ac500070d75229fc17574ed9d7e045de4c2c8a5bb"
+    },
+    {
+      "path": "build/verification/release-9-candidate-recovered-complete-1209.log",
+      "bytes": 362,
+      "sha256": "73b9f9c5797d533911d6e82804a03b1449fa537056806266af1d9e1d0c659083"
+    },
+    {
+      "path": "build/verification/release-9-extra-gates-export-final-1209.log",
+      "bytes": 5514,
+      "sha256": "ba49c1c31c129a3d5cfa33833ced22c37676ed7e8db638266e85d2dfb1df5041"
+    },
+    {
+      "path": "build/verification/release-9-signed-final-1209.log",
+      "bytes": 145,
+      "sha256": "adbebdde8cc368e57147801a3806c871f8b2cb3499ceb1ef0e1df3e9ff4ad4b5"
+    },
+    {
+      "path": "build/verification/midpoint-camera-accepted-1209.log",
+      "bytes": 11715,
+      "sha256": "4c084545fcaa86af74e17c7178027c3aef965f2aa294939b40f3278a746411be"
+    },
+    {
+      "path": "build/verification/gear-decimal-accepted-1209.log",
+      "bytes": 2809,
+      "sha256": "8b3b0d376002c61f5c19bd70ecc0c7423972ab31a35745ec409091b01ff31b91"
+    },
+    {
+      "path": "build/verification/retire-pristine-candidate-1209.log",
+      "bytes": 445,
+      "sha256": "be0a9ed7242b362b129c5fbde96180dac66c628a83ba57c84ee8c4481073582b"
+    }
+  ]
+}

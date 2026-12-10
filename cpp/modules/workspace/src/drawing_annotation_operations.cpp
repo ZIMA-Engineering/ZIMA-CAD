@@ -3,10 +3,11 @@
 #include <zima/workspace/placement_edit.hpp>
 #include <zima/workspace/drawing_view_operations.hpp>
 #include <cmath>
+#include <charconv>
 #include <zima/workspace/drawing_annotation_operations.hpp>
 #include <algorithm>
 namespace zima::workspace {
-void set_drawing_model_dimension(Workspace& live,const kernel::OcctKernel& kernel,
+bool set_drawing_model_dimension(Workspace& live,const kernel::OcctKernel& kernel,
     drawing::DrawingDocument& drawing,const std::filesystem::path& path,const std::string& view_id,
     const drawing::ModelAnnotationReference& reference,double value) {
     const auto& annotation=drawing_annotation(drawing,view_id,reference);
@@ -43,8 +44,17 @@ void set_drawing_model_dimension(Workspace& live,const kernel::OcctKernel& kerne
     const document::FamilyColumn binding{"dimension",reference.owner_id,reference.semantic_id};
     // Recheck current source locks/driving state, rather than trusting a cached label.
     const auto available=family_references(staged,reference.document_id);
-    if(!std::ranges::any_of(available,[&](const auto& r){return r.binding==binding;}))
+    const auto current=std::ranges::find(available,binding,&FamilyReference::binding);
+    if(current==available.end())
         throw std::invalid_argument("Kóta je odvozená, zamčená nebo již není dostupná.");
+    // The source is authoritative: a Drawing may still show an older value.
+    // Family values are locale-independent, round-trip native numbers. Preserve
+    // the sign of zero because it can select the side of a driving dimension.
+    double previous{};
+    const auto [end,error]=std::from_chars(current->value.data(),
+        current->value.data()+current->value.size(),previous);
+    if(error==std::errc{}&&end==current->value.data()+current->value.size()&&
+            previous==value&&std::signbit(previous)==std::signbit(value))return false;
     if(auto* part=staged.open_part(reference.document_id)) {
         auto next=part->session.document();
         if(!assign_driving_dimension(next,binding,value))throw std::invalid_argument("Kótu nelze změnit.");
@@ -63,6 +73,7 @@ void set_drawing_model_dimension(Workspace& live,const kernel::OcctKernel& kerne
     staged.drawing_edited_sources[drawing.document_id].insert(reference.document_id);
     live=std::move(staged);
     drawing=std::move(projected);
+    return true;
 }
 
 const drawing::ModelAnnotation& drawing_annotation(const drawing::DrawingDocument& document,
@@ -98,6 +109,26 @@ bool set_drawing_annotation_layout(drawing::DrawingDocument& document,const std:
     *target=std::move(value);
     return true;
 }
+bool set_drawing_bend_note_presentation(drawing::DrawingDocument& document,const std::string& view_id,
+    const drawing::ModelAnnotationReference& reference,const symbols::Placement& presentation) {
+    static_cast<void>(drawing_annotation(document,view_id,reference));
+    return set_drawing_bend_note_presentation(*document.find_view(view_id),reference,presentation);
+}
+bool set_drawing_bend_note_presentation(drawing::DrawingView& view,
+    const drawing::ModelAnnotationReference& reference,const symbols::Placement& presentation) {
+    const auto target=std::ranges::find(view.model_annotations,reference,&drawing::ModelAnnotation::source);
+    if(target==view.model_annotations.end())return false;
+    const auto& original=*target;
+    if(!original.model_symbol||!original.model_symbol->symbol.id.starts_with("bend-note:"))return false;
+    auto value=original;auto& symbol=*value.model_symbol;
+    symbol.leader=presentation.leader;symbol.leader_ending=presentation.leader_ending;
+    symbol.short_shelf=presentation.short_shelf;symbol.shelf_length=presentation.shelf_length;
+    symbol.validate();
+    if(symbol==*original.model_symbol)return false;
+    value=drawing::project_model_annotation(view,std::move(value));
+    *target=std::move(value);
+    return true;
+}
 bool set_drawing_annotation_visibility(drawing::DrawingDocument& document,const std::vector<AnnotationVisibility>& values) {
     std::set<std::pair<std::string,drawing::ModelAnnotationReference>> seen;
     std::vector<std::pair<drawing::ModelAnnotation*,bool>> changes;
@@ -128,7 +159,7 @@ bool show_erase_drawing_annotations(drawing::DrawingDocument& document,const std
         if((request.mode!=drawing::ShowEraseMode::Show&&request.mode!=drawing::ShowEraseMode::Erase)||
            (request.selection!=drawing::ShowEraseSelection::KeepSelected&&request.selection!=drawing::ShowEraseSelection::RemoveSelected))
             throw DrawingOperationError("invalid_arguments","Invalid Show/Erase mode or selection.");
-        for(const auto kind:request.kinds)if(kind<drawing::ModelAnnotationKind::Dimension||kind>drawing::ModelAnnotationKind::Construction)
+        for(const auto kind:request.kinds)if(kind<drawing::ModelAnnotationKind::Dimension||kind>drawing::ModelAnnotationKind::Symbol)
             throw DrawingOperationError("invalid_arguments","Invalid drawing annotation kind.");
         drawing::ShowEraseSession session(*view);const auto offered=session.candidates(request.mode,request.kinds);
         for(const auto& reference:request.selected)if(std::ranges::find(offered,reference)==offered.end())

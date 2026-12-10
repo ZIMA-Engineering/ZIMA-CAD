@@ -57,6 +57,12 @@ void empty_part(const kernel::OcctKernel& kernel,fs::path dir) {
     run(host,"redo");run(host,"save");
     const auto reopened=assembly::AssemblyDocument::load(dir/"empty-part-owner.asmz");
     require(reopened.components.size()==1&&reopened.components.front().occurrence_id==occurrence,"Empty Part native reopen lost its occurrence");
+    run(host,"new",{{"type","assembly"},{"name","empty-part-nested"}});const auto top=live.active_document_id();
+    run(host,"component.insert",{{"source",owner}});run(host,"save");
+    const auto nested=assembly::AssemblyDocument::load(dir/"empty-part-nested.asmz");
+    require(nested.components.size()==1&&nested.components.front().nested_snapshot.size()==1,
+        "Nested reference-only Part insertion or native reopen failed");
+    require(live.open_assembly(top)->session.document().build_scene().triangles.empty(),"Empty nested Part gained material");
     require(live.activate_occurrence(owner,assembly::InstancePath{}.child(occurrence)).has_value(),"Empty occurrence cannot activate its source");
     require(live.active_document_id()==source&&live.displayed_document_id()==owner,"Empty Part activation lost Assembly context");
     zima::test::rectangular_commands([&](const char* n,commands::Json a){return run(host,n,std::move(a));},{{"length_mm","10"},{"width_mm","20"},{"height_mm","30"}});

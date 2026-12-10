@@ -1,0 +1,32 @@
+[Material]
+Name = OSB/3 - 600 kg/m^3
+
+[Properties]
+MASS_DENSITY = 600
+CONDITION = EN 300; rho=600 kg/m^3
+SOURCE_URL = https://www.egger.com/en/building/range/products/osb3
+
+[PropertyUnits]
+MASS_DENSITY = kg/m^3
+
+[ParameterDescriptions]
+MATERIAL_NAME\cs = Materiál
+MATERIAL_NAME\en = Material
+MATERIAL_NAME\de = Material
+MATERIAL_NAME\fr = Matériau
+MATERIAL_NAME\ru = Материал
+MASS_DENSITY\cs = Hustota
+MASS_DENSITY\en = Mass density
+MASS_DENSITY\de = Massendichte
+MASS_DENSITY\fr = Masse volumique
+MASS_DENSITY\ru = Плотность
+SOURCE_URL\cs = Podklad hustoty
+SOURCE_URL\en = Density reference
+SOURCE_URL\de = Dichtequelle
+SOURCE_URL\fr = Source de la masse volumique
+SOURCE_URL\ru = Источник плотности
+CONDITION\cs = OSB/3: orientované dřevní třísky s pojivem. Referenční hustota pro odhad hmotnosti; upravte podle dodané desky. Pevnostní údaje nejsou zadány.
+CONDITION\en = OSB/3: oriented wood strands with binder. Reference density for mass estimation; adjust to the supplied panel. Strength properties are not specified.
+CONDITION\de = OSB/3: ausgerichtete Holzspäne mit Bindemittel. Bezugsdichte zur Massenschätzung; an die gelieferte Platte anpassen. Festigkeitswerte sind nicht angegeben.
+CONDITION\fr = OSB/3 : lamelles de bois orientées avec liant. Masse volumique de référence pour estimer la masse ; adapter au panneau livré. Résistances non définies.
+CONDITION\ru = OSB/3: ориентированная древесная стружка со связующим. Опорная плотность для оценки массы; уточните по поставленной плите. Прочность не задана.

@@ -76,7 +76,10 @@ static int verify_feature_history_ui(QApplication& application,const std::filesy
         action_timer.restart();
         window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
         std::cout<<"Feature history GUI save_ms="<<action_timer.elapsed()<<std::endl;
-        const auto saved=document::PartDocument::load(file);
+        std::vector<kernel::BodyResult> saved_geometry;
+        const auto saved=document::PartDocument::load(file,&saved_geometry);
+        check(!saved_geometry.empty()&&!saved_geometry.back().calculation_errors.contains(owner),
+            "History performance native save retained an unresolved edited Feature");
         const auto* saved_feature=saved.find_container(owner);
         check(saved_feature&&std::abs((thickness?saved_feature->feature.thin_thickness:(up_to?saved_feature->feature.sides[0].up_to.length_correction:saved_feature->feature.sides[0].length))-initial_length-increments.back())<1e-9,
             "History performance native save/reopen lost the edited value");

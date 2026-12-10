@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/document/sweep_precision.hpp>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
@@ -13,7 +14,7 @@ public:
         auto* row=new QHBoxLayout(this);row->setContentsMargins(0,0,0,0);
         custom_=new QCheckBox(tr("Vlastní přesnost"),this);
         custom_->setObjectName("sweepCustomPrecision");
-        tolerance_=new QDoubleSpinBox(this);tolerance_->setObjectName("sweepPrecisionTolerance");
+        tolerance_=new ui::DecimalDoubleSpinBox(this);tolerance_->setObjectName("sweepPrecisionTolerance");
         tolerance_->setDecimals(9);tolerance_->setRange(1e-9,1e6);tolerance_->setSingleStep(.001);
         tolerance_->setSuffix(" mm");tolerance_->setValue(initial.effective());
         displayed_initial_=tolerance_->value();

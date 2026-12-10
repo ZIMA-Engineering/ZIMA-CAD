@@ -25,7 +25,7 @@ LOAD_COMMANDS = {
     'LC_LOAD_DYLIB', 'LC_LOAD_WEAK_DYLIB', 'LC_REEXPORT_DYLIB',
     'LC_LOAD_UPWARD_DYLIB', 'LC_LAZY_LOAD_DYLIB', 'LC_RPATH',
 }
-PLUGIN_GROUPS = ('platforms', 'imageformats', 'iconengines', 'printsupport', 'tls')
+PLUGIN_GROUPS = ('platforms', 'imageformats', 'iconengines', 'multimedia', 'printsupport', 'tls')
 
 
 def brew_prefix(formula):
@@ -139,7 +139,7 @@ def verify_zip(archive):
             raise ValueError('ZIP failed its CRC check')
 
 
-def smoke(app, work, commit, version):
+def smoke(app, work, commit, version, previous_part):
     work.mkdir()
     home = work / 'home'
     home.mkdir()
@@ -165,6 +165,8 @@ def smoke(app, work, commit, version):
             raise ValueError(f'CLI smoke failed: {output.stdout}')
 
     commands('new part MACOS-PACKAGE-CHECK', 'save', 'open MACOS-PACKAGE-CHECK.prtz')
+    shutil.copy2(previous_part, work)
+    commands(f'open "{previous_part.name}"')
     env.update(QT_QPA_PLATFORM='cocoa', ZIMA_VERIFY_PACKAGE_ONLY='1')
     run([binaries / 'ZIMA-CAD', '--working-directory', work, '--verify-startup'],
         cwd=work, env=env, timeout=180)
@@ -203,7 +205,8 @@ def package(commit, destination):
         shutil.copytree(occt / 'share/opencascade/resources', resources / 'occt')
         for filename in ('LICENSE_LGPL_21.txt', 'OCCT_LGPL_EXCEPTION.txt'):
             shutil.copy2(occt / 'share/zima-occt' / filename, notices)
-        for module in ('qtbase', 'qtdeclarative', 'qtpositioning', 'qtsvg', 'qtwebchannel', 'qtwebengine'):
+        for module in ('qtbase', 'qtdeclarative', 'qtmultimedia', 'qtpositioning', 'qtsvg',
+                       'qtwebchannel', 'qtwebengine'):
             prefix = brew_prefix(module)
             for notice in (prefix / 'share/qt/sbom').glob('*.spdx'):
                 shutil.copy2(notice, notices)
@@ -219,7 +222,8 @@ def package(commit, destination):
         extracted = stage / 'Relocated app'
         run(['ditto', '-x', '-k', archive, extracted])
         verify_bundle(extracted / APP_NAME)
-        smoke(extracted / APP_NAME, stage / 'Smoke work', commit, version)
+        previous_part = source / 'cpp/tests/fixtures/native-v9/HHB-ISO4014-M12x060.prtz'
+        smoke(extracted / APP_NAME, stage / 'Smoke work', commit, version, previous_part)
         sums.write_text(''.join(f'{sha(path)}  {path.name}\n' for path in (archive, sources)),
                         encoding='utf-8')
         for path in (archive, sources, sums):

@@ -1,5 +1,5 @@
 #pragma once
-#include <zima/document/feature_parameters.hpp>
+#include <zima/document/feature_rotation_axis.hpp>
 
 namespace zima::document {
 inline void validate_feature_rotation_span(double first,double second) {
@@ -13,6 +13,7 @@ inline void validate_feature_rotation_span(double first,double second) {
 inline double feature_rotation_drag_limit(const FeatureParameters& p,std::size_t edited) {
     if(p.type!=FeatureType::Modeling)return 360.;
     if(p.symmetric)return 180.;
+    if(!feature_sides_share_rotation_axis(p))return 360.;
     const auto& other=p.sides.at(1-edited);
     if(other.operation!=FeatureSideOperation::Revolution)return 360.;
     if(other.rotation_extent==FeatureRotationExtent::Full)return 0.;
@@ -34,6 +35,7 @@ inline void normalize_feature_rotations(FeatureParameters& p,std::size_t edited)
             side.angle_degrees=180;
         return;
     }
+    if(!feature_sides_share_rotation_axis(p))return;
     auto& first=p.sides.at(edited);auto& other=p.sides.at(1-edited);
     if(first.operation!=FeatureSideOperation::Revolution || other.operation!=FeatureSideOperation::Revolution)return;
     if(first.rotation_extent==FeatureRotationExtent::Full ||

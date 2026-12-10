@@ -5,6 +5,7 @@
 #include <zima/document/sheet_form_definition.hpp>
 #include <zima/document/bend.hpp>
 #include <zima/document/sheet_transition.hpp>
+#include <zima/document/solid_state_calculation.hpp>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -100,6 +101,11 @@ int main() {
                 failed_part.reference_errors[feature.id]="Unresolved test support";
                 recovered=kernel.evaluate_history_recovering(failed_part.kernel_operations(false,true));
             }
+            // These operations prepare material attachments from the previous
+            // result before persistence, including an unresolved result.
+            if(document::is_solid_state(kind))
+                recovered=kernel.evaluate_history_recovering(
+                    document::solid_state_calculation_operations(failed_part,&recovered));
             std::cerr<<"Failed save case "<<static_cast<int>(kind)<<"\n";
             require(recovered.size()==2 && recovered.back().calculation_errors.contains(feature.id),
                 "Unfinished feature did not retain a calculation error");

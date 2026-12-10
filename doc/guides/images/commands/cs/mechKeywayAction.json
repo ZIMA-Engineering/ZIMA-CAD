@@ -1,0 +1,10 @@
+{
+    "action": "mechKeywayAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechKeywayAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Drážka pro pero",
+    "width": 171
+}

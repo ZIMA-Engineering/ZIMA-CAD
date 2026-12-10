@@ -1,0 +1,10 @@
+{
+    "action": "mechBevelGearAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechBevelGearAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Straight bevel gear",
+    "width": 168
+}

@@ -13,7 +13,7 @@ if brew command trust >/dev/null 2>&1; then
     brew trust --formula "$formula"
 fi
 
-brew install cmake ninja qtbase qtsvg qtwebengine openssl@3 nlohmann-json freetype harfbuzz zstd
+brew install cmake ninja qtbase qtsvg qtwebengine qtmultimedia openssl@3 nlohmann-json freetype harfbuzz zstd
 if [[ $# -eq 1 && -f "$1" ]]; then
     brew install "$1"
 elif [[ $# -eq 0 || ( $# -eq 1 && "$1" == "--build-bottle" ) ]]; then

@@ -29,9 +29,11 @@ enum class ProjectionDirection {
 };
 
 struct ProjectionCamera {
+    // View-local X points right, Y up, and depth towards the observer. The
+    // sheet's right-to-left origin placement is independent of this frame.
     zima::kernel::Vec3 horizontal{-1.0, 0.0, 0.0};
     zima::kernel::Vec3 vertical{0.0, 0.0, 1.0};
-    zima::kernel::Vec3 depth{0.0, -1.0, 0.0};
+    zima::kernel::Vec3 depth{0.0, 1.0, 0.0};
     bool operator==(const ProjectionCamera&) const = default;
 };
 
@@ -158,6 +160,7 @@ struct ViewDescriptionRow {
 };
 struct DrawingView {
     std::vector<ViewBreak> breaks;
+    bool inherit_parent_breaks{};
     std::string id;
     std::string name{"Pohled"};
     std::string source_document_id;
@@ -166,9 +169,9 @@ struct DrawingView {
     ViewOrientation orientation{ViewOrientation::Front};
     ProjectionCamera camera;
     ProjectionDirection projection_direction{ProjectionDirection::None};
-    DisplayStyle display_style{DisplayStyle::VisibleEdges};
+    DisplayStyle display_style{DisplayStyle::HiddenEdges};
     HiddenEdgeStyle hidden_edge_style{HiddenEdgeStyle::Dashed};
-    TangentEdgeStyle tangent_edge_style{TangentEdgeStyle::Visible};
+    TangentEdgeStyle tangent_edge_style{TangentEdgeStyle::Hidden};
     bool show_thread_leadins{};
     std::string section_id, section_parent_id;
     std::optional<zima::document::SectionDefinition> section_snapshot;
@@ -287,6 +290,9 @@ struct DrawingDimension {
     std::vector<DimensionAttachment> attachments;
     DimensionDirection direction{DimensionDirection::Automatic};
     kernel::EdgeReference parallel_reference;
+    // Both measured supports remain authoritative. The axis certifies symmetry
+    // and selects the shortened, one-arrow presentation, never a doubled guess.
+    std::optional<kernel::EdgeReference> symmetry_axis;
     std::optional<Point2> chain_direction;
     // Independent dimensions share only their datum, direction and spine.
     // Each member retains its own two attachments, text style and stable ID.

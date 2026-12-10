@@ -1,0 +1,32 @@
+[Material]
+Name = XPS - 37 kg/m^3
+
+[Properties]
+MASS_DENSITY = 37
+CONDITION = EN 13164
+SOURCE_URL = https://www.austrotherm.at/fileadmin/user_upload/Austrotherm_AT_Preisliste_2026_web.pdf
+
+[PropertyUnits]
+MASS_DENSITY = kg/m^3
+
+[ParameterDescriptions]
+MATERIAL_NAME\cs = Materiál
+MATERIAL_NAME\en = Material
+MATERIAL_NAME\de = Material
+MATERIAL_NAME\fr = Matériau
+MATERIAL_NAME\ru = Материал
+MASS_DENSITY\cs = Hustota
+MASS_DENSITY\en = Mass density
+MASS_DENSITY\de = Massendichte
+MASS_DENSITY\fr = Masse volumique
+MASS_DENSITY\ru = Плотность
+SOURCE_URL\cs = Podklad hustoty
+SOURCE_URL\en = Density reference
+SOURCE_URL\de = Dichtequelle
+SOURCE_URL\fr = Source de la masse volumique
+SOURCE_URL\ru = Источник плотности
+CONDITION\cs = Pěnový polystyren se zvolenou objemovou hustotou pro odhad hmotnosti. Číslo rho neoznačuje pevnostní třídu.
+CONDITION\en = Polystyrene foam with a selected bulk density for mass estimation. The rho number does not denote a strength class.
+CONDITION\de = Polystyrol-Hartschaum mit gewählter Rohdichte zur Massenschätzung. Die rho-Zahl bezeichnet keine Festigkeitsklasse.
+CONDITION\fr = Polystyrène expansé ou extrudé de masse volumique choisie pour estimer la masse. Le nombre rho ne désigne pas une classe de résistance.
+CONDITION\ru = Вспененный полистирол с выбранной объёмной плотностью для оценки массы. Число rho не обозначает класс прочности.

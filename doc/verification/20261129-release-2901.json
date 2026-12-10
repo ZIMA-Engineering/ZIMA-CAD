@@ -1,0 +1,243 @@
+{
+  "version": "2026112901",
+  "commit": "e79ca6f0414c17de1e27b32b7fb80115c113bbb8",
+  "release_url": "https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026112901",
+  "published_at": "2026-11-29T04:21:28Z",
+  "assets": [
+    {
+      "name": "ZIMA-CAD-2026112901.zip",
+      "size": 1126996617,
+      "sha256": "c143023ef4ae4e6eeee7dab732ecc2aa5002b30221d76851978943168f7dbcf4",
+      "github_digest_matches": true,
+      "anonymous_download_matches": true
+    },
+    {
+      "name": "update-manifest.json",
+      "size": 704,
+      "sha256": "1f382eaef53049d1d31b353339ef7333be9084d48f8e2029862e28e099cafdce",
+      "github_digest_matches": true,
+      "anonymous_download_matches": true
+    },
+    {
+      "name": "update-manifest.sig",
+      "size": 176,
+      "sha256": "2e82678cd79b9f824c16a8348dfa2938c2a236f0b53a4716d497322373a01c7e",
+      "github_digest_matches": true,
+      "anonymous_download_matches": true
+    }
+  ],
+  "publisher_signature": {
+    "key_id": "zcp-8fa1f825cbde5d81",
+    "verification": "passed"
+  },
+  "safe_extraction": "passed",
+  "binary_identities": {
+    "zima-cad-cpp.exe": {
+      "product": "ZIMA-CAD",
+      "version": "2026112901",
+      "commit": "e79ca6f0414c17de1e27b32b7fb80115c113bbb8",
+      "source_modified": false,
+      "platform": "windows-x64",
+      "qt": "6.11.0",
+      "occt": "8.0.1",
+      "compiler": "MSVC 19.51.36248.0",
+      "configuration": "Release"
+    },
+    "zima-cad-cli.exe": {
+      "product": "ZIMA-CAD",
+      "version": "2026112901",
+      "commit": "e79ca6f0414c17de1e27b32b7fb80115c113bbb8",
+      "source_modified": false,
+      "platform": "windows-x64",
+      "qt": "6.11.0",
+      "occt": "8.0.1",
+      "compiler": "MSVC 19.51.36248.0",
+      "configuration": "Release"
+    }
+  },
+  "updater_binary_version": "2026112901",
+  "updater_status": {
+    "event": "result",
+    "installedVersion": "2026112901",
+    "schemaVersion": 1,
+    "status": "idle",
+    "trusted": true
+  },
+  "updater_check": {
+    "event": "result",
+    "installedVersion": "2026112901",
+    "schemaVersion": 1,
+    "status": "current"
+  },
+  "previous_updater_status": {
+    "event": "result",
+    "installedVersion": "2026112804",
+    "schemaVersion": 1,
+    "status": "idle",
+    "trusted": true
+  },
+  "previous_updater_check": {
+    "availableVersion": "2026112901",
+    "downloadUrl": "https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/download/ZIMA-CAD-2026112901/ZIMA-CAD-2026112901.zip",
+    "event": "result",
+    "installable": true,
+    "installedVersion": "2026112804",
+    "manifest": {
+      "archive": {
+        "fileCount": 23412,
+        "name": "ZIMA-CAD-2026112901.zip",
+        "sha256": "c143023ef4ae4e6eeee7dab732ecc2aa5002b30221d76851978943168f7dbcf4",
+        "size": 1126996617,
+        "unpackedSize": 3164404505
+      },
+      "channel": "stable",
+      "checksumsSha256": "0278cc6b1df7cb29dda40419f4d9d5141177a1e2298a779fca24722120591b8b",
+      "commit": "e79ca6f0414c17de1e27b32b7fb80115c113bbb8",
+      "launcherProtocol": 1,
+      "minimumUpdaterVersion": 1,
+      "platforms": {
+        "windows-x64": {
+          "entry": "zima-cad-cpp.exe",
+          "runtime": "windows/2026112901",
+          "systemPackages": []
+        }
+      },
+      "product": "ZIMA-CAD",
+      "schemaVersion": 1,
+      "source": {
+        "path": "source/2026112901",
+        "treeSha256": "e368ff2682d1c39b08e36af3ee8c0d313acf891a8092367323cfaac516154ccc"
+      },
+      "tag": "ZIMA-CAD-2026112901",
+      "version": "2026112901"
+    },
+    "notes": "Sheet Profiles now select from the whole profile down to individual Flats and Bends. Double-click exposes dimensions and the driving Sketch; generated children support independent Length/Up-to editing. Independent Bends and Sheet Revolutions can be exchanged while retaining downstream attachments.\n\nFEM adds exact cylindrical regions, radial support with optional axial restraint, and signed Mx/My/Mz moment combinations in global or placed coordinates. Groove standards follow shaft/bore geometry, New Part includes Surfaces and Mechanics, converted-sheet RIP definitions hide automatically, and Sketcher toolbar switching keeps a stable width. All affected UI text is available in all five languages.\n\nBuilt from immutable commit `e79ca6f0414c17de1e27b32b7fb80115c113bbb8`. All 15 mandatory sheet gates, shaft and existing FEM tests, toolbar tests, six additional packaged GUI scenarios, factory loads and signed Windows smoke checks passed. The ZIP includes native dependencies, complete matching source and publisher-signed inventories.\n\nKnown limits: native Linux execution was not verified on this Windows host. The separate equal-corner mouse-drag test has the same first-gesture failure in the previous published release; this change does not repair it. Unsupported older native project formats remain unsupported. See the included verification records for the finite test matrix and limitations.\n",
+    "reason": "",
+    "schemaVersion": 1,
+    "signature": {
+      "keyId": "zcp-8fa1f825cbde5d81",
+      "signature": "685c51d8edd8975cdcf11592a2283498ffdd9e712619426187d3bf6e66b090b1992777c9611e5f57b9c408574bdfcf21ee20f3a7307515de19005ac78a7af602"
+    },
+    "status": "available"
+  },
+  "verified_utc": "2026-11-29T04:26:13.948298+00:00",
+  "signed_windows_smoke": "passed",
+  "candidate_archive_sha256": "6b21ca6bf024db48bdbaca32b74afba9e71371622314c5bb5eeacd8cc739dd84",
+  "signed_archive_sha256": "c143023ef4ae4e6eeee7dab732ecc2aa5002b30221d76851978943168f7dbcf4",
+  "signing_retry": {
+    "first_attempt": "Stopped with WinError 112 (disk full) while copying the private assembly; nothing was published.",
+    "accepted_attempt": "Standard finalizer rerun into a new output directory, including all source, candidate, archive, signature and native smoke gates.",
+    "failed_log_sha256": "663999c98b6357d3eb6b735735b037b22d19cd8a50411ba2624eb074ca9d7afe",
+    "accepted_log_sha256": "4df8d6352970e0fb02aafe6bc8564be9bbc03ae4db4714f7cee564d5837d03d8"
+  },
+  "mandatory_sheet_branch_tests": {
+    "log_sha256": "f56c9e877e7fca516a545ad558f0321e8c022364fd613dfff8a6c3742c7d65a4",
+    "result": "passed",
+    "tests": [
+      "zima_cpp_bend_end_constraints_contract",
+      "zima_cpp_sheet_boundary_skeleton_contract",
+      "zima_cpp_sheet_branch_common-parent",
+      "zima_cpp_sheet_branch_contained",
+      "zima_cpp_sheet_branch_edge-contact",
+      "zima_cpp_sheet_branch_face-contact",
+      "zima_cpp_sheet_branch_gui",
+      "zima_cpp_sheet_branch_line-bend",
+      "zima_cpp_sheet_branch_overlap",
+      "zima_cpp_sheet_branch_point-contact",
+      "zima_cpp_sheet_branch_separated",
+      "zima_cpp_sheet_exchange_tests",
+      "zima_cpp_sheet_transform_tests",
+      "zima_cpp_sheet_transform_ui_contract",
+      "zima_cpp_sheet_transition_command_tests"
+    ]
+  },
+  "packaged_gui_cases": [
+    {
+      "name": "profile",
+      "exit_code": 0,
+      "seconds": 15.721,
+      "log_sha256": "9466257e7b70dc630b24f70145f342077fadd023dbaa38012b0031f76a65366b"
+    },
+    {
+      "name": "groove",
+      "exit_code": 0,
+      "seconds": 76.527,
+      "log_sha256": "748719775c924d0d4a7e8ec808686426e7177fa37d39ca6c51b0d6a134476828"
+    },
+    {
+      "name": "new-document-mm",
+      "exit_code": 0,
+      "seconds": 53.187,
+      "log_sha256": "9d0c90746aa07d48ad7eb91b6ca24a96010c59ae9595423bbf2c3137ed74511c"
+    },
+    {
+      "name": "new-document-in",
+      "exit_code": 0,
+      "seconds": 52.231,
+      "log_sha256": "9d0c90746aa07d48ad7eb91b6ca24a96010c59ae9595423bbf2c3137ed74511c"
+    },
+    {
+      "name": "feature-selection",
+      "exit_code": 0,
+      "seconds": 2.841,
+      "log_sha256": "5594458535179b237ba90bd2e2d00270c58d0198eb9b56dcf48f394f36ce3bd8"
+    },
+    {
+      "name": "selection-filter",
+      "exit_code": 0,
+      "seconds": 6.3,
+      "log_sha256": "764ab65bcb646f9ca7814e8ddf57223648eba8f91c3541c2f16cb7a308c9b870"
+    }
+  ],
+  "packaged_gui_setup": {
+    "initial_attempt": "Groove stopped because the isolated cwd lacked config/localization, which this verifier explicitly selects.",
+    "correction": "Copied the exact packaged localization and templates into isolated fixtures, created their build directory, and explicitly selected packaged start templates. All six unchanged verifiers passed; every original packaged source/runtime SHA-256 stayed unchanged.",
+    "initial_log_sha256": "9e820fc6189972e3bcbd2292bcd2d55b188eeb8d0e1a758e36b90ca5a36ca6fe"
+  },
+  "local_launch": {
+    "launcher": "zima-cad.bat",
+    "version": "2026112901",
+    "commit": "e79ca6f0414c17de1e27b32b7fb80115c113bbb8",
+    "running_user_application_stopped": false
+  },
+  "factory_native_asset_count": 1250,
+  "factory_native_loads": "passed",
+  "factory_font_cwd_check": {
+    "drawing": "config/lib/03-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD/01-GRADE-AB/0000-index/HHB-ISO4014-M08x040-REFERENCE.drwz",
+    "result": "passed",
+    "sha256": "b398439cc7bbba7e3dfd857254bcc8289be0da645ebde374e5e421f750dd0f03"
+  },
+  "candidate_gui_identity": {
+    "product": "ZIMA-CAD",
+    "version": "2026112901",
+    "commit": "e79ca6f0414c17de1e27b32b7fb80115c113bbb8",
+    "source_modified": false,
+    "platform": "windows-x64",
+    "qt": "6.11.0",
+    "occt": "8.0.1",
+    "compiler": "MSVC 19.51.36248.0",
+    "configuration": "Release"
+  },
+  "linux_execution": "Not verified on this Windows host.",
+  "known_limits": [
+    "The additional equal-corner mouse-drag test retains R3 when requesting R5; the unchanged published 2026112804 executable has the identical first-gesture failure.",
+    "Protected TOYOTA originals are unchanged. Their unsupported older native formats remain a pre-existing verification limitation.",
+    "The geometry and GUI matrices establish finite fixture coverage, not every possible modeling combination."
+  ],
+  "evidence": {
+    "candidate-resume.log": "ac91650bb481e4cd9969a7dc8a938d755e36325fb4a57c507f7ed388d749b4b8",
+    "final-native-gates.log": "9d48c0f00ec120b6ef0cb91430bf207cf92548133ab978b9d1bc13d38edc1f54",
+    "selection-sketch-gates.log": "77a21d702d1fcbc1cf1b5991caeeefff0d3b18c9c4c26ed1a614c995a4f33f00",
+    "equal-corner-baseline.log": "4997262fdbd195d217984571738a6193037aab3098cdc926b374427a756fb1f9",
+    "profile.log": "9466257e7b70dc630b24f70145f342077fadd023dbaa38012b0031f76a65366b",
+    "fem-shaft.log": "864d3093e35a00bc19f08d771caba3f8eeef070bbae5e34353d8dadedb652b69",
+    "transform.log": "3ec41db9e7f64db45740b08477acfb0b63161e628f3887ab2838c1ca6fd81727",
+    "toolbar.log": "c304a9f9973804e7943173510de941d087cd5bfe85cc02bb8f627daec1dff5e7",
+    "translations.log": "f329b67f330c807c74cccc051b5f83535e99a82b57f19e4d414dfc0b6bffcc19"
+  },
+  "website": {
+    "url": "https://zima-cad.org",
+    "gallery": "Three supplied screenshots added; the obsolete parametric example removed; gear assembly selected first.",
+    "http_verified_utc": "2026-11-28T23:50:18.231636+00:00"
+  }
+}

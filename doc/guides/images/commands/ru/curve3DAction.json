@@ -1,0 +1,10 @@
+{
+    "action": "curve3DAction",
+    "enabled": true,
+    "height": 23,
+    "image": "curve3DAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "3D-кривая",
+    "width": 187
+}

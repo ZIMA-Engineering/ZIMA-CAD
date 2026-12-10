@@ -1,5 +1,8 @@
 #include "../tests/gui_profile_fixture.hpp"
 #include "../tests/profile_solid_fixture.hpp"
+#include "../tests/sheet_bend_measurement_fixture.hpp"
+#include <zima/kernel/calculation_diagnostics.hpp>
+#include "../tests/failed_history_measurement_fixture.hpp"
 #include "measurement_ui_verification.hpp"
 #include "assembly_workspace_window.hpp"
 #include "measurement_dialog.hpp"
@@ -15,6 +18,7 @@
 #include <zima/document/part_document.hpp>
 #include <zima/document/measurement_record.hpp>
 #include <zima/document/physical_properties.hpp>
+#include <zima/workspace/model_calculation.hpp>
 #include <zima/commands/dispatcher.hpp>
 #include <QAction>
 #include <QKeyEvent>
@@ -121,10 +125,39 @@ try{
         check(edge!=edges.end(),"Circular measurement fixture has no exact rim");
         select(viewer::CandidateKind::Edge,edge->reference.instance_path,edge->reference.owner_id,edge->reference.semantic_key);
         const auto label=dialog()->findChild<QLabel*>("measurementInfo1")->text();
-        check(label.contains(QObject::tr("Průměr: %1").arg("10mm"))&&label.contains(QObject::tr("Délka: %1").arg("31,416mm")),"Circular measurement omits its localized diameter or length");
+        check(label.contains(QObject::tr("Poloměr: %1").arg("5mm"))&&label.contains(QObject::tr("Průměr: %1").arg("10mm"))&&label.contains(QObject::tr("Délka: %1").arg("31,416mm")),"Circular measurement omits its localized radius, diameter or length");
         if(qEnvironmentVariableIsSet("ZIMA_MEASUREMENT_CAPTURE"))window.grab().save(qEnvironmentVariable("ZIMA_MEASUREMENT_CAPTURE"));
         dialog()->reject();flush();check(window.execute_console_command("documents").data==before,"Circular measurement inspection changed document revision");
-        std::cout<<"Circular measurement exact diameter, length, localization and unchanged revision passed\n";return 0;
+        for(const auto* unit:{"mm","in"}) {
+            auto sheet=test::sheet_bend_measurement_fixture();sheet.document_units["Length"]=unit;
+            const auto sheet_cache=kernel.evaluate_history(sheet.kernel_operations());
+            const auto sheet_file=directory/(std::string("sheet-radius-")+unit+".prtz");sheet.save(sheet_file,sheet_cache);
+            check(window.open_document_path(QString::fromStdString(sheet_file.string())),"Cannot reopen sheet measurement fixture");
+            flush();view->fit_all();flush();
+            std::map<double,kernel::FaceReference> sides;
+            for(const auto& face:view->mesh().original_references.triangle_references)
+                if(face.surface&&face.surface->kind==kernel::SurfaceGeometry::Kind::Cylinder)
+                    sides.emplace(face.surface->radius,face);
+            check(sides.size()==2&&std::abs(sides.begin()->first-4.)<1e-8&&std::abs(sides.rbegin()->first-7.)<1e-8,
+                "Sheet GUI fixture lost inner/outer cylinder supports");
+            const auto state=window.execute_console_command("documents").data;
+            const auto calculations=kernel::body_calculation_count.load();
+            for(const auto& [radius,face]:sides) {
+                action->trigger();flush();check(dialog(),"Sheet measurement inspector did not open");
+                select(viewer::CandidateKind::Face,face.instance_path,face.owner_id,face.semantic_key);
+                const auto shown=dialog()->findChild<QLabel*>("measurementInfo1")->text();
+                const auto number=[&](double value){return QString::fromStdString(kernel::dimension_number(value/document::length_unit_mm(unit),3))+unit;};
+                check(shown.contains(QObject::tr("Poloměr: %1").arg(number(radius)))&&
+                    shown.contains(QObject::tr("Průměr: %1").arg(number(2*radius))),
+                    "Sheet face inspector omits localized radius/diameter or uses incorrect units");
+                if(const auto capture=qEnvironmentVariable("ZIMA_MEASUREMENT_CAPTURE");!capture.isEmpty()&&std::string(unit)=="mm")
+                    check(window.grab().save(capture+QStringLiteral("-R%1.png").arg(radius)),"Cannot capture sheet measurement inspector");
+                dialog()->reject();flush();
+            }
+            check(window.execute_console_command("documents").data==state&&kernel::body_calculation_count.load()==calculations,
+                "Sheet measurement inspection changed revision or calculated geometry");
+        }
+        std::cout<<"Circular and sheet bend measurement: exact radius/diameter, inner/outer faces, mm/in, localization and unchanged revision passed\n";return 0;
     }
     {
         std::vector<kernel::FaceReference> planar_faces;
@@ -596,7 +629,40 @@ try{
         execute("save");execute("undo");execute("redo");flush();reopen();
         check(point_dialog()->pending_value().placement.references==pending.placement.references,"Undo/Redo lost centroid references");point_dialog()->reject();flush();
     }
-    std::cout<<"Measurement inspector picking, explicit Save, centroid preview, MMB, persistence and repair passed\n";return 0;
+    for(bool following_cut:{false,true}) {
+        auto retained=test::failed_history_measurement(following_cut);
+        const auto calculated=workspace::calculate_part_with_resolved_references(kernel,retained);
+        check(calculated.back().calculation_errors.size()==1,"Retained GUI fixture did not fail exactly one feature");
+        const auto file=directory/(following_cut?"retained-after-cut.prtz":"retained-before-cut.prtz");
+        retained.save(file,calculated);
+        check(window.open_document_path(QString::fromStdString(file.string())),"Cannot open retained measurement fixture");flush();
+        const auto before=execute("documents").data;
+        for(bool accept:{false,true}) {
+            mass_action->trigger();flush();auto* opened=mass_dialog();check(opened,"Retained Body inspector did not open");
+            const auto row=opened->current();
+            check(!row.error.empty()&&row.integrals&&std::abs(row.volume-(following_cut?384:480))<1e-7,
+                "Retained inspector omitted the warning or measured the wrong boundary");
+            const auto text=opened->findChild<QLabel*>("bodyPropertiesResults")->text();
+            check(text.contains(QObject::tr(row.error.c_str()))&&text.contains("Ixx"),
+                "Retained inspector did not show its warning alongside measured values");
+            check(std::ranges::any_of(view->mesh().points,[&](const auto& point){return point.reference.owner_id==row.id+":origin";}),
+                "Retained inspector has no read-only centroid preview");
+            if(accept)opened->buttons()->button(QDialogButtonBox::Ok)->click();else opened->reject();flush();
+            const auto after=execute("documents").data;
+            if(after!=before)std::cerr<<"Retained inspection document changes: "<<commands::Json::diff(before,after).dump()<<'\n';
+            check(after==before&&execute("body_properties.list").data.at("total")==0,
+                "Retained inspection OK/Cancel changed the document");
+        }
+        mass_action->trigger();flush();const auto row=mass_dialog()->current();
+        mass_dialog()->findChild<QPushButton*>("saveBodyProperties")->click();flush();
+        check(!mass_dialog()&&execute("body_properties.list").data.at("total")==1,"Retained measurement Save failed");
+        execute("save");const auto stored=document::PartDocument::load(file);
+        check(stored.body_properties.size()==1&&stored.body_properties.front()==row,"Retained GUI measurement did not persist");
+        check(document::body_properties_reference_geometry(stored).points.empty(),"Retained GUI measurement became a valid material reference");
+        execute("undo");check(execute("body_properties.list").data.at("total")==0,"Retained measurement GUI Undo failed");
+        execute("redo");check(execute("body_properties.list").data.at("total")==1,"Retained measurement GUI Redo failed");
+    }
+    std::cout<<"Measurement inspector picking, explicit Save, centroid preview, MMB, persistence, retained failed-history geometry and repair passed\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }
 }

@@ -1,0 +1,10 @@
+{
+    "action": "helicalCurveAction",
+    "enabled": true,
+    "height": 23,
+    "image": "helicalCurveAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Винтовая кривая",
+    "width": 187
+}

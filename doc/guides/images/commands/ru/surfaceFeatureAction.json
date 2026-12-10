@@ -1,0 +1,10 @@
+{
+    "action": "surfaceFeatureAction",
+    "enabled": true,
+    "height": 23,
+    "image": "surfaceFeatureAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Грань",
+    "width": 187
+}

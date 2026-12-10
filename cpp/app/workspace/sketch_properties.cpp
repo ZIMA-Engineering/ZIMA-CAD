@@ -1,5 +1,8 @@
 #include "workspace_internal.hpp"
+#include "../bending_tools_editor.hpp"
 #include <zima/document/sketch_placement.hpp>
+#include <zima/document/sheet_from_body.hpp>
+#include "../sheet_from_body_dialog.hpp"
 #include <zima/workspace/symbol_operations.hpp>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -17,6 +20,9 @@
 #include <zima/workspace/flat_operations.hpp>
 #include <zima/workspace/sheet_profile_operations.hpp>
 #include "../feature_view_cues.hpp"
+#include "../assembly_scene_reference.hpp"
+#include <zima/assembly/scene_reference_geometry.hpp>
+#include <zima/document/placement_reference_geometry.hpp>
 #include <cmath>
 #include <numbers>
 
@@ -26,14 +32,13 @@ using namespace workspace_detail;
 
 void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_id,
         bool holes_mode, bool bend_mode, bool flat_mode,
-        bool sheet_profile_mode, bool line_bend_mode,
-        bool planar_surface_mode) {
+        bool sheet_profile_mode, bool line_bend_mode) {
     if (properties_dialog_ != nullptr) return;
     auto* part = workspace_.open_part(workspace_.active_document_id());
     auto* assembly = workspace_.open_assembly(workspace_.active_document_id());
     if (part == nullptr && assembly == nullptr) return;
     if ((holes_mode || bend_mode || flat_mode || sheet_profile_mode ||
-            line_bend_mode || planar_surface_mode) && !part)
+            line_bend_mode) && !part)
         return;
     const auto& sketches = part != nullptr
         ? part->session.document().sketches : assembly->session.document().sketches;
@@ -41,15 +46,58 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
         [&](const auto& sketch) { return sketch.id == sketch_id; });
     const bool edit_mode = found != sketches.end();
     if (!sketch_id.empty() && !edit_mode) return;
+    // The new Properties session owns the next required scene. Retire a
+    // previous inspector now without publishing an unused intermediate scene
+    // or letting its dimensions reappear when this dialog is cancelled.
+    static_cast<void>(finish_parameter_dimensions(false));
+    std::function<bool()> retain_creation_scene;
+    const auto* displayed_assembly=workspace_.open_assembly(workspace_.displayed_document_id());
+    const bool complete_input=assembly
+        ? assembly->session.document().effective_history_cursor()==assembly->session.document().complete_history_order().size()
+        : part && part->session.document().effective_history_cursor()==part->session.document().history_order.size() &&
+            std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;});
+    if (displayed_assembly && !edit_mode && complete_input &&
+            !bend_mode && !flat_mode && !sheet_profile_mode && !line_bend_mode &&
+            active_sketch_id_.empty() &&
+            viewer_->mesh().dimensions.empty() && !assembly_cut_rollback_ && !part_rollback_ &&
+            !construction_parameter_preview_ && visible_local_origin_ids_.empty()) {
+        retain_creation_scene=[this,id=workspace_.active_document_id(),
+                identity=part?part->runtime_identity:assembly->runtime_identity,
+                generation=part?part->session.data_generation():assembly->session.data_generation(),
+                top_id=workspace_.displayed_document_id(),top_identity=displayed_assembly->runtime_identity,
+                top_generation=displayed_assembly->session.data_generation(),path=workspace_.active_occurrence_path(),
+                publication=viewer_->base_mesh_revision()] {
+            const auto* source_part=workspace_.open_part(id);
+            const auto* source_assembly=workspace_.open_assembly(id);
+            const auto* top=workspace_.open_assembly(top_id);
+            const bool source_current=source_part
+                ? source_part->runtime_identity==identity&&source_part->session.data_generation()==generation
+                : source_assembly&&source_assembly->runtime_identity==identity&&source_assembly->session.data_generation()==generation;
+            return source_current && top && top->runtime_identity==top_identity && top->session.data_generation()==top_generation &&
+                workspace_.active_document_id()==id && workspace_.displayed_document_id()==top_id &&
+                workspace_.active_occurrence_path()==path &&
+                (active_sketch_id_.empty() || (sweep_profile_sketch_draft_ &&
+                    active_sketch_id_==sweep_profile_sketch_draft_->id)) &&
+                viewer_->base_mesh_revision()==publication;
+        };
+    }
+    if(part&&edit_mode)if(const auto* owner=part->session.document().find_container(found->owner_container_id);
+            owner&&!owner->mechanics_binding().parent_id.empty()){
+        show_primitive_properties(part->session.document().find_container(owner->mechanics_binding().parent_id)->feature_kind,owner->mechanics_binding().parent_id);
+        return;
+    }
+    if(part)if(const auto* parent=document::sheet_from_body_rip_owner(part->session.document(),sketch_id)) {
+        const auto row=static_cast<int>(std::ranges::find(parent->sheet_from_body.rip_sketches,sketch_id)-
+            parent->sheet_from_body.rip_sketches.begin());
+        show_sheet_from_body(parent->id);
+        if(auto* dialog=dynamic_cast<SheetFromBodyDialog*>(properties_dialog_);dialog&&dialog->edit_rip)dialog->edit_rip(row);
+        return;
+    }
     if(edit_mode && !holes_mode && !bend_mode && !flat_mode &&
-       !sheet_profile_mode && !line_bend_mode && !planar_surface_mode) {
+       !sheet_profile_mode && !line_bend_mode) {
         const auto* owner=part ? part->session.document().find_container(found->owner_container_id)
             : assembly->session.document().find_sketch_container(found->owner_container_id);
         if(!owner && assembly)if(const auto* cut=assembly->session.document().find_cut(found->owner_container_id))owner=&cut->definition;
-        if(owner&&owner->feature_kind==zima::document::FeatureKind::Feature&&
-                owner->feature.planar_surface()) {
-            planar_surface_mode=true;
-        } else
         if(owner && (owner->feature_kind==zima::document::FeatureKind::Feature ||
             owner->feature_kind==zima::document::FeatureKind::Extrusion || owner->feature_kind==zima::document::FeatureKind::Revolution)) {
             const auto kind=owner->feature_kind;const auto id=owner->id;
@@ -82,34 +130,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
         sheet_profile_mode = sheet_profile_mode ||
             (owner && owner->feature_kind ==
                 zima::document::FeatureKind::SheetProfile);
-        planar_surface_mode=planar_surface_mode||
-            (owner&&owner->feature_kind==zima::document::FeatureKind::Feature&&
-             owner->feature.planar_surface());
-        if(planar_surface_mode) {
-            if(owner&&(owner->feature_kind!=zima::document::FeatureKind::Feature||
-                    !owner->feature.planar_surface()))return;
-            auto value=owner?*owner:*new_sketch_container;
-            if(!owner) {
-                value.feature_kind=zima::document::FeatureKind::Feature;
-                value.combine_mode=zima::document::CombineMode::Add;
-                value.name=part->session.document().next_numbered_name(
-                    tr("Planární plocha").toStdString(),value.id);
-                value.feature.automatic_name=value.name;
-                value.feature.type=zima::document::FeatureType::Modeling;
-                value.feature.sketch_id=initial.id;
-                value.feature.profile_source=
-                    zima::document::ProfileSource::Internal;
-                value.feature.result_type=
-                    zima::document::ProfileResultType::Surface;
-                value.feature.sides[0].operation=
-                    zima::document::FeatureSideOperation::None;
-                value.feature.sides[1].operation=
-                    zima::document::FeatureSideOperation::None;
-            }
-            initial.name=value.name;
-            sketch_feature=std::make_shared<
-                zima::document::HistoryContainer>(std::move(value));
-        } else if (holes_mode) {
+        if (holes_mode) {
             if (owner && owner->feature_kind != zima::document::FeatureKind::Sketch &&
                 owner->feature_kind != zima::document::FeatureKind::Holes) return;
             auto value = owner ? (owner->feature_kind == zima::document::FeatureKind::Holes ? *owner
@@ -143,10 +164,15 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 const auto defaults=zima::document::sheet_metal_defaults(part->session.document());
                 value.bend.thickness=defaults.thickness_mm.value_or(1);value.bend.k_factor=defaults.k_factor;
                 value.bend.radius_follows_thickness=true;
+                if(defaults.tooling&&document::bending_tool_matches(*defaults.tooling,value.bend.thickness,0,value.bend.angle_degrees,false)) {
+                    value.bend.tooling=defaults.tooling;value.bend.radius=defaults.tooling->inside_radius_mm;
+                    value.bend.radius_follows_thickness=false;value.bend.k_factor=defaults.tooling->k_factor;value.bend.k_factor_override=true;
+                }
                 zima::document::initialize_bend_start_profile(initial,40);
             }
             const auto defaults=zima::document::sheet_metal_defaults(part->session.document());
-            zima::document::prepare_bend_sketches(value,initial,defaults);
+            if(value.sheet_profile_binding.parent_id.empty())
+                zima::document::prepare_bend_sketches(value,initial,defaults);
             initial.name=value.name;sketch_feature=std::make_shared<zima::document::HistoryContainer>(std::move(value));
         } else if(line_bend_mode) {
             if(owner&&owner->feature_kind!=
@@ -164,6 +190,10 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 value.line_bend.k_factor=defaults.k_factor;
                 value.line_bend.radius=
                     defaults.thickness_mm.value_or(1);
+                if(defaults.tooling&&document::bending_tool_matches(*defaults.tooling,value.line_bend.thickness,0,value.line_bend.angle_degrees,false)) {
+                    value.line_bend.tooling=defaults.tooling;value.line_bend.radius=defaults.tooling->inside_radius_mm;
+                    value.line_bend.k_factor=defaults.tooling->k_factor;value.line_bend.k_factor_override=true;
+                }
             }
             initial.name=value.name;
             sketch_feature=std::make_shared<
@@ -186,6 +216,10 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
             sketch_feature=std::make_shared<
                 zima::document::HistoryContainer>(std::move(value));
         }
+        if(sketch_feature&&owner&&!owner->sheet_profile_binding.parent_id.empty()) {
+            initial=*found;
+            *sketch_feature=*owner;
+        }
         if(sketch_feature || (edit_mode && owner)) {
             const auto occurrence = resolve_active_occurrence(part->session.document().document_id);
             if (!occurrence) {state_->setText(tr("Nejprve aktivujte přesný výskyt Partu."));return;}
@@ -202,6 +236,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
         }
     }
     auto prepared_sketch = std::make_shared<zima::sketcher::Sketch>(initial);
+    SketchPropertiesDialog::PreviewCallback initial_preview;
     zima::document::Placement initial_placement;
     if (part != nullptr) {
         const auto& history = part->session.document().history;
@@ -241,7 +276,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
         *diameter_layout = *layout;
     auto* dialog = new SketchPropertiesDialog(
         initial, initial_placement, edit_mode, std::move(plane_options),
-        [this, owner_id, edit_mode, new_sketch_container, sketch_feature, diameter_layout](
+        [this, owner_id, edit_mode, new_sketch_container, sketch_feature, diameter_layout, initial](
             zima::sketcher::Sketch committed,
             zima::document::Placement committed_placement,
             bool enter_sketch) {
@@ -251,17 +286,17 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 completely_empty_sketch(committed);
             if (sketch_feature) {
                 auto value = *sketch_feature;
+                if(!value.sheet_profile_binding.parent_id.empty()) {
+                    // This editor owns only the child extent. Its hidden
+                    // generic Sketch/placement controls must not rewrite the
+                    // generated route frame or the child's authored Sketch.
+                    static_cast<void>(workspace::commit_sheet_profile_master_edit(
+                        workspace_,kernel_,owner_id,std::move(value),initial));
+                    selected_sketch_id_=selected_id;
+                    return;
+                }
                 value.name = committed.name; value.placement = std::move(committed_placement);
-                if(value.feature_kind==zima::document::FeatureKind::Feature&&
-                        value.feature.planar_surface()) {
-                    value.feature.profile_plane_offset=committed.plane_offset;
-                    workspace::commit_profile(workspace_,kernel_,owner_id,
-                        std::move(value),edit_mode?
-                            workspace::ProfileEditMode::Replace:
-                            workspace::ProfileEditMode::Create,
-                        std::move(committed),
-                        workspace::ProfileFailurePolicy::KeepDefinition);
-                } else if(value.feature_kind==zima::document::FeatureKind::Flat)
+                if(value.feature_kind==zima::document::FeatureKind::Flat)
                     static_cast<void>(workspace::commit_flat(workspace_,kernel_,owner_id,std::move(value),std::move(committed)));
                 else if(value.feature_kind==zima::document::FeatureKind::Bend)
                     static_cast<void>(workspace::commit_bend(workspace_,kernel_,owner_id,std::move(value),std::move(committed)));
@@ -290,6 +325,37 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
             selected_sketch_id_ = selected_id;
         }, this);
     dialog->set_reference_document_id(owner_id);
+    if(!sketch_feature)dialog->set_pending_sketch_editor([this,dialog,prepared_sketch,edit_mode,retain_creation_scene] {
+        // Ordinary Sketches use the same transient editor as owned profiles.
+        // Returning with OK updates only Properties; Cancel can retain the
+        // exact entry Sketch without replaying or rewriting document history.
+        sweep_profile_sketch_draft_=*prepared_sketch;
+        retain_sketch_scene_=retain_creation_scene ? std::function<bool()>{[this,retain_creation_scene,id=prepared_sketch->id] {
+            return active_sketch_id_==id && retain_creation_scene();
+        }} : std::function<bool()>{};
+        section_sketch_undo_.clear();section_sketch_redo_.clear();
+        embedded_sketch_finished_=[this,guard=QPointer<SketchPropertiesDialog>(dialog)](auto sketch) {
+            if(!guard)return;
+            viewer_->clear_editing_sketch_mesh();retain_sketch_scene_={};
+            properties_dialog_=guard;primitive_reference_dialog_=guard;
+            guard->set_pending_sketch(std::move(sketch));guard->show();guard->raise();
+        };
+        pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
+        dialog->set_active_reference_index(std::nullopt);dialog->clear_reference_highlights();
+        set_local_origin_selection_mode(false);local_origin_selection_dialog_=nullptr;
+        primitive_reference_dialog_=nullptr;viewer_->set_constraint_reference_highlights({},{});
+        viewer_->set_feature_preview_owners({});viewer_->set_extent_manipulator(std::nullopt);
+        viewer_->set_operation_direction_indicators({});viewer_->set_transient_edges({});
+        primitive_origin_preview_mesh_.reset();parameter_dimension_preview_.reset();
+        primitive_origin_preview_in_overlay_=false;
+        viewer_->set_transient_context_mesh({});viewer_->set_transient_dimensions({});
+        dialog->hide();properties_dialog_=nullptr;
+        active_sketch_id_=sweep_profile_sketch_draft_->id;selected_sketch_id_=active_sketch_id_;
+        if(!edit_mode&&completely_empty_sketch(*sweep_profile_sketch_draft_))first_empty_sketch_entry_id_=active_sketch_id_;
+        clear_selected_sketch_geometry();viewer_->clear_selection();tree_->clearSelection();
+        preserve_view_on_refresh_=true;refresh_scene();
+        align_active_sketch_view(workspace_.open_assembly(workspace_.displayed_document_id())==nullptr);
+    });
     if (sketch_feature) {
         const auto edit_owned_sketch=[this, dialog, prepared_sketch,sketch_feature,owner_id](std::optional<std::size_t> stage) {
                 const auto* source=workspace_.open_part(owner_id);
@@ -312,22 +378,33 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 prepared_sketch->resolved_y_axis=resolved_y_axis;
                 prepared_sketch->resolved_normal=resolved_normal;
                 if(stage) {
-                    try {zima::document::prepare_bend_sketches(*sketch_feature,*prepared_sketch,defaults);}
-                    catch(const std::exception& error){state_->setText(QObject::tr(error.what()));return;}
+                    try {
+                        auto next=*sketch_feature;
+                        zima::document::prepare_bend_sketches(next,*prepared_sketch,defaults);
+                        *sketch_feature=std::move(next);
+                    } catch(const std::exception& error) {
+                        state_->setText(QObject::tr(error.what()));
+                        // An existing pending Sketch remains editable even
+                        // when it cannot yet produce a valid Bend.
+                        if(sketch_feature->bend.auxiliary_sketches.at(*stage).empty())return;
+                    }
                     sweep_profile_sketch_draft_=zima::sketcher::Sketch::from_serialized(sketch_feature->bend.auxiliary_sketches.at(*stage));
                 } else sweep_profile_sketch_draft_ = *prepared_sketch;
                 using Finish=std::function<void(zima::sketcher::Sketch)>;
-                auto finish=std::make_shared<Finish>();const std::weak_ptr<Finish> retry=finish;
-                *finish=[this,dialog,prepared_sketch,sketch_feature,stage,defaults,retry](auto sketch) {
+                auto finish=std::make_shared<Finish>();
+                *finish=[this,dialog,prepared_sketch,sketch_feature,stage,defaults](auto sketch) {
+                    QString sketch_error;
                     if(stage) {
                         try {
                             auto next=*sketch_feature;
                             zima::document::accept_bend_sketch(next,*prepared_sketch,*stage,sketch,defaults);
                             *sketch_feature=std::move(next);
                         } catch(const std::exception& error) {
-                            sweep_profile_sketch_draft_=std::move(sketch);active_sketch_id_=sweep_profile_sketch_draft_->id;
-                            if(auto callback=retry.lock())embedded_sketch_finished_=[callback](auto value){(*callback)(std::move(value));};
-                            preserve_view_on_refresh_=true;refresh_scene();state_->setText(QObject::tr(error.what()));return;
+                            // Preserve the draft in Properties, where the user
+                            // can repair it or Cancel. Validation must never
+                            // trap an editor whose owning dialog is hidden.
+                            sketch_feature->bend.auxiliary_sketches.at(*stage)=sketch.serialized();
+                            sketch_error=QObject::tr(error.what());
                         }
                     }
                     properties_dialog_ = dialog; primitive_reference_dialog_ = dialog;
@@ -339,6 +416,10 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                     if(stage)dialog->set_pending_bend_parameters(
                         sketch_feature->bend);
                     else dialog->set_pending_sketch(std::move(sketch));
+                    if(!sketch_error.isEmpty()) {
+                        dialog->set_sketch_error(sketch_error);
+                        state_->setText(sketch_error);
+                    }
                 };
                 embedded_sketch_finished_=[finish](auto value){(*finish)(std::move(value));};
                 pending_primitive_reference_index_.reset(); primitive_reference_auto_advance_ = false;
@@ -356,18 +437,55 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 clear_selected_sketch_geometry(); viewer_->clear_selection(); tree_->clearSelection();
                 preserve_view_on_refresh_ = true; refresh_scene(); align_active_sketch_view();
             };
-        if(planar_surface_mode) {
-            dialog->set_planar_surface_mode(
-                [edit_owned_sketch]{edit_owned_sketch(std::nullopt);});
+        const bool child_extent=!sketch_feature->sheet_profile_binding.parent_id.empty();
+        if(child_extent) {
+            const auto* parent=part->session.document().find_container(sketch_feature->sheet_profile_binding.parent_id);
+            if(!parent)return;
+            auto parameters=parent->sheet_profile;
+            parameters.sheet_attachment=false;
+            parameters.width=sketch_feature->sheet_profile_binding.width.value_or(parameters.width);
+            const auto original_width=sketch_feature->sheet_profile_binding.width;
+            const auto inherited_width=parameters.width;
+            dialog->set_sheet_profile_mode(parameters,zima::document::sheet_metal_defaults(part->session.document()),
+                sketch_feature->value_locks,[sketch_feature,original_width,inherited_width](auto value) {
+                    sketch_feature->sheet_profile_binding.width=value.width==inherited_width?original_width:
+                        std::optional<zima::document::FeatureParameters>(std::move(value.width));
+                },[]{});
+            dialog->set_sheet_profile_child_extent_only();
+            const auto route=std::ranges::find(part->session.document().sketches,parent->sheet_profile.sketch_id,
+                &zima::sketcher::Sketch::id);
+            if(route==part->session.document().sketches.end())return;
+            auto frame=std::make_shared<zima::sketcher::Sketch>(*route);
+            dialog->set_sheet_profile_target_request([this,dialog,frame] {
+                pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
+                dialog->set_active_reference_index(std::nullopt);
+                sheet_profile_target_dialog_=dialog;sheet_profile_target_frame_=frame;
+                tree_->setProperty("commandSelectionActive",true);viewer_->clear_selection();
+                apply_sheet_profile_target_selection_contract();
+                state_->setText(tr("Vyberte bod, rovinu nebo rovinnou plochu."));
+            });
+            dialog->set_sheet_profile_target_cancel([this,dialog] {
+                if(sheet_profile_target_dialog_==dialog)finish_sheet_profile_target_selection();
+            });
         } else if(flat_mode) {
             dialog->set_flat_mode(sketch_feature->flat,zima::document::sheet_metal_defaults(part->session.document()),
                 sketch_feature->value_locks,[sketch_feature](auto p){sketch_feature->flat=std::move(p);},
                 [edit_owned_sketch]{edit_owned_sketch(std::nullopt);});
+            if(!sketch_feature->sheet_profile_binding.parent_id.empty()) {
+                const auto* parent=part->session.document().find_container(sketch_feature->sheet_profile_binding.parent_id);
+                if(parent&&parent->sheet_profile.master_feature_id!=sketch_feature->id)
+                    dialog->set_profile_flat_correction_only();
+            }
         } else if(bend_mode) {
             const auto defaults=zima::document::sheet_metal_defaults(part->session.document());
+            zima::document::BendingCatalogue catalogue;
+            try {catalogue=read_bending_catalogue(application_settings_.resolved_paths.value("Bending"));}
+            catch(const std::exception&){dialog->show_submission_error(tr("Cannot read the bending catalogue."));}
             dialog->set_bend_mode(sketch_feature->bend,defaults,
             sketch_feature->value_locks,[sketch_feature](auto p){sketch_feature->bend=std::move(p);},
-            [edit_owned_sketch]{edit_owned_sketch(std::nullopt);},[edit_owned_sketch](auto stage){edit_owned_sketch(stage);});
+            [edit_owned_sketch]{edit_owned_sketch(std::nullopt);},[edit_owned_sketch](auto stage){edit_owned_sketch(stage);},
+            std::move(catalogue),application_settings_.language,
+            part->session.document().sheet_from_body_child_bound(sketch_feature->id));
             if(!sketch_feature->sheet_profile_binding.parent_id.empty()) {
                 const auto* parent=part->session.document().find_container(
                     sketch_feature->sheet_profile_binding.parent_id);
@@ -387,13 +505,17 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 return false;
             };
         } else if(line_bend_mode) {
+            zima::document::BendingCatalogue catalogue;
+            try {catalogue=read_bending_catalogue(application_settings_.resolved_paths.value("Bending"));}
+            catch(const std::exception&){dialog->show_submission_error(tr("Cannot read the bending catalogue."));}
             dialog->set_line_bend_mode(sketch_feature->line_bend,
                 zima::document::sheet_metal_defaults(
                     part->session.document()),
                 sketch_feature->value_locks,
                 [sketch_feature](auto value) {
                     sketch_feature->line_bend=std::move(value);
-                },[edit_owned_sketch]{edit_owned_sketch(std::nullopt);});
+                },[edit_owned_sketch]{edit_owned_sketch(std::nullopt);},
+                std::move(catalogue),application_settings_.language);
         } else if(sheet_profile_mode) {
             dialog->set_sheet_profile_mode(sketch_feature->sheet_profile,
                 zima::document::sheet_metal_defaults(part->session.document()),
@@ -432,7 +554,9 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
             if (const auto* input = rollback_input?rollback_input:
                     zima::workspace::calculated_operation_input(part->session,
                         edit_mode?initial.owner_container_id:std::string{}))
-                reference_geometry = input->mesh.original_references;
+                reference_geometry = dialog->is_sheet_edge_feature()
+                    ? zima::document::sheet_attachment_reference_geometry(input->mesh)
+                    : input->mesh.original_references;
             const auto& document = part->session.document();
             append_reference_geometry(reference_geometry,
                 document.sketch_placement_reference_geometry(initial.owner_container_id));
@@ -453,16 +577,32 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 body->scope.id, std::move(reference_geometry));
         } else {
             const auto& document = assembly->session.document();
-            reference_geometry = document.build_scene().original_references;
-            append_reference_geometry(reference_geometry,
-                document.origin_viewer_mesh().original_references);
-            append_reference_geometry(reference_geometry,
-                document.construction_viewer_mesh().original_references);
+            auto datums=document.origin_viewer_mesh().original_references;
+            append_reference_geometry(datums,document.construction_viewer_mesh().original_references);
+            // Existing Assembly Sketch Properties consumes the same native
+            // source references as creation. A matching published generation
+            // already contains that complete, occurrence-local input.
+            const auto* published=prepared_active_assembly_references(workspace_,*viewer_,owner_id);
+            if (published) {
+                const auto& prepared=*published;
+                // Reserve the small datum suffix before copying the large
+                // source packet, as in the other Assembly feature commands.
+                reference_geometry.vertices.reserve(prepared.vertices.size()+datums.vertices.size());
+                reference_geometry.triangles.reserve(prepared.triangles.size()+datums.triangles.size());
+                reference_geometry.triangle_references.reserve(prepared.triangle_references.size()+datums.triangle_references.size());
+                reference_geometry.edges.reserve(prepared.edges.size()+datums.edges.size());
+                reference_geometry.points.reserve(prepared.points.size()+datums.points.size());
+                reference_geometry.axes.reserve(prepared.axes.size()+datums.axes.size());
+                reference_geometry.vertices=prepared.vertices;reference_geometry.triangles=prepared.triangles;
+                reference_geometry.triangle_references=prepared.triangle_references;
+                reference_geometry.edges=prepared.edges;reference_geometry.points=prepared.points;reference_geometry.axes=prepared.axes;
+            }else reference_geometry = document.build_drawing_scene().original_references;
+            append_reference_geometry(reference_geometry,std::move(datums));
         }
-        primitive_reference_geometry_ = reference_geometry;
+        set_primitive_reference_geometry(std::move(reference_geometry));
         primitive_reference_dialog_ = dialog;
         primitive_parameter_owner_id_ = initial.owner_container_id.empty() ? initial.id : initial.owner_container_id;
-        dialog->set_reference_geometry(reference_geometry);
+        dialog->borrow_reference_geometry(primitive_reference_geometry_);
         dialog->set_reference_request_callback(
             [this](std::size_t index) {
                 start_primitive_reference_selection(index);
@@ -505,11 +645,15 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
             }, [] {});
         const auto sheet_defaults=part?zima::document::sheet_metal_defaults(part->session.document()):zima::document::SheetMetalDefaults{};
         auto flat_profile_seeded=std::make_shared<bool>(false);
-        dialog->set_preview_callback([this, dialog, part, edit_mode,
+        initial_preview=[this, dialog, part, edit_mode, retain_creation_scene,
                 flat_profile_seeded, owner_id, sketch_offset_drag,
-                prepared_sketch, sketch_feature, sheet_defaults](
+                prepared_sketch, sketch_feature, sheet_defaults, initial](
                 const zima::sketcher::Sketch& sketch,
                 const zima::document::Placement& pending_placement) {
+            std::optional<kernel::ViewerReferenceGeometry> placement_subset;
+            if (!sketch_feature) placement_subset=document::PlacementReferenceGeometryIndex(
+                primitive_placement_geometry(),pending_placement.references).select(pending_placement.references);
+            const auto& placement_geometry=placement_subset?*placement_subset:primitive_placement_geometry();
             auto placement = pending_placement;
             // Consume the dialog's complete FRONT/TOP contract, just as the
             // committed document does. A preview-only first-plane override
@@ -518,17 +662,17 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
             zima::kernel::Vec3 base_rotation;
             bool orientation_from_reference = false;
             const bool placement_valid = zima::document::resolve_placement(
-                placement, primitive_reference_geometry_, &base_rotation,
+                placement, placement_geometry, &base_rotation,
                 &orientation_from_reference);
             const auto state = zima::document::point_constraint_state(
-                placement.references, primitive_reference_geometry_, {placement.x,placement.y,placement.z});
+                placement.references, placement_geometry, {placement.x,placement.y,placement.z});
             primitive_translation_dof_ = state.remaining_dof;
             if (primitive_reference_dialog_ != nullptr) {
                 primitive_reference_dialog_->set_translation_constraint_state(
                     state, {placement.x, placement.y, placement.z});
                 primitive_reference_dialog_->set_rotation_constraint_state(
                     zima::document::orientation_constraint_state(
-                        placement.references, primitive_reference_geometry_, true,
+                        placement.references, placement_geometry, true,
                         {placement.x, placement.y, placement.z}));
                 primitive_reference_dialog_->set_orientation_base_rotation(
                     base_rotation, orientation_from_reference);
@@ -584,7 +728,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 preview_document.history.push_back(std::move(preview_container));
             }
             preview_document.sketches.push_back(sketch);
-            preview_document.resolve_constructions(primitive_reference_geometry_);
+            preview_document.resolve_constructions(placement_geometry);
             auto& resolved_sketch = preview_document.sketches.front();
             // The dialog's already-resolved placement is authoritative for
             // the live preview. A second solve inside preview_document may
@@ -668,7 +812,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 auto placement_dimensions =
                     zima::document::container_placement_dimensions(
                         sketch.owner_container_id, geometric_placement,
-                        primitive_reference_geometry_);
+                        placement_geometry);
                 append_nonzero_parameter_dimensions(
                     primitive_origin_preview_mesh_->dimensions,
                     std::move(placement_dimensions));
@@ -678,7 +822,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
             sketch_offset_drag->plane = resolved_sketch.plane;
             const zima::viewer::ExtentManipulator offset_manipulator{
                 "sketch_plane_offset", {}, resolved_sketch.resolved_origin,
-                resolved_sketch.resolved_normal, 0.0, true};
+                resolved_sketch.resolved_normal, 0.0, true, true};
             if (std::abs(resolved_sketch.plane_offset) > 1.0e-12) {
                 const auto start = resolved_sketch.resolved_origin;
                 const auto normal = resolved_sketch.resolved_normal;
@@ -759,6 +903,18 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                             }
                             return result;
                         }()
+                        :!sketch_feature->sheet_profile_binding.parent_id.empty()
+                        ?[&] {
+                            const auto prepared=workspace::prepare_sheet_profile_master_edit(part->session.document(),
+                                *sketch_feature,initial,primitive_reference_geometry_);
+                            const auto* child=prepared.document.find_container(sketch_feature->id);
+                            const auto& sketch_id=child->feature_kind==zima::document::FeatureKind::Bend
+                                ?child->bend.sketch_id:child->flat.sketch_id;
+                            const auto child_sketch=std::ranges::find(prepared.document.sketches,sketch_id,&zima::sketcher::Sketch::id);
+                            return child->feature_kind==zima::document::FeatureKind::Bend
+                                ?zima::document::bend_preview(*child,*child_sketch,sheet_defaults)
+                                :zima::document::flat_preview(*child,*child_sketch,sheet_defaults);
+                        }()
                         :sketch_feature->feature_kind==zima::document::FeatureKind::Flat
                         ?zima::document::flat_preview(*sketch_feature,resolved_sketch,sheet_defaults)
                         :sketch_feature->feature_kind==zima::document::FeatureKind::Bend
@@ -804,7 +960,8 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
             }
             if(sketch_feature&&sketch_feature->feature_kind==
                     zima::document::FeatureKind::SheetProfile&&
-                    !sketch_feature->sheet_profile.sheet_attachment) {
+                    (!sketch_feature->sheet_profile.sheet_attachment||
+                     zima::document::sheet_attachment_at_midpoint(sketch_feature->placement.references))) {
                 auto extent=*sketch_feature;
                 extent.feature_kind=zima::document::FeatureKind::Feature;
                 extent.feature=sketch_feature->sheet_profile.width;
@@ -815,7 +972,17 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                     sheet_profile_cues->dimensions.dimensions.end());
             }
             preserve_view_on_refresh_ = true;
-            refresh_scene();
+            primitive_origin_preview_in_overlay_=retain_creation_scene && retain_creation_scene();
+            if (!primitive_origin_preview_in_overlay_) viewer_->set_transient_context_mesh({});
+            refresh_scene({},true,retain_creation_scene);
+            if (primitive_origin_preview_in_overlay_ && retain_creation_scene && retain_creation_scene()) {
+                viewer_->set_transient_context_mesh(primitive_origin_preview_mesh_.value_or(kernel::ViewerMesh{}));
+                if (primitive_origin_preview_mesh_) viewer_->set_transient_dimensions(primitive_origin_preview_mesh_->dimensions);
+                // Complete the same retained-preview handshake as other
+                // placement consumers. Reference confirmation must not publish
+                // the unchanged Assembly again after this synchronous preview.
+                ++primitive_retained_preview_generation_;
+            }
             if (sketch_feature) viewer_->set_transient_edges(std::move(drilling_preview.edges));
             if(sheet_profile_cues) {
                 sketch_offset_drag->sheet_profile_reversed=
@@ -835,7 +1002,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
             if (!pending_primitive_reference_index_) {
                 set_primitive_properties_dimension_selection();
             }
-        });
+        };
     }
     properties_dialog_ = dialog;
     track_tree_edit(dialog);
@@ -851,7 +1018,12 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
         }
     }
 
-    connect(dialog, &QObject::destroyed, this, [this, sketch_feature] {
+    connect(dialog, &QObject::destroyed, this, [this, sketch_feature, retain_creation_scene] {
+        viewer_->clear_editing_sketch_mesh();retain_sketch_scene_={};
+        if (primitive_origin_preview_in_overlay_) {
+            viewer_->set_transient_context_mesh({});viewer_->set_transient_dimensions({});
+            primitive_origin_preview_in_overlay_=false;
+        }
         // An ordinary Sketch keeps its input boundary during Sketcher entry.
         // Cancel/OK without entry retires it just like other Properties edits.
         if (sketch_feature || active_sketch_id_.empty()) {
@@ -874,7 +1046,7 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
         primitive_parameter_owner_id_.clear();
         pending_primitive_reference_index_.reset();
         primitive_reference_auto_advance_ = false;
-        primitive_reference_geometry_ = {};
+        set_primitive_reference_geometry({});
         primitive_translation_dof_ = 3;
         tree_->setProperty("commandSelectionActive", false);
         viewer_->set_candidate_filter({});
@@ -889,7 +1061,8 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
         sketch_properties_preview_id_.clear();
         sketch_properties_body_id_.clear();
         refresh_tabs();
-        refresh_scene();
+        preserve_view_on_refresh_=true;
+        refresh_scene({},true,retain_creation_scene);
         if (!active_sketch_id_.empty()) {
             // The final dialog-teardown refresh can restore the cyan
             // Container confirmation which opened Properties. Clear after
@@ -917,7 +1090,11 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
     });
     dialog->show();
     preserve_view_on_refresh_ = true;
-    refresh_scene();
+    // Install the first preview only after the dialog and Tree edit context
+    // are complete. Its refresh initializes the whole command once; publishing
+    // it earlier required a second identical source/UI refresh here.
+    if(initial_preview)dialog->set_preview_callback(std::move(initial_preview));
+    else refresh_scene({},true,retain_creation_scene);
     const auto first = dialog->first_empty_position_index();
     if (first < 3) {
         start_primitive_reference_selection(first, true);
@@ -1073,8 +1250,8 @@ void AssemblyWorkspaceWindow::show_sketch_text_properties(
             state_->setText(edit_mode
                 ? tr("Text skici byl upraven jako jedna revize.")
                 : tr("Text skici byl vytvořen jako jedna revize."));
-        }, this, sketch->drawing_template.has_value()||symbol_document_sketch()!=nullptr, false,
-        action_settings,symbol_document_sketch()!=nullptr);
+        }, this, true, false,
+        action_settings,symbol_document_sketch()!=nullptr,sketch->drawing_template.has_value());
     properties_dialog_ = dialog;
     sketch_text_dialog_ = dialog;
     connect(dialog, &QObject::destroyed, this, [this, dialog] {

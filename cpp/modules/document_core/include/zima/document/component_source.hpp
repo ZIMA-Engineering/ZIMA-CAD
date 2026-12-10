@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/document/object_annotation_frames.hpp>
 #include <algorithm>
+#include <unordered_set>
 namespace zima::document {
 inline void associate_compound_sheet_display_owners(
         const PartDocument& document, kernel::ViewerMesh& mesh) {
@@ -26,8 +27,13 @@ inline void associate_compound_sheet_display_owners(
 
 inline kernel::Appearance component_appearance(const PartDocument& doc) {
     auto appearance=doc.appearance;appearance.body.color=doc.body_color;
+    std::unordered_set<std::string> authored_faces;
+    for(const auto& group:appearance.groups)
+        for(const auto& face:group.faces)authored_faces.insert(face);
+    // Imported face keys are unique. Preserve authored precedence and append
+    // missing groups in map order without rescanning previously appended ones.
     for(const auto& [key,color]:doc.face_colors)
-        if(std::ranges::none_of(appearance.groups,[&](const auto& group){return std::ranges::find(group.faces,key)!=group.faces.end();}))
+        if(!authored_faces.contains(key))
             appearance.groups.push_back({"face-"+key,"Plochy "+std::to_string(appearance.groups.size()+1),{},kernel::SurfaceStyle{color,.55,0},{key}});
     appearance.owner_bodies.clear();
     for(const auto& feature:doc.history)if(const auto* body=doc.body_history.owner(feature.id))appearance.owner_bodies[feature.id]=body->scope.id;

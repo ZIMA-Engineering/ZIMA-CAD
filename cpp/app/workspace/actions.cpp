@@ -1,11 +1,14 @@
 #include <zima/workspace/named_view_operations.hpp>
 #include "workspace_internal.hpp"
+#include "../sketch_geometry_roles.hpp"
 #include "../file_manager_tab.hpp"
 #include "ordinary_selection.hpp"
+#include "../ordinary_occurrence_pick.hpp"
 #include <zima/workspace/document_operations.hpp>
 #include "tool_button_style.hpp"
 #include "toolbar_style.hpp"
 #include "../command_button_paint.hpp"
+#include "../documentation.hpp"
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -139,6 +142,10 @@ void AssemblyWorkspaceWindow::create_actions() {
     connect(regenerate_document_action_, &QAction::triggered, this,
         [this] { regenerate_active_document(); });
     edit->addAction(regenerate_document_action_);
+    auto* repair_references=make_action(tr("Oprava referencí…"),"properties");
+    repair_references->setObjectName("repairReferencesAction");
+    connect(repair_references,&QAction::triggered,this,[this]{show_reference_repair();});
+    edit->addAction(repair_references);
     refresh_file_manager_action_=make_action(tr("Aktualizovat"),"regenerate");
     refresh_file_manager_action_->setObjectName("refreshFileManagerAction");
     refresh_file_manager_action_->setShortcut(QKeySequence(QStringLiteral("F5")));
@@ -160,6 +167,11 @@ void AssemblyWorkspaceWindow::create_actions() {
 
     fit_view_action_ = make_action(tr("Obnovit pohled"), "view-fit");
     fit_view_action_->setObjectName("fitViewAction");
+    auto* cursor_orbit_action=make_action(tr("Otáčet kolem kurzoru"),"view-orbit-cursor");
+    cursor_orbit_action->setObjectName("cursorOrbitAction");
+    cursor_orbit_action->setCheckable(true);
+    cursor_orbit_action->setToolTip(tr("Otáčet kolem místa stisku prostředního tlačítka v aktuální hloubce pohledu"));
+    connect(cursor_orbit_action,&QAction::toggled,this,[this](bool enabled){if(viewer_)viewer_->set_cursor_orbit_enabled(enabled);});
     connect(fit_view_action_, &QAction::triggered, this, [this] {
         if(workspace_.open_drawing(workspace_.displayed_document_id())) drawing_workspace_->fit_sheet();
         else if (viewer_ != nullptr) viewer_->fit_all();
@@ -176,10 +188,16 @@ void AssemblyWorkspaceWindow::create_actions() {
     selection_action_->setChecked(true);
     connect(selection_action_, &QAction::toggled, this, [this](bool enabled) {
         if (viewer_ == nullptr) return;
+        if(active_sketch_id_.empty()) {
+            if(viewer_->rigid_motion_active())return;
+            viewer_->set_selection_suspended(!enabled);
+            return;
+        }
         if (enabled) refresh_scene();
         else viewer_->set_selection_contract({});
     });
     connect(selection_action_, &QAction::triggered, this, [this] {
+        if(viewer_&&viewer_->rigid_motion_active()){QSignalBlocker block(selection_action_);selection_action_->setChecked(true);return;}
         if (active_sketch_id_.empty()) return;
         // "Výběr" is a command switch, not a persistent on/off visibility
         // toggle.  Clicking it always finishes the current Sketch tool and
@@ -299,6 +317,7 @@ void AssemblyWorkspaceWindow::create_actions() {
     auto* view = menuBar()->addMenu(t("menu.view", "Zobrazení"));
     view->setObjectName("viewMenu");
     view->addAction(fit_view_action_);
+    view->addAction(cursor_orbit_action);
     auto* dimension_frame=view->addAction(tr("Prostorový rám kót"));
     dimension_frame->setObjectName("showDimensionFrameAction");dimension_frame->setCheckable(true);
     connect(dimension_frame,&QAction::toggled,this,[this](bool shown){if(viewer_)viewer_->set_dimension_frame_visible(shown);});
@@ -306,19 +325,20 @@ void AssemblyWorkspaceWindow::create_actions() {
         t("toolbar.standard_views", "Základní pohledy"));
     standard_views_menu_->setObjectName("standardViewsMenu");
     const auto add_standard_view = [this](
-        const QString& text, zima::viewer::StandardView standard_view) {
+        const QString& text, zima::viewer::StandardView standard_view,const char* id) {
         auto* action = standard_views_menu_->addAction(text);
+        action->setObjectName(id);
         connect(action, &QAction::triggered, this, [this, standard_view] {
             if (viewer_ != nullptr) viewer_->set_standard_view(standard_view);
         });
     };
-    add_standard_view(t("toolbar.view.default", "Výchozí – izometrický"), zima::viewer::StandardView::Isometric);
-    add_standard_view(t("toolbar.view.front", "Front – XZ"), zima::viewer::StandardView::Front);
-    add_standard_view(t("toolbar.view.back", "Back – XZ opačně"), zima::viewer::StandardView::Back);
-    add_standard_view(t("toolbar.view.left", "Left – YZ"), zima::viewer::StandardView::Left);
-    add_standard_view(t("toolbar.view.right", "Right – YZ opačně"), zima::viewer::StandardView::Right);
-    add_standard_view(t("toolbar.view.top", "Top – XY"), zima::viewer::StandardView::Top);
-    add_standard_view(t("toolbar.view.bottom", "Bottom – XY opačně"), zima::viewer::StandardView::Bottom);
+    add_standard_view(t("toolbar.view.default", "Výchozí – izometrický"), zima::viewer::StandardView::Isometric,"standardIsometricAction");
+    add_standard_view(t("toolbar.view.front", "Front – XZ"), zima::viewer::StandardView::Front,"standardFrontAction");
+    add_standard_view(t("toolbar.view.back", "Back – XZ opačně"), zima::viewer::StandardView::Back,"standardBackAction");
+    add_standard_view(t("toolbar.view.left", "Left – YZ"), zima::viewer::StandardView::Left,"standardLeftAction");
+    add_standard_view(t("toolbar.view.right", "Right – YZ opačně"), zima::viewer::StandardView::Right,"standardRightAction");
+    add_standard_view(t("toolbar.view.top", "Top – XY"), zima::viewer::StandardView::Top,"standardTopAction");
+    add_standard_view(t("toolbar.view.bottom", "Bottom – XY opačně"), zima::viewer::StandardView::Bottom,"standardBottomAction");
     view->addSeparator();
     view->addAction(selection_action_);
     view->addSeparator();
@@ -347,21 +367,20 @@ void AssemblyWorkspaceWindow::create_actions() {
     auto* applications = menuBar()->addMenu(t("menu.applications", "Aplikace"));
     application_group_ = new QActionGroup(this);
     application_group_->setExclusive(true);
-    const std::array<QString, 6> application_names{
+    const std::array<QString, 11> application_names{
         t("application.modeling", "Modelování"),
         t("application.assembly", "Sestava"),
         t("application.sheet_metal", "Plechy"),
         t("application.surface", "Plochy"),
         t("application.piping", "Potrubí"),
-        t("application.drawing", "Výkres")};
-    const std::array<const char*, 6> application_icons{
-        "part", "assembly", "bend", "surface", "sweep", "drawing"};
+        t("application.drawing", "Výkres"),tr("FEM"),tr("Render"),tr("CAM"),tr("MECH"),tr("Mechanisms")};
+    const std::array<const char*, 11> application_icons{
+        "part", "assembly", "bend", "surface", "sweep", "drawing", "result-body", "template-image", "result-body", "mech", "mech"};
     for (std::size_t index = 0; index < application_actions_.size(); ++index) {
         auto* action = new QAction(application_names[index],this);
         action->setIcon(resource_icon(QString::fromLatin1(application_icons[index])));
-        if(static_cast<ApplicationMode>(index)!=ApplicationMode::Piping)
-            applications->addAction(action);
-        else action->setVisible(false);
+        if(static_cast<ApplicationMode>(index)==ApplicationMode::Piping)
+            action->setVisible(false);
         action->setObjectName(
             QStringLiteral("applicationModeAction%1").arg(index));
         action->setCheckable(true);
@@ -372,6 +391,11 @@ void AssemblyWorkspaceWindow::create_actions() {
         });
         application_actions_[index] = action;
     }
+    for(const auto mode:{ApplicationMode::Modeling,ApplicationMode::Surface,
+            ApplicationMode::SheetMetal,ApplicationMode::Mech,ApplicationMode::Assembly,
+            ApplicationMode::Mechanisms,
+            ApplicationMode::Drawing,ApplicationMode::Fem,ApplicationMode::Render,ApplicationMode::Cam})
+        applications->addAction(application_actions_[static_cast<std::size_t>(mode)]);
     application_actions_[0]->setChecked(true);
 
     auto* tools = menuBar()->addMenu(t("menu.tools", "Nástroje"));
@@ -395,6 +419,10 @@ void AssemblyWorkspaceWindow::create_actions() {
     relations_action_->setObjectName("relationsAction");
     relations_action_->setIcon(resource_icon("relations"));
     connect(relations_action_, &QAction::triggered, this, &AssemblyWorkspaceWindow::edit_relations);
+    connect(relations_action_,&QAction::changed,repair_references,[this,repair_references] {
+        repair_references->setEnabled(relations_action_->isEnabled());
+    });
+    repair_references->setEnabled(relations_action_->isEnabled());
     tools->addSeparator();
     file_settings_action_ = tools->addAction(
         t("menu.tools.file_settings", "Nastavení souboru..."));
@@ -407,10 +435,83 @@ void AssemblyWorkspaceWindow::create_actions() {
     connect(settings_action_, &QAction::triggered,
         this, [this] { show_global_settings(); });
     tools->addAction(settings_action_);
+    auto* controller_settings=make_action(t("controller.title","3D controllers"),"controller-3d");
+    controller_settings->setObjectName("controllerSettingsAction");
+    controller_settings->setToolTip(t("controller.tooltip","Configure 3D controller motion and buttons"));
+    tools->addAction(controller_settings);
+    connect(controller_settings,&QAction::triggered,this,[this]{show_controller_settings();});
     auto* setup_action=make_action(tr("System Setup"),"settings");
     setup_action->setObjectName("systemSetupAction");
     tools->addAction(setup_action);
     connect(setup_action,&QAction::triggered,this,[this]{show_global_settings(true);});
+    fem_mesh_menu_=new QMenu(tr("Mesh"),this);
+    fem_mesh_menu_->setIcon(resource_icon("display-wire"));
+    fem_mesh_menu_->setObjectName("femMeshMenu");
+    fem_mesh_menu_->menuAction()->setVisible(false);
+    auto* mesh_settings=fem_mesh_menu_->addAction(tr("Mesh settings"),this,[this]{show_fem_mesh_settings();});
+    mesh_settings->setObjectName("femMeshSettingsAction");
+    mesh_settings->setIcon(resource_icon("parameters"));
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    auto* generate_mesh=fem_mesh_menu_->addAction(tr("Generate mesh"),this,[this]{generate_fem_mesh();});
+    generate_mesh->setObjectName("femGenerateMeshAction");
+    generate_mesh->setIcon(resource_icon("display-wire"));
+    auto* show_mesh=fem_mesh_menu_->addAction(tr("Show mesh"));
+    show_mesh->setObjectName("femShowMeshAction");
+    show_mesh->setIcon(resource_icon("display-wire"));
+    show_mesh->setCheckable(true);
+    connect(show_mesh,&QAction::triggered,this,[this](bool show) {
+        show_generated_fem_mesh_=show;
+        show_fem_deformation_=false;
+        preserve_view_on_refresh_=true;
+        refresh_scene();
+        rebuild_application_toolbar();
+    });
+    fem_solution_menu_=new QMenu(tr("Calculation"),this);
+    fem_solution_menu_->setIcon(resource_icon("parameters"));
+    fem_solution_menu_->setObjectName("femCalculationMenu");
+    fem_solution_menu_->menuAction()->setVisible(false);
+    fem_solution_menu_->addAction(resource_icon("parameters"),tr("Linear statics"),this,[this]{solve_fem_statics();})
+        ->setObjectName("femLinearStaticsAction");
+    auto* show_deformation=fem_solution_menu_->addAction(tr("Show deformation"));
+    show_deformation->setObjectName("femShowDeformationAction");
+    show_deformation->setIcon(resource_icon("display-shaded"));
+    show_deformation->setCheckable(true);
+    connect(show_deformation,&QAction::triggered,this,[this](bool show) {
+        show_fem_deformation_=show;
+        preserve_view_on_refresh_=true;
+        refresh_scene();
+        rebuild_application_toolbar();
+    });
+    fem_results_menu_=new QMenu(tr("Results"),this);
+    fem_results_menu_->setIcon(resource_icon("display-shaded"));
+    fem_results_menu_->setObjectName("femResultsMenu");
+    auto* results_group=new QActionGroup(this);results_group->setExclusive(true);
+    auto* displacement=fem_results_menu_->addAction(tr("Displacement [mm]"),this,[this]{select_fem_result(FemResultQuantity::Displacement);});
+    displacement->setObjectName("femDisplacementResultAction");
+    displacement->setIcon(resource_icon("fem-force"));
+    auto* stress=fem_results_menu_->addAction(tr("Von Mises stress [MPa]"),this,[this]{select_fem_result(FemResultQuantity::VonMises);});
+    stress->setObjectName("femStressResultAction");
+    stress->setIcon(resource_icon("display-shaded"));
+    auto* temperature=fem_results_menu_->addAction(tr("Temperature [°C]"),this,[this]{select_fem_result(FemResultQuantity::Temperature);});
+    temperature->setObjectName("femTemperatureResultAction");
+    temperature->setIcon(resource_icon("fem-heat"));
+    for(auto* action:{displacement,stress,temperature}){action->setCheckable(true);results_group->addAction(action);}
+    fem_results_menu_->addSeparator();
+    fem_results_menu_->addAction(resource_icon("media-play"),tr("Deformation player"),this,[this]{show_fem_deformation_settings();})
+        ->setObjectName("femDeformationSettingsAction");
+    auto* original=fem_results_menu_->addAction(tr("Transparent original"));
+    original->setObjectName("femOriginalAction");original->setCheckable(true);
+    original->setIcon(resource_icon("display-hidden"));
+    connect(original,&QAction::triggered,this,[this](bool show){fem_show_original_=show;select_fem_result(fem_result_quantity_);});
+    auto* extrema=fem_results_menu_->addAction(tr("Show minimum / maximum"));
+    extrema->setObjectName("femExtremaAction");extrema->setCheckable(true);
+    extrema->setIcon(resource_icon("measure"));
+    connect(extrema,&QAction::triggered,this,[this](bool show){fem_show_extrema_=show;select_fem_result(fem_result_quantity_);});
+    auto* probe=fem_results_menu_->addAction(tr("Probe results"));
+    probe->setObjectName("femProbeAction");probe->setCheckable(true);
+    probe->setIcon(resource_icon("point"));
+    connect(probe,&QAction::triggered,this,[this](bool show){fem_probe_enabled_=show;select_fem_result(fem_result_quantity_);});
+#endif
     auto* window_menu = menuBar()->addMenu(t("menu.window", "Okno"));
     window_menu->setObjectName("windowMenu");
     connect(window_menu, &QMenu::aboutToShow, this, [this, window_menu] {
@@ -436,6 +537,16 @@ void AssemblyWorkspaceWindow::create_actions() {
         }
     });
     auto* help = menuBar()->addMenu(t("menu.help", "Nápověda"));
+    auto* guides_action = help->addAction(t("menu.help.guides", "Guides"));
+    guides_action->setObjectName("documentationAction");
+    connect(guides_action, &QAction::triggered, this, [this] {
+        const auto url = documentation::guide_url(application_settings_);
+        if (url.isEmpty()) {
+            state_->setText(application_settings_.text("help.unavailable", "Documentation is not available at the configured location."));
+            return;
+        }
+        open_browser(url);
+    });
     auto* about_action = help->addAction(
         t("menu.help.about", "O aplikaci ZIMA-CAD"));
     about_action->setObjectName("aboutAction");
@@ -481,7 +592,7 @@ void AssemblyWorkspaceWindow::create_actions() {
     sweep2d_action_->setObjectName("sweep2dAction");
     sweep2d_action_->setToolTip(tr("2D tažení / přechod mezi profily po rovinné dráze."));
     connect(sweep2d_action_, &QAction::triggered, this, [this] { show_sweep2d_properties(); });
-    helical_curve_action_ = make_action(tr("H křivka"), "sketch-3d");
+    helical_curve_action_ = make_action(tr("H křivka"), "helical-curve");
     helical_curve_action_->setObjectName("helicalCurveAction");
     helical_curve_action_->setToolTip(tr("Vytvoří samostatnou šroubovicovou dráhu."));
     connect(helical_curve_action_, &QAction::triggered, this, [this] {
@@ -510,7 +621,6 @@ void AssemblyWorkspaceWindow::create_actions() {
         if(properties_dialog_||!active_sketch_id_.empty())return;
         show_primitive_properties(zima::document::FeatureKind::Feature);
     });
-    connect(extrusion_action_,&QAction::changed,this,[this,feature_prototype]{feature_prototype->setEnabled(extrusion_action_->isEnabled());});
     const std::array feature_labels{tr("Bod"),tr("Osa"),tr("Rovina"),tr("Skica"),tr("Tažení"),tr("Rotace")};
     const std::array feature_icons{"point","axis","plane","sketch","protrusion","revolve"};
     for(std::size_t i=0;i<feature_labels.size();++i) {
@@ -521,8 +631,9 @@ void AssemblyWorkspaceWindow::create_actions() {
             show_primitive_properties(zima::document::FeatureKind::Feature,{},false,
                 static_cast<zima::document::FeatureType>(std::min<std::size_t>(i,4)),i==5);
         });
-        connect(feature_prototype,&QAction::changed,shortcut,[feature_prototype,shortcut] {
-            shortcut->setEnabled(feature_prototype->isEnabled());
+        connect(feature_prototype,&QAction::changed,shortcut,[this,feature_prototype,shortcut,i] {
+            shortcut->setEnabled(feature_prototype->isEnabled()&&
+                (i<4||workspace_.open_part(workspace_.active_document_id())));
         });
     }
 
@@ -575,7 +686,7 @@ void AssemblyWorkspaceWindow::create_actions() {
     sketch_point_action_->setObjectName("sketchPointAction");
     sketch_point_action_->setEnabled(false);
     sketch_construction_action_ = make_action(
-        tr("Konstrukční čára"), "sketch-construction");
+        sketch_geometry_role_label(SketchGeometryRole::Centerline), "sketch-construction");
     sketch_construction_action_->setObjectName("sketchConstructionAction");
     sketch_construction_action_->setEnabled(false);
     sketch_segment_action_ = make_action(tr("Úsečka"), "sketch-segment");
@@ -608,6 +719,9 @@ void AssemblyWorkspaceWindow::create_actions() {
     sketch_corner_fillet_action_->setObjectName("sketchCornerFilletAction");
     sketch_corner_fillet_action_->setEnabled(false);
     sketch_corner_fillet_action_->setVisible(false);
+    sketch_curve_fillet_action_ = make_action(tr("Zaoblení"), "sketch-curve-fillet");
+    sketch_curve_fillet_action_->setObjectName("sketchCurveFilletAction");
+    sketch_curve_fillet_action_->setEnabled(false);
     sketch_offset_action_ = make_action(tr("Offset"), "sketch-offset");
     sketch_offset_action_->setObjectName("sketchOffsetAction");
     connect(sketch_offset_action_, &QAction::triggered, this, [this]{show_sketch_offset_properties();});
@@ -618,6 +732,8 @@ void AssemblyWorkspaceWindow::create_actions() {
     sketch_circle_action_->setObjectName("sketchCircleAction");
     sketch_arc_action_ = make_action(tr("Oblouk"), "sketch-arc");
     sketch_arc_action_->setObjectName("sketchArcAction");
+    sketch_three_point_arc_action_ = make_action(tr("Oblouk třemi body"), "sketch-arc");
+    sketch_three_point_arc_action_->setObjectName("sketchThreePointArcAction");
     sketch_ellipse_action_ = make_action(tr("Elipsa"), "sketch-ellipse");
     sketch_ellipse_action_->setObjectName("sketchEllipseAction");
     sketch_elliptical_arc_action_ = make_action(
@@ -633,13 +749,13 @@ void AssemblyWorkspaceWindow::create_actions() {
     for (auto* action : {sketch_point_action_, sketch_construction_action_,
                          sketch_segment_action_, sketch_polyline_action_,
                          sketch_rectangle_action_, sketch_slot_action_, sketch_polygon_action_,
-                         sketch_circle_action_, sketch_arc_action_,
+                         sketch_circle_action_, sketch_arc_action_, sketch_three_point_arc_action_,
                          sketch_ellipse_action_, sketch_elliptical_arc_action_,
                          sketch_bspline_action_,
                          sketch_interpolating_spline_action_}) {
         action->setCheckable(true);
     }
-    symbol_action_=make_action(tr("Vložit symbol"),"symbol");
+    symbol_action_=make_action(tr("Symbol"),"symbol");
     symbol_action_->setObjectName("insertSymbolAction");
     connect(symbol_action_,&QAction::triggered,this,[this]{start_symbol();});
     sketch_text_action_ = make_action(tr("Text"), "sketch-text");
@@ -754,9 +870,13 @@ void AssemblyWorkspaceWindow::create_actions() {
     sketch_dimensions_action_->setIcon(resource_icon("sketch-dimensions"));
     sketch_dimensions_action_->setObjectName("sketchDimensionsAction");
     sketch_dimensions_action_->setEnabled(false);
-    finish_sketch_action_ = make_action(tr("Dokončit skicu"), "active-check");
+    finish_sketch_action_ = make_action(tr("OK"), "active-check");
+    finish_sketch_action_->setToolTip(tr("Dokončit skicu"));
     finish_sketch_action_->setObjectName("finishSketchAction");
     finish_sketch_action_->setEnabled(false);
+    cancel_sketch_action_=make_action(tr("Zrušit"),"dialog-cancel");
+    cancel_sketch_action_->setObjectName("cancelSketchAction");
+    cancel_sketch_action_->setEnabled(false);
     regenerate_part_action_ = make_action(tr("Regenerovat"));
     regenerate_part_action_->setIcon(resource_icon("regenerate"));
     regenerate_part_action_->setObjectName("regeneratePartAction");
@@ -824,15 +944,19 @@ void AssemblyWorkspaceWindow::create_actions() {
         [this] { start_sketch_trim(); });
     connect(sketch_corner_fillet_action_, &QAction::triggered, this,
         [this] { start_sketch_corner_fillet(); });
+    connect(sketch_curve_fillet_action_, &QAction::triggered, this,
+        [this] { start_sketch_corner_fillet(true); });
     connect(sketch_trim_action_, &QAction::changed,
         sketch_corner_fillet_action_, [this] {
             sketch_corner_fillet_action_->setEnabled(
                 sketch_trim_action_->isEnabled());
+            sketch_curve_fillet_action_->setEnabled(sketch_trim_action_->isEnabled());
         });
     connect(sketch_mirror_action_, &QAction::triggered, this,
         [this] { start_sketch_mirror(); });
     connect(sketch_circle_action_, &QAction::triggered, this, [this] { start_sketch_circle(); });
     connect(sketch_arc_action_, &QAction::triggered, this, [this] { start_sketch_arc(); });
+    connect(sketch_three_point_arc_action_, &QAction::triggered, this, [this] { start_sketch_arc(true); });
     connect(sketch_ellipse_action_, &QAction::triggered, this, [this] { start_sketch_ellipse(); });
     connect(sketch_elliptical_arc_action_, &QAction::triggered, this,
         [this] { start_sketch_elliptical_arc(); });
@@ -843,7 +967,7 @@ void AssemblyWorkspaceWindow::create_actions() {
     for (auto* action : {sketch_point_action_, sketch_construction_action_,
                          sketch_segment_action_, sketch_polyline_action_,
                          sketch_rectangle_action_, sketch_slot_action_, sketch_polygon_action_,
-                         sketch_circle_action_, sketch_arc_action_,
+                         sketch_circle_action_, sketch_arc_action_, sketch_three_point_arc_action_,
                          sketch_ellipse_action_, sketch_elliptical_arc_action_,
                          sketch_bspline_action_,
                          sketch_interpolating_spline_action_}) {
@@ -949,6 +1073,7 @@ void AssemblyWorkspaceWindow::create_actions() {
             zima::sketcher::DimensionKind::EllipseRotation); });
     connect(finish_sketch_action_, &QAction::triggered, this,
         [this] { finish_active_sketch(); });
+    connect(cancel_sketch_action_,&QAction::triggered,this,[this]{cancel_active_sketch();});
     connect(regenerate_part_action_, &QAction::triggered, this,
         [this] { regenerate_active_part(); });
 
@@ -992,6 +1117,7 @@ void AssemblyWorkspaceWindow::create_actions() {
     main_toolbar_->addAction(redo_action_);
     main_toolbar_->addSeparator();
     main_toolbar_->addAction(settings_action_);
+    main_toolbar_->addAction(controller_settings);
     auto* browser_action=make_action(tr("New web tab"),"web");
     browser_action->setObjectName("newBrowserTabAction");
     main_toolbar_->addAction(browser_action);tools->addAction(browser_action);
@@ -1024,11 +1150,12 @@ void AssemblyWorkspaceWindow::create_actions() {
     mass_properties_action_=view_toolbar_->addAction(resource_icon("body-properties"),tr("Měření tělesa"));
     mass_properties_action_->setObjectName("massPropertiesAction");
     connect(mass_properties_action_,&QAction::triggered,this,[this]{show_mass_properties();});
-    section_action_=view_toolbar_->addAction(tr("Řezy…"));
+    section_action_=new QAction(resource_icon("sections"),tr("Create section"),this);
     section_action_->setObjectName("createSectionAction");
     connect(section_action_,&QAction::triggered,this,[this]{show_section_properties();});
     view_toolbar_->addSeparator();
     view_toolbar_->addAction(fit_view_action_);
+    view_toolbar_->addAction(cursor_orbit_action);
     view_toolbar_->addAction(normal_view_action);
     standard_view_combo_ = new QComboBox(view_toolbar_);
     standard_view_combo_->setObjectName("standardViewCombo");
@@ -1043,7 +1170,7 @@ void AssemblyWorkspaceWindow::create_actions() {
         {tr("Bottom – XY opačně"), zima::viewer::StandardView::Bottom},
     }};
     for (const auto& [text, mode] : standard_views_data) {
-        standard_view_combo_->addItem(text, static_cast<int>(mode));
+        standard_view_combo_->addItem(resource_icon("plane"), text, static_cast<int>(mode));
     }
     connect(standard_view_combo_, &QComboBox::currentIndexChanged, this,
         [this](int index) {
@@ -1063,9 +1190,14 @@ void AssemblyWorkspaceWindow::create_actions() {
     selection_filter_combo_ = new QComboBox(view_toolbar_);
     selection_filter_combo_->setObjectName("selectionFilterCombo");
     selection_filter_combo_->setToolTip(tr("Filtr prvků vybíraných ve 3D pohledu"));
-    for (const auto& filter : {tr("Vše"), tr("Plochy"), tr("Body"),
-                               tr("Osy"), tr("Roviny"), tr("Hrany/křivky"), tr("Počátky")}) {
-        selection_filter_combo_->addItem(filter);
+    const std::array<std::pair<QString, const char*>, 7> selection_filters{{
+        {tr("Vše"), "select"}, {tr("Plochy"), "surface"},
+        {tr("Body"), "point"}, {tr("Osy"), "axis"},
+        {tr("Roviny"), "plane"}, {tr("Hrany/křivky"), "sketch-3d"},
+        {tr("Počátky"), "origin"},
+    }};
+    for (const auto& [text, icon] : selection_filters) {
+        selection_filter_combo_->addItem(resource_icon(QString::fromLatin1(icon)), text);
     }
     connect(selection_filter_combo_, &QComboBox::currentIndexChanged, this,
         [this] {
@@ -1086,9 +1218,23 @@ void AssemblyWorkspaceWindow::create_actions() {
             preserve_view_on_refresh_=true;
             viewer_->set_selection_filter(static_cast<zima::viewer::SelectionFilter>(
                 selection_filter_combo_->currentIndex()));
+            if(!active_sketch_id_.empty()&&!sketch_external_reference_active_&&
+                    !pending_construction_reference_index_&&!pending_primitive_reference_index_) {
+                preserve_view_on_refresh_=previous_preserve_view;
+                return;
+            }
             // Clearing a feature-dimension inspection can already rebuild the
             // scene in the empty-selection callback. Do not publish it twice.
             if (viewer_->base_mesh_revision() != revision) return;
+            if (pending_primitive_reference_index_ || pending_construction_reference_index_ ||
+                    pending_component_placement_index_) {
+                // Reference entry already owns the exact input scene and its
+                // eligibility predicate. A category filter changes neither.
+                // Rebuilding here also invalidates the command's retained
+                // scene and makes Cancel rebuild that unchanged input again.
+                preserve_view_on_refresh_=previous_preserve_view;
+                return;
+            }
             if (ordinary) {
                 preserve_view_on_refresh_=previous_preserve_view;
                 // Preserve the exact active Body/occurrence predicate. Only the
@@ -1097,6 +1243,9 @@ void AssemblyWorkspaceWindow::create_actions() {
                 const bool advance = viewer_->advances_selection_on_hover();
                 viewer_->set_selection_contract(ordinary_selection_kinds(viewer_->selection_filter(), part));
                 viewer_->set_candidate_filter(std::move(predicate), advance);
+                if(!part)viewer_->set_candidate_priority([this](const auto& candidate) {
+                    return visible_occurrence_pick_priority(candidate,viewer_->mesh());
+                });
                 return;
             }
             if (workspace_.size() != 0) refresh_scene();

@@ -2,6 +2,7 @@
 #include <zima/document/body_history.hpp>
 #include <zima/document/file_relocation.hpp>
 #include <zima/document/placement_json.hpp>
+#include <zima/document/placement_reference_visit.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <zima/kernel/scale_geometry.hpp>
 #include <zima/document/viewer_packet_json.hpp>
@@ -14,8 +15,13 @@
 
 namespace zima::document {
 void BodyHistoryGraph::prepare_link_file_rebase(FileRelocationEdits& edits,const std::filesystem::path& owning_file) {
-    for(auto& body:bodies_)if(body.link)
-        edits.source_reference(body.link->document_id,body.link->source_path,owning_file);
+    for(auto& body:bodies_) {
+        if(body.link)edits.source_reference(body.link->document_id,body.link->source_path,owning_file);
+        placement_reference_visit_detail::body(body,[&](auto& reference) {
+            if(reference.external_source)edits.source_reference(reference.external_source->document_id,
+                reference.external_source->source_file,owning_file);
+        });
+    }
 }
 
 const BodyHistory* BodyHistoryGraph::find(const std::string& id) const {
@@ -78,21 +84,96 @@ void BodyHistoryGraph::sort_bodies() {
 }
 
 void BodyHistoryGraph::validate() const {
-    std::set<std::string> identities, preceding, available, entries;
-    for (const auto& body : bodies_)
+    std::set<std::string> identities, preceding, available, entries, non_material_identities;
+    for (const auto& body : bodies_) {
         if (body.scope.id.empty() || !identities.insert(body.scope.id).second)
             throw std::invalid_argument("Body identity is empty or duplicated");
+        if(body.kind()!=BodyKind::Material)non_material_identities.insert(body.scope.id);
+        if(body.fem&&body.render)throw std::invalid_argument("Invalid Render definition.");
+        if(body.cam&&(body.fem||body.render))throw std::invalid_argument("Invalid CAM definition.");
+    }
     for (const auto& op : booleans_)
         if (op.id.empty() || !identities.insert(op.id).second)
             throw std::invalid_argument("Boolean identity is empty or duplicated");
     if (order_.size() != identities.size() || cursor_ > order_.size())
         throw std::invalid_argument("Invalid document body history order or cursor");
+    auto condition_ids=identities;
+    for(const auto& body:bodies_)for(const auto& entry:body.entries)condition_ids.insert(entry.id);
+    for(const auto& body:bodies_)if(body.fem)for(const auto& condition:body.fem->conditions)
+        if(!condition_ids.insert(condition.id).second)
+            throw std::invalid_argument("Invalid FEM condition definition.");
+    for(const auto& body:bodies_)if(body.render)for(const auto& object:body.render->objects)
+        if(!condition_ids.insert(object.id).second)
+            throw std::invalid_argument("Invalid Render definition.");
+    for(const auto& body:bodies_)if(body.cam)for(const auto& operation:body.cam->operations)
+        if(!condition_ids.insert(cam_operation_id(operation)).second)
+            throw std::invalid_argument("Invalid CAM definition.");
     for (const auto& id : order_) {
         if (!identities.contains(id) || preceding.contains(id))
             throw std::invalid_argument("Every body or Boolean must occur once in history");
         if (const auto* body = find(id)) {
             if (body->name.empty() || body->cursor > body->entries.size())
                 throw std::invalid_argument("Invalid body name or history cursor");
+            if(body->fem) {
+                validate_fem_definition(*body->fem);
+                if(body->link||body->scale||body->derived_copy||!body->entries.empty()||
+                        body->cursor||!body->dependencies.empty()||body->scope.placement!=Placement{})
+                    throw std::invalid_argument("A FEM Body cannot own material history or placement.");
+                const auto& source=body->fem->source_id;
+                const auto* source_body=find(source);
+                if(owner(source)||(identities.contains(source)&&!preceding.contains(source))||
+                        (source_body&&source_body->kind()!=BodyKind::Material))
+                    throw std::invalid_argument("FEM requires a preceding material Body or Boolean result.");
+                // A deleted source remains an explicit broken reference. Keep
+                // the analysis definition for repair; never replace its source.
+            }
+            if(body->render) {
+                validate_render_definition(*body->render);
+                if(body->link||body->scale||body->derived_copy||!body->entries.empty()||
+                        body->cursor||!body->dependencies.empty()||body->scope.placement!=Placement{})
+                    throw std::invalid_argument("A Render Body cannot own material history or placement.");
+                for(const auto& source:body->render->source_ids) {
+                    const auto* source_body=find(source);
+                    if(owner(source)||(identities.contains(source)&&!preceding.contains(source))||
+                            (source_body&&source_body->kind()!=BodyKind::Material))
+                        throw std::invalid_argument("Render requires preceding material Bodies or Boolean results.");
+                }
+                for(const auto& object:body->render->objects)for(const auto& reference:object.placement.references) {
+                    auto reference_id=reference.owner_id;
+                    if(reference_id.ends_with(":origin"))reference_id.resize(reference_id.size()-7);
+                    const auto* reference_owner=owner(reference_id);
+                    const auto& branch=reference_owner?reference_owner->scope.id:reference_id;
+                    if(non_material_identities.contains(branch)||
+                            (condition_ids.contains(branch)&&!identities.contains(branch))||
+                            (identities.contains(branch)&&!preceding.contains(branch)))
+                        throw std::invalid_argument("Invalid Render definition.");
+                }
+            }
+            if(body->cam) {
+                validate_cam_definition(*body->cam);
+                if(body->link||body->scale||body->derived_copy||!body->entries.empty()||body->cursor||
+                   !body->dependencies.empty()||body->scope.placement!=Placement{})
+                    throw std::invalid_argument("A CAM Body cannot own material history or Body placement.");
+                const auto check_source=[&](const std::string& source,bool stock) {
+                    const auto* source_body=find(source);
+                    if(owner(source)||(condition_ids.contains(source)&&!identities.contains(source))||
+                       (identities.contains(source)&&!preceding.contains(source))||
+                       (source_body&&source_body->kind()!=BodyKind::Material&&!(stock&&source_body->cam)))
+                        throw std::invalid_argument("CAM requires preceding material sources or preceding CAM stock.");
+                };
+                check_source(body->cam->stock_id,true);check_source(body->cam->target_id,false);
+                for(const auto& source:body->cam->fixture_ids)check_source(source,false);
+                for(const auto& reference:body->cam->work_frame.references) {
+                    auto reference_id=reference.owner_id;
+                    if(reference_id.ends_with(":origin"))reference_id.resize(reference_id.size()-7);
+                    const auto* reference_owner=owner(reference_id);
+                    const auto& branch=reference_owner?reference_owner->scope.id:reference_id;
+                    if(non_material_identities.contains(branch)||
+                       (condition_ids.contains(branch)&&!identities.contains(branch))||
+                       (identities.contains(branch)&&!preceding.contains(branch)))
+                        throw std::invalid_argument("Invalid CAM definition.");
+                }
+            }
             if(body->link&&(body->derived_copy||body->scale||!body->entries.empty()||body->cursor||
                 body->link->document_id.empty()||body->link->body_id.empty()||body->link->source_path.empty()||
                 !body->link->calculated||body->link->calculated->kernel_shape.empty()||
@@ -137,7 +218,7 @@ void BodyHistoryGraph::validate() const {
             for (const auto& reference : placement.references)
                 if (!std::isfinite(reference.offset)) throw std::invalid_argument("Body reference offset must be finite");
             for (const auto& dependency : body->dependencies)
-                if (!preceding.contains(dependency)) throw std::invalid_argument("Body reference must precede its dependent body");
+                if (!preceding.contains(dependency)||non_material_identities.contains(dependency)) throw std::invalid_argument("Body reference must precede its dependent body");
             for (const auto& entry : body->entries) {
                 if (entry.id.empty() || identities.contains(entry.id) || !entries.insert(entry.id).second)
                     throw std::invalid_argument("Every history entry must have exactly one body owner");
@@ -153,7 +234,7 @@ void BodyHistoryGraph::validate() const {
                 throw std::invalid_argument("Boolean requires two distinct available preceding results");
         }
         preceding.insert(id);
-        available.insert(id);
+        if(!non_material_identities.contains(id))available.insert(id);
     }
     if (!active_.empty() && (!find(active_) || find(active_)->derived_copy || find(active_)->scale || find(active_)->link)) throw std::invalid_argument("Active body does not exist");
     if(!active_.empty() && find(active_)->suppressed)
@@ -207,9 +288,11 @@ std::string BodyHistoryGraph::create_derived_copy(BodyHistory body) {
 }
 
 void BodyHistoryGraph::update_body(BodyHistory body) {
+    if(body.fem)refresh_fem_distances(*body.fem);
     auto next = *this;
     const auto found = std::ranges::find_if(next.bodies_, [&](const auto& value) { return value.scope.id == body.scope.id; });
     if (found == next.bodies_.end()) throw std::invalid_argument("Body does not exist");
+    if(found->kind()!=body.kind())throw std::invalid_argument("Cannot change the kind of an existing Body.");
     *found = std::move(body);
     next.validate();
     *this = std::move(next);
@@ -231,6 +314,91 @@ std::string BodyHistoryGraph::create_link(BodyHistory body) {
     next.order_.insert(next.order_.begin()+static_cast<std::ptrdiff_t>(cursor_),id);
     next.bodies_.push_back(std::move(body));next.sort_bodies();++next.cursor_;next.active_.clear();
     next.validate();*this=std::move(next);return id;
+}
+
+std::string BodyHistoryGraph::create_fem(BodyHistory body) {
+    if(body.fem)refresh_fem_distances(*body.fem);
+    if(!body.fem||(!find(body.fem->source_id)&&!find_boolean(body.fem->source_id)))
+        throw std::invalid_argument("FEM requires a source Body or Boolean result.");
+    if(body.scope.id.empty())body.scope.id=zima::kernel::make_stable_id();
+    const auto id=body.scope.id;auto next=*this;
+    next.order_.insert(next.order_.begin()+static_cast<std::ptrdiff_t>(cursor_),id);
+    next.bodies_.push_back(std::move(body));next.sort_bodies();++next.cursor_;next.active_=id;
+    next.validate();*this=std::move(next);return id;
+}
+
+FemSourceState BodyHistoryGraph::fem_source_state(const std::string& body_id) const {
+    const auto* analysis=find(body_id);
+    if(!analysis||!analysis->fem)throw std::invalid_argument("The requested FEM Body does not exist.");
+    if(const auto* source=find(analysis->fem->source_id))
+        return source->suppressed?FemSourceState::Suppressed:FemSourceState::Available;
+    if(const auto* source=find_boolean(analysis->fem->source_id))
+        return source->suppressed?FemSourceState::Suppressed:FemSourceState::Available;
+    return FemSourceState::Missing;
+}
+
+std::string BodyHistoryGraph::create_render(BodyHistory body) {
+    if(!body.render)throw std::invalid_argument("Invalid Render definition.");
+    for(const auto& id:body.render->source_ids)if(!find(id)&&!find_boolean(id))
+        throw std::invalid_argument("Select at least one Render source Body.");
+    if(body.scope.id.empty())body.scope.id=zima::kernel::make_stable_id();
+    const auto id=body.scope.id;auto next=*this;
+    next.order_.insert(next.order_.begin()+static_cast<std::ptrdiff_t>(cursor_),id);
+    next.bodies_.push_back(std::move(body));next.sort_bodies();++next.cursor_;next.active_=id;
+    next.validate();*this=std::move(next);return id;
+}
+
+RenderSourceState BodyHistoryGraph::render_source_state(const std::string& body_id) const {
+    const auto* scene=find(body_id);
+    if(!scene||!scene->render)throw std::invalid_argument("The requested Render Body does not exist.");
+    const auto sources=render_sources(body_id);if(sources.empty())return RenderSourceState::Missing;
+    for(const auto& id:sources) {
+        if(const auto* source=find(id)){if(source->suppressed)return RenderSourceState::Suppressed;}
+        else if(const auto* source=find_boolean(id)){if(source->suppressed)return RenderSourceState::Suppressed;}
+        else return RenderSourceState::Missing;
+    }
+    return RenderSourceState::Available;
+}
+
+std::vector<std::string> BodyHistoryGraph::render_sources(const std::string& body_id) const {
+    const auto* scene=find(body_id);
+    if(!scene||!scene->render)throw std::invalid_argument("The requested Render Body does not exist.");
+    if(!scene->render->visible_bodies)return scene->render->source_ids;
+    const auto boundary=std::ranges::find(order_,body_id)-order_.begin();
+    auto sources=available_before(static_cast<std::size_t>(boundary));
+    std::erase_if(sources,[&](const auto& id){
+        if(const auto* body=find(id))return !body->visible||body->suppressed;
+        const auto* boolean=find_boolean(id);return !boolean||!boolean->visible||boolean->suppressed;
+    });
+    return sources;
+}
+
+std::string BodyHistoryGraph::create_cam(BodyHistory body) {
+    if(!body.cam)throw std::invalid_argument("Invalid CAM definition.");
+    if(body.scope.id.empty())body.scope.id=zima::kernel::make_stable_id();
+    const auto id=body.scope.id;auto next=*this;
+    next.order_.insert(next.order_.begin()+static_cast<std::ptrdiff_t>(cursor_),id);
+    next.bodies_.push_back(std::move(body));next.sort_bodies();++next.cursor_;next.active_=id;
+    next.validate();
+    if(next.cam_source_state(id)!=CamSourceState::Available)
+        throw std::invalid_argument("The CAM source is missing or suppressed.");
+    *this=std::move(next);return id;
+}
+std::vector<std::string> BodyHistoryGraph::cam_sources(const std::string& body_id) const {
+    const auto* setup=find(body_id);
+    if(!setup||!setup->cam)throw std::invalid_argument("The requested CAM Body does not exist.");
+    std::vector<std::string> result;
+    const auto add=[&](const auto& id){if(std::ranges::find(result,id)==result.end())result.push_back(id);};
+    add(setup->cam->stock_id);add(setup->cam->target_id);
+    for(const auto& id:setup->cam->fixture_ids)add(id);return result;
+}
+CamSourceState BodyHistoryGraph::cam_source_state(const std::string& body_id) const {
+    for(const auto& id:cam_sources(body_id)) {
+        if(const auto* source=find(id)){if(source->suppressed)return CamSourceState::Suppressed;}
+        else if(const auto* source=find_boolean(id)){if(source->suppressed)return CamSourceState::Suppressed;}
+        else return CamSourceState::Missing;
+    }
+    return CamSourceState::Available;
 }
 
 void BodyHistoryGraph::activate(const std::string& id) {
@@ -312,10 +480,12 @@ std::vector<std::string> BodyHistoryGraph::available_before(std::size_t boundary
     std::set<std::string> available;
     for (std::size_t index = 0; index < boundary; ++index) {
         const auto& id = order_[index];
+        const auto* body=find(id);
+        if(body&&body->kind()!=BodyKind::Material)continue;
         if (const auto* operation = find_boolean(id)) {
             available.erase(operation->target_id); available.erase(operation->tool_id);
         }
-        if(const auto* body=find(id);body&&body->derived_copy&&body->derived_copy->subtract_source)
+        if(body&&body->derived_copy&&body->derived_copy->subtract_source)
             available.erase(copy_target_before(
                 primary_derived_copy_source(*body->derived_copy),index));
         available.insert(id);
@@ -326,6 +496,22 @@ std::vector<std::string> BodyHistoryGraph::available_before(std::size_t boundary
 }
 
 std::vector<std::string> BodyHistoryGraph::visible_context() const {
+    if(const auto* body=find(active_);body&&body->cam) {
+        auto sources=cam_sources(active_);
+        std::erase_if(sources,[&](const auto& id) {
+            if(const auto* source=find(id))return source->suppressed;
+            const auto* source=find_boolean(id);return !source||source->suppressed;
+        });
+        return sources;
+    }
+    if(const auto* body=find(active_);body&&body->render) {
+        if(render_source_state(active_)!=RenderSourceState::Available)return {};
+        return render_sources(active_);
+    }
+    if(const auto* body=find(active_);body&&body->fem) {
+        if(fem_source_state(active_)!=FemSourceState::Available)return {};
+        return {body->fem->source_id};
+    }
     const auto available = available_before(order_.size());
     const bool editing_consumed = !active_.empty() &&
         std::ranges::find(available, active_) == available.end();
@@ -393,6 +579,7 @@ std::vector<zima::kernel::HistoryOperation> BodyHistoryGraph::compile(const Comp
             continue;
         }
         const auto& body = *find(id);
+        if(body.kind()!=BodyKind::Material)continue;
         if(body.link) {
             zima::kernel::HistoryOperation operation;operation.owner_id=id;operation.body.id=id;
             operation.body.result_suppressed=body.suppressed;operation.body.linked_body=body.link->calculated;
@@ -469,6 +656,21 @@ std::string BodyHistoryGraph::serialized() const {
     validate();
     auto bodies = nlohmann::json::array();
     for (const auto& body : bodies_) {
+        if(body.cam) {
+            bodies.push_back({{"kind","cam"},{"id",body.scope.id},{"name",body.name},
+                {"visible",body.visible},{"suppressed",body.suppressed},{"definition",*body.cam}});
+            continue;
+        }
+        if(body.render) {
+            bodies.push_back({{"kind","render"},{"id",body.scope.id},{"name",body.name},
+                {"visible",body.visible},{"suppressed",body.suppressed},{"definition",*body.render}});
+            continue;
+        }
+        if(body.fem) {
+            bodies.push_back({{"kind","fem"},{"id",body.scope.id},{"name",body.name},
+                {"visible",body.visible},{"suppressed",body.suppressed},{"definition",*body.fem}});
+            continue;
+        }
         auto entries = nlohmann::json::array();
         for (const auto& entry : body.entries) entries.push_back({{"kind", static_cast<int>(entry.kind)}, {"id", entry.id}});
         const auto& scope = body.scope;
@@ -499,6 +701,14 @@ BodyHistoryGraph BodyHistoryGraph::from_serialized(std::string_view source) {
         body.name = row.at("name").get<std::string>();
         body.visible = row.at("visible").get<bool>();
         body.suppressed = row.at("suppressed").get<bool>();
+        if(row.contains("kind")) {
+            if(row.at("kind")=="fem")body.fem=row.at("definition").get<FemDefinition>();
+            else if(row.at("kind")=="render")body.render=row.at("definition").get<RenderDefinition>();
+            else if(row.at("kind")=="cam")body.cam=row.at("definition").get<CamDefinition>();
+            else throw std::invalid_argument("Unsupported Body kind.");
+            graph.bodies_.push_back(std::move(body));
+            continue;
+        }
         if(!row.at("link").is_null()) {
             const auto& link=row.at("link");body.link=BodyLink{link.at("document").get<std::string>(),
                 link.at("body").get<std::string>(),std::filesystem::u8path(link.at("path").get<std::string>()),

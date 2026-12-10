@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 370">
+<!-- Original ZIMA Engineering schematic; GPL-3.0-or-later. -->
+<rect width="760" height="370" fill="white"/>
+<defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="3" refY="3" orient="auto-start-reverse"><path d="M0 0L6 3L0 6Z" fill="#222"/></marker></defs>
+<style>text{font:18px Arial,sans-serif;fill:#111}.o{fill:none;stroke:#222;stroke-width:2}.a{fill:none;stroke:#888;stroke-width:1;stroke-dasharray:9 4 2 4}.e{fill:none;stroke:#888;stroke-width:1}.d{fill:none;stroke:#222;stroke-width:1;marker-start:url(#arrow);marker-end:url(#arrow)}.l{fill:none;stroke:#222;stroke-width:1;marker-end:url(#arrow)}</style>
+<path d="M159.3750,90.0000 L159.3750,290.0000 L240.6250,290.0000 L240.6250,286.4720 A6.8750,6.8750 0 0 0 234.2982,279.6189 L180.8283,275.3413 A13.1250,13.1250 0 0 1 168.7500,262.2581 L168.7500,117.7419 A13.1250,13.1250 0 0 1 180.8283,104.6587 L234.2982,100.3811 A6.8750,6.8750 0 0 0 240.6250,93.5280 L240.6250,90.0000 L159.3750,90.0000 Z" fill="#e6e9ed" fill-rule="evenodd" stroke="#222" stroke-width="2"/>
+<path class="e" d="M159.375,294.000 L159.375,341.000"/>
+<path class="e" d="M240.625,294.000 L240.625,341.000"/>
+<path class="d" d="M159.375,330.000 L240.625,330.000"/>
+<text x="195.000" y="322.000">b</text>
+<path class="e" d="M155.375,90.000 L49.000,90.000"/>
+<path class="e" d="M155.375,290.000 L49.000,290.000"/>
+<path class="d" d="M60.000,90.000 L60.000,290.000"/>
+<text x="38.000" y="190.000">h</text>
+<path class="a" d="M144.375,190.000 L258.625,190.000"/>
+<path class="a" d="M159.375,302.000 L159.375,72.000"/>
+<text x="260.625" y="195.000">X</text>
+<text x="139.375" y="70.000">Y</text>
+<path class="a" d="M169.370,190.000 L195.370,190.000"/>
+<path class="a" d="M182.370,177.000 L182.370,203.000"/>
+<circle cx="182.370" cy="190.000" r="2.5" fill="#222"/>
+<text x="190.370" y="181.000">G</text>
+<text x="350.000" y="130.000">r₁</text>
+<path class="l" d="M345.000,125.000 L172.231,271.161"/>
+<text x="350.000" y="175.000">r₂</text>
+<path class="l" d="M345.000,170.000 L238.801,281.808"/>
+<path class="d" d="M159.375,190.000 L168.750,190.000"/>
+<text x="176.062" y="212.000">s</text>
+<path class="d" d="M200.000,290.000 L200.000,276.875"/>
+<text x="212.000" y="278.438">t</text>
+<path class="o" d="M450 110H710V290H450Z"/>
+<path class="a" d="M434 200H726"/>
+<path class="e" d="M450 294V340 M710 294V340"/>
+<path class="d" d="M450 330H710"/>
+<text x="573" y="322">L</text>
+<text x="520" y="75">UPN</text>
+</svg>

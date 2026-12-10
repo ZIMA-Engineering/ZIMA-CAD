@@ -1,0 +1,353 @@
+{
+  "version": "2026120701",
+  "commit": "c49e1e139f0d06d0f155809969dd3e87e0a76316",
+  "release_url": "https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026120701",
+  "published_at": "2026-12-07T10:40:15Z",
+  "archive": {
+    "name": "ZIMA-CAD-2026120701.zip",
+    "size": 1332644939,
+    "sha256": "8a2d09ae783e3123231c969b3f2741e8ced9582b66a1c2b2979daafb435d9e26",
+    "github_digest_matches": true,
+    "anonymous_download_matches": true,
+    "download_mode": "streamed-sha256"
+  },
+  "signature": {
+    "key_id": "zcp-8fa1f825cbde5d81",
+    "verification": "passed"
+  },
+  "sheet_gates": {
+    "log_sha256": "fe5bc1bc79cb7238c655e15c00261f2a41b36f07223df121526b49e8c0fb254c",
+    "result": "passed",
+    "tests": [
+      "zima_cpp_bend_downstream_material_contract",
+      "zima_cpp_bend_downstream_material_ui_contract",
+      "zima_cpp_bend_end_constraints_contract",
+      "zima_cpp_sheet_boundary_skeleton_contract",
+      "zima_cpp_sheet_branch_common-parent",
+      "zima_cpp_sheet_branch_contained",
+      "zima_cpp_sheet_branch_edge-contact",
+      "zima_cpp_sheet_branch_face-contact",
+      "zima_cpp_sheet_branch_gui",
+      "zima_cpp_sheet_branch_line-bend",
+      "zima_cpp_sheet_branch_overlap",
+      "zima_cpp_sheet_branch_point-contact",
+      "zima_cpp_sheet_branch_separated",
+      "zima_cpp_sheet_exchange_tests",
+      "zima_cpp_sheet_transform_tests",
+      "zima_cpp_sheet_transform_ui_contract",
+      "zima_cpp_sheet_transition_command_tests"
+    ]
+  },
+  "additional_gates": {
+    "commit": "c49e1e139f0d06d0f155809969dd3e87e0a76316",
+    "gui_sha256": "0867a72cdfd4b8617c69e1b8ccc5e0e9048c81ce67632c61ff182c2984e06c92",
+    "names": [
+      "zima_cpp_surface_texture_contract",
+      "zima_cpp_translations_contract",
+      "zima_cpp_linked_sketch_profile_tests",
+      "zima_cpp_save_properties_tests",
+      "zima_cpp_component_source_tests",
+      "zima_cpp_coordinate_parameter_tests",
+      "zima_cpp_sketch_coordinate_frame_tests",
+      "zima_cpp_external_placement_source_tests",
+      "zima_cpp_external_placement_workspace_tests",
+      "zima_cpp_external_placement_ui_contract",
+      "zima_cpp_linked_sketch_ui_contract",
+      "zima_cpp_linked_owned_sketch_ui_contract",
+      "zima_cpp_rotation_axis_ui_contract",
+      "zima_cpp_sketch_coordinate_incidence_ui_contract",
+      "zima_cpp_surface_texture_scene_ui_contract",
+      "zima_cpp_owned_profile_reference_ui_contract",
+      "zima_cpp_rotation_axis_controls_contract",
+      "zima_cpp_feature_rotation_axis_tests",
+      "zima_cpp_route_pick_order_tests",
+      "zima_cpp_construction_curve_reference_tests",
+      "zima_cpp_construction_reference_occurrence_tests",
+      "zima_cpp_pattern_exclusion_contract",
+      "zima_cpp_pattern_exclusions_ui_contract",
+      "zima_component_file_picker_ui",
+      "zima_cpp_bend_side_attachment_tests",
+      "zima_cpp_sheet_revolution_anchors_ui_contract",
+      "zima_cpp_modeling_confirmation_tests",
+      "zima_cpp_profile_command_tests",
+      "zima_cpp_assembly_visibility_ui_contract",
+      "zima_cpp_scene_annotation_layer_ui_contract",
+      "zima_cpp_assembly_annotation_cache_tests"
+    ],
+    "count": 31,
+    "exit_code": 0,
+    "seconds": 404.57349389998126
+  },
+  "kernel_gates": {
+    "commit": "c49e1e139f0d06d0f155809969dd3e87e0a76316",
+    "identity": {
+      "product": "ZIMA-CAD",
+      "version": "2026120701",
+      "commit": "c49e1e139f0d06d0f155809969dd3e87e0a76316",
+      "source_modified": false,
+      "platform": "windows-x64",
+      "qt": "6.11.0",
+      "occt": "8.0.1",
+      "compiler": "MSVC 19.51.36248.0",
+      "configuration": "Release"
+    },
+    "product_hashes": {
+      "zima-cad-cpp.exe": "0867a72cdfd4b8617c69e1b8ccc5e0e9048c81ce67632c61ff182c2984e06c92",
+      "zima-cad-cli.exe": "bd4845be59824c5e707f709c58b0c62b7fbefe7879e646eac9b1765bb5170e6f"
+    },
+    "count": 2,
+    "names": [
+      "zima_cpp_direct_batch_edge_treatment_tests",
+      "zima_cpp_occt_boundary_union_tests"
+    ],
+    "exit_code": 0,
+    "seconds": 4.883169300010195,
+    "test_hashes": {
+      "zima_cpp_direct_batch_edge_treatment_tests": "d67c1b530e6e1c9379b827493da6b1616578bbb893475902ac30830d3bbed9e6",
+      "zima_cpp_occt_boundary_union_tests": "be2647c7c25a9168d13a4918fd0c5ec91b7a99b8099d6ac0377a62fe557b04d1"
+    }
+  },
+  "packaged_gui": [
+    {
+      "name": "gear",
+      "exit_code": 0,
+      "seconds": 60.37,
+      "log_sha256": "f70406c8621fe4059df1174b6061e90c6eb4eee32809399187bd7f42cdf40514"
+    },
+    {
+      "name": "new-document-mm",
+      "exit_code": 0,
+      "seconds": 57.239,
+      "log_sha256": "9d0c90746aa07d48ad7eb91b6ca24a96010c59ae9595423bbf2c3137ed74511c"
+    },
+    {
+      "name": "new-document-in",
+      "exit_code": 0,
+      "seconds": 57.709,
+      "log_sha256": "9d0c90746aa07d48ad7eb91b6ca24a96010c59ae9595423bbf2c3137ed74511c"
+    },
+    {
+      "name": "nested-activation",
+      "exit_code": 0,
+      "seconds": 4.016,
+      "log_sha256": "d388700df02e40c2383c675c10429c28db13912a4cd875ab0915d95a5f79d43d"
+    },
+    {
+      "name": "repair-guide",
+      "exit_code": 0,
+      "seconds": 5.277,
+      "log_sha256": "0c7b9856e7476fc2fc83617fdbeadeffb772025e212d4cd98f451a7d8769a0b3"
+    },
+    {
+      "name": "skeleton-limits",
+      "exit_code": 0,
+      "seconds": 6.267,
+      "log_sha256": "a34b9125cfcdc595450331428cf5a3997b06c17f3139e33c6eeb97b22e1bfe02"
+    },
+    {
+      "name": "native-point-end",
+      "exit_code": 0,
+      "seconds": 26.676,
+      "log_sha256": "a2ccff0e591e083dc150e21079d30b788efa234e4f017d7ebecd9ab504698a40"
+    },
+    {
+      "name": "sketch-roles",
+      "exit_code": 0,
+      "seconds": 4.501,
+      "log_sha256": "5ecc23a71353d0a8cb7c061f7144500e8515f5d1b08b0125155a83cad0ed04c6"
+    },
+    {
+      "name": "sweep-profile-frame",
+      "exit_code": 0,
+      "seconds": 7.552,
+      "log_sha256": "7ed9e135beac136ec2ea36e596ef4326a1410f28b1c476eaabe3ac46492838fe"
+    },
+    {
+      "name": "sketch-reference-retirement",
+      "exit_code": 0,
+      "seconds": 14.25,
+      "log_sha256": "6f6148066737e57b337cc9d9eb696563469b4a700bc422930ea656297399b0a1"
+    },
+    {
+      "name": "template-console",
+      "exit_code": 0,
+      "seconds": 7.899,
+      "log_sha256": "2b6240bba001edbff2ff54f6298e8b24339d0c02677e5231fc581121a57abdea"
+    },
+    {
+      "name": "feature-selection",
+      "exit_code": 0,
+      "seconds": 3.605,
+      "log_sha256": "632a568b3de68a0ba9154b4198f4106bc87f5281c96b55b96ef875f518c13532"
+    },
+    {
+      "name": "selection-filter",
+      "exit_code": 0,
+      "seconds": 5.024,
+      "log_sha256": "764ab65bcb646f9ca7814e8ddf57223648eba8f91c3541c2f16cb7a308c9b870"
+    },
+    {
+      "name": "assembly-visibility",
+      "exit_code": 0,
+      "seconds": 4.75,
+      "log_sha256": "9f4f1886a3f159b67d766522bba2ad4f021cacb31c68609f7b42aab935364401"
+    },
+    {
+      "name": "symbols",
+      "exit_code": 0,
+      "seconds": 16.48,
+      "log_sha256": "8a2dce835b897f2a1cb45334304e22dfb4ea8caa563a72832eb64949ff06bf20"
+    },
+    {
+      "name": "linked-sketch",
+      "exit_code": 0,
+      "seconds": 40.476,
+      "log_sha256": "58f99d9f993417e397422ba6a98fdbb4144e9122194fb094c9e4786f782dff81"
+    },
+    {
+      "name": "linked-owned",
+      "exit_code": 0,
+      "seconds": 22.428,
+      "log_sha256": "2d903efe503b39215e688bc804725ff628be9f74be61810f679941608ac31925"
+    },
+    {
+      "name": "rotation-axis",
+      "exit_code": 0,
+      "seconds": 39.498,
+      "log_sha256": "9a98b8c80b7a5903490b0fbdd6a50d84dd3325ca0e062f5c1d028abf138e14f0"
+    },
+    {
+      "name": "external-placement",
+      "exit_code": 0,
+      "seconds": 15.515,
+      "log_sha256": "04f4b3bff8033121eaa4135a2651299ecb41a728d69cfd5fc20ffa2b4931e3da"
+    },
+    {
+      "name": "surface-texture",
+      "exit_code": 0,
+      "seconds": 6.17,
+      "log_sha256": "4d3425f1e2e4cd2030c60cb16bb2c40f487b49a2fbf5f72fd305f5e3aa2c6e88"
+    },
+    {
+      "name": "component-sources",
+      "exit_code": 0,
+      "seconds": 5.457,
+      "log_sha256": "de55147bed7ee160125873b27643ba1dc402bad105e62c8e664542cb59970ee6"
+    },
+    {
+      "name": "coordinate-incidence",
+      "exit_code": 0,
+      "seconds": 79.565,
+      "log_sha256": "daaae4a46d59e3ba1c0b0e598e33dc9cd1bdc64e092feebec3ac92588cc06507"
+    }
+  ],
+  "factory_native_count": 1705,
+  "signed_factory_bytes_match": true,
+  "binary_identities": {
+    "zima-cad-cpp.exe": {
+      "product": "ZIMA-CAD",
+      "version": "2026120701",
+      "commit": "c49e1e139f0d06d0f155809969dd3e87e0a76316",
+      "source_modified": false,
+      "platform": "windows-x64",
+      "qt": "6.11.0",
+      "occt": "8.0.1",
+      "compiler": "MSVC 19.51.36248.0",
+      "configuration": "Release"
+    },
+    "zima-cad-cli.exe": {
+      "product": "ZIMA-CAD",
+      "version": "2026120701",
+      "commit": "c49e1e139f0d06d0f155809969dd3e87e0a76316",
+      "source_modified": false,
+      "platform": "windows-x64",
+      "qt": "6.11.0",
+      "occt": "8.0.1",
+      "compiler": "MSVC 19.51.36248.0",
+      "configuration": "Release"
+    }
+  },
+  "updater_check": {
+    "event": "result",
+    "installedVersion": "2026120701",
+    "schemaVersion": 1,
+    "status": "current"
+  },
+  "previous_updater_check": {
+    "availableVersion": "2026120701",
+    "downloadUrl": "https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/download/ZIMA-CAD-2026120701/ZIMA-CAD-2026120701.zip",
+    "event": "result",
+    "installable": true,
+    "installedVersion": "2026120101",
+    "manifest": {
+      "archive": {
+        "fileCount": 27465,
+        "name": "ZIMA-CAD-2026120701.zip",
+        "sha256": "8a2d09ae783e3123231c969b3f2741e8ced9582b66a1c2b2979daafb435d9e26",
+        "size": 1332644939,
+        "unpackedSize": 3548626536
+      },
+      "channel": "stable",
+      "checksumsSha256": "844a8853c7be0b6b35b7a176685c35c1f8ce715fd35fbf5a4d0d10429eaf063c",
+      "commit": "c49e1e139f0d06d0f155809969dd3e87e0a76316",
+      "launcherProtocol": 1,
+      "minimumUpdaterVersion": 1,
+      "platforms": {
+        "windows-x64": {
+          "entry": "zima-cad-cpp.exe",
+          "runtime": "windows/2026120701",
+          "systemPackages": []
+        }
+      },
+      "product": "ZIMA-CAD",
+      "schemaVersion": 1,
+      "source": {
+        "path": "source/2026120701",
+        "treeSha256": "21945553e0a0f7c52628b9edc61b728e7c4082d46b44cf8ebab6f28c1d6056d0"
+      },
+      "tag": "ZIMA-CAD-2026120701",
+      "version": "2026120701"
+    },
+    "notes": "This Windows build improves Assembly loading, saving and reference entry, and adds linked Sketch inputs and referenced Revolution axes.\r\n\r\n- Assemblies share current Part geometry and occurrence transforms. Saving completes current physical analysis without regenerating geometry or rewriting unchanged source Parts. On the representative large Assembly, changed Save takes 2.44 s, unchanged Save 0.21 s, and reopening 30.35 s. These are warm local measurements, not universal timings.\r\n- Reference entry prioritizes eligible visible geometry and applies the selection filter before expensive work. Right-click cycling offers coincident visible candidates. Active Parts and nested Assemblies retain their editing and ownership rules.\r\n- Placement can reference another Part in an Assembly. References retain source and occurrence identity, reject dependency cycles, and keep the last valid frame for repair after a source is lost.\r\n- Cancelling reference repair preserves authored Assembly annotation frames, including nested occurrences, while reusing the existing material scene.\r\n- Feature profiles can use linked Sketches. The Sketch action offers an independent editable copy; cancelling preserves the original link. Revolution can use a referenced Axis, line, circle or arc. Arc endpoints and intermediate construction points remain selectable without permanent point markers.\r\n- The internal component browser provides Files and HTML previews before insertion. Selection filters and basic views have icons. Assemblies provide Show all. The stock library has clearer categories, padded filenames, metadata, thumbnails and profile symbols.\r\n- Materials include wood, OSB, EPS and XPS. Appearance supports embedded surface textures. Repeated Appearance Undo/Redo in the large Assembly takes 0.74-0.82 s without republishing material meshes or uploading them to the GPU.\r\n- Bend attachment regeneration and single-Add reference identity between incremental and cold regeneration are corrected. Bend, Sheet Revolution and Twisted Sheet reference/material contracts have additional regression coverage. Native library assets and start templates use the current document formats.\r\n\r\nOlder native documents are not guaranteed to open in this version. Keep their backups. Historical project recovery remains separate; this release does not convert user projects automatically. Large imported-Part analysis and initial Assembly loading still have performance headroom.\r\n\r\nReported limitations scheduled for follow-up include cycling to occluded faces during placement and moving diameter/radius dimension text inside its dimension line. A reported H-sweep deformation case is preserved for diagnosis. These reports are not claimed fixed in this release.\r\n\r\nThe package carries its matching committed source and native dependencies. Private browser data, local settings and development backups are excluded. Linux execution has not been verified for this build.\r\n\r\nRelease acceptance passed for the clean committed Windows build: all 17 mandatory Sheet gates, FEM/toolbar/Spline/Gear gates, 31 additional gates, two dependent kernel gates, complete candidate and signed-package smoke with 1,705 native library loads, and all 22 final GUI scenarios. Packaged source/runtime checksums remained unchanged. The archive and update manifest carry verified Ed25519 publisher signatures.\r\n",
+    "reason": "",
+    "schemaVersion": 1,
+    "signature": {
+      "keyId": "zcp-8fa1f825cbde5d81",
+      "signature": "715bdd8fdd3e10df97a46ea2725b6c4040fdff21e605f353fbb4b37b0731e3320db1bf82bc05355a729782dabc8ee182317d7ca5d1964c589757774bf34db50e"
+    },
+    "status": "available"
+  },
+  "local_delivery": {
+    "commit": "c49e1e139f0d06d0f155809969dd3e87e0a76316",
+    "version": "2026120701",
+    "dlls_verified": 350,
+    "binaries": [
+      {
+        "name": "zima-cad-cpp.exe",
+        "before_sha256": "4ae4f69b5e99b387955e566defacd8078bae99c1dcd964ba08aa721a1212015b",
+        "accepted_sha256": "0867a72cdfd4b8617c69e1b8ccc5e0e9048c81ce67632c61ff182c2984e06c92"
+      },
+      {
+        "name": "zima-cad-cli.exe",
+        "before_sha256": "b8b117ec773f2ad99cc8f0048a75573f718aa782e9f7fdbe45b2f28a6251c47b",
+        "accepted_sha256": "bd4845be59824c5e707f709c58b0c62b7fbefe7879e646eac9b1765bb5170e6f"
+      },
+      {
+        "name": "zima-cad-update.exe",
+        "before_sha256": "d224e32af98710598075e3f6d10c430b6f2ef65b24428ede758e9aea92cc5a38",
+        "accepted_sha256": "9dd19dcad18064923a6ca13839bbe742a891334dd0abbdef8394df381eed53f9"
+      }
+    ],
+    "backup_complete": true,
+    "installed": [
+      "zima-cad-cpp.exe",
+      "zima-cad-cli.exe",
+      "zima-cad-update.exe"
+    ],
+    "complete": true,
+    "public_verification_at_delivery": "pending",
+    "signed_package_and_all_gui_acceptance": "passed"
+  },
+  "preserved_local_configuration": true,
+  "linux_execution": "not verified"
+}

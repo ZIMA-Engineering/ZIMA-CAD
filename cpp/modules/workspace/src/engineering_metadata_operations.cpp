@@ -59,6 +59,45 @@ document::FamilyTable family_table(const Workspace& live,const std::string& requ
     const auto id=family_owner(live,requested);
     return metadata_detail::read(live,id,[](const auto& doc){return document::parse_family_table(doc.family_table);});
 }
+document::FamilyTable prepare_unbend_family_table(const Workspace& live,const std::string& requested,
+        const std::string& unbend,std::string name) {
+    const auto owner=family_owner(live,requested);
+    const auto* generic=live.open_part(owner);
+    const auto* source=live.open_part(requested);
+    const auto* feature=generic?generic->session.document().find_container(unbend):nullptr;
+    if(!source||!feature||feature->feature_kind!=document::FeatureKind::Unbend)
+        throw std::invalid_argument("Select an Unbend in an open Part.");
+    auto table=family_table(live,owner);
+    document::FamilyInstance row;
+    const auto& member=source->session.document().family;
+    if(!member.parent_id.empty()) {
+        const auto original=std::ranges::find(table.instances,member.row_id,&document::FamilyInstance::id);
+        if(original==table.instances.end())throw std::invalid_argument("Family variant no longer exists.");
+        row.values=original->values;
+    }
+    const auto base=name;
+    const auto used=[&](const std::string& candidate) {
+        return candidate==generic->session.document().name||
+            std::ranges::any_of(table.instances,[&](const auto& instance){return instance.name==candidate;});
+    };
+    for(int suffix=2;used(name);++suffix)name=base+"_"+std::to_string(suffix);
+    row.name=std::move(name);
+    const document::FamilyColumn binding{"feature",unbend,{}};
+    auto column=std::ranges::find_if(table.bindings,[&](const auto& entry){return entry.second==binding;});
+    std::string column_name;
+    if(column!=table.bindings.end())column_name=column->first;
+    else {
+        column_name=feature->name;
+        for(int suffix=2;table.bindings.contains(column_name);++suffix)
+            column_name=feature->name+" ("+std::to_string(suffix)+")";
+        table.columns.push_back(column_name);table.bindings.emplace(column_name,binding);
+    }
+    row.values[column_name]="yes";
+    table.instances.push_back(std::move(row));
+    document::validate_family_table(table,generic->session.document().name);
+    validate_family_references(live,owner,table);
+    return table;
+}
 bool set_family_table(Workspace& live,const std::string& requested,document::FamilyTable values) {
     const auto id=family_owner(live,requested);
     const auto name=metadata_detail::read(live,id,[](const auto& doc){return doc.name;});

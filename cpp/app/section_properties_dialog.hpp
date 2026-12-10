@@ -1,5 +1,7 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include "sketch_button_style.hpp"
+#include "reference_input_field.hpp"
 #include "work_plane_selection.hpp"
 #include <zima/document/part_document.hpp>
 #include "sweep_placement_dialog.hpp"
@@ -15,7 +17,6 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 #include <QSignalBlocker>
-#include <QScrollArea>
 #include <QStyle>
 #include <QResizeEvent>
 #include <functional>
@@ -39,9 +40,9 @@ public:
             const auto found=settings.find(id);const auto c=found==settings.end()?zima::document::SectionComponent{}:found->second;
             settings_[id]=c;
             auto* mode=new QComboBox(this);mode->addItems({tr("Řezat + šrafovat"),tr("Řezat bez šraf"),tr("Neřezat")});mode->setCurrentIndex(c.mode);setCellWidget(row,1,mode);
-            auto* angle=new QDoubleSpinBox(this);angle->setRange(-360,360);setCellWidget(row,2,angle);
-            auto* spacing=new QDoubleSpinBox(this);spacing->setRange(.1,100);spacing->setDecimals(2);setCellWidget(row,3,spacing);
-            auto* offset=new QDoubleSpinBox(this);offset->setRange(-100,100);offset->setDecimals(2);setCellWidget(row,4,offset);
+            auto* angle=new ui::DecimalDoubleSpinBox(this);angle->setRange(-360,360);setCellWidget(row,2,angle);
+            auto* spacing=new ui::DecimalDoubleSpinBox(this);spacing->setRange(.1,100);spacing->setDecimals(2);setCellWidget(row,3,spacing);
+            auto* offset=new ui::DecimalDoubleSpinBox(this);offset->setRange(-100,100);offset->setDecimals(2);setCellWidget(row,4,offset);
             auto* pattern=new QComboBox(this);pattern->addItems({tr("Rovnoběžné"),tr("Křížové"),tr("Čárkované")});setCellWidget(row,5,pattern);
             auto* reverse=new QPushButton(tr("Obrátit"),this);reverse->setObjectName("reverseComponentHatch");reverse->setAutoDefault(false);
             reverse->setToolTip(tr("Otočit šrafování o 90°"));setCellWidget(row,6,reverse);
@@ -125,18 +126,12 @@ public:
         show_=new QCheckBox(tr("Zobrazit rovinu řezu"),this);show_->setObjectName("sectionShowPlane");show_->setChecked(value_.show_plane);content_layout()->addWidget(show_);
         cut_=new QCheckBox(tr("Aktivní řez"),this);cut_->setObjectName("sectionShowCut");cut_->setChecked(value_.show_cut);content_layout()->addWidget(cut_);
         for(auto* box:{reverse_,show_,cut_})connect(box,&QCheckBox::toggled,this,[this]{if(changed)changed();});
-        auto* choose=new QPushButton(tr("Vybrat díl ve View"),this);choose->setObjectName("pickSectionComponent");content_layout()->addWidget(choose);connect(choose,&QPushButton::clicked,this,std::move(pick));
+        component_input_=new ReferenceInputField(this);auto* choose=component_input_;choose->setObjectName("pickSectionComponent");content_layout()->addWidget(choose);choose->present({},tr("Vybrat díl ve View"),false);choose->request=[this,pick=std::move(pick)]{component_input_->field()->set_active_input(true);component_input_->viewport()->update();if(pick)pick();};
         components_=new SectionComponentsWidget(this);components_->set_components(value_.component_names,value_.components);components_->changed=[this]{if(changed)changed();};content_layout()->addWidget(components_);choose->setVisible(!value_.component_names.empty());
         error_=new QLabel(this);error_->setWordWrap(true);content_layout()->addWidget(error_);
-        // The shared placement controls keep their own contract inside one
-        // scrollable body; OK/Cancel stay visible outside it.
-        auto* body=new QWidget(this);auto* layout=new QVBoxLayout(body);layout->setContentsMargins(0,0,0,0);layout->setSpacing(6);layout->setAlignment(Qt::AlignTop);while(auto* item=content_layout()->takeAt(0)){
-            if(auto* widget=item->widget()){layout->addWidget(widget);delete item;}
-            else if(auto* child=item->layout()){child->setParent(nullptr);layout->addLayout(child);}
-            else layout->addItem(item);
-        }
-        layout->addStretch();
-        auto* scroll=new QScrollArea(this);scroll->setWidgetResizable(true);scroll->setWidget(body);content_layout()->addWidget(scroll);
+        // PropertiesSubWindow owns scrolling and top-anchored spacing. Keep
+        // placement in its content layout so the shared Origin actions can
+        // find and extend their existing row.
         setMinimumWidth(660);setAttribute(Qt::WA_DeleteOnClose);
     }
     zima::document::SectionDefinition values()const{
@@ -148,14 +143,15 @@ public:
         static_cast<void>(pending_sketch.refresh_external_references({},geometry,true));
         value_.sketch=std::move(pending_sketch);
     }
-    void select_component(const std::string& id){components_->select_component(id);}
+    void select_component(const std::string& id){components_->select_component(id);const auto found=value_.component_names.find(id);component_input_->present(QString::fromStdString(id),QString::fromStdString(found==value_.component_names.end()?id:found->second),false);}
+    void end_component_entry(){component_input_->field()->set_active_input(false);component_input_->viewport()->update();}
     void set_status(const QString& message)override{set_error(message);}
     void set_error(const QString& message){error_->setText(message);}
 private:
     static zima::document::HistoryContainer container(const zima::document::SectionDefinition& s){zima::document::HistoryContainer c;c.id=s.id;c.feature_id=s.sketch.id;c.name=s.name;c.container_origin=s.container_origin;c.placement=s.placement;return c;}
     zima::document::SectionDefinition value_;std::function<bool(zima::document::SectionDefinition)> commit_;
-    QLineEdit* name_{};QComboBox* plane_{};QCheckBox *reverse_{},*show_{},*cut_{};SectionComponentsWidget* components_{};QLabel *error_{},*sketch_info_{};
+    QLineEdit* name_{};QComboBox* plane_{};QCheckBox *reverse_{},*show_{},*cut_{};SectionComponentsWidget* components_{};ReferenceInputField* component_input_{};QLabel *error_{},*sketch_info_{};
     void update_sketch_info(){sketch_info_->setText(tr("Skica řezu: %1 úseček. Kreslete jednu otevřenou čáru nebo lomenou čáru.").arg(value_.sketch.segments.size()));}
-    bool submit() override{try{if(changed)changed();auto value=values();if(value.name.empty())throw std::runtime_error("Vyplňte název řezu.");static_cast<void>(zima::document::section_frame(value));return commit_(std::move(value));}catch(const std::exception& e){set_error(QString::fromUtf8(e.what()));return false;}}
+    bool submit() override{try{if(changed)changed();auto value=values();if(value.name.empty())throw std::runtime_error("Vyplňte název řezu.");static_cast<void>(zima::document::section_frame(value));return commit_(std::move(value));}catch(const std::exception& e){set_error(tr(e.what()));return false;}}
 };
 } // namespace zima::app

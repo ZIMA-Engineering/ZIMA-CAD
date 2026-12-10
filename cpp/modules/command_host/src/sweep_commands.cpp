@@ -51,10 +51,12 @@ Json sweep_details(const workspace::PartState& state, const document::HistoryCon
         auto profiles = Json::array();
         for (const auto& profile : planar ? feature.sweep2d.profiles : feature.sweep3d.profiles)
             profiles.push_back({{"profile", profile.id}, {"point", profile.point_id}, {"incoming", profile.incoming},
-                {"sketch", profile.sketch_id}, {"start_point", profile.correspondence_start_point_id}});
+                {"sketch", profile.sketch_id}, {"start_point", profile.correspondence_start_point_id},
+                {"reversed",profile.correspondence_reversed}});
         result["profiles"] = std::move(profiles);
         if (planar) {
             result["path_sketch"] = sketcher::Sketch::from_serialized(feature.sweep2d.path_sketch).id;
+            result["path_reversed"] = feature.sweep2d.path_reversed;
             const auto& plane = feature.sweep2d.path_plane;
             result["path_plane"] = plane ? Json{{"owner", plane->owner_id}, {"key", plane->semantic_key},
                 {"instance_path", plane->instance_path}, {"offset_mm", plane->offset}} : Json(nullptr);
@@ -85,11 +87,11 @@ workspace::SweepProfileSource profile_source(const Json& entry) {
     if (!entry.is_object() || !entry.contains("sketch") || !entry.contains("point"))
         throw Error("invalid_profile", "Each Sweep profile requires a Sketch and a path Point.");
     for (const auto& [key, field] : entry.items()) {
-        const bool valid = key == "incoming" ? field.is_boolean()
+        const bool valid = (key == "incoming" || key == "reversed") ? field.is_boolean()
             : (key == "sketch" || key == "point" || key == "start_point") && field.is_string();
         if (!valid) throw Error("invalid_profile", "Unknown or incorrectly typed Sweep profile property.");
     }
-    return {entry.at("sketch"), entry.at("point"), entry.value("incoming", false), entry.value("start_point", std::string{})};
+    return {entry.at("sketch"), entry.at("point"), entry.value("incoming", false), entry.value("start_point", std::string{}),entry.value("reversed",false)};
 }
 void validate_profile_stations(const document::HistoryContainer& value, const std::vector<document::Sweep3DProfile>& previous) {
     std::optional<document::Curve3DRoute> route;
@@ -109,12 +111,16 @@ bool replace_profiles(document::HistoryContainer& value, const document::History
     const document::PartDocument& part, const Json& entries) {
     if (entries.empty() || entries.size() > 5000)
         throw Error("invalid_profile", "A Sweep requires between 1 and 5000 profile Sketches.");
-    const auto& previous = original.feature_kind == Kind::Sweep2D ? original.sweep2d.profiles : original.sweep3d.profiles;
+    auto previous = original.feature_kind == Kind::Sweep2D ? original.sweep2d.profiles : original.sweep3d.profiles;
+    // A combined direction/profile edit inherits the already reversed station
+    // roles unless the caller explicitly supplies a replacement role.
+    if(original.feature_kind==Kind::Sweep2D&&original.sweep2d.path_reversed!=value.sweep2d.path_reversed)
+        for(auto& profile:previous)profile.incoming=!profile.incoming;
     std::vector<document::Sweep3DProfile> profiles; bool adopted = false;
     for (const auto& entry : entries) {
         if (entry.is_object() && entry.contains("profile")) {
             for (const auto& [key, field] : entry.items()) {
-                const bool valid = key == "incoming" ? field.is_boolean()
+                const bool valid = (key == "incoming" || key == "reversed") ? field.is_boolean()
                     : (key == "profile" || key == "point" || key == "start_point") && field.is_string();
                 if (!valid) throw Error("invalid_profile", "Unknown or incorrectly typed Sweep profile property.");
             }
@@ -124,6 +130,7 @@ bool replace_profiles(document::HistoryContainer& value, const document::History
             if (entry.contains("point")) profile.point_id = entry.at("point").get<std::string>();
             if (entry.contains("incoming")) profile.incoming = entry.at("incoming").get<bool>();
             if (entry.contains("start_point")) profile.correspondence_start_point_id = entry.at("start_point").get<std::string>();
+            if (entry.contains("reversed")) profile.correspondence_reversed = entry.at("reversed").get<bool>();
             profiles.push_back(std::move(profile));
         } else {
             profiles.push_back(workspace::sweep_profile_from_source(part, value.id, profile_source(entry)));
@@ -196,6 +203,9 @@ void sweep_properties(document::HistoryContainer& value, const Json& args,
                 throw Error("parameter_not_editable", "The placement parameter is unknown, constrained or locked.");
         }
     }
+    if(value.feature_kind==Kind::Sweep2D&&args.contains("path_reversed")&&
+            args.at("path_reversed").get<bool>()!=value.sweep2d.path_reversed)
+        document::PartDocument::reverse_sweep2d_path(value);
     if (args.contains("path_plane")) {
         const auto& plane = args.at("path_plane");
         if (plane.empty()) value.sweep2d.path_plane.reset();
@@ -260,7 +270,7 @@ void Host::register_sweep_commands() {
         std::vector<commands::Argument> fields{{"source_path", true}, {"profiles", true, Type::Array}, {"name", false}, {"combine", false},
          {"placement", false, Type::Object}, {"result_type", false}, {"thin_mode", false},
          {"thickness_mm", false, Type::Number}, {"precision_mm",false,Type::Number}, {"custom_precision",false,Type::Boolean}, {"document", false}};
-        if (kind == Kind::Sweep2D) fields.push_back({"path_plane", false, Type::Object});
+        if (kind == Kind::Sweep2D) {fields.push_back({"path_plane", false, Type::Object});fields.push_back({"path_reversed",false,Type::Boolean});}
         dispatcher_.add({kind == Kind::Sweep2D ? "sweep2d.create" : "sweep3d.create",
             tr(kind == Kind::Sweep2D ? "Create a 2D Sweep by adopting a path Sketch and profile Sketches."
                 : "Create a 3D Sweep by adopting a standalone path and profile Sketches."), std::move(fields), true}, [this, kind](const Json& args) {
@@ -362,7 +372,7 @@ void Host::register_sweep_commands() {
         } else {
             fields.push_back({"profiles", false, Type::Array});
             if (kind == Kind::Sweep3D) fields.push_back({"path", false, Type::Object});
-            else fields.push_back({"path_plane", false, Type::Object});
+            else {fields.push_back({"path_plane", false, Type::Object});fields.push_back({"path_reversed",false,Type::Boolean});}
         }
         dispatcher_.add({prefix + ".set", tr("Edit and calculate a Sweep through the shared Properties transaction."),
             std::move(fields), true}, [this, kind](const Json& args) {

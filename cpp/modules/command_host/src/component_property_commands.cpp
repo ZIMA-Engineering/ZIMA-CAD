@@ -23,7 +23,8 @@ assembly::MateReference reference(const Json& value,assembly::MateReferenceKind 
     for(const auto* key:{"owner","key","instance_path"})if(!value.contains(key)||!value.at(key).is_string())
         throw Error("invalid_arguments","A component reference requires owner, key and an explicit instance_path.");
     if(kind==assembly::MateReferenceKind::Axis && value.value("kind",std::string{})=="cylinder_face")kind=assembly::MateReferenceKind::CylinderFace;
-    const auto expected=kind==assembly::MateReferenceKind::CylinderFace?"cylinder_face":kind==assembly::MateReferenceKind::Face?"face":kind==assembly::MateReferenceKind::Axis?"axis":"point";
+    if(kind==assembly::MateReferenceKind::Point && value.value("kind",std::string{})=="sphere_face")kind=assembly::MateReferenceKind::SphereFace;
+    const auto expected=kind==assembly::MateReferenceKind::SphereFace?"sphere_face":kind==assembly::MateReferenceKind::CylinderFace?"cylinder_face":kind==assembly::MateReferenceKind::Face?"face":kind==assembly::MateReferenceKind::Axis?"axis":"point";
     if(value.contains("kind")&&value.at("kind")!=expected)throw Error("invalid_reference","The reference kind does not match the component mate type.");
     assembly::MateReference result{kind,assembly::InstancePath::decode(value.at("instance_path").get<std::string>()),value.at("owner"),value.at("key")};
     if(result.owner_id.empty()||result.semantic_key.empty())throw Error("invalid_reference","A component reference requires owner, key and an explicit instance_path.");
@@ -34,7 +35,7 @@ std::vector<assembly::ComponentPlacementReference> references(const Json& values
     if(values.size()>3)throw Error("invalid_arguments","A component accepts at most three placement reference rows.");
     std::vector<ComponentPlacementReference> result;
     for(const auto& value:values) {
-        keys(value,{"kind","component","target","offset","flip","locked","lower_limit","upper_limit"});
+        keys(value,{"id","kind","component","target","offset","flip","locked","lower_limit","upper_limit"});
         if(!value.contains("kind")||!value.contains("component")||!value.contains("target"))
             throw Error("invalid_arguments","Each placement row requires kind, component and target.");
         ComponentPlacementReference row;
@@ -42,13 +43,34 @@ std::vector<assembly::ComponentPlacementReference> references(const Json& values
         else if(value.at("kind")=="plane_angle")row.mate_type=MateKind::PlaneAngle;
         else if(value.at("kind")=="axis_coincident")row.mate_type=MateKind::AxisCoincident;
         else if(value.at("kind")=="point_coincident")row.mate_type=MateKind::PointCoincident;
+        else if(value.at("kind")=="tangent")row.mate_type=MateKind::Tangent;
         else throw Error("invalid_arguments","Unknown component mate type.");
         const auto kind=row.mate_type==MateKind::AxisCoincident?MateReferenceKind::Axis:row.mate_type==MateKind::PointCoincident?MateReferenceKind::Point:MateReferenceKind::Face;
-        row.offset_locked=kind!=MateReferenceKind::Face;
-        row.component_reference=reference(value.at("component"),kind);row.target_reference=reference(value.at("target"),kind);
+        row.offset_locked=kind!=MateReferenceKind::Face || row.mate_type==MateKind::Tangent;
+        const auto read=[&](const Json& ref) {
+            auto selected=kind;
+            if(row.mate_type==MateKind::Tangent) {
+                const auto name=ref.value("kind",std::string{});
+                if(name=="sphere_face")selected=MateReferenceKind::SphereFace;
+                else if(name=="cylinder_face")selected=MateReferenceKind::CylinderFace;
+            }
+            return reference(ref,selected);
+        };
+        row.component_reference=read(value.at("component"));row.target_reference=read(value.at("target"));
         const auto same=[&](const auto& old){return old.mate_type==row.mate_type&&old.component_reference==row.component_reference&&old.target_reference==row.target_reference;};
-        const auto stored=std::ranges::find_if(before.references,same);
-        if(stored!=before.references.end())row=*stored;
+        const auto used=[&](const auto& old){return std::ranges::any_of(result,[&](const auto& added){return added.id==old.id;});};
+        auto stored=before.references.end();
+        if(value.contains("id")) {
+            if(!value.at("id").is_string())throw Error("invalid_arguments","Invalid placement reference row");
+            stored=std::ranges::find(before.references,value.at("id").get<std::string>(),&ComponentPlacementReference::id);
+            if(stored==before.references.end()||used(*stored))throw Error("invalid_arguments","Invalid placement reference row");
+        } else stored=std::ranges::find_if(before.references,[&](const auto& old){return same(old)&&!used(old);});
+        if(stored!=before.references.end()) {
+            // Explicit identity lets reference replacement keep the same row.
+            // Geometry-only callers consume each matching old row once.
+            const auto requested=row;row=*stored;row.mate_type=requested.mate_type;
+            row.component_reference=requested.component_reference;row.target_reference=requested.target_reference;
+        }
         if(value.contains("offset"))row.offset=number(value.at("offset"));
         if(value.contains("flip"))row.flip=boolean(value.at("flip"));
         if(value.contains("locked"))row.offset_locked=boolean(value.at("locked"));

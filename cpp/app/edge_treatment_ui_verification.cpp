@@ -8,6 +8,7 @@
 #include <QTimer>
 #include "assembly_workspace_window.hpp"
 #include "primitive_properties_dialog.hpp"
+#include "sheet_from_body_dialog.hpp"
 #include "drawing_depth_view.hpp"
 #include "workspace/workspace_internal.hpp"
 #include <zima/viewer/mesh_view.hpp>
@@ -19,6 +20,8 @@
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/document/edge_treatment_selection.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/workspace/edge_treatment_operations.hpp>
+#include <zima/workspace/operation_input.hpp>
 #include <numbers>
 #include <QAction>
 #include <QDialogButtonBox>
@@ -201,6 +204,212 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
         const auto finish=[&](bool commit) {
             dialog()->findChild<QDialogButtonBox*>()->button(commit?QDialogButtonBox::Ok:QDialogButtonBox::Cancel)->click();flush();
         };
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_TREATMENT_CLI_ROUTES_ONLY")) {
+            for(int mode=0;mode<5;++mode)for(int binding=0;binding<3;++binding) {
+                const bool fillet=mode<2;
+                const std::string prefix=fillet?"fillet":"chamfer";
+                const auto name=std::string("cli-treatment-")+std::to_string(mode)+"-"+std::to_string(binding);
+                run("new",{{"type","part"},{"name",name}});
+                const auto box=zima::test::gui_rectangular_profile(window,20,20,20,true).data.at("container").get<std::string>();
+                run("save");const auto file=directory/(name+".prtz");
+                const auto native=document::PartDocument::load(file);
+                const auto key=test::profile_key(native,box,"edge:x_max:y_min:z_max--x_max:y_min:z_min");
+                Json route={{"edges",Json::array({Json{{"owner",box},{"key",key}}})}};
+                const auto resolved=run("edge_treatment.route",{{"seed",{{"owner",box},{"key",key}}}});
+                check(resolved.at("endpoints").size()==2,"CLI treatment fixture has no exact endpoint pair");
+                if(binding) {
+                    auto first=resolved.at("endpoints")[binding==1?0:1];first.erase("position_mm");route["first_vertex"]=first;
+                    if(binding==2) {auto last=resolved.at("endpoints")[0];last.erase("position_mm");route["last_vertex"]=last;}
+                }
+                if(mode==1) {
+                    auto start=resolved.at("endpoints")[1];start.erase("position_mm");route["start"]=start;
+                }
+                Json args={{"routes",Json::array({route})},{fillet?"radius_mm":"distance_a_mm",2}};
+                if(mode==1) {args["mode"]="linear";args["radius_end_mm"]=3;args["calculation_method"]="occt";}
+                if(mode==3) {args["mode"]="two_distances";args["distance_b_mm"]=3;}
+                if(mode==4) {args["mode"]="distance_angle";args["angle_degrees"]=35;}
+                const auto owner=run((prefix+".create").c_str(),args).at("container").get<std::string>();
+                const auto get=[&] {return run((prefix+".get").c_str(),{{"container",owner}});};
+                const auto original=get();
+                for(int repeat=0;repeat<2;++repeat)for(bool commit:{false,true}) {
+                    const auto documents=run("documents");const auto calculations=kernel::body_calculation_count.load();
+                    edit(owner);finish(commit);const auto actual=get();
+                    if(actual!=original)std::cerr<<"CLI treatment mode "<<mode<<" binding "<<binding<<" differences: "<<Json::diff(original,actual).dump()<<std::endl;
+                    check(actual==original&&run("documents")==documents,"Unchanged CLI treatment Properties changed native intent or revision");
+                    check(kernel::body_calculation_count.load()==calculations,"Unchanged CLI treatment Properties calculated a body");
+                }
+                auto* pending=edit(owner);pending->findChild<QDoubleSpinBox*>("edgeTreatmentPrimary")->setValue(2.5);flush();finish(true);
+                check(get().at("routes")==original.at("routes"),"Radius/distance edit changed CLI route or terminal modes");
+                run("undo");check(get().at("routes")==original.at("routes"),"Treatment Undo lost CLI routes");
+                run("redo");run("save");run("close",{{"discard",true}});run("open",{{"path",document::path_to_utf8(file)}});
+                check(get().at("routes")==original.at("routes"),"Native treatment reopen changed CLI routes");
+                if(mode==0) {
+                    pending=edit(owner);
+                    const auto displayed=pending->pending_value().edge_treatment.route_end_faces.at(0);
+                    check(displayed.first_vertex.valid()&&displayed.last_vertex.valid(),"Unbound CLI route has no editable displayed endpoints");
+                    pending->set_edge_route_end_mode(0,true,document::EdgeTreatmentParameters::RouteEndMode::Cut);flush();finish(true);
+                    const auto chosen=get().at("routes").at(0);
+                    check(chosen.at("first_mode")=="cut"&&chosen.at("last_mode")=="no_cut"&&
+                        chosen.at("first_vertex").at("key")==displayed.first_vertex.semantic_key,
+                        "Explicit endpoint choice lost its real physical binding");
+                    run("undo");check(get().at("routes")==original.at("routes"),"Endpoint choice Undo failed to restore unbound NoCut");
+                }
+                run("close",{{"discard",true}});
+            }
+            std::cout<<"CLI treatment routes: five modes x three endpoint bindings, repeated unchanged OK/Cancel, size edit, Undo/Redo and native reopen passed\n";
+            return 0;
+        }
+        if(const auto model=qEnvironmentVariable("ZIMA_VERIFY_PROFILE_RADII_MODEL");!model.isEmpty()) {
+            const auto file=directory/"profile-radii.prtz";
+            std::filesystem::copy_file(std::filesystem::u8path(model.toStdString()),file);
+            const auto source=document::PartDocument::load(file);
+            const auto owner=qEnvironmentVariable("ZIMA_VERIFY_PROFILE_RADII_OWNER").toStdString();
+            const auto* profile=source.find_container(owner);check(profile,"Radius profile is missing");
+            const auto sketch=std::ranges::find(source.sketches,profile->feature.sketch_id,&sketcher::Sketch::id);
+            check(sketch!=source.sketches.end(),"Radius profile Sketch is missing");
+            std::vector<std::pair<std::string,double>> radii;
+            for(const auto& d:sketch->dimensions)if(d.kind==sketcher::DimensionKind::Radius&&d.driving&&!d.suppressed)
+                radii.emplace_back(d.id,d.value);
+            check(!radii.empty(),"Radius fixture has no dimensions");
+            run("open",{{"path",document::path_to_utf8(file)}});run("regenerate");
+            const auto properties=[&]() -> PrimitivePropertiesDialog* {
+                for(auto* item:window.findChildren<QDialog*>())if(item->isVisible())
+                    if(auto* p=dynamic_cast<PrimitivePropertiesDialog*>(item);p&&p->container_id()==owner)return p;
+                return nullptr;
+            };
+            const auto open_properties=[&] {
+                QTreeWidgetItem* row{};
+                for(QTreeWidgetItemIterator it(tree);*it;++it)
+                    if((*it)->data(0,Qt::UserRole).toString().toStdString()==owner&&(*it)->data(0,Qt::UserRole+3)=="part-container"){row=*it;break;}
+                check(row,"Radius profile Tree row is missing");window.show_tree_item_properties(row);flush();
+                check(properties(),"Profile Properties did not open");
+            };
+            for(double factor:{1.01,1.,.99,1.}) {
+                const auto opening_calculations=kernel::body_calculation_count.load();
+                QElapsedTimer opening_timer;opening_timer.start();
+                open_properties();
+                std::cout<<"GUI profile opening ms="<<opening_timer.elapsed()<<" calculations="<<kernel::body_calculation_count.load()-opening_calculations<<std::endl;
+                // A compact saved boundary may need the established exact
+                // input materialization. Count draft/commit work separately.
+                const auto calculations=kernel::body_calculation_count.load();
+                auto* button=properties()->findChild<QPushButton*>("featureSketchButton");
+                check(button,"Profile Sketch button is missing");button->click();flush();
+                std::cout<<"GUI Sketch entry calculations="<<kernel::body_calculation_count.load()-calculations<<std::endl;
+                check(window.active_sketch_for_test(),"Profile Sketch did not open");
+                for(auto* animation:view->findChildren<QVariantAnimation*>())animation->setCurrentTime(animation->duration());
+                view->fit_all();flush();
+                for(const auto& [id,radius]:radii) {
+                    const auto& dimensions=view->mesh().dimensions;
+                    const auto d=std::ranges::find_if(dimensions,[&](const auto& d){return d.reference.owner_id==sketch->id&&d.reference.semantic_key=="dimension:"+id;});
+                    check(d!=dimensions.end(),"Profile radius annotation is missing");
+                    viewer::ViewerCandidate hit;hit.kind=viewer::CandidateKind::Dimension;hit.owner_id=sketch->id;
+                    hit.semantic_key=d->reference.semantic_key;hit.geometry_index=d-dimensions.begin();
+                    const auto label=view->candidate_dimension_label_position(hit);check(label.has_value(),"Radius label has no screen position");
+                    click(*label);mouse(QEvent::MouseButtonDblClick,*label,Qt::LeftButton,Qt::LeftButton);
+                    mouse(QEvent::MouseButtonRelease,*label,Qt::LeftButton,Qt::NoButton);
+                    auto* field=view->findChild<QLineEdit*>("inlineDimensionValueEdit");check(field,"Radius mouse editor did not open");
+                    field->setText(QString::number(radius*factor,'g',15));
+                    QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(field,&enter);flush();
+                    const auto& draft=*window.active_sketch_for_test();
+                    const auto value=std::ranges::find(draft.dimensions,id,&sketcher::SketchDimension::id);
+                    check(value!=draft.dimensions.end()&&std::abs(value->value-radius*factor)<1.e-7,"GUI radius edit did not solve");
+                }
+                window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+                std::cout<<"GUI Sketch return calculations="<<kernel::body_calculation_count.load()-calculations<<std::endl;
+                check(properties(),"Sketch did not return to Profile Properties");
+                check(kernel::body_calculation_count.load()==calculations,"Draft radius interaction calculated a Body");
+                QElapsedTimer timer;timer.start();
+                properties()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                std::cout<<"GUI radius factor="<<factor<<" ms="<<timer.elapsed()<<" calculations="<<kernel::body_calculation_count.load()-calculations<<std::endl;
+                check(kernel::body_calculation_count.load()==calculations+1,"Changed profile did not calculate exactly one Body");
+                check(!properties(),"Changed profile OK did not complete");run("save");
+                std::vector<kernel::BodyResult> cache;const auto saved=document::PartDocument::load(file,&cache);
+                check(!cache.empty()&&cache.back().calculation_errors.empty(),"GUI radius edit broke dependent history");
+                check(saved.history==source.history,"Radius edit changed treatment definitions or references");
+                run("undo");run("redo");run("close");run("open",{{"path",document::path_to_utf8(file)}});
+                const auto unchanged=run("documents");open_properties();
+                const auto count=kernel::body_calculation_count.load();
+                properties()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                check(run("documents")==unchanged&&kernel::body_calculation_count.load()==count,"Unchanged GUI profile OK calculated or committed");
+            }
+            view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
+            window.grab().save(QString::fromStdString(document::path_to_utf8(directory/"profile-radii-result.png")));
+            std::cout<<"GUI profile radii: mouse dimension edits, deferred calculation, dependent treatments, unchanged OK, Undo/Redo and reopen passed\n";
+            return 0;
+        }
+        if(const auto model=qEnvironmentVariable("ZIMA_VERIFY_TREATMENT_ROLLBACK_MODEL");!model.isEmpty()) {
+            const auto file=directory/"treatment-rollback.prtz";
+            std::filesystem::copy_file(std::filesystem::u8path(model.toStdString()),file);
+            std::vector<kernel::BodyResult> cached;
+            const auto source=document::PartDocument::load(file,&cached);
+            const auto& feature=source.history.back();
+            document::DocumentSession session(source,cached);
+            const auto boundary=session.rollback_boundary(feature.id);
+            check(boundary&&boundary->input_body,"Missing treatment rollback input");
+            const auto& expected=boundary->input_body->mesh;
+            const bool oversized_corner=qEnvironmentVariableIsSet("ZIMA_VERIFY_OVERSIZED_CORNER_ROLLBACK");
+            if(oversized_corner) {
+                check(feature.feature_kind==document::FeatureKind::Fillet&&feature.edge_treatment.primary_size==9.&&
+                    !expected.triangle_references.empty(),"Oversized corner rollback fixture is incomplete");
+            } else check(expected.triangle_references.size()>1000,
+                "Rollback fixture retained only a narrow dependency packet");
+            run("open",{{"path",document::path_to_utf8(file)}});
+            view->set_standard_view(viewer::StandardView::Isometric);flush();
+            const auto before=run("documents");
+            const auto triangle_owners=[](const auto& mesh) {
+                std::map<std::string,std::size_t> result;
+                for(const auto& ref:mesh.triangle_references)++result[ref.owner_id];
+                return result;
+            };
+            const auto complete=triangle_owners(expected);
+            check(complete.size()>=3,"Rollback fixture must contain multiple preceding features");
+            const auto calculations=kernel::body_calculation_count.load();
+            for(const bool accept:{false,true,false,true}) {
+                edit(feature.id);
+                check(view->display_mode()==viewer::DisplayMode::ShadedWithEdges,
+                    "Treatment Properties changed the display mode");
+                check(triangle_owners(view->mesh())==complete,
+                    "Treatment Properties omitted shaded input faces");
+                window.grab().save(QString::fromStdString(document::path_to_utf8(directory/"treatment-rollback.png")));
+                finish(accept);
+                check(run("documents")==before,"Unchanged treatment changed document revision");
+            }
+            check(kernel::body_calculation_count.load()==calculations,
+                "Opening unchanged treatment recalculated its Body");
+            double previous=feature.edge_treatment.primary_size;
+            for(const double radius:{.75*feature.edge_treatment.primary_size,
+                    1.25*feature.edge_treatment.primary_size,feature.edge_treatment.primary_size}) {
+                auto* pending=edit(feature.id);
+                pending->findChild<QDoubleSpinBox*>("edgeTreatmentPrimary")->setValue(radius);
+                flush();finish(true);
+                check(run("fillet.get",{{"container",feature.id}}).at("radius_mm")==radius,
+                    "Treatment radius edit was not committed");
+                run("undo");
+                check(run("fillet.get",{{"container",feature.id}}).at("radius_mm")==previous,
+                    "Treatment after Hole lost its previous radius on Undo");
+                run("redo");run("save");run("close");
+                std::vector<kernel::BodyResult> saved_cache;
+                const auto saved=document::PartDocument::load(file,&saved_cache);
+                check(saved.find_container(feature.id)->edge_treatment.routes==feature.edge_treatment.routes&&
+                    saved.find_container(feature.id)->edge_treatment.route_end_faces==feature.edge_treatment.route_end_faces,
+                    "Treatment edit changed its route or endpoint identities");
+                check(!saved_cache.empty()&&saved_cache.back().calculation_errors.empty(),
+                    "Treatment after Hole saved an invalid calculation");
+                run("open",{{"path",document::path_to_utf8(file)}});
+                check(run("fillet.get",{{"container",feature.id}}).at("radius_mm")==radius,
+                    "Treatment radius was lost on native reopening");
+                const auto count=kernel::body_calculation_count.load();
+                edit(feature.id);
+                check(triangle_owners(view->mesh())==complete,
+                    "Reopened treatment lost its complete shaded Hole input");
+                finish(false);
+                check(kernel::body_calculation_count.load()==count,
+                    "Reopened treatment Properties recalculated its Body");
+                previous=radius;
+            }
+            std::cout<<"Treatment rollback: complete shaded Hole input, repeated Cancel/OK, zero opening calculations, radius edits, Undo/Redo and native reopening passed\n";
+            return 0;
+        }
         if(const auto model=qEnvironmentVariable("ZIMA_VERIFY_CONNECTED_FILLET_SOURCE");!model.isEmpty()) {
             const auto file=directory/"connected-fillet-input.prtz";
             std::filesystem::copy_file(std::filesystem::u8path(model.toStdString()),file);
@@ -265,11 +474,112 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
             std::cout<<"Connected Fillet: actual hover/LMB, deduplicated route, OK/Cancel, real volume change, Undo/Redo and unchanged OK passed\n";
             return 0;
         }
+        if(const auto model=qEnvironmentVariable("ZIMA_VERIFY_MERGED_FACE_MODEL");!model.isEmpty()) {
+            std::filesystem::create_directories(directory);
+            const auto file=directory/"merged-face-input.prtz";
+            std::filesystem::copy_file(std::filesystem::u8path(model.toStdString()),file,
+                std::filesystem::copy_options::overwrite_existing);
+            run("open",{{"path",document::path_to_utf8(file)}});
+            run("regenerate");run("save");run("close");
+            run("open",{{"path",document::path_to_utf8(file)}});
+            std::vector<kernel::BodyResult> cache;
+            const auto source=document::PartDocument::load(file,&cache);
+            document::DocumentSession session(source,cache);
+            const auto* body=workspace::calculated_operation_input(session);
+            check(body,"Merged-face fixture has no current Body");
+            std::map<std::string,std::vector<kernel::FaceReference>> aliases;
+            for(const auto& binding:body->kernel_faces)aliases[binding.locator].push_back(binding.reference);
+            std::vector<kernel::FaceReference> faces;
+            for(const auto& [locator,group]:aliases)if(group.size()==2) {
+                const auto& references=body->mesh.original_references.triangle_references;
+                const auto face=std::ranges::find_if(references,[&](const auto& item) {
+                    return item.surface&&item.surface->kind==kernel::SurfaceGeometry::Kind::Plane&&
+                        std::ranges::find(group,item)!=group.end()&&
+                        std::ranges::find(body->mesh.triangle_references,item)!=body->mesh.triangle_references.end();
+                });
+                if(face!=references.end())faces.push_back(*face);
+            }
+            check(!faces.empty(),"Merged-face fixture has no selectable two-sided wall");
+            const auto revision=run("documents").at(0).at("revision");
+            const auto calculations=kernel::body_calculation_count.load();
+            const auto select_face=[&](const kernel::FaceReference& face) {
+                for(const double sign:{1.,-1.}) {
+                    const auto normal=face.surface->axis;
+                    view->set_view_direction({sign*normal.x,sign*normal.y,sign*normal.z});
+                    for(auto* animation:view->findChildren<QVariantAnimation*>())animation->setCurrentTime(animation->duration());
+                    view->fit_all();flush();
+                    for(int y=20;y<view->height()-20;y+=12)for(int x=20;x<view->width()-20;x+=12) {
+                        const auto candidates=view->selection_candidates_at({double(x),double(y)});
+                        if(!candidates.empty()&&candidates.front().kind==viewer::CandidateKind::Face&&
+                                candidates.front().owner_id==face.owner_id&&candidates.front().semantic_key==face.semantic_key) {
+                            click({double(x),double(y)});return;
+                        }
+                    }
+                }
+                throw std::runtime_error("Merged wall is not selectable: "+face.semantic_key);
+            };
+            for(const auto& face:faces) {
+                window.findChild<QAction*>("featureShortcut1Action")->trigger();flush();
+                auto* feature=dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("featurePropertiesDialog"));
+                check(feature,"Merged-face Extrusion Properties missing");
+                feature->findChild<QTableWidget*>("primitiveReferenceTable")->cellClicked(0,1);flush();
+                select_face(face);
+                const auto refs=feature->pending_value().placement.references;
+                check(!refs.empty()&&refs.front().owner_id==face.owner_id&&refs.front().semantic_key==face.semantic_key,
+                    "Extrusion mouse click did not accept the merged wall");
+                feature->reject();flush();
+                window.show_sheet_from_body();flush();
+                auto* sheet=dynamic_cast<SheetFromBodyDialog*>(window.findChild<QWidget*>("sheetFromBodyDialog"));
+                check(sheet,"Merged-face Sheet from Body Properties missing");
+                select_face(face);
+                check(sheet->selected()&&*sheet->selected()==face,
+                    "Sheet from Body mouse click did not accept the merged wall");
+                sheet->reject();flush();
+                check(run("documents").at(0).at("revision")==revision,
+                    "Merged-face selection/Cancel changed the document");
+            }
+            check(kernel::body_calculation_count.load()==calculations,
+                "Merged-face opening, selection or Cancel calculated geometry");
+            std::cout<<"Merged faces: "<<faces.size()<<" walls selected by actual mouse in Extrusion and Sheet from Body after save/reopen; Cancel and zero calculations passed\n";
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_MERGED_FACE_CONVERT"))for(const auto& face:faces) {
+                window.show_sheet_from_body();flush();
+                auto* sheet=dynamic_cast<SheetFromBodyDialog*>(window.findChild<QWidget*>("sheetFromBodyDialog"));
+                check(sheet,"Merged-face conversion dialog missing");select_face(face);
+                QPointer<SheetFromBodyDialog> guard(sheet);
+                sheet->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                if(guard&&guard->isVisible()) {
+                    std::string error="Merged-face conversion did not close:";
+                    for(auto* label:guard->findChildren<QLabel*>())if(label->isVisible())error+=" "+label->text().toStdString();
+                    throw std::runtime_error(error);
+                }
+                run("save");
+                std::vector<kernel::BodyResult> converted_cache;
+                const auto converted=document::PartDocument::load(file,&converted_cache);
+                check(converted.history.size()>source.history.size()&&
+                    std::equal(source.history.begin(),source.history.end(),converted.history.begin()),
+                    "Merged-face conversion changed source history or created no sheet features");
+                check(!converted_cache.empty()&&converted_cache.back().calculation_errors.empty(),
+                    "Merged-face conversion saved an unresolved result");
+                const auto converted_history=converted.history;
+                run("undo");run("save");
+                check(document::PartDocument::load(file).history==source.history,"Merged-face conversion Undo changed source history");
+                run("redo");run("save");
+                check(document::PartDocument::load(file).history==converted_history,"Merged-face conversion Redo lost its definitions");
+                run("close");run("open",{{"path",document::path_to_utf8(file)}});run("regenerate");run("save");
+                converted_cache.clear();static_cast<void>(document::PartDocument::load(file,&converted_cache));
+                check(!converted_cache.empty()&&converted_cache.back().calculation_errors.empty(),
+                    "Merged-face conversion failed after cold reopening");
+                run("close");source.save(file,cache);run("open",{{"path",document::path_to_utf8(file)}});
+                std::cout<<"Merged-face full conversion, source preservation, native reopen, cold regeneration and Undo/Redo passed\n";
+            }
+            return 0;
+        }
         if(const auto model=qEnvironmentVariable("ZIMA_VERIFY_PICK_MODEL");!model.isEmpty()) {
             const auto file=directory/"pick-input.prtz";
             std::filesystem::copy_file(std::filesystem::u8path(model.toStdString()),file,
                 std::filesystem::copy_options::overwrite_existing);
             run("open",{{"path",document::path_to_utf8(file)}});
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PICK_REGENERATE"))run("regenerate");
             view->set_standard_view(viewer::StandardView::Isometric);
             view->fit_all();flush();
             const auto pick_owner=qEnvironmentVariable("ZIMA_VERIFY_PICK_OWNER").toStdString();
@@ -322,7 +632,29 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
                 method_zima->click();flush();std::cerr<<"PICK zima on"<<std::endl;
             }
             auto* pending=dialog();
-            pending->findChild<QDoubleSpinBox*>("edgeTreatmentPrimary")->setValue(1);flush();
+            const auto requested_radius=qEnvironmentVariable("ZIMA_VERIFY_PICK_RADIUS");
+            pending->findChild<QDoubleSpinBox*>("edgeTreatmentPrimary")->setValue(
+                requested_radius.isEmpty()?1.:requested_radius.toDouble());flush();
+            const auto picked_definition=pending->pending_value().edge_treatment;
+            for(std::size_t route=0;route<picked_definition.routes.size();++route) {
+                const auto terminals=workspace::edge_treatment_route_endpoints(
+                    view->mesh().edges,picked_definition.routes[route]);
+                if(terminals.size()!=2)continue;
+                check(route<picked_definition.route_end_faces.size(),
+                    "Picked route did not retain its physical terminals");
+                const auto& ends=picked_definition.route_end_faces[route];
+                check(ends.first_vertex!=ends.last_vertex&&
+                    std::ranges::find(terminals,ends.first_vertex)!=terminals.end()&&
+                    std::ranges::find(terminals,ends.last_vertex)!=terminals.end(),
+                    "Picked route learned an internal preview junction as a terminal");
+            }
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PICK_STALE_ENDPOINT")) {
+                const auto value=pending->pending_value();
+                check(!value.edge_treatment.route_end_faces.empty(),"Missing endpoint test route");
+                auto ends=value.edge_treatment.route_end_faces.front();
+                ends.first_vertex.semantic_key+=":missing";
+                pending->set_edge_route_end_vertices(0,ends.first_vertex,ends.last_vertex);
+            }
             std::cout<<"PICK routes="<<pending->pending_value().edge_treatment.routes.size()<<'\n';
             for(auto* label:pending->findChildren<QLabel*>())
                 if(label->isVisible()&&!label->text().isEmpty()&&
@@ -336,7 +668,37 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
                 check(ok->isEnabled()&&kernel::body_calculation_count.load()==draft_calculations,
                     "Picked treatment calculated a Body before OK");
                 const auto owner=pending->container_id();
+                if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PICK_STALE_ENDPOINT")) {
+                    QPointer<PrimitivePropertiesDialog> held=pending;
+                    ok->click();flush();
+                    auto* notice=held?held->findChild<QLabel*>("propertiesSubmitError"):nullptr;
+                    check(held&&notice&&notice->isVisible()&&
+                        run("documents").at(0).at("revision")==revision,
+                        "First invalid endpoint OK did not retain the unchanged draft and retry notice");
+                    const auto count=kernel::body_calculation_count.load();
+                    ok->click();flush();
+                    check(!held&&kernel::body_calculation_count.load()==count,
+                        "Second invalid endpoint OK did not close without calculation");
+                    run("save");
+                    std::vector<kernel::BodyResult> saved;
+                    const auto reopened=document::PartDocument::load(file,&saved);
+                    check(reopened.find_container(owner)&&!saved.empty()&&
+                        saved.back().calculation_errors.contains(owner),
+                        "Invalid endpoint definition was not saved as unresolved");
+                    run("undo");run("redo");run("save");
+                    check(document::PartDocument::load(file).find_container(owner),
+                        "Invalid endpoint definition was lost through Undo/Redo");
+                    std::cout<<"Invalid endpoint GUI: first/second OK, native reopen, Undo/Redo passed\n";
+                    return 0;
+                }
+                QPointer<PrimitivePropertiesDialog> submitted=pending;
                 finish(true);
+                if(submitted) {
+                    for(auto* label:submitted->findChildren<QLabel*>())
+                        if(label->isVisible()&&!label->text().isEmpty())
+                            std::cerr<<"FIRST-OK: "<<label->text().toStdString()<<'\n';
+                    check(false,"Valid picked treatment did not close on its first OK");
+                }
                 check(kernel::body_calculation_count.load()>draft_calculations,
                     "Picked treatment did not calculate on OK");
                 const auto get=chamfer?"chamfer.get":"fillet.get";
@@ -382,14 +744,30 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
                 const auto rejected_owner=pending->container_id();
                 QPointer<PrimitivePropertiesDialog> rejected=pending;
                 ok->click();flush();
-                check(!rejected&&kernel::body_calculation_count.load()>draft_calculations,
-                    "Failed ZIMA construction did not close Properties");
+                check(rejected&&rejected->isVisible()&&kernel::body_calculation_count.load()>draft_calculations,
+                    "First failed ZIMA OK did not retain Properties");
                 check(run("documents").at(0).at("revision")==revision,
                     "Failed construction changed the document revision");
                 check(!window.execute_console_command(QString::fromStdString(Json{
                     {"command",chamfer?"chamfer.get":"fillet.get"},
                     {"arguments",{{"container",rejected_owner}}}}.dump())).ok,
                     "Failed construction inserted a treatment definition");
+                auto* notice=rejected->findChild<QLabel*>("propertiesSubmitError");
+                check(notice&&notice->isVisible()&&!notice->text().isEmpty(),"First failed OK omitted the unresolved-definition notice");
+                const auto failed_count=kernel::body_calculation_count.load();
+                size->setValue(9000);ok->click();flush();
+                check(rejected&&run("documents").at(0).at("revision")==revision&&
+                    kernel::body_calculation_count.load()>failed_count,"Changed draft reused a previous failure acknowledgement");
+                const auto retry_count=kernel::body_calculation_count.load();
+                ok->click();flush();
+                check(!rejected&&kernel::body_calculation_count.load()==retry_count,
+                    "Second unchanged OK did not close using the already calculated failure");
+                run("save");
+                std::vector<kernel::BodyResult> unresolved_cache;
+                const auto unresolved=document::PartDocument::load(file,&unresolved_cache);
+                check(unresolved.find_container(rejected_owner)&&!unresolved_cache.empty()&&
+                    unresolved_cache.back().calculation_errors.contains(rejected_owner),"Second OK lost the unresolved native feature");
+                run("undo");run("redo");run("undo");
                 for(const bool next_chamfer:{chamfer,!chamfer}) {
                     const auto before_draft=kernel::body_calculation_count.load();
                     window.findChild<QAction*>(next_chamfer?"chamferAction":"filletAction")->trigger();flush();
@@ -425,15 +803,20 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
                     const QPointF confirmation(view->width()*.5,view->height()*.5);
                     mouse(QEvent::MouseButtonDblClick,confirmation,Qt::MiddleButton,Qt::MiddleButton);
                     mouse(QEvent::MouseButtonRelease,confirmation,Qt::MiddleButton,Qt::NoButton);
-                    check(!failed_edit&&run("documents").at(0).at("revision")==before&&
+                    check(failed_edit&&run("documents").at(0).at("revision")==before&&
                             run(query,{{"container",owner}})==created,
-                        "Failed edit did not close and retain the previous treatment");
-                    run("undo");run("redo");
+                        "First failed middle-button confirmation changed the previous treatment");
+                    const auto edit_retry_count=kernel::body_calculation_count.load();
+                    mouse(QEvent::MouseButtonDblClick,confirmation,Qt::MiddleButton,Qt::MiddleButton);
+                    mouse(QEvent::MouseButtonRelease,confirmation,Qt::MiddleButton,Qt::NoButton);
+                    check(!failed_edit&&kernel::body_calculation_count.load()==edit_retry_count,
+                        "Second middle-button confirmation did not retain the failed definition without recalculation");
+                    run("undo");run("redo");run("undo");
                     check(run(query,{{"container",owner}})==created,
                         "Recovered treatment lost its references through Undo/Redo");
                     run("undo");
                 }
-                std::cout<<"Pocket recovery: failed OK closes without insertion/replacement, new Fillet and Chamfer, native reopen, Undo/Redo and unchanged OK passed\n";
+                std::cout<<"Pocket recovery: two-OK unresolved definitions, changed draft, new/edit Fillet and Chamfer, middle button, native reopen, Undo/Redo and unchanged OK passed\n";
                 return 0;
             }
             finish(false);
@@ -441,8 +824,9 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
         }
         if(const auto model=qEnvironmentVariable("ZIMA_VERIFY_EDGE_TREATMENT_MODEL");!model.isEmpty()) {
             const bool node_inspection=qEnvironmentVariableIsSet("ZIMA_VERIFY_EDGE_TREATMENT_NODE_INSPECTION");
-            const auto model_path=node_inspection?directory/("node-inspection-"+document::PartDocument::create_default().document_id+".prtz"):std::filesystem::u8path(model.toStdString());
-            if(node_inspection)std::filesystem::copy_file(std::filesystem::u8path(model.toStdString()),model_path);
+            const bool radius_edits=qEnvironmentVariableIsSet("ZIMA_VERIFY_EDGE_TREATMENT_RADIUS_EDITS");
+            const auto model_path=(node_inspection||radius_edits)?directory/("treatment-inspection-"+document::PartDocument::create_default().document_id+".prtz"):std::filesystem::u8path(model.toStdString());
+            if(node_inspection||radius_edits)std::filesystem::copy_file(std::filesystem::u8path(model.toStdString()),model_path);
             run("open",{{"path",document::path_to_utf8(model_path)}});
             if(qEnvironmentVariableIsSet(
                     "ZIMA_VERIFY_EDGE_TREATMENT_REGENERATE"))
@@ -451,6 +835,10 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
             const auto revision=run("documents").at(0).at("revision");
             const auto owner=qEnvironmentVariable("ZIMA_VERIFY_EDGE_TREATMENT_OWNER").toStdString();
             check(!owner.empty(),"User-model treatment is missing");
+            const auto treatment_document=document::PartDocument::load(model_path);
+            const auto* treatment=treatment_document.find_container(owner);
+            check(treatment,"User-model treatment definition is missing");
+            const bool is_fillet=treatment->feature_kind==document::FeatureKind::Fillet;
             if(node_inspection) {
                 const auto original=document::PartDocument::load(model_path);
                 const auto* original_feature=original.find_container(owner);
@@ -750,7 +1138,7 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
             }
             if(!found)window.grab().save(QString::fromStdString((directory/"user-model-fillet-pick-failure.png").string()));
             check(found,"Rounded surface did not offer its own Fillet through the common picker");click(surface);
-            const auto radius_visible=[&]{return std::ranges::any_of(view->mesh().dimensions,[&](const auto& dimension){return dimension.reference.owner_id==owner&&dimension.kind==kernel::ViewerDimensionKind::Radius;});};
+            const auto radius_visible=[&]{return std::ranges::any_of(view->mesh().dimensions,[&](const auto& dimension){return dimension.reference.owner_id==owner&&(!is_fillet||dimension.kind==kernel::ViewerDimensionKind::Radius);});};
             check(!radius_visible(),"Single-clicking the rounded surface exposed its radius annotation");
             const auto selected_feature=[&] {
                 const auto* item=tree->currentItem();
@@ -859,6 +1247,38 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
                 check(run("documents").at(0).at("revision")==revision,
                     "Fragment presentation inspection changed the document");
                 std::cout<<"User-model treatment fragments: stable parent, direct segment rows, face guides, complete preview and Cancel passed\n";
+            }
+            if(radius_edits) {
+                const auto definition=[&] {auto value=run(is_fillet?"fillet.get":"chamfer.get",{{"container",owner}});value.erase("revision");return value;};
+                for(const double radius:{.6,1.4,1.}) {
+                    const auto before=definition();
+                    QPointer<PrimitivePropertiesDialog> pending=edit(owner);
+                    auto* input=pending->findChild<QDoubleSpinBox*>("edgeTreatmentPrimary");
+                    check(input,"Runout Fillet has no radius field");
+                    const auto calculations=kernel::body_calculation_count.load();
+                    input->setValue(radius);flush();
+                    check(kernel::body_calculation_count.load()==calculations&&!view->transient_edges().empty(),
+                        "Runout radius draft calculated material or lost its preview");
+                    finish(true);
+                    check(!pending||!pending->isVisible(),"Valid runout Fillet radius did not commit");
+                    const auto changed=definition();check(changed!=before,"Runout Fillet radius did not change");
+                    run("undo");check(definition()==before,"Runout Fillet radius Undo failed");
+                    run("redo");check(definition()==changed,"Runout Fillet radius Redo failed");
+                    run("save");
+                    std::vector<kernel::BodyResult> calculated;
+                    const auto saved=document::PartDocument::load(model_path,&calculated);
+                    check(saved.find_container(owner)&&std::abs(saved.find_container(owner)->edge_treatment.primary_size-radius)<1.e-12&&
+                        !calculated.empty()&&calculated.back().calculation_errors.empty(),
+                        "Runout Fillet radius did not survive native save/reopen");
+                }
+                const auto unchanged=definition(),revision_before=run("documents").at(0).at("revision");
+                edit(owner);const auto calculations=kernel::body_calculation_count.load();finish(true);
+                check(definition()==unchanged&&run("documents").at(0).at("revision")==revision_before&&
+                    kernel::body_calculation_count.load()==calculations,"Unchanged runout Fillet OK calculated or committed");
+                auto* pending=edit(owner);pending->findChild<QDoubleSpinBox*>("edgeTreatmentPrimary")->setValue(2.);flush();finish(false);
+                check(definition()==unchanged&&run("documents").at(0).at("revision")==revision_before,
+                    "Runout Fillet Cancel changed the document");
+                std::cout<<(is_fillet?"Runout Fillet GUI: ":"Chamfer GUI: ")<<"three size edits, draft without calculation, Undo/Redo, native reopening, unchanged OK and Cancel passed\n";
             }
             window.grab().save(QString::fromStdString((directory/"user-model-fillet-inspection.png").string()));
             std::cout<<"User-model rounded surface: single-click Tree selection, double-click radius and unchanged revision passed\n";return 0;
@@ -987,7 +1407,7 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
                     const auto saved=run("shell.get",{{"container",owner}});
                     auto* pending=edit(owner);
                     pick(viewer::CandidateKind::Face,extrusion.id,{});
-                    check(pending->pending_value().shell.removed_faces.size()==1,"Shell View selection did not retain one face");
+                    check(pending->pending_value().shell.selected_faces.size()==1,"Shell View selection did not retain one face");
                     pending->findChild<QDoubleSpinBox*>("shellThickness")->setValue(1);finish(false);
                     check(run("shell.get",{{"container",owner}})==saved&&packet()==original,"Shell Cancel changed faces or geometry");
                     pending=edit(owner);pending->findChild<QDoubleSpinBox*>("shellThickness")->setValue(1);finish(true);
@@ -1003,6 +1423,29 @@ int verify_edge_treatment_ui(QApplication& application, AssemblyWorkspaceWindow&
         const bool symmetric_fixture=qEnvironmentVariableIsSet("ZIMA_VERIFY_SYMMETRIC_ENDPOINTS");
         const bool creation_only=qEnvironmentVariableIsSet(
             "ZIMA_VERIFY_EDGE_TREATMENT_CREATION_ONLY");
+        if(creation_only)for(const std::string unit:{"mm","in"}) {
+            run("new",{{"type","part"},{"name",stem+"-defaults-"+unit}});
+            static_cast<void>(zima::test::gui_rectangular_profile(window,20,20,20,true));
+            run("document.settings.set",{{"units",{{"Length",unit}}}});
+            const auto revision=run("document.settings.get").at("revision");
+            for(bool fillet:{true,false}) {
+                const auto before=kernel::body_calculation_count.load();
+                window.findChild<QAction*>(fillet?"filletAction":"chamferAction")->trigger();flush();
+                auto* pending=dialog();
+                for(const auto* name:{"edgeTreatmentPrimary","edgeTreatmentSecondary"}) {
+                    auto* value=pending->findChild<QDoubleSpinBox*>(name);
+                    check(value&&std::abs(value->value()-(unit=="in"?1.016:1.))<1e-12,
+                        "New treatment did not choose the document-unit default");
+                    check(value->suffix().trimmed()==QString::fromStdString(unit),
+                        "New treatment default displays the wrong unit");
+                }
+                finish(false);
+                check(kernel::body_calculation_count.load()==before&&
+                    run("document.settings.get").at("revision")==revision,
+                    "Opening/canceling treatment defaults calculated or changed the document");
+            }
+            run("close",{{"discard",true}});
+        }
         if(!creation_only)for(int mode=0;mode<5;++mode) {
             const bool fillet=mode<2;
             const std::string prefix=fillet?"fillet":"chamfer";

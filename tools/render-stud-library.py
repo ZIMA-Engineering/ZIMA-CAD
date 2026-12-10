@@ -23,7 +23,7 @@ def reference(native,v,source,target):
     sheet=native.run('drawing.sheet.list')['items'][0];sid=sheet['sheet']
     scale=130/v['total_length_mm'];left_end=-v['metal_length_mm'];right_end=v['length_mm']
     view=native.run('drawing.view.create',sheet=sid,source=identifier,
-        camera=dict(horizontal=[0,0,-1],vertical=[0,1,0],depth=[-1,0,0]),
+        camera=dict(horizontal=[0,0,-1],vertical=[0,1,0],depth=[1,0,0]),
         x_mm=105+scale*(right_end+left_end)/2,y_mm=242,scale=scale,display_style='hidden_edges')['view']
     curves=native.run('drawing.view.references',view=view,kind='curve')['items']
     circles=[r for r in curves if r.get('circle')]
@@ -82,7 +82,7 @@ def main():
                 source=next(d['id'] for d in native.run('open',path=str(path)) if d['active'])
                 native.run('new',type='drawing',name='stud-preview');sheet=native.run('drawing.sheet.list')['items'][0]
                 camera=dict(horizontal=[1/math.sqrt(6),1/math.sqrt(6),-math.sqrt(2/3)],
-                    vertical=[1/math.sqrt(2),-1/math.sqrt(2),0],depth=[1/math.sqrt(3)]*3)
+                    vertical=[1/math.sqrt(2),-1/math.sqrt(2),0],depth=[-1/math.sqrt(3)]*3)
                 scale=min(85/(v['total_length_mm']+v['diameter_mm']),55/(1.5*v['diameter_mm']))
                 native.run('drawing.view.create',sheet=sheet['sheet'],source=source,camera=camera,
                     x_mm=105-scale*math.sqrt(2/3)*(v['metal_length_mm']-v['length_mm'])/2,y_mm=148.5,scale=scale,display_style='shaded_with_edges')

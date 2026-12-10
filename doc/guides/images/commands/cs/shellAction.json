@@ -1,0 +1,10 @@
+{
+    "action": "shellAction",
+    "enabled": false,
+    "height": 23,
+    "image": "shellAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Skořepina",
+    "width": 146
+}

@@ -1,0 +1,10 @@
+{
+    "action": "modelTwistAction",
+    "enabled": true,
+    "height": 23,
+    "image": "modelTwistAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Скрутить",
+    "width": 187
+}

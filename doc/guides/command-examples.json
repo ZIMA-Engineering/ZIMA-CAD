@@ -1,0 +1,262 @@
+{
+  "files": [
+    "01-extrusion",
+    "02-extrusion",
+    "03-extrusion",
+    "04-edge-treatment",
+    "05-edge-treatment",
+    "06-edge-treatment",
+    "07-curved-sweep",
+    "08-three-section-blend",
+    "09-curve-network-bowl",
+    "CUBES-FILLETS"
+  ],
+  "cs": {
+    "title": "Příklady modelovacích příkazů",
+    "intro": "Deset modelů ukazuje různé způsoby tažení, zaoblení, sražení, Sweep, Blend a obecnou plochu. Každý obsahuje upravitelnou historii. Model otevřete odkazem nebo na kartě Parts; před úpravami použijte Uložit jako.",
+    "open": "Otevřít model",
+    "try": "Rozbalte těleso, otevřete vlastnosti poslední operace a změňte jeden rozměr. Potvrďte, vyzkoušejte Zpět a Znovu a kopii uložte. Skici jsou součástí nativního dílu.",
+    "items": [
+      [
+        "01 · Jednostranné tažení",
+        "Obdélník 60 × 40 mm je vytažen 30 mm na jednu stranu. Porovnejte jeho polohu vůči rovině skici s dalšími dvěma díly."
+      ],
+      [
+        "02 · Symetrické tažení",
+        "Stejný profil má délku 15 mm na každou stranu. Rovina skici leží uprostřed výsledného tělesa."
+      ],
+      [
+        "03 · Dvě nezávislé strany",
+        "První strana měří 10 mm a druhá 25 mm. Ve vlastnostech lze obě délky upravovat samostatně."
+      ],
+      [
+        "04 · Konstantní zaoblení",
+        "Samostatná operace zaobluje jednu hranu poloměrem R6 mm. Změňte poloměr a sledujte přechod mezi původními plochami."
+      ],
+      [
+        "05 · Proměnné zaoblení",
+        "Poloměr se podél vybrané hrany lineárně mění z R3 na R8 mm. Prohlédněte si počáteční vrchol a koncové hodnoty."
+      ],
+      [
+        "06 · Nestejné sražení",
+        "Dvě vzdálenosti sražení jsou 4 a 8 mm. Porovnejte je s kruhovým profilem zaoblení."
+      ],
+      [
+        "07 · Sweep po zakřivené dráze",
+        "Kruhový profil R6 mm sleduje dvě úsečky délky 40 mm spojené tečným čtvrtkruhem R30 mm. Dráha je upravitelná nativní křivka."
+      ],
+      [
+        "08 · Blend třemi průřezy",
+        "Kruhy R20, R12 a R20 mm leží ve výškách 0, 35 a 70 mm. Tvar vzniká přechodem mezi průřezy; změňte prostřední profil a porovnejte výsledek se Sweep."
+      ],
+      [
+        "09 · Vanička ze sítě křivek",
+        "Obecnou plochu tvoří eliptický obvod 100 × 80 mm a dvě křížící se řídicí skici. Hloubka je 15 mm. Ve druhé tabulce otevřete obě skici a změňte prostřední řídicí body z −30 na −36 mm: hloubka se změní na 18 mm. Křivky musí mít společný průsečík; vzniká hladká plocha bez ostrého vrcholu. Příklad je plocha bez tloušťky."
+      ],
+      [
+        "10 · Zaoblení a sražení — původní test",
+        "Původní zkušební díl CUBES-FILLETS kombinuje několik navazujících zaoblení a sražení. Rozbalte historii a prohlédněte si jednotlivé operace i jejich pořadí. Před změnami uložte vlastní kopii."
+      ]
+    ]
+  },
+  "en": {
+    "title": "Modeling command examples",
+    "intro": "Ten models demonstrate extrusion variants, fillets, chamfer, Sweep, Blend and General Surface. Each contains editable history. Open a model using its link or the Parts tab; use Save As before editing.",
+    "open": "Open model",
+    "try": "Expand the Body, open Properties of the last operation and change one dimension. Confirm, try Undo and Redo, and save your copy. Sketches are contained in the native Part.",
+    "items": [
+      [
+        "01 · One-sided extrusion",
+        "A 60 × 40 mm rectangle is extruded 30 mm to one side. Compare its position relative to the Sketch plane with the next two Parts."
+      ],
+      [
+        "02 · Symmetric extrusion",
+        "The same profile extends 15 mm to each side. The Sketch plane lies in the middle of the resulting Body."
+      ],
+      [
+        "03 · Two independent sides",
+        "The first side is 10 mm long and the second 25 mm. Properties lets you edit both lengths independently."
+      ],
+      [
+        "04 · Constant fillet",
+        "A separate operation rounds one edge with R6 mm. Change the radius and inspect the transition between the original faces."
+      ],
+      [
+        "05 · Variable fillet",
+        "The radius varies linearly from R3 to R8 mm along the selected edge. Inspect the starting vertex and endpoint values."
+      ],
+      [
+        "06 · Unequal chamfer",
+        "The two chamfer distances are 4 and 8 mm. Compare them with the circular profile of a fillet."
+      ],
+      [
+        "07 · Sweep along a curved path",
+        "A circular R6 mm profile follows two 40 mm segments joined by a tangent R30 mm quarter-circle. The path is an editable native curve."
+      ],
+      [
+        "08 · Three-section Blend",
+        "Circles of R20, R12 and R20 mm lie at heights 0, 35 and 70 mm. The shape transitions between sections; change the middle profile and compare the result with Sweep."
+      ],
+      [
+        "09 · Curve-network bowl",
+        "General Surface uses a 100 × 80 mm elliptical perimeter and two crossing guide Sketches. Its depth is 15 mm. Open both Sketches in the second table and change their middle control points from −30 to −36 mm to obtain an 18 mm depth. The curves must share their intersection; the result is smooth without a sharp apex. This example is a surface without thickness."
+      ],
+      [
+        "10 · Fillets and chamfer — original test",
+        "The original CUBES-FILLETS test Part combines several successive fillets and a chamfer. Expand its history to inspect each operation and their order. Save your own copy before editing."
+      ]
+    ]
+  },
+  "de": {
+    "title": "Beispiele für Modellierungsbefehle",
+    "intro": "Zehn Modelle zeigen verschiedene Extrusionen, Verrundungen, Fasen, Sweep, Übergang und allgemeine Fläche. Jedes enthält einen bearbeitbaren Verlauf. Öffnen Sie ein Modell über den Link oder die Registerkarte Parts; verwenden Sie vor Änderungen Speichern unter.",
+    "open": "Modell öffnen",
+    "try": "Klappen Sie den Körper auf, öffnen Sie die Eigenschaften der letzten Operation und ändern Sie ein Maß. Bestätigen Sie, testen Sie Rückgängig und Wiederholen und speichern Sie Ihre Kopie. Die Skizzen sind im nativen Teil enthalten.",
+    "items": [
+      [
+        "01 · Einseitige Extrusion",
+        "Ein Rechteck von 60 × 40 mm wird 30 mm zu einer Seite extrudiert. Vergleichen Sie seine Lage zur Skizzenebene mit den nächsten beiden Teilen."
+      ],
+      [
+        "02 · Symmetrische Extrusion",
+        "Dasselbe Profil erstreckt sich 15 mm zu jeder Seite. Die Skizzenebene liegt in der Mitte des entstandenen Körpers."
+      ],
+      [
+        "03 · Zwei unabhängige Seiten",
+        "Die erste Seite ist 10 mm, die zweite 25 mm lang. Beide Längen lassen sich in den Eigenschaften unabhängig ändern."
+      ],
+      [
+        "04 · Konstante Verrundung",
+        "Eine separate Operation rundet eine Kante mit R6 mm ab. Ändern Sie den Radius und betrachten Sie den Übergang zwischen den ursprünglichen Flächen."
+      ],
+      [
+        "05 · Variable Verrundung",
+        "Der Radius ändert sich entlang der gewählten Kante linear von R3 auf R8 mm. Prüfen Sie den Startpunkt und die Endwerte."
+      ],
+      [
+        "06 · Ungleichmäßige Fase",
+        "Die beiden Fasenabstände betragen 4 und 8 mm. Vergleichen Sie diese mit dem kreisförmigen Profil einer Verrundung."
+      ],
+      [
+        "07 · Sweep entlang einer gekrümmten Bahn",
+        "Ein Kreisprofil R6 mm folgt zwei 40 mm langen Strecken, verbunden durch einen tangentialen Viertelkreis R30 mm. Die Bahn ist eine bearbeitbare native Kurve."
+      ],
+      [
+        "08 · Blend mit drei Querschnitten",
+        "Kreise mit R20, R12 und R20 mm liegen in Höhen von 0, 35 und 70 mm. Die Form geht zwischen den Querschnitten über; ändern Sie das mittlere Profil und vergleichen Sie das Ergebnis mit Sweep."
+      ],
+      [
+        "09 · Schale aus einem Kurvennetz",
+        "Die allgemeine Fläche verwendet einen elliptischen Rand von 100 × 80 mm und zwei sich kreuzende Führungsskizzen. Die Tiefe beträgt 15 mm. Öffnen Sie beide Skizzen in der zweiten Tabelle und ändern Sie ihre mittleren Kontrollpunkte von −30 auf −36 mm, um eine Tiefe von 18 mm zu erhalten. Die Kurven müssen einen gemeinsamen Schnittpunkt besitzen; die Fläche bleibt glatt und hat keine scharfe Spitze. Dieses Beispiel ist eine Fläche ohne Dicke."
+      ],
+      [
+        "10 · Verrundungen und Fase — ursprünglicher Test",
+        "Das ursprüngliche Testbauteil CUBES-FILLETS kombiniert mehrere aufeinanderfolgende Verrundungen und eine Fase. Erweitern Sie den Verlauf, um die einzelnen Operationen und ihre Reihenfolge zu prüfen. Speichern Sie vor Änderungen eine eigene Kopie."
+      ]
+    ]
+  },
+  "fr": {
+    "title": "Exemples de commandes de modélisation",
+    "intro": "Dix modèles présentent différentes extrusions, congés, chanfreins, balayage, lissage et surface générale. Chacun contient un historique modifiable. Ouvrez un modèle avec son lien ou dans l’onglet Parts ; utilisez Enregistrer sous avant de le modifier.",
+    "open": "Ouvrir le modèle",
+    "try": "Développez le corps, ouvrez les propriétés de la dernière opération et modifiez une cote. Validez, essayez Annuler et Rétablir, puis enregistrez votre copie. Les esquisses sont contenues dans la pièce native.",
+    "items": [
+      [
+        "01 · Extrusion d’un côté",
+        "Un rectangle de 60 × 40 mm est extrudé de 30 mm d’un côté. Comparez sa position par rapport au plan d’esquisse avec les deux pièces suivantes."
+      ],
+      [
+        "02 · Extrusion symétrique",
+        "Le même profil s’étend de 15 mm de chaque côté. Le plan d’esquisse se trouve au milieu du corps obtenu."
+      ],
+      [
+        "03 · Deux côtés indépendants",
+        "Le premier côté mesure 10 mm et le second 25 mm. Les propriétés permettent de modifier les deux longueurs indépendamment."
+      ],
+      [
+        "04 · Congé constant",
+        "Une opération distincte arrondit une arête avec R6 mm. Modifiez le rayon et observez la transition entre les faces d’origine."
+      ],
+      [
+        "05 · Congé variable",
+        "Le rayon varie linéairement de R3 à R8 mm le long de l’arête choisie. Examinez le sommet de départ et les valeurs aux extrémités."
+      ],
+      [
+        "06 · Chanfrein inégal",
+        "Les deux distances du chanfrein sont de 4 et 8 mm. Comparez-les au profil circulaire d’un congé."
+      ],
+      [
+        "07 · Sweep suivant une trajectoire courbe",
+        "Un profil circulaire R6 mm suit deux segments de 40 mm reliés par un quart de cercle tangent R30 mm. La trajectoire est une courbe native modifiable."
+      ],
+      [
+        "08 · Blend à trois sections",
+        "Des cercles R20, R12 et R20 mm sont placés aux hauteurs 0, 35 et 70 mm. La forme passe d’une section à l’autre ; modifiez le profil central et comparez le résultat avec Sweep."
+      ],
+      [
+        "09 · Cuvette définie par un réseau de courbes",
+        "La surface générale utilise un contour elliptique de 100 × 80 mm et deux esquisses guides qui se croisent. Sa profondeur est de 15 mm. Ouvrez les deux esquisses dans le second tableau et déplacez leurs points de contrôle centraux de −30 à −36 mm pour obtenir une profondeur de 18 mm. Les courbes doivent partager leur intersection ; la surface reste lisse, sans sommet pointu. Cet exemple est une surface sans épaisseur."
+      ],
+      [
+        "10 · Congés et chanfrein — essai initial",
+        "La pièce d’essai initiale CUBES-FILLETS combine plusieurs congés successifs et un chanfrein. Développez son historique pour examiner chaque opération et leur ordre. Enregistrez votre propre copie avant toute modification."
+      ]
+    ]
+  },
+  "ru": {
+    "title": "Примеры команд моделирования",
+    "intro": "Десять моделей показывают варианты выдавливания, скругления, фаски, протягивания, перехода и общей поверхности. Каждая содержит редактируемую историю. Откройте модель по ссылке или на вкладке Parts; перед изменениями используйте Сохранить как.",
+    "open": "Открыть модель",
+    "try": "Разверните тело, откройте свойства последней операции и измените один размер. Подтвердите, проверьте Отменить и Повторить и сохраните копию. Эскизы находятся внутри файла детали.",
+    "items": [
+      [
+        "01 · Одностороннее выдавливание",
+        "Прямоугольник 60 × 40 мм выдавлен на 30 мм в одну сторону. Сравните положение относительно плоскости эскиза со следующими двумя деталями."
+      ],
+      [
+        "02 · Симметричное выдавливание",
+        "Тот же профиль вытянут на 15 мм в каждую сторону. Плоскость эскиза находится посередине полученного тела."
+      ],
+      [
+        "03 · Две независимые стороны",
+        "Первая сторона имеет длину 10 мм, вторая — 25 мм. Обе длины можно менять независимо в свойствах."
+      ],
+      [
+        "04 · Постоянное скругление",
+        "Отдельная операция скругляет одно ребро радиусом R6 мм. Измените радиус и изучите переход между исходными гранями."
+      ],
+      [
+        "05 · Переменное скругление",
+        "Радиус линейно меняется от R3 до R8 мм вдоль выбранного ребра. Проверьте начальную вершину и значения на концах."
+      ],
+      [
+        "06 · Неравная фаска",
+        "Два расстояния фаски составляют 4 и 8 мм. Сравните их с круговым профилем скругления."
+      ],
+      [
+        "07 · Sweep по криволинейной траектории",
+        "Круглый профиль R6 мм проходит по двум отрезкам длиной 40 мм, соединённым касательной четвертью окружности R30 мм. Траектория является редактируемой собственной кривой."
+      ],
+      [
+        "08 · Blend по трём сечениям",
+        "Окружности R20, R12 и R20 мм расположены на высотах 0, 35 и 70 мм. Форма плавно переходит между сечениями; измените средний профиль и сравните результат со Sweep."
+      ],
+      [
+        "09 · Чаша по сети кривых",
+        "Общая поверхность использует эллиптический контур 100 × 80 мм и два пересекающихся направляющих эскиза. Глубина составляет 15 мм. Откройте оба эскиза во второй таблице и измените их средние управляющие точки с −30 на −36 мм, чтобы получить глубину 18 мм. Кривые должны иметь общую точку пересечения; поверхность получается гладкой, без острой вершины. В этом примере поверхность не имеет толщины."
+      ],
+      [
+        "10 · Скругления и фаска — исходный тест",
+        "Исходная тестовая деталь CUBES-FILLETS сочетает несколько последовательных скруглений и фаску. Раскройте историю, чтобы изучить отдельные операции и их порядок. Перед изменениями сохраните собственную копию."
+      ]
+    ]
+  },
+  "directories": {
+    "CUBES-FILLETS": "command-fillet"
+  },
+  "commands": {
+    "filletAction": [
+      "CUBES-FILLETS"
+    ]
+  }
+}

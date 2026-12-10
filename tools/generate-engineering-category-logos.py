@@ -22,7 +22,38 @@ ARTWORK={
  '15-SEMI-FINISHED':'<path d="M11 20l12-8h30v13H25v28H11zM11 20h14M25 20l12-8M25 25h28M11 53h14M35 36h18v17H35z"/>',
  '16-MATERIALS':'<path d="M22 11h20l11 19-11 20H22L11 30zM22 11l10 19-10 20M42 11L32 30l10 20M11 30h42"/><circle cx="32" cy="30" r="4"/>',
  '17-TECHNICAL-DRAWING':'<path d="M13 9h30l8 8v38H13zM43 9v10h8M21 29h20v14H21zM18 48h27M21 45v6M41 45v6M21 23h20"/>',
+ '18-TRANSMISSIONS':'<circle cx="20" cy="32" r="11"/><circle cx="46" cy="32" r="15"/><circle cx="20" cy="32" r="3"/><circle cx="46" cy="32" r="4"/><path d="M18 21l26-4M18 43l26 4M20 17v4M5 32h4M20 43v4M31 32h4M46 13v4M61 32h2M46 47v4"/>',
  '51-CALCULATIONS':'<rect x="15" y="8" width="34" height="48" rx="4"/><path d="M21 15h22v11H21zM22 35h7M25.5 32v6M36 35h7M22 46h7M36 43l7 7M43 43l-7 7"/>',
+}
+
+# Cross-section silhouettes remain readable at native Tree icon size. Tapered
+# IPN/UPN flanges and the different H proportions are intentionally distinct.
+STOCK_ARTWORK={
+ '01-SHEETS':'<path d="M8 39L20 21h24l12 18zM8 39v5h48v-5"/>',
+ '02-STRIPS':'<path d="M10 27h44v10H10z"/>',
+ '03-ROUND':'<circle cx="32" cy="32" r="22"/>',
+ '04-WIRE':'<path d="M11 45V31c0-11 7-19 14-19s12 8 12 19-5 19-12 19-12-8-12-19M25 12h14c7 0 12 8 12 19v21M25 50h14"/>',
+ '05-SQUARE':'<path d="M12 12h40v40H12z"/>',
+ '06-FLAT':'<path d="M10 22h44v20H10z"/>',
+ '07-HEXAGON':'<path d="M20 11h24l12 21-12 21H20L8 32z"/>',
+ '08-TUBES':'<circle cx="32" cy="32" r="22"/><circle cx="32" cy="32" r="14"/>',
+ '09-ANGLES':'<path d="M12 10h10v32h32v10H12z"/>',
+ '09-ANGLES/01-EQUAL-L':'<path d="M12 10h10v26q0 6 6 6h26v10H12z"/>',
+ '09-ANGLES/02-UNEQUAL-L':'<path d="M12 10h10v26q0 6 6 6h14v10H12z"/>',
+ '11-I-SECTIONS':'<path d="M12 10h40v9H37v26h15v9H12v-9h15V19H12z"/>',
+ '11-I-SECTIONS/01-IPN':'<path d="M18 10h28v6l-10 5v22l10 5v6H18v-6l10-5V21l-10-5z"/>',
+ '11-I-SECTIONS/02-IPE':'<path d="M18 10h28v8H36v28h10v8H18v-8h10V18H18z"/>',
+ '11-I-SECTIONS/03-HEA':'<path d="M10 14h44v7H36v22h18v7H10v-7h18V21H10z"/>',
+ '11-I-SECTIONS/04-HEB':'<path d="M10 10h44v10H37v24h17v10H10V44h17V20H10z"/>',
+ '11-I-SECTIONS/05-HEM':'<path d="M10 9h44v13H38v20h16v13H10V42h16V22H10z"/>',
+ '12-U-SECTIONS':'<path d="M12 10h40v10H22v24h30v10H12z"/>',
+ '12-U-SECTIONS/01-UPN':'<path d="M12 10h40v6l-30 6v20l30 6v6H12z"/>',
+ '12-U-SECTIONS/02-UPE':'<path d="M12 10h40v10H22v24h30v10H12z"/>',
+ '15-TEE':'<path d="M27 10h10v32h17v10H10V42h17z"/>',
+ '16-HOLLOW-SECTIONS':'<rect x="9" y="10" width="27" height="27" rx="4"/><rect x="15" y="16" width="15" height="15" rx="2"/><rect x="29" y="42" width="25" height="12" rx="3"/>',
+ '16-HOLLOW-SECTIONS/01-SHS':'<rect x="10" y="10" width="44" height="44" rx="8"/><rect x="18" y="18" width="28" height="28" rx="3"/>',
+ '16-HOLLOW-SECTIONS/02-RHS':'<rect x="10" y="16" width="44" height="32" rx="7"/><rect x="18" y="24" width="28" height="16" rx="2"/>',
+ '99-WEIGHTS':'<circle cx="32" cy="15" r="6"/><path d="M20 23h24l9 30H11zM24 39h16"/>',
 }
 
 def artwork(body):
@@ -34,7 +65,12 @@ def main():
     args=parser.parse_args()
     directories={p.name for p in ROOT.iterdir() if p.is_dir() and p.name!='0000-index'}
     assert directories==set(ARTWORK),'Every top-level category needs explicit artwork'
-    for name,body in ARTWORK.items():
+    stock_root=ROOT/'15-SEMI-FINISHED'
+    stock_directories={p.parent.relative_to(stock_root).as_posix()
+        for p in stock_root.rglob('0000-index') if p.parent!=stock_root}
+    assert stock_directories==set(STOCK_ARTWORK),'Every stock category needs explicit artwork'
+    illustrations={**ARTWORK,**{'15-SEMI-FINISHED/'+name:body for name,body in STOCK_ARTWORK.items()}}
+    for name,body in illustrations.items():
         index=ROOT/name/'0000-index'
         path=index/'metadata.ini'
         original=path.read_text(encoding='utf-8-sig')
@@ -53,6 +89,6 @@ def main():
         else:
             if text!=original:path.write_text(text,encoding='utf-8',newline='\n')
             (index/'logo-text.svg').write_text(svg,encoding='utf-8',newline='\n')
-    print('18 category logos; native logo-text presentation; all five directory labels verified')
+    print(f'{len(ARTWORK)} category logos and {len(STOCK_ARTWORK)} stock symbols; native logo-text presentation; all five directory labels verified')
 
 if __name__=='__main__':main()

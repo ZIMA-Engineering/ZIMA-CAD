@@ -1,13 +1,29 @@
 #pragma once
+#include <zima/document/external_placement_source.hpp>
 #include <string>
 #include <set>
 #include <optional>
 #include <vector>
 #include <array>
+#include <charconv>
+#include <string_view>
 
 namespace zima::document {
 
 enum class PlacementStationMode { None, Distance, Fraction };
+
+// The signed radial side of an origin-to-curve distance. A companion plane,
+// when present in the placement, supplies a covariant side through rotation.
+// The last valid tangent/radial pair retains the free bearing through zero or
+// removal of that companion. It is not a second positional constraint.
+struct PerpendicularDistance {
+    std::array<double,3> tangent{0.,0.,1.};
+    std::array<double,3> direction{1.,0.,0.};
+    std::optional<std::array<std::string,3>> plane_source;
+    int plane_side{1};
+    int last_nonzero_sign{1};
+    bool operator==(const PerpendicularDistance&) const = default;
+};
 
 struct ConstructionReference {
     std::string instance_path;
@@ -39,9 +55,9 @@ struct ConstructionReference {
     // the solving equations themselves. A Point reference carries this
     // field too (for a uniform, non-kind-specific reference model) but it
     // is always a no-op there: a point has no direction to invert. Angles/
-    // rotations never use this flag -- the whole system is a fixed
-    // right-handed frame (right-hand rule), so a positive angle already
-    // has one unambiguous rotation direction.
+    // rotations never reverse their sense with this flag. An Angle reference
+    // uses the flipped source-plane normal as its zero direction; its positive
+    // rotation still follows the fixed right-hand rule.
     bool flip{};
     bool offset_locked{};
     // Transient distance measured before confirming a newly selected reference.
@@ -60,8 +76,44 @@ struct ConstructionReference {
     // The second placement row can measure from a referenced point on a route.
     // Distance is stored in millimetres; Fraction is unitless.
     PlacementStationMode station_mode{PlacementStationMode::None};
+    // A planar zero-direction reference around the unique positional cylinder
+    // or axis. On a surface it positions the origin along the circumference;
+    // on an axis it rotates the frame without changing the origin.
+    // In this mode offset is an angle in degrees, not a distance. The source
+    // plane's oriented normal (including flip) defines zero; positive values
+    // always follow the right-hand rule about the cylinder's persisted axis.
+    bool use_angle{};
+    std::optional<PerpendicularDistance> perpendicular_distance;
+    std::optional<ExternalPlacementSource> external_source;
     bool operator==(const ConstructionReference&) const = default;
 };
+
+// Native angular offsets retain their normal-based coordinate, including full
+// turns. Interactive angles start on axis x oriented-plane-normal instead: this
+// ray lies in the plane's direction. Keep the affine conversion at the editing
+// boundary so existing frames, Relations and Family definitions do not move.
+[[nodiscard]] inline double placement_reference_display_value(const ConstructionReference& reference) {
+    return reference.offset - (reference.use_angle ? 90. : 0.);
+}
+[[nodiscard]] inline double placement_reference_stored_value(const ConstructionReference& reference, double displayed) {
+    return displayed + (reference.use_angle ? 90. : 0.);
+}
+[[nodiscard]] inline double placement_dimension_stored_value(
+    const std::vector<ConstructionReference>& references, std::string_view key, double displayed) {
+    if (key.starts_with("parameter:")) key.remove_prefix(10);
+    if (key.starts_with("placement:")) key.remove_prefix(10);
+    constexpr std::string_view prefix{"reference_offset:"};
+    if (!key.starts_with(prefix)) return displayed;
+    key.remove_prefix(prefix.size());
+    std::size_t index{};
+    const auto [end, error] = std::from_chars(key.data(), key.data()+key.size(), index);
+    if (error != std::errc{} || end != key.data()+key.size()) return displayed;
+    for (const auto& reference : references) {
+        if (reference.orientation_only || (reference.owner_id.empty() && reference.semantic_key.empty())) continue;
+        if (index-- == 0) return placement_reference_stored_value(reference, displayed);
+    }
+    return displayed;
+}
 
 struct Placement {
     // Resolved container origin, either entered directly (no references) or

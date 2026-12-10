@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <limits>
 #include <optional>
 #include <set>
 #include <string>
@@ -30,16 +31,38 @@ struct PickCandidate {
     bool operator==(const PickCandidate&) const = default;
 };
 
-// Disposable acceleration of one immutable packet; indices never define
-// reference identity. Rebuild whenever packet geometry changes.
+// Disposable acceleration; indices never define reference identity. The indexed
+// prefixes are immutable. Optional tails are tested without spatial culling and
+// may change coordinates, but must retain their size, order and reference IDs.
+// Rebuild when any indexed geometry or packet structure/identity changes.
 class PickingIndex {
 public:
-    explicit PickingIndex(const kernel::ViewerMesh& mesh);
+    explicit PickingIndex(const kernel::ViewerMesh& mesh,
+        std::size_t dynamic_edge_begin=std::numeric_limits<std::size_t>::max(),
+        std::size_t dynamic_triangle_begin=std::numeric_limits<std::size_t>::max(),
+        const PickingIndex* previous=nullptr);
+    // Reuse is limited to identical broad-phase boxes at identical packet
+    // indices (face-region indices for triangles). Region membership, triangle
+    // boxes, current face identities and uncullable tails are always rebuilt;
+    // exact intersection tests continue to read the current geometry.
+    // A shortened dense prefix may retain the prior tree, excluding all old
+    // suffix indices from queries (including nonfinite-ray fallback).
+    [[nodiscard]] std::size_t spatial_tree_build_count() const;
     [[nodiscard]] std::vector<std::size_t> triangles(const kernel::Vec3& origin,
         const kernel::Vec3& direction) const;
+    // Visit near regions first. The visitor can shorten the ray after an
+    // opaque hit, so covered regions never enter the triangle intersection loop.
+    void visit_triangles(const kernel::Vec3& origin, const kernel::Vec3& direction,
+        double& maximum_distance, const std::function<void(std::size_t)>& visitor) const;
     [[nodiscard]] std::vector<std::size_t> edges(const kernel::Vec3& origin,
         const kernel::Vec3& direction, double tolerance) const;
     [[nodiscard]] const std::vector<kernel::FaceReference>& faces() const;
+    // The caller owns an unchanged indexed publication: all triangles, face
+    // identities and existing edges must remain identical. Append wire-only
+    // annotations without rescanning that prefix. New edges are uncullable;
+    // exact intersection still reads their current coordinates and identity.
+    // Use the ordinary constructor whenever the indexed publication changes.
+    [[nodiscard]] PickingIndex with_appended_edges(std::size_t count) const;
 private:
     struct Impl;
     std::shared_ptr<const Impl> impl_;
@@ -79,6 +102,21 @@ enum class CandidateGeometry { Display, OriginalReference };
 // User filtering is independent of, and only narrows, a command's contract.
 enum class SelectionFilter { All, Faces, Points, Axes, Planes, Curves, Origins };
 
+// Transient command query, never a document/reference definition. Ordinary
+// object selection leaves this absent and retains its whole-to-detail cycle.
+struct ReferencePickQuery {
+    bool faces{true}, edges{true}, points{true}, axes{true};
+    bool material_edges{true}, occlude{true};
+    // Include rear faces of displayed bodies in the reference cycle. Hidden
+    // bodies are absent from the display packet; original skins are not hits.
+    bool occluded_faces{};
+    std::optional<kernel::Vec3> perspective_eye;
+    // Renderer alpha: 0 is invisible, (0,1) transmits, 1 occludes.
+    std::function<double(std::size_t)> surface_alpha;
+    const kernel::ViewerMesh* occluders{};
+    const PickingIndex* occluder_index{};
+};
+
 struct ViewerCandidate {
     CandidateKind kind{CandidateKind::Container};
     double distance{};
@@ -93,6 +131,26 @@ struct ViewerCandidate {
     bool marker_derived{};
 
     bool operator==(const ViewerCandidate&) const = default;
+};
+
+// Shared whole-to-detail priority when independent picking layers are merged.
+[[nodiscard]] int viewer_candidate_priority(const ViewerCandidate& candidate);
+
+// Membership/ancestry metadata shared by picks of the same display/reference
+// packets. Owns its identity storage; camera changes and rescaling helper
+// coordinates do not invalidate it. Rebuild whenever either packet's identities
+// change. This cache contains no hit results or authored reference geometry.
+class PickingMetadata {
+public:
+    PickingMetadata(const kernel::ViewerMesh& mesh,const kernel::ViewerMesh& references,
+        const PickingIndex* display_index=nullptr,const PickingIndex* reference_index=nullptr);
+private:
+    struct Impl;
+    std::shared_ptr<const Impl> impl_;
+    friend std::vector<ViewerCandidate> ordered_viewer_candidates(
+        const kernel::ViewerMesh&,const kernel::ViewerMesh&,const kernel::Vec3&,const kernel::Vec3&,
+        double,bool,bool,bool,const PickingIndex*,const PickingIndex*,
+        const std::function<bool(const kernel::ViewerEdge&)>&,const PickingMetadata*,const PickingMetadata*,const ReferencePickQuery*);
 };
 
 [[nodiscard]] bool matches_selection_filter(const ViewerCandidate& candidate,
@@ -150,7 +208,8 @@ struct EdgeKey {
     const zima::kernel::ViewerMesh& mesh,
     const zima::kernel::Vec3& ray_origin,
     const zima::kernel::Vec3& ray_direction,
-    bool include_occurrence_surfaces = false, const PickingIndex* index = nullptr);
+    bool include_occurrence_surfaces = false, const PickingIndex* index = nullptr,
+    std::string_view occurrence_prefix = {});
 
 [[nodiscard]] std::vector<ViewerCandidate> inspected_face_candidates(
     const zima::kernel::ViewerMesh& mesh, const std::set<EdgeKey>& references,
@@ -163,13 +222,16 @@ struct EdgeKey {
     const zima::kernel::ViewerMesh& mesh,
     const zima::kernel::Vec3& ray_origin,
     const zima::kernel::Vec3& ray_direction,
-    double world_tolerance, const PickingIndex* index = nullptr);
+    double world_tolerance, const PickingIndex* index = nullptr,
+    const std::function<bool(const kernel::ViewerEdge&)>& edge_visible = {},
+    const std::function<bool(const kernel::Vec3&)>& point_visible = {});
 
 [[nodiscard]] std::vector<VertexPickCandidate> ordered_vertex_candidates(
     const zima::kernel::ViewerMesh& mesh,
     const zima::kernel::Vec3& ray_origin,
     const zima::kernel::Vec3& ray_direction,
-    double world_tolerance);
+    double world_tolerance,
+    const std::function<bool(const kernel::Vec3&)>& point_visible = {});
 [[nodiscard]] std::vector<AxisPickCandidate> ordered_axis_candidates(
     const zima::kernel::ViewerMesh& mesh,
     const zima::kernel::Vec3& ray_origin,
@@ -194,7 +256,10 @@ struct EdgeKey {
     double world_tolerance, bool offer_result_faces = false,
     bool offer_original_containers = false, bool offer_original_faces = false,
     const PickingIndex* display_index = nullptr, const PickingIndex* reference_index = nullptr,
-    const std::function<bool(const zima::kernel::ViewerEdge&)>& edge_visible = {});
+    const std::function<bool(const zima::kernel::ViewerEdge&)>& edge_visible = {},
+    const PickingMetadata* metadata = nullptr,
+    const PickingMetadata* reference_visibility_context = nullptr,
+    const ReferencePickQuery* reference_query = nullptr);
 
 [[nodiscard]] std::vector<ViewerCandidate> filter_candidates(
     const std::vector<ViewerCandidate>& candidates,

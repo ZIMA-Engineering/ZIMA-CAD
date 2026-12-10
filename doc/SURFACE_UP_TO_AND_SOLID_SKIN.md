@@ -49,15 +49,18 @@ calculation is explicitly requested; opening a saved document does not regenerat
 
 The separate command consumes the existing Shell lifecycle. Native Shell thickness
 zero identifies the surface mode; ordinary Shell UI/CLI still requires positive
-thickness, and editing cannot switch between modes. There is no added persistent
-field, extension, sidecar or factory-template structure. Face selection uses the
+thickness, and editing cannot switch between modes. Surface extraction stores
+an explicit `retained_faces` selection; thick Shell retains `removed_faces`.
+Existing extraction definitions require the approved offline conversion. No
+required sidecar is introduced. Face selection uses the
 real calculated insertion/rollback boundary. The action availability uses that
 same boundary rather than the final Body volume.
-Only material-solid faces are offered for removal; independent surfaces remain
+Only material-solid faces are offered for extraction; independent surfaces remain
 passive context and keep their original ownership.
 
-The exact solid faces and shared edges are retained. Removing faces partitions
-the remainder into connected shells without sewing, fitting or offsets. Each new
+The exact selected solid faces and shared edges are retained. At least one face
+is required; Select all explicitly selects the complete skin. The selected faces
+are grouped into connected shells without sewing, fitting or offsets. Each new
 face/edge/point identity contains its original owner and parent key. Unrelated
 surface geometry retains its ownership. No material solid remains, even when the
 skin is closed. Surface rendering and downstream surface Fillet use the existing

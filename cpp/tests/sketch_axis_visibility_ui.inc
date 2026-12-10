@@ -1,6 +1,7 @@
 #include <zima/document/component_source.hpp>
 #include <zima/assembly/assembly_document.hpp>
 #include <QTemporaryDir>
+#include <zima/sketcher/three_point_arc.hpp>
 
 static void verify_sketch_axis_visibility(QApplication& application,QWidget& parent) {
     using namespace zima;
@@ -69,6 +70,13 @@ static void verify_sketch_axis_visibility(QApplication& application,QWidget& par
             }
             if(!editing) {
                 view.set_reference_visibility(viewer::ReferenceVisibility::Sketches,false);
+                for(bool sketches:{false,true,false}) {
+                    view.set_reference_visibility(viewer::ReferenceVisibility::Sketches,sketches);
+                    view.set_selection_contract({viewer::CandidateKind::Container,viewer::CandidateKind::SketchSegment});
+                    const auto hits=view.selection_candidates_at(project(0,-18));
+                    require(std::ranges::any_of(hits,[&](const auto& hit){return hit.owner_id==sketch.id;})==sketches,
+                        "Hidden Sketch profile still offers its edge or owning Container");
+                }
                 for(bool axes:{true,false,true}) {
                     view.set_reference_visibility(viewer::ReferenceVisibility::Axes,axes);
                     view.set_selection_contract({viewer::CandidateKind::Container,viewer::CandidateKind::SketchSegment});
@@ -133,13 +141,14 @@ static void verify_sketch_axis_visibility(QApplication& application,QWidget& par
     require(framebuffer_contains_color_near(view.grabFramebuffer(),view.size(),project(-25,-18),viewer::view_theme(view.palette()).foreground,2),
         "Hiding a Sketch axis removed its shared ordinary profile point");
     // The shared centerline category also includes the existing curved kinds.
-    for(int kind=0;kind<5;++kind) {
+    for(int kind=0;kind<6;++kind) {
         auto curve=sketcher::Sketch::create_default();std::string id;
         if(kind==0)id=curve.add_circle(0,0,10);
         if(kind==1)id=curve.add_arc(0,0,10,0,0,10);
         if(kind==2)id=curve.add_ellipse(0,0,20,0,0,10);
         if(kind==3)id=curve.add_elliptical_arc(0,0,20,0,0,10,20,0,0,10);
         if(kind==4)id=curve.add_bspline({{{-20,-10}},{{-10,15}},{{10,-15}},{{20,10}}});
+        if(kind==5)id=sketcher::add_three_point_arc(curve,{-20,0},{20,0},{0,12}).arc_id;
         curve.set_geometry_centerline(id,true);curve.set_geometry_visible_in_3d(id,true);
         auto packet=curve.viewer_mesh();curve.filter_hidden_3d_geometry(packet);packet.axes.clear();
         packet.vertices={{-50,-50,0},{50,50,0}};view.set_mesh(packet);view.clear_selection();
@@ -157,14 +166,13 @@ static void verify_sketch_axis_visibility(QApplication& application,QWidget& par
                 "A curved Sketch centerline exposed a permanent endpoint marker");
             view.set_mesh(packet,false);application.processEvents();
         }
-        const auto endpoint=std::ranges::find_if(packet.points,[](const auto& point) {
-            return point.reference.semantic_key.starts_with("point:")&&
-                point.construction;
-        });
-        require(endpoint!=packet.points.end(),
-            "Curved Sketch centerline has no persisted endpoint helper");
+        require(std::ranges::count_if(packet.points,[](const auto& point) {
+            return point.reference.semantic_key.starts_with("point:")&&point.construction;
+        })==curve.points.size(),"A centerline lost a native endpoint/center/contact role");
         view.set_selection_contract({viewer::CandidateKind::SketchPoint});
         view.set_reference_visibility(viewer::ReferenceVisibility::Axes,true);
+        for(auto endpoint=packet.points.begin();endpoint!=packet.points.end();++endpoint) {
+        if(!endpoint->reference.semantic_key.starts_with("point:")||!endpoint->construction)continue;
         const auto endpoint_position=project(endpoint->position.x,
             endpoint->position.y);
         QMouseEvent near_endpoint(QEvent::MouseMove,endpoint_position,
@@ -183,6 +191,7 @@ static void verify_sketch_axis_visibility(QApplication& application,QWidget& par
         require(view.grabFramebuffer()!=reference_entry,
             "Curved Sketch centerline endpoint is not revealed near the pointer");
         view.set_mesh(packet,false);
+        }
         QMouseEvent away(QEvent::MouseMove,QPointF(20,20),
             QPointF(view.mapToGlobal(QPoint(20,20))),Qt::NoButton,
             Qt::NoButton,Qt::NoModifier);

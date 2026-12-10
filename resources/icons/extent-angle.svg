@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img" aria-labelledby="title">
+  <title id="title">Angular extent</title>
+  <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 19H4L13 4"/>
+    <path d="M16 19a12 12 0 0 0-5.8-10.3M10.2 12.8V8.7l4 .7" stroke="#00D1FF"/>
+  </g>
+</svg>

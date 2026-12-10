@@ -1,4 +1,6 @@
 #include "profile_solid_fixture.hpp"
+#include "body_measurement_fixture.hpp"
+#include "surface_selection_fixture.hpp"
 #include <zima/kernel/occt_kernel.hpp>
 #include <set>
 #include <tuple>
@@ -22,6 +24,44 @@ auto identities(const kernel::BodyResult& body) {
 }
 }
 int main(){try{
+    {
+        // A slot splits the original top face into two retained fragments.
+        // Extraction must preserve their authored ancestry, including after
+        // ordinary edge treatments; it does not generate replacement faces.
+        auto slotted=document::PartDocument::create_default();
+        auto stock=test::rectangular_feature(slotted,{100,80,50});
+        auto slot=test::rectangular_feature(slotted,{20,120,20});
+        slot.placement.z=20;slot.combine_mode=document::CombineMode::Subtract;
+        auto rounded=document::PartDocument::create_fillet_container({
+            {stock.id,test::profile_key(slotted,stock,"edge:x_max:y_min:z_max--x_max:y_min:z_min"),{}}});
+        rounded.edge_treatment.primary_size=3;
+        auto bevel=document::PartDocument::create_chamfer_container({
+            {stock.id,test::profile_key(slotted,stock,"edge:x_min:y_max:z_max--x_min:y_max:z_min"),{}}});
+        bevel.edge_treatment.primary_size=2;
+        slotted.history={stock,slot,rounded,bevel};
+        document::BodyHistoryGraph graph;static_cast<void>(graph.create_body("Slotted treated stock"));
+        for(const auto& feature:slotted.history)graph.insert({document::PartHistoryKind::Feature,feature.id});
+        slotted.set_body_history(std::move(graph));slotted.resolve_constructions();slotted.synchronize_dimension_identifiers();
+        kernel::OcctKernel engine;
+        auto input=engine.evaluate_history(slotted.kernel_operations());
+        check(!input.empty()&&input.back().calculation_errors.empty(),"Slotted treated source cannot calculate");
+        const auto source_file=std::filesystem::temp_directory_path()/("zima-slotted-source-"+slotted.document_id+".prtz");
+        slotted.save(source_file,input);
+        slotted=document::PartDocument::load(source_file,&input);
+        std::filesystem::remove(source_file);
+        const auto area=test::measured_surface_area(engine,input.back());
+        auto skin=document::PartDocument::create_shell_container(test::retained_solid_faces(input.back()));skin.shell.thickness=0.;
+        slotted.insert_history_entry(document::PartHistoryKind::Feature,skin.id);slotted.history.push_back(skin);
+        slotted.synchronize_dimension_identifiers();
+        const auto extracted=engine.evaluate_history_incremental(slotted.kernel_operations(),input);
+        if(!extracted.back().calculation_errors.empty())for(const auto& [id,error]:extracted.back().calculation_errors)
+            std::cerr<<"Slotted extraction: "<<error<<'\n';
+        check(extracted.back().calculation_errors.empty(),"Surface extraction rejected inherited treated face fragments");
+        check(std::abs(test::measured_volume(engine,extracted.back()))<1e-8&&
+            std::abs(test::measured_surface_area(engine,extracted.back())-area)<1e-7,
+            "Surface extraction changed the exact treated skin");
+        std::cout<<"Slotted Fillet/Chamfer surface extraction preserves its full skin\n";
+    }
     auto part=document::PartDocument::create_default();
     const auto block=test::rectangular_feature(part,{100,80,50});
     const auto edge=[&](const char* key){return kernel::EdgeReference{block.id,test::profile_key(part,block,key),{}};};

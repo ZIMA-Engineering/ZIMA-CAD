@@ -15,6 +15,7 @@
 #include <QScrollBar>
 #include <QSortFilterProxyModel>
 #include <QMouseEvent>
+#include <QKeyEvent>
 #include <QHelpEvent>
 #include <QToolTip>
 #include <QStyle>
@@ -33,11 +34,15 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileSystemModel>
+#include <QFontDatabase>
 #include <QPlainTextEdit>
 #include <QListWidget>
 #include <QLineEdit>
 #include <QLabel>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPainter>
 #include <QMenu>
 #include <QPushButton>
@@ -45,6 +50,7 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QtTest/QTest>
 #include <QThread>
 #include <QTimer>
 #include <QToolButton>
@@ -69,9 +75,88 @@ public:
 };
 void check(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
 void touch(const QString& path){QFile file(path);check(file.open(QIODevice::WriteOnly),"Cannot create synthetic file");file.write("synthetic");}
+void verify_checkbox_gestures(QApplication& application) {
+    QTemporaryDir fixture;check(fixture.isValid(),"Cannot create checkbox fixture");
+    for(int i=0;i<4;++i)touch(fixture.filePath(QString("file-%1.txt").arg(i)));
+    zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";
+    zima::app::FileManagerTab manager(settings,fixture.path());
+    manager.resize(1100,700);manager.show();application.processEvents();
+    auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");
+    check(table&&table->topLevelItemCount()==4,"Checkbox fixture rows missing");
+    int opened{};manager.open_file_requested=[&](const QString&){++opened;};
+    ItemGeometryProbe probe;
+    const auto position=[&](int row,bool checkbox) {
+        const auto index=table->indexFromItem(table->topLevelItem(row),0);
+        const auto geometry=probe.geometry(table,index);
+        return table->style()->subElementRect(checkbox?QStyle::SE_ItemViewItemCheckIndicator:
+            QStyle::SE_ItemViewItemText,&geometry.content,table).center();
+    };
+    const auto mouse=[&](QEvent::Type type,QPoint at,Qt::KeyboardModifiers modifiers=Qt::NoModifier) {
+        if(type==QEvent::MouseButtonPress)QTest::mousePress(table->viewport(),Qt::LeftButton,modifiers,at);
+        else if(type==QEvent::MouseButtonRelease)QTest::mouseRelease(table->viewport(),Qt::LeftButton,modifiers,at);
+        else QTest::mouseDClick(table->viewport(),Qt::LeftButton,modifiers,at);
+        application.processEvents();
+    };
+    const auto click=[&](int row,bool checkbox,Qt::KeyboardModifiers modifiers=Qt::NoModifier) {
+        const auto at=position(row,checkbox);
+        mouse(QEvent::MouseButtonPress,at,modifiers);mouse(QEvent::MouseButtonRelease,at,modifiers);
+    };
+    const auto state=[&](int row){return table->topLevelItem(row)->checkState(0);};
+    const auto clear=[&] {
+        table->clearSelection();
+        table->setCurrentItem(nullptr);
+        for(int row=0;row<4;++row)table->topLevelItem(row)->setCheckState(0,Qt::Unchecked);
+    };
+    int selection_pass{};
+    const auto select_pair=[&](Qt::KeyboardModifier modifier) {
+        ++selection_pass;
+        click(0,false);click(1,false,modifier);
+        if(table->selectedItems().size()!=2)throw std::runtime_error("Real row clicks did not retain a pair: pass "+std::to_string(selection_pass)+" count "+std::to_string(table->selectedItems().size())+" current "+std::to_string(table->indexOfTopLevelItem(table->currentItem()))+" row0 "+std::to_string(table->topLevelItem(0)->isSelected())+" row1 "+std::to_string(table->topLevelItem(1)->isSelected()));
+    };
+    for(auto modifier:{Qt::ControlModifier,Qt::ShiftModifier}) {
+        clear();select_pair(modifier);
+        // Clicking the last selected row retains Qt's pressed/current index.
+        // Programmatic setSelected alone did not reproduce the release toggle.
+        for(int pass=0;pass<4;++pass) {
+            const auto desired=pass%2?Qt::Unchecked:Qt::Checked;
+            const auto at=position(1,true);
+            mouse(QEvent::MouseButtonPress,at);
+            check(state(0)==desired&&state(1)==desired,"Group checkbox press chose the wrong state");
+            mouse(QEvent::MouseButtonRelease,at);
+            check(state(0)==desired&&state(1)==desired,"Group checkbox release toggled the rows a second time");
+            check(state(2)==Qt::Unchecked&&state(3)==Qt::Unchecked&&table->selectedItems().size()==2,
+                "Checkbox gesture changed unselected rows or selection");
+        }
+        // Both states of a mixed selection follow the checkbox actually clicked.
+        clear();table->topLevelItem(0)->setCheckState(0,Qt::Checked);select_pair(modifier);
+        click(0,true);check(state(0)==Qt::Unchecked&&state(1)==Qt::Unchecked,"Mixed group did not clear");
+        table->clearSelection();table->topLevelItem(0)->setCheckState(0,Qt::Checked);select_pair(modifier);
+        click(1,true);check(state(0)==Qt::Checked&&state(1)==Qt::Checked,"Mixed group did not check");
+        clear();select_pair(modifier);click(1,true);
+        const auto at=position(1,true);
+        mouse(QEvent::MouseButtonDblClick,at);mouse(QEvent::MouseButtonRelease,at);
+        check(state(0)==Qt::Checked&&state(1)==Qt::Checked&&!opened,
+            "Checkbox double-click reversed the group or opened a file");
+        // A consumed group release must not swallow the next ordinary click.
+        click(2,false);click(2,true);check(state(2)==Qt::Checked&&table->selectedItems().size()==1,
+            "Single checkbox failed after a group click");
+        click(2,true);check(state(2)==Qt::Unchecked,"Single checkbox did not clear");
+        clear();select_pair(modifier);
+        for(auto desired:{Qt::Checked,Qt::Unchecked}) {
+            QKeyEvent press(QEvent::KeyPress,Qt::Key_Space,Qt::NoModifier);
+            QKeyEvent release(QEvent::KeyRelease,Qt::Key_Space,Qt::NoModifier);
+            QApplication::sendEvent(table,&press);QApplication::sendEvent(table,&release);application.processEvents();
+            check(state(0)==desired&&state(1)==desired&&state(2)==Qt::Unchecked,
+                "Space no longer toggles the selected checkbox group");
+        }
+    }
+    check(!opened,"Checkbox operations opened a file");
+    for(int i=0;i<4;++i){QFile file(fixture.filePath(QString("file-%1.txt").arg(i)));check(file.open(QIODevice::ReadOnly)&&file.readAll()=="synthetic","Checkbox operation modified a file");}
+    std::cout<<"File checkbox gestures: real Ctrl/Shift selection, repeated press/release, mixed states, double-click, single rows and Space passed\n";
+}
 void verify_source_branding(QApplication& application) {
-    QImage artwork(7*72,2*72,QImage::Format_ARGB32_Premultiplied);artwork.fill(Qt::white);QPainter art(&artwork);art.fillRect(0,72,artwork.width(),72,QColor("#20262d"));int column=0;
-    for(const auto* root:{"formats","materials","symbols","templates","lib/01-SHEETMETAL","lib/02-NATIVE","lib/03-ENGINEERING-TABLES"}) {
+    QImage artwork(8*72,2*72,QImage::Format_ARGB32_Premultiplied);artwork.fill(Qt::white);QPainter art(&artwork);art.fillRect(0,72,artwork.width(),72,QColor("#20262d"));int column=0;
+    for(const auto* root:{"formats","materials","symbols","templates","lib/01-SHEETMETAL","lib/02-NATIVE","lib/03-ENGINEERING-TABLES","lib/04-MANUFACTURERS"}) {
         const QString directory=QFileInfo(QString("config/%1/0000-index").arg(root)).absoluteFilePath();
         QSettings metadata(directory+"/metadata.ini",QSettings::IniFormat);
         for(const auto* language:{"cs","en","de","fr","ru"})check(!metadata.value(QString("Directory/Label/%1").arg(language)).toString().trimmed().isEmpty(),"Factory root metadata is missing a localized label");
@@ -128,17 +213,187 @@ void verify_source_branding(QApplication& application) {
     auto* list=tab.findChild<QListWidget*>("fileManagerSources");check(list->item(1)->text()=="Label ru","Disabling source branding failed to restore its localized label");
     std::cout<<"Source branding: five languages, custom/factory metadata, Home exception, logo/logo-text/missing/disabled fallbacks, Light/Dark/Light and actual source navigation passed\n";
 }
+void verify_manufacturer_catalog(QApplication& application) {
+    const QString root=QFileInfo("config/lib/04-MANUFACTURERS").absoluteFilePath();
+    const auto original_palette=application.palette();
+    const auto original_font=application.font();
+    // The Windows offscreen plugin has no system font database. Use the same
+    // bundled font as the other offscreen text oracles for readable evidence.
+    if(application.platformName()=="offscreen") {
+        const int id=QFontDatabase::addApplicationFont(":/zima/fonts/osifont-lgpl3fe.ttf");
+        const auto families=QFontDatabase::applicationFontFamilies(id);
+        check(!families.empty(),"Manufacturer catalog screenshot font is unavailable");
+        application.setFont(QFont(families.front(),10));
+    }
+    zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";
+    settings.file_manager.sources={{"manufacturers","Manufacturer libraries",root,root,true,true,true}};
+    zima::app::FileManagerTab manager(settings,QDir::currentPath());manager.resize(1200,900);manager.show();
+    const std::array<QString,5> labels={"Knihovny výrobců","Manufacturer libraries","Herstellerbibliotheken",
+        "Bibliothèques de fabricants","Библиотеки производителей"};
+    const std::array<QString,5> pneumatics={"Pneumatika","Pneumatics","Pneumatik","Pneumatique","Пневматика"};
+    int language_index=0;
+    for(const auto* language:{"cs","en","de","fr","ru"}) {
+        settings.language=language;manager.reload_settings(settings);application.processEvents();
+        auto* list=manager.findChild<QListWidget*>("fileManagerSources");
+        const auto found=list->findItems(labels[language_index],Qt::MatchExactly);
+        check(found.size()==1,"Manufacturer source did not follow the selected language");
+        const auto point=list->visualItemRect(found.front()).center();
+        QTest::mouseClick(list->viewport(),Qt::LeftButton,Qt::NoModifier,point);application.processEvents();
+        check(manager.current_directory()==root,"Manufacturer source click did not navigate");
+        auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");
+        const auto category=table->findItems(pneumatics[language_index],Qt::MatchExactly);
+        check(category.size()==1,"Localized category missing in manufacturer source");
+        const auto path=category.front()->data(0,Qt::UserRole).toString();
+        check(path==root+"/05-PNEUMATICS","Localized category changed its physical English path");
+        // Inspect every real catalog row through the production File Manager.
+        QFile manifest("tools/data/manufacturer-library.json");
+        check(manifest.open(QIODevice::ReadOnly),"Manufacturer catalog mapping is unavailable");
+        const auto entries=QJsonDocument::fromJson(manifest.readAll()).array();
+        check(!entries.empty(),"Manufacturer catalog mapping is empty");
+        QStringList directories;
+        for(const auto& entry:entries) {
+            const auto directory=QDir(root).filePath(entry.toObject().value("directory").toString());
+            check(QFileInfo(directory).isDir(),"Manufacturer catalog lost an imported directory");
+            directories.push_back(directory);
+        }
+        for(const auto& directory:directories) {
+            manager.navigate(directory);application.processEvents();
+            for(int row=0;row<table->topLevelItemCount();++row) {
+                const auto* item=table->topLevelItem(row);const auto child=item->data(0,Qt::UserRole).toString();
+                if(!QFileInfo(child).isDir())continue;
+                check(item->text(0)==zima::app::localized_directory_label(child,language),
+                    "Manufacturer directory row ignored its selected-language metadata");
+            }
+        }
+        manager.navigate(root+"/05-PNEUMATICS");application.processEvents();
+        check(table->findItems("FESTO",Qt::MatchExactly).size()==1,"Manufacturer proper name changed");
+        for(bool dark:{false,true,false}) {
+            auto palette=original_palette;
+            palette.setColor(QPalette::Window,dark?QColor("#20262d"):QColor(Qt::white));
+            palette.setColor(QPalette::WindowText,dark?QColor(Qt::white):QColor(Qt::black));
+            application.setPalette(palette);application.processEvents();
+            check(!found.front()->icon().pixmap(24,24).isNull(),"Manufacturer source icon disappeared after a theme change");
+        }
+        if(settings.language=="cs") {
+            QDir().mkpath("build/drawing-sheet-20261204");
+            check(manager.grab().save("build/drawing-sheet-20261204/manufacturer-library-cs.png"),"Manufacturer catalog screenshot could not be saved");
+            manager.navigate(root+"/02-METAL-STOCK");
+            for(bool dark:{false,true}) {
+                auto palette=original_palette;
+                for(auto role:{QPalette::Window,QPalette::Base,QPalette::Button})
+                    palette.setColor(role,dark?QColor("#20262d"):QColor(Qt::white));
+                for(auto role:{QPalette::WindowText,QPalette::Text,QPalette::ButtonText})
+                    palette.setColor(role,dark?QColor("#eef2f6"):QColor(Qt::black));
+                application.setPalette(palette);application.processEvents();
+                check(manager.grab().save(QString("build/drawing-sheet-20261204/manufacturer-assets-native-%1.png")
+                    .arg(dark?"dark":"light")),"Manufacturer logo screenshot could not be saved");
+            }
+            application.setPalette(original_palette);application.processEvents();
+        }
+        ++language_index;
+    }
+    application.setPalette(original_palette);application.setFont(original_font);application.processEvents();
+    std::cout<<"Manufacturer library: source click, all mapped directories in five languages, English paths, proper names and Light/Dark/Light passed\n";
+}
 void verify_symbol_thumbnails(QApplication& application){
     const auto root=QString::fromStdString((std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/symbols").generic_string());
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";zima::app::FileManagerTab manager(settings,root);int checked=0;
     QDirIterator symbols(root,{"*.symz"},QDir::Files,QDirIterator::Subdirectories);while(symbols.hasNext()){const auto file=symbols.next();manager.navigate(QFileInfo(file).absolutePath());application.processEvents();auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");bool found=false;for(int row=0;row<table->topLevelItemCount();++row){auto* item=table->topLevelItem(row);if(item->data(0,Qt::UserRole).toString()!=file)continue;const auto preview=item->data(0,Qt::UserRole+4).toString();check(preview==zima::app::document_thumbnail_path(file)&&QImage(preview).size()==QSize(640,480)&&!item->icon(zima::app::file_preview_column).isNull(),"Factory symbol has no discoverable native thumbnail");found=true;}check(found,"Factory symbol is missing from File Manager");++checked;}check(checked==10,"Current factory symbol thumbnail coverage changed");
 }
+void verify_drawing_part_thumbnails(QApplication& application){
+    QTemporaryDir fixture;check(fixture.isValid(),"Cannot create drawing thumbnail fixture");
+    const auto part=fixture.filePath("shared.name.prtz"),drawing=fixture.filePath("shared.name.DRWZ");
+    touch(part);touch(drawing);touch(fixture.filePath("unrelated.drwz"));
+    const auto part_image=zima::app::document_thumbnail_path(part),drawing_image=zima::app::document_thumbnail_path(drawing);
+    check(QDir().mkpath(QFileInfo(part_image).absolutePath()),"Cannot create thumbnail directory");
+    QImage image(20,20,QImage::Format_RGB32);image.fill(Qt::red);check(image.save(part_image),"Cannot write Part thumbnail");
+    image.fill(Qt::blue);check(image.save(drawing_image)&&image.save(fixture.filePath("0000-index/thumbnails/shared.name.png")),"Cannot write stale drawing previews");
+    zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";
+    zima::app::FileManagerTab manager(settings,fixture.path());
+    auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");
+    const auto row=[&](const QString& name){for(int i=0;i<table->topLevelItemCount();++i)if(table->topLevelItem(i)->text(0)==name)return table->topLevelItem(i);throw std::runtime_error("Drawing thumbnail row is missing");};
+    const auto preview=[&](const QString& name){return row(name)->data(0,Qt::UserRole+4).toString();};
+    const auto rendered=[&](const QString& name){return row(name)->icon(zima::app::file_preview_column).pixmap(20,20).toImage();};
+    const auto original_palette=application.palette();
+    for(const auto* language:{"cs","en","de","fr","ru"}){
+        settings.language=language;manager.reload_settings(settings);
+        for(bool dark:{false,true,false}){
+            auto palette=original_palette;palette.setColor(QPalette::Base,dark?QColor("#202020"):Qt::white);palette.setColor(QPalette::Text,dark?Qt::white:Qt::black);application.setPalette(palette);application.processEvents();
+            manager.navigate(fixture.path());
+            check(preview("shared.name.DRWZ")==part_image&&preview("shared.name.DRWZ")==preview("shared.name.prtz"),"Drawing did not prefer the same-name Part thumbnail");
+            check(rendered("shared.name.DRWZ")==rendered("shared.name.prtz")&&rendered("shared.name.DRWZ").pixelColor(10,10)==QColor(Qt::red),"Drawing does not display the Part image");
+            check(preview("unrelated.drwz").isEmpty(),"Part thumbnail leaked to another drawing");
+            check(row("shared.name.DRWZ")->icon(0).cacheKey()!=row("shared.name.prtz")->icon(0).cacheKey(),"Shared preview replaced the distinct file-type icons");
+        }
+    }
+    application.setPalette(original_palette);application.processEvents();
+    image.fill(Qt::green);check(image.save(part_image),"Cannot update Part thumbnail");manager.navigate(fixture.path());
+    check(rendered("shared.name.DRWZ").pixelColor(10,10)==QColor(Qt::green),"Drawing retained a stale cached Part preview");
+    const auto configured=fixture.filePath("custom.png");image.fill(Qt::yellow);check(image.save(configured),"Cannot write configured Part thumbnail");
+    {QSettings metadata(fixture.filePath("0000-index/metadata.ini"),QSettings::IniFormat);metadata.setValue("Files/shared.name.prtz/Thumbnail","custom.png");metadata.sync();}
+    manager.navigate(fixture.path());check(preview("shared.name.DRWZ")==configured&&preview("shared.name.prtz")==configured,"Drawing ignored the Part's configured thumbnail");
+    check(QFile::remove(part),"Cannot remove fixture Part");manager.navigate(fixture.path());
+    check(preview("shared.name.DRWZ")==drawing_image,"Drawing without its Part lost its existing preview fallback");
+    touch(part);check(QFile::remove(part_image)&&QFile::remove(configured)&&QFile::remove(fixture.filePath("0000-index/thumbnails/shared.name.png")),"Cannot remove fixture Part previews");manager.navigate(fixture.path());
+    check(preview("shared.name.DRWZ")==drawing_image,"Part without a thumbnail hid the drawing's existing preview");
+    std::cout<<"Drawing thumbnails: same-name Part, distinct type icons, refresh, configured preview, missing Part/image fallbacks, five languages and Light/Dark/Light passed\n";
+}
+void verify_compact_action_row(zima::app::FileManagerTab& first,QApplication& application) {
+    auto* slider=first.findChild<QSlider*>("fileManagerThumbnailSize");
+    const auto original_size=first.size();first.resize(3000,original_size.height());application.processEvents();
+    int previous=slider->geometry().right();
+    for(const char* name:{"fileManagerNewDirectory","fileManagerCopy","fileManagerMove","fileManagerDelete"}) {
+        auto* button=first.findChild<QPushButton*>(name);
+        check(button&&button->x()>previous&&button->width()<=button->sizeHint().width()+2,"File action order or compact width is incorrect");
+        check(slider->geometry().center().y()==button->geometry().center().y(),"File action row alignment changed");previous=button->geometry().right();
+    }
+    check(slider->width()>300,"Thumbnail slider did not receive the available width");
+    first.resize(original_size);application.processEvents();
+}
 void verify_file_controls(QApplication& application){
-    QTemporaryDir fixture;check(fixture.isValid(),"Cannot create file controls fixture");const QString root=fixture.path(),child=fixture.filePath("child");QDir().mkpath(child+"/0000-index");QDir().mkpath(root+"/0000-index");
+    QTemporaryDir fixture;check(fixture.isValid(),"Cannot create file controls fixture");const QString root=fixture.filePath("home"),child=root+"/child";QDir().mkpath(child+"/0000-index");QDir().mkpath(root+"/0000-index");
+    {
+        zima::app::ApplicationSettings navigation;navigation.file_manager.default_view="files";
+        navigation.file_manager.sources.push_back({"parent","Parent",root,root,true,false,false});
+        zima::app::FileManagerTab manager(navigation,root,child);manager.resize(1100,700);manager.show();application.processEvents();
+        auto* up=manager.findChild<QToolButton*>("fileManagerUp");
+        auto* back=manager.findChild<QToolButton*>("fileManagerBack");
+        auto* forward=manager.findChild<QToolButton*>("fileManagerForward");
+        check(up&&back&&forward&&!up->icon().isNull()&&up->isEnabled(),"Up navigation is unavailable at a nested source root");
+        if(const auto capture=qEnvironmentVariable("ZIMA_VERIFY_FILE_CONTROLS_CAPTURE");!capture.isEmpty())
+            check(manager.grab().save(capture),"Cannot capture File Manager navigation controls");
+        up->click();application.processEvents();
+        check(manager.current_directory()==QDir::cleanPath(root)&&up->isEnabled(),"Up did not enter the parent or still stops at the working directory");
+        back->click();application.processEvents();check(manager.current_directory()==QDir::cleanPath(child),"Back lost the folder before Up");
+        forward->click();application.processEvents();check(manager.current_directory()==QDir::cleanPath(root),"Forward lost the parent reached by Up");
+        QDir parent(root);check(parent.cdUp(),"Fixture has no parent");
+        up->click();application.processEvents();
+        check(manager.current_directory()==parent.absolutePath(),"Up cannot leave the configured sources");
+        check(manager.findChild<QLineEdit*>("fileManagerPath")->text()==QDir::toNativeSeparators(root),"Navigation changed the working directory");
+        check(!zima::app::file_manager_can_write(navigation,root,parent.absolutePath()),"Navigation expanded write permissions");
+        check(!manager.findChild<QPushButton*>("fileManagerNewDirectory")->isEnabled(),"External navigation enabled folder creation outside configured write roots");
+        const auto sources=manager.findChildren<QTreeView*>().size();
+        const auto sibling=fixture.filePath("sibling");QDir().mkpath(sibling);
+        manager.navigate(sibling);application.processEvents();
+        check(manager.current_directory()==sibling&&manager.findChildren<QTreeView*>().size()==sources,"Sibling navigation lost its folder or duplicated the volume tree");
+        manager.navigate(parent.absolutePath());application.processEvents();
+        manager.reload_settings(navigation);application.processEvents();
+        check(manager.current_directory()==parent.absolutePath(),"Settings reload lost the external folder");
+        manager.set_working_directory(child);application.processEvents();
+        check(manager.current_directory()==parent.absolutePath(),"Changing Home lost the external navigation folder");
+        auto* home=manager.findChild<QToolButton*>("fileManagerHome");home->click();application.processEvents();
+        check(manager.current_directory()==QDir::cleanPath(child),"Home did not follow a changed working directory");
+        manager.set_working_directory(root);home->click();application.processEvents();
+        check(manager.current_directory()==QDir::cleanPath(root),"Home lost its original working directory");
+        QDir volume(root);while(volume.cdUp()){}manager.navigate(volume.absolutePath());application.processEvents();
+        check(!up->isEnabled(),"Up remains enabled at the filesystem root");
+        manager.navigate(root);application.processEvents();check(up->isEnabled(),"Up did not recover after root navigation");
+    }
     {QSettings legacy(root+"/0000-index/files.ini",QSettings::IniFormat);legacy.setValue("files/groups","zima-cad");legacy.setValue("group/zima-cad/patterns","*.prtz");legacy.setValue("group/zima-cad/disabledPatterns","*.prtz");legacy.setValue("custom/keep","authored");legacy.sync();QSettings parent(root+"/0000-index/filters.ini",QSettings::IniFormat);parent.setValue("Filters/Hide",QStringList{"*.matz"});parent.sync();QSettings local(child+"/0000-index/filters.ini",QSettings::IniFormat);local.setValue("Filters/Hide",QStringList{"*.asmz","*.txt"});local.setValue("custom/keep","local");local.sync();}
     for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt"})touch(QDir(child).filePath(name));
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";settings.local_config_path=root+"/local.ini";
     zima::app::FileManagerTab manager(settings,root,child);manager.resize(1100,700);manager.show();application.processEvents();auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");
+    verify_compact_action_row(manager,application);
     int native_reads=0;manager.native_parameters_requested=[&](const QString&){++native_reads;return zima::app::FileManagerNativeParameters{};};manager.navigate(child);const int reads_before_filter=native_reads;
     const auto visible=[&](const QString& name){for(int row=0;row<table->topLevelItemCount();++row)if(table->topLevelItem(row)->text(0)==name)return !table->topLevelItem(row)->isHidden();return false;};
     auto* assembly=manager.findChild<QToolButton*>("fileManagerType_asmz");auto* material=manager.findChild<QToolButton*>("fileManagerType_matz");check(assembly&&!assembly->isChecked()&&!visible("Assembly.asmz")&&!visible("Note.txt")&&visible("Part.prtz")&&visible("Material.matz"),"Local exclusion patterns or ignored legacy policy were applied incorrectly");
@@ -161,6 +416,31 @@ void verify_file_controls(QApplication& application){
     {QSettings metadata(child+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/PreventRemoval",true);metadata.sync();}manager.navigate(child);check(!create->isEnabled(),"Content protection did not block folder creation");
     {QSettings metadata(child+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/PreventRemoval",false);metadata.sync();}
     settings.file_manager.sources.push_back({"protected","Protected",child,child,true,true,false});manager.reload_settings(settings);check(!create->isEnabled(),"Read-only source permits folder creation");
+    for(const auto* language:{"cs","en","de","fr","ru"}) {
+        auto translations=zima::app::ApplicationSettings::load(root);
+        translations.language=language;
+        // Reload the actual catalogue for each language through the normal loader.
+        {QSettings ini(root+"/config.ini",QSettings::IniFormat);ini.setValue("Application/Language",language);ini.sync();}
+        translations=zima::app::ApplicationSettings::load(root);
+        zima::app::apply_application_translations(application,translations);
+        const auto check_actions=[&](bool enabled,const QString& path) {
+            for(const auto* id:{"fileManagerNewDirectory","fileManagerMove","fileManagerDelete"}) {
+                auto* button=manager.findChild<QPushButton*>(id);
+                check(button&&button->isEnabled()==enabled,"File action protection state differs");
+                check(enabled?button->toolTip().isEmpty():button->toolTip().contains(path),"File action does not explain the blocking source/folder or retains an obsolete explanation");
+                if(!enabled&&QString(language)!="en")check(!button->toolTip().startsWith("Source '")&&!button->toolTip().startsWith("Folder contents"),"Protection explanation is untranslated");
+            }
+            check(manager.findChild<QPushButton*>("fileManagerCopy")->isEnabled(),"Protection incorrectly disables copying");
+        };
+        manager.reload_settings(settings);check_actions(false,"Protected");
+        settings.file_manager.sources.last().read_only=false;manager.reload_settings(settings);check_actions(true,{});
+        {QSettings metadata(root+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/PreventRemoval",true);metadata.sync();}
+        manager.navigate(child);check_actions(false,QDir::toNativeSeparators(root));
+        {QSettings metadata(root+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/PreventRemoval",false);metadata.sync();}
+        manager.navigate(child);check_actions(true,{});
+        settings.file_manager.sources.last().read_only=true;
+    }
+    std::cout<<"File action protections: source read-only, inherited folder lock, unlock, copy availability and explanations in five languages passed\n";
 }
 template<class Predicate> bool wait_until(Predicate predicate,int timeout_ms=3000){QElapsedTimer timer;timer.start();while(timer.elapsed()<timeout_ms){QApplication::processEvents();if(predicate())return true;QThread::msleep(10);}return predicate();}
 void verify_directory_includes(QApplication& application){
@@ -347,6 +627,20 @@ void verify_reference_themes(QApplication& application,const QString& relative_r
             const bool dark=settings.theme=="dark";
             check(read("(() => {const rows=document.querySelectorAll('tbody tr');if(rows.length<2)return false;rows[0].cells[0].click();if(!rows[0].classList.contains('reference-selected-row'))return false;rows[1].cells[1].click();return document.querySelectorAll('.reference-selected-row').length===1&&rows[1].classList.contains('reference-selected-row')&&[...rows[1].cells].every(c=>getComputedStyle(c).backgroundColor==='rgb(0, 209, 255)'&&getComputedStyle(c).color==='rgb(16, 35, 44)')})()").toBool(),"Table reading marker did not move or cover the complete row");
             wait([&]{return read("document.documentElement.dataset.zimaTheme").toString()==theme;},"Unit table did not follow the application theme");
+            if(relative_root.endsWith("18-TRANSMISSIONS")&&!leaf.startsWith("01-GEARS/")) {
+                check(read("[...document.images].every(i=>i.complete&&i.naturalWidth>0)").toBool(),"Transmission illustration did not load");
+                check(read("document.querySelectorAll('footer a').length").toInt()==0,"Transmission page retained source-link controls");
+                const int expected=leaf=="02-V-PULLEYS"?8:3;
+                check(read("document.querySelector('thead tr').cells.length").toInt()==expected,"Pulley table column count changed");
+                read("window.__zcFrameReady=false;requestAnimationFrame(()=>requestAnimationFrame(()=>window.__zcFrameReady=true));true");
+                wait([&]{return read("window.__zcFrameReady===true").toBool();},"Pulley image frame did not settle");
+                const auto bounds=read("(()=>{const r=document.querySelector('figure img').getBoundingClientRect();return [r.left+2,r.top+2]})()").toList();
+                const auto capture=web->grab();const auto pixels=capture.toImage();const auto scale=capture.devicePixelRatio();
+                const auto ink=pixels.pixelColor(qRound(bounds[0].toDouble()*scale),qRound(bounds[1].toDouble()*scale));
+                check(dark?ink.lightness()<96:ink.lightness()>224,"Pulley diagram background did not follow its ink theme");
+                QDir().mkpath("build/verification/transmission-tables-ui");
+                check(capture.save(QString("build/verification/transmission-tables-ui/%1-%2-%3.png").arg(leaf,language,theme)),"Could not capture transmission reference");
+            }
             const auto background=application.palette().color(QPalette::Base);
             check(read("getComputedStyle(document.body).backgroundColor").toString()==QString("rgb(%1, %2, %3)").arg(background.red()).arg(background.green()).arg(background.blue()),"Unit table CSS did not follow the application palette");
             check(read("getComputedStyle(document.querySelector('.reference-brand')).backgroundColor").toString()=="rgba(0, 0, 0, 0)","Reference logo regained an opaque background");
@@ -379,10 +673,15 @@ void verify_reference_themes(QApplication& application,const QString& relative_r
 }
 
 #include "portable_factory_file_manager_ui_contract.hpp"
+#include "work_examples_file_manager_ui.hpp"
+#include "directory_prototypes_ui_contract.hpp"
+#include "file_manager_website_ui_contract.hpp"
+#include "file_manager_metadata_protection_ui.hpp"
+#include "factory_stock_material_ui.inc"
+#include "component_file_dialog_ui.inc"
 int main(int argc,char** argv){
     QApplication application(argc,argv);std::cout.setf(std::ios::unitbuf);
     try{
-        if(argc==2&&std::string(argv[1])=="--source-branding") {verify_source_branding(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--project-overview") {
             QTemporaryDir fixture;
             check(fixture.isValid(),"Cannot create a project fixture");
@@ -395,6 +694,24 @@ int main(int argc,char** argv){
             std::cout<<"Project overview opened and saved through the File Manager\n";
             return 0;
         }
+        if(argc==2&&std::string(argv[1])=="--metadata-protection") {verify_metadata_protection(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--component-picker") {verify_component_file_dialog(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--factory-stock-materials") {verify_factory_stock_materials(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--manufacturer-websites") {verify_file_manager_website_navigation(application,false);return 0;}
+        if(argc==2&&std::string(argv[1])=="--manufacturer-websites-live") {verify_file_manager_website_navigation(application,true);return 0;}
+        if(argc==2&&std::string(argv[1])=="--directory-prototypes") {verify_directory_prototypes(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--work-examples") {verify_work_examples(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--file-controls") {verify_checkbox_gestures(application);verify_file_controls(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--transmission-tables") {
+            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","01-GEARS/09-SPAN",3);
+            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","02-V-PULLEYS",3);
+            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","03-FLAT-PULLEYS",3);
+            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","01-SHAFT-END/03-TORQUE",5);
+            return 0;
+        }
+        if(argc==2&&std::string(argv[1])=="--drawing-thumbnails") {verify_drawing_part_thumbnails(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--file-checkboxes") {verify_checkbox_gestures(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--source-branding") {verify_source_branding(application);verify_manufacturer_catalog(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-operations-small") {verify_background_file_operations(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-operations") {verify_background_file_operations(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--portable-factory-sources") {verify_portable_factory_file_manager_ui(application);return 0;}
@@ -435,10 +752,13 @@ int main(int argc,char** argv){
         }
         verify_file_controls(application);
         verify_symbol_thumbnails(application);
+        verify_drawing_part_thumbnails(application);
         verify_directory_includes(application);
         verify_native_icons_and_cleanup(application);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/01-GENERAL-STANDARDS/01-UNITS","01-BASE-UNITS",7);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","06-GEARS/09-SPAN",6);
+        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","01-GEARS/09-SPAN",3);
+        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","02-V-PULLEYS",3);
+        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","03-FLAT-PULLEYS",3);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/05-FASTENERS","04-SCREWS/01-HEX-HEAD/01-GRADE-AB",6);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/05-FASTENERS","01-CAPACITY",6);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/05-FASTENERS","02-HOLES",6);
@@ -448,8 +768,8 @@ int main(int argc,char** argv){
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/03-THREADS","04-WHITWORTH",9);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/03-THREADS","03-INCH/02-SIZES",9);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/03-THREADS","06-TRAPEZOID/01-SIZES",9);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","01-SHAFT-END/03-TORQUE",6);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","03-FINE/03-ACCURACY",6);
+        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","01-SHAFT-END/03-TORQUE",5);
+        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","03-FINE/03-ACCURACY",5);
         const QString factory_directory=qEnvironmentVariable("ZIMA_FILE_MANAGER_VERIFY_FACTORY_LABELS");
         if(!factory_directory.isEmpty()){
             check(QFileInfo(factory_directory).isDir(),"Factory label verification directory is missing");int directories=0;
@@ -550,6 +870,14 @@ int main(int argc,char** argv){
         bool working_source_action=false;QTimer::singleShot(0,[&]{auto* menu=first.findChild<QMenu*>("fileManagerSourceMenu");if(!menu)return;auto* action=menu->findChild<QAction*>("fileManagerSetWorkingDirectory");working_source_action=action&&action->isEnabled();if(action)action->trigger();menu->close();});sources->customContextMenuRequested(sources->visualItemRect(sources->item(1)).center());check(working_source_action&&requested_working==QDir::cleanPath(source),"Source root does not request the working directory through its context menu");
         requested_working.clear();source_tree->scrollTo(project_index);application.processEvents();bool working_tree_action=false;QTimer::singleShot(0,[&]{auto* menu=first.findChild<QMenu*>("fileManagerTreeMenu");if(!menu)return;auto* action=menu->findChild<QAction*>("fileManagerSetWorkingDirectory");working_tree_action=action&&action->isEnabled();if(action)action->trigger();menu->close();});source_tree->customContextMenuRequested(source_tree->visualRect(project_index).center());check(working_tree_action&&requested_working==QDir::cleanPath(project),"Directory tree does not request the selected working directory");if(!project_index.data(Qt::ToolTipRole).toString().contains(QDir::toNativeSeparators(project)))throw std::runtime_error("Directory tooltip actual="+project_index.data(Qt::ToolTipRole).toString().toStdString()+" expected="+QDir::toNativeSeparators(project).toStdString());
         bool source_properties_action=false;QTimer::singleShot(0,[&]{auto* menu=first.findChild<QMenu*>("fileManagerSourceMenu");if(!menu)return;auto* action=menu->findChild<QAction*>("fileManagerSourceProperties");source_properties_action=action;if(action)action->trigger();menu->close();});sources->customContextMenuRequested(sources->visualItemRect(sources->item(1)).center());application.processEvents();check(source_properties_action,"Configured source does not offer directory properties");auto* directory_editor=first.findChild<QDialog*>("fileManagerDirectoryEditor");check(directory_editor,"Directory properties editor did not open for the configured source");auto* en_label=directory_editor->findChild<QLineEdit*>("fileManagerDirectoryLabel_en");auto* subdirectories=directory_editor->findChild<QCheckBox*>("fileManagerDirectorySubdirectories");auto* protection=directory_editor->findChild<QCheckBox*>("fileManagerDirectoryPreventRemoval");auto* parameters=directory_editor->findChild<QTableWidget*>("fileManagerDirectoryParameters");check(en_label&&subdirectories&&protection&&parameters,"Directory properties fields are incomplete");en_label->setText("Engineering library");subdirectories->setChecked(true);protection->setChecked(true);parameters->insertRow(0);parameters->setItem(0,0,new QTableWidgetItem("note"));parameters->setItem(0,1,new QTableWidgetItem("Poznámka"));for(int column=2;column<6;++column)parameters->setItem(0,column,new QTableWidgetItem("Note"));auto* directory_buttons=directory_editor->findChild<QDialogButtonBox*>();check(directory_buttons&&directory_buttons->button(QDialogButtonBox::Ok),"Directory properties confirmation is missing");directory_buttons->button(QDialogButtonBox::Ok)->click();application.processEvents();QSettings directory_metadata(source+"/0000-index/metadata.ini",QSettings::IniFormat);check(directory_metadata.value("Directory/Label/en").toString()=="Engineering library"&&directory_metadata.value("Directory/SubdirectoriesAsParts").toBool()&&directory_metadata.value("Directory/PreventRemoval").toBool()&&directory_metadata.value("Directory/Parameters").toString()=="note","Directory properties were not persisted");check(!first.findChild<QPushButton*>("fileManagerMove")->isEnabled()&&!first.findChild<QPushButton*>("fileManagerDelete")->isEnabled(),"Protected directory still enabled destructive file operations");
+        // Unlock explicitly before the following metadata-authoring checks.
+        QTimer::singleShot(0,[&]{auto* menu=first.findChild<QMenu*>("fileManagerSourceMenu");check(menu,"Source menu missing");menu->findChild<QAction*>("fileManagerSourceProperties")->trigger();menu->close();});
+        sources->customContextMenuRequested(sources->visualItemRect(sources->item(1)).center());application.processEvents();
+        directory_editor=first.findChild<QDialog*>("fileManagerDirectoryEditor");check(directory_editor,"Protected directory inspector missing");
+        check(!directory_editor->findChild<QLineEdit*>("fileManagerDirectoryLabel_en")->isEnabled(),"Protected directory metadata are editable");
+        directory_editor->findChild<QCheckBox*>("fileManagerDirectoryPreventRemoval")->setChecked(false);
+        directory_editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();application.processEvents();
+
         verify_project_overview(application,first,1,source);
         check(views&&views->count()==2,"File Manager must expose only Overview and Files");first.navigate(project);
         auto* overview_title=first.findChild<QLabel*>("fileManagerOverviewTitle");auto* overview_details=first.findChild<QLabel*>("fileManagerOverviewDetails");
@@ -646,7 +974,7 @@ int main(int argc,char** argv){
         for(int row=0;row<files->topLevelItemCount();++row){const auto index=files->indexFromItem(files->topLevelItem(row),zima::app::file_preview_column);if(qvariant_cast<QIcon>(index.data(Qt::DecorationRole)).isNull())continue;check(geometry.geometry(files,index).thumbnail.center().x()==preview_point.x(),"Preview images do not share one vertical line");}
         QStyleOptionViewItem preview_option;check(!files->itemDelegate()->createEditor(files,preview_option,preview_index),"Preview cell created a parameter editor");
         const auto name_geometry=geometry.geometry(files,files->indexFromItem(preview_row,0));const auto type_icon=files->style()->subElementRect(QStyle::SE_ItemViewItemDecoration,&name_geometry.content,files);const auto filename=files->style()->subElementRect(QStyle::SE_ItemViewItemText,&name_geometry.content,files);check(type_icon.right()<filename.left()&&filename.right()<preview_geometry.thumbnail.left(),"Type icon, filename and thumbnail are not in their independent visual order");
-        {auto* slider=first.findChild<QSlider*>("fileManagerThumbnailSize");auto* create=first.findChild<QPushButton*>("fileManagerNewDirectory");auto* copy=first.findChild<QPushButton*>("fileManagerCopy");check(slider->width()>=80&&slider->width()<=300&&slider->geometry().center().y()==create->geometry().center().y()&&slider->geometry().center().y()==copy->geometry().center().y()&&slider->x()>create->x()&&slider->x()<copy->x(),"Thumbnail size control must share the compact action row next to New Folder");}
+        verify_compact_action_row(first,application);
         QHelpEvent help(QEvent::ToolTip,preview_point,files->viewport()->mapToGlobal(preview_point));QApplication::sendEvent(files->viewport(),&help);check(wait_until([]{return QToolTip::isVisible()&&QToolTip::text().contains("data:image/png;base64,");},1500),"Hover did not show the enlarged thumbnail after native tooltip animation");QToolTip::hideText();opened_file.clear();QMouseEvent double_click(QEvent::MouseButtonDblClick,preview_point,files->viewport()->mapToGlobal(preview_point),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(files->viewport(),&double_click);application.processEvents();auto* inspector=first.findChild<QDialog*>("fileManagerImagePreview");check(inspector&&opened_file.isEmpty(),"Thumbnail double-click opened the CAD file instead of its image inspector");inspector->reject();application.processEvents();views->setCurrentIndex(0);
 
         {QSettings metadata(index+"/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/SubdirectoriesAsParts",true);metadata.sync();}QDir().mkpath(project+"/ZZZ-directory");first.navigate(project);for(const auto order:{Qt::AscendingOrder,Qt::DescendingOrder}){files->sortByColumn(0,order);check(files->topLevelItem(0)->data(0,Qt::UserRole+3).toBool(),"Directory group mixed with files");}QDir(project+"/ZZZ-directory").removeRecursively();{QSettings metadata(index+"/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/SubdirectoriesAsParts",false);metadata.sync();}first.navigate(project);
@@ -683,7 +1011,7 @@ int main(int argc,char** argv){
         first.navigate(read_only);check(files->topLevelItemCount()==1,"Read-only source did not display its native file");
         check(!(files->topLevelItem(0)->flags()&Qt::ItemIsEditable),"Read-only source exposed editable parameter cells");
         check(!QFileInfo::exists(read_only+"/0000-index/metadata.ini"),"Browsing a read-only source created metadata");
-        bool read_only_properties=false;QTimer::singleShot(0,[&]{auto* menu=first.findChild<QMenu*>("fileManagerSourceMenu");if(!menu)return;auto* action=menu->findChild<QAction*>("fileManagerSourceProperties");read_only_properties=action;if(action)action->trigger();menu->close();});sources->customContextMenuRequested(sources->visualItemRect(sources->item(2)).center());application.processEvents();check(read_only_properties,"Read-only source does not offer directory properties");directory_editor=first.findChild<QDialog*>("fileManagerDirectoryEditor");check(directory_editor,"Directory properties did not open for a read-only source");en_label=directory_editor->findChild<QLineEdit*>("fileManagerDirectoryLabel_en");protection=directory_editor->findChild<QCheckBox*>("fileManagerDirectoryPreventRemoval");directory_buttons=directory_editor->findChild<QDialogButtonBox*>();check(en_label&&en_label->isEnabled()&&protection&&protection->isEnabled()&&directory_buttons&&directory_buttons->button(QDialogButtonBox::Ok)->isEnabled(),"Read-only source disabled directory metadata editing");en_label->setText("Protected library");protection->setChecked(true);directory_buttons->button(QDialogButtonBox::Ok)->click();application.processEvents();QSettings protected_metadata(read_only+"/0000-index/metadata.ini",QSettings::IniFormat);check(protected_metadata.value("Directory/Label/en").toString()=="Protected library"&&protected_metadata.value("Directory/PreventRemoval").toBool(),"Read-only source did not save editable directory metadata");
+        bool read_only_properties=false;QTimer::singleShot(0,[&]{auto* menu=first.findChild<QMenu*>("fileManagerSourceMenu");if(!menu)return;auto* action=menu->findChild<QAction*>("fileManagerSourceProperties");read_only_properties=action;if(action)action->trigger();menu->close();});sources->customContextMenuRequested(sources->visualItemRect(sources->item(2)).center());application.processEvents();check(read_only_properties,"Read-only source does not offer directory properties");directory_editor=first.findChild<QDialog*>("fileManagerDirectoryEditor");check(directory_editor,"Directory properties did not open for a read-only source");en_label=directory_editor->findChild<QLineEdit*>("fileManagerDirectoryLabel_en");protection=directory_editor->findChild<QCheckBox*>("fileManagerDirectoryPreventRemoval");directory_buttons=directory_editor->findChild<QDialogButtonBox*>();check(en_label&&!en_label->isEnabled()&&protection&&!protection->isEnabled()&&directory_buttons&&directory_buttons->button(QDialogButtonBox::Ok)->isEnabled(),"Read-only source permits directory metadata editing");en_label->setText("Blocked library edit");protection->setChecked(true);directory_buttons->button(QDialogButtonBox::Ok)->click();application.processEvents();check(!QFileInfo::exists(read_only+"/0000-index/metadata.ini"),"Read-only inspector created or changed directory metadata");
         const QString delete_file=working+"/recycle-test.txt",delete_folder=working+"/recycle-folder";
         QDir().mkpath(delete_folder);for(const auto& path:{delete_file,delete_folder+"/child.txt"}){QFile file(path);check(file.open(QIODevice::WriteOnly),"Cannot create recycle fixture");file.write("recyclable");}
         {QSettings metadata(working+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/SubdirectoriesAsParts",true);metadata.sync();}

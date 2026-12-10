@@ -1,0 +1,460 @@
+{
+  "version": "2026120904",
+  "commit": "b826d0ffbf897253eec2a464c84d36676c685909",
+  "release_url": "https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026120904",
+  "published_at": "2026-12-09T18:08:06Z",
+  "assets": [
+    {
+      "name": "ZIMA-CAD-2026120904.zip",
+      "size": 1359392962,
+      "sha256": "47b434c07a1ce13b26f335168bad6afbe94658d41b9cf88d1530bff1053f06e0",
+      "github_digest_matches": true,
+      "anonymous_download_matches": true,
+      "download_mode": "streamed-sha256"
+    },
+    {
+      "name": "update-manifest.json",
+      "size": 704,
+      "sha256": "5ab18ba30db2f3a5435ab7b58caa5e37e3419379c7ea3bfd45cdfdb98cd369de",
+      "github_digest_matches": true,
+      "anonymous_download_matches": true,
+      "download_mode": "retained-file"
+    },
+    {
+      "name": "update-manifest.sig",
+      "size": 176,
+      "sha256": "2fc81cf1f1e1d8e8430a682e09ad25a1e4856d183fe9f7222d6dcdeff9548f45",
+      "github_digest_matches": true,
+      "anonymous_download_matches": true,
+      "download_mode": "retained-file"
+    }
+  ],
+  "publisher_signature": {
+    "key_id": "zcp-8fa1f825cbde5d81",
+    "verification": "passed"
+  },
+  "safe_extraction": "passed",
+  "binary_identities": {
+    "zima-cad-cpp.exe": {
+      "product": "ZIMA-CAD",
+      "version": "2026120904",
+      "commit": "b826d0ffbf897253eec2a464c84d36676c685909",
+      "source_modified": false,
+      "platform": "windows-x64",
+      "qt": "6.11.0",
+      "occt": "8.0.1",
+      "compiler": "MSVC 19.51.36248.0",
+      "configuration": "Release"
+    },
+    "zima-cad-cli.exe": {
+      "product": "ZIMA-CAD",
+      "version": "2026120904",
+      "commit": "b826d0ffbf897253eec2a464c84d36676c685909",
+      "source_modified": false,
+      "platform": "windows-x64",
+      "qt": "6.11.0",
+      "occt": "8.0.1",
+      "compiler": "MSVC 19.51.36248.0",
+      "configuration": "Release"
+    }
+  },
+  "updater_binary_version": "2026120904",
+  "updater_status": {
+    "event": "result",
+    "installedVersion": "2026120904",
+    "schemaVersion": 1,
+    "status": "idle",
+    "trusted": true
+  },
+  "updater_check": {
+    "event": "result",
+    "installedVersion": "2026120904",
+    "schemaVersion": 1,
+    "status": "current"
+  },
+  "previous_installation_check": "not-run: previous complete extraction was retired during verified disk cleanup",
+  "candidate_windows_smoke": "passed",
+  "signed_windows_smoke": "passed",
+  "native_gates": [
+    "zima_cpp_bend_downstream_material_contract",
+    "zima_cpp_bend_downstream_material_ui_contract",
+    "zima_cpp_bend_end_constraints_contract",
+    "zima_cpp_fem_body_ui_contract",
+    "zima_cpp_fem_shaft_tests",
+    "zima_cpp_fem_shaft_ui_contract",
+    "zima_cpp_mech_gear_compound_tests",
+    "zima_cpp_mech_gear_geometry_tests",
+    "zima_cpp_mech_gear_ui_contract",
+    "zima_cpp_mech_spline_tests",
+    "zima_cpp_mech_spline_ui_contract",
+    "zima_cpp_sheet_boundary_skeleton_contract",
+    "zima_cpp_sheet_branch_common-parent",
+    "zima_cpp_sheet_branch_contained",
+    "zima_cpp_sheet_branch_edge-contact",
+    "zima_cpp_sheet_branch_face-contact",
+    "zima_cpp_sheet_branch_gui",
+    "zima_cpp_sheet_branch_line-bend",
+    "zima_cpp_sheet_branch_overlap",
+    "zima_cpp_sheet_branch_point-contact",
+    "zima_cpp_sheet_branch_separated",
+    "zima_cpp_sheet_exchange_tests",
+    "zima_cpp_sheet_transform_tests",
+    "zima_cpp_sheet_transform_ui_contract",
+    "zima_cpp_sheet_transition_command_tests",
+    "zima_cpp_sketch_toolbar_ui_contract"
+  ],
+  "additional_packaged_gui": [
+    {
+      "name": "pdf-preview",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 3.809,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 461283328,
+      "peak_sampled_private_bytes": 1347813376,
+      "log_sha256": "345d34b5237b9ffb846d01d663b73ea2df0abd828ffafa501c3eb18c8dab9be0"
+    },
+    {
+      "name": "motion-controls",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 38.876,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 569901056,
+      "peak_sampled_private_bytes": 1456025600,
+      "log_sha256": "baf7194a6f4cf4752cc51a575044f33ad7d2be140104bf15030d76d443758869"
+    },
+    {
+      "name": "subassembly-mate",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 13.729,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 559632384,
+      "peak_sampled_private_bytes": 1337602048,
+      "log_sha256": "074b53279a3620734aa0ec1ac97a04bed02c1ba35c4b0bb84677ecf7165007ca"
+    },
+    {
+      "name": "component-flow",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 4.753,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 453668864,
+      "peak_sampled_private_bytes": 1327656960,
+      "log_sha256": "e9621feb99cfa19f6d2a17fd87eff7728066a813f4903452aaecab44848feb1d"
+    },
+    {
+      "name": "cylinder-mate",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 10.174,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 451796992,
+      "peak_sampled_private_bytes": 1285607424,
+      "log_sha256": "9c8c8629886f6a0133aa9c05fe29cbc239f4b63a791ce43da1637ca9a5fde94c"
+    },
+    {
+      "name": "sphere-mate",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 3.188,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 453910528,
+      "peak_sampled_private_bytes": 1092452352,
+      "log_sha256": "504ce85f38a50d80a7d991df499e1aba4e404058eacc043c650f1fe9752d8874"
+    },
+    {
+      "name": "tangent-mate",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 28.113,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 555323392,
+      "peak_sampled_private_bytes": 1361526784,
+      "log_sha256": "f3cbbd2a65c62bb81ec635bb586f839a30fddba2bea08abe6461f2671c9182ee"
+    },
+    {
+      "name": "component-sources",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 5.064,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 397066240,
+      "peak_sampled_private_bytes": 842506240,
+      "log_sha256": "de55147bed7ee160125873b27643ba1dc402bad105e62c8e664542cb59970ee6"
+    },
+    {
+      "name": "skeleton-limits",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 12.365,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 354611200,
+      "peak_sampled_private_bytes": 848695296,
+      "log_sha256": "60363c9d7337dfe6ef93a9b154afe2722bf02b17436da49a3edfbecc6fbed09e"
+    }
+  ],
+  "additional_accepted_runtime_assembly_modes": [
+    {
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 172.732,
+      "isolated_desktop": true
+    }
+  ],
+  "native_factory_loads": 1705,
+  "native_factory_assets_match_0903": true,
+  "local_delivery": {
+    "complete": true,
+    "binaries": [
+      {
+        "name": "zima-cad-cpp.exe",
+        "before_sha256": "63efe364be021740d6ac1ee35013cc37fd9ad6b6f20c2763a48633fe102272f3",
+        "accepted_sha256": "dbd50b8e8d4bf23ee1d039c5dd70b0e5713cd45edb933a32ae8fe6620c8b201f",
+        "retained_running_image": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp.exe.previous-0904"
+      },
+      {
+        "name": "zima-cad-cli.exe",
+        "before_sha256": "5786cedd37b520f73d49871d8933e0240fbc9c348c6c94e3d080eabf1b7c91fb",
+        "accepted_sha256": "09a07b38e296a5794555020d7580e155ae714b52714e4aaa5af2c2993ff284c3",
+        "retained_running_image": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cli.exe.previous-0904"
+      },
+      {
+        "name": "zima-cad-update.exe",
+        "before_sha256": "02dc23e1584264f58dec53f81e14809fb4b0b66f2d3f9cded24f7d4486b46ea2",
+        "accepted_sha256": "0fc5f22003a2a4a669d8a61cd0bd3c0bc888dfd3f69bbee3b38269b7a6d53df3",
+        "retained_running_image": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-update.exe.previous-0904"
+      }
+    ],
+    "dlls_verified": 355,
+    "new_dependencies": [
+      {
+        "path": "Qt6Pdf.dll",
+        "accepted_path": "Qt6Pdf.dll",
+        "sha256": "92624c53ca49f7679076644f761ffa078f39bb186b468d14fa0aae8e0a6a29a1"
+      },
+      {
+        "path": "Qt6PdfWidgets.dll",
+        "accepted_path": "Qt6PdfWidgets.dll",
+        "sha256": "df7c4683bc405d1aacec687dd3abca19d755471eef3d58ae868a1f48de6f4fe1"
+      }
+    ],
+    "protected_files_preserved": true
+  },
+  "staging_source_recovery": {
+    "archive_sha256": "f1c25da39a1f8d55c86b464218cacf2ac2178ad1433d1f5b405f36660682bc9b",
+    "preserved": [
+      "build/",
+      "Projects/",
+      "config/config.ini"
+    ],
+    "restored": [
+      "config/config.ini"
+    ],
+    "complete": true,
+    "files": 16209
+  },
+  "retired_public_0903_extraction": {
+    "archive": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\.dist-output\\2026120903-signed-final\\ZIMA-CAD-2026120903.zip",
+    "sha256": "f1c25da39a1f8d55c86b464218cacf2ac2178ad1433d1f5b405f36660682bc9b",
+    "targets": [
+      {
+        "path": "C:\\zcb\\v9\\pub0903\\ZIMA-CAD\\source\\2026120903",
+        "files": 16209,
+        "bytes": 1579544292
+      },
+      {
+        "path": "C:\\zcb\\v9\\pub0903\\ZIMA-CAD\\windows\\2026120903",
+        "files": 11597,
+        "bytes": 1994003637
+      }
+    ],
+    "complete": true,
+    "free_before": 5625565184,
+    "free_after": 12594286592
+  },
+  "localization": {
+    "languages": [
+      "cs",
+      "en",
+      "de",
+      "fr",
+      "ru"
+    ],
+    "source_calls": 5532,
+    "keys": 6001,
+    "status": "passed"
+  },
+  "linux_runtime_verification": "not-run",
+  "physical_printer_verification": "not-run",
+  "retained_logs": [
+    {
+      "path": "build/verification/release-0904-candidate.log",
+      "bytes": 59350,
+      "sha256": "864f1a7aaba9f078ddf5122023da04913c9db1e8d7047c4700406c5879f11df9"
+    },
+    {
+      "path": "build/verification/release-0904-candidate-recovery.log",
+      "bytes": 375,
+      "sha256": "b7a3da19e2f9ff955c8a70361905ea670f70e3ccbc81bd2dc35fb4a6fba1cff9"
+    },
+    {
+      "path": "build/verification/release-0904-extra-gates.log",
+      "bytes": 5031,
+      "sha256": "019f5d7b69b2c427e4c03c552e98a3665afbbb8eee429360533055dbcd26af86"
+    },
+    {
+      "path": "build/verification/release-0904-signing-empty-directories.log",
+      "bytes": 1399,
+      "sha256": "ceb52c079690a1406eec9dd7c832273f2281cfa2191c0eb84cae9fabf5c5a8ad"
+    },
+    {
+      "path": "build/verification/release-0904-signing-copy-disk-full.log",
+      "bytes": 217127,
+      "sha256": "83890f6fa3b2382e05e0bc934e51ab837bb1eba43be39e69408bcf8a3dc959cc"
+    },
+    {
+      "path": "build/verification/release-0904-signed-final.log",
+      "bytes": 1737,
+      "sha256": "6c1eedbd60336a2ee5d75af57043d22bc1b56703e0cc927eada3f219d7f4b50e"
+    },
+    {
+      "path": "build/verification/release-0904-signed-recovery.log",
+      "bytes": 340,
+      "sha256": "e389d51894e4a69ec4a684d79388193ea7feece46dabd23e895926796931e7af"
+    },
+    {
+      "path": "build/verification/release-0904-public.log",
+      "bytes": 920,
+      "sha256": "c88840685f47af97212e271f517f3d26237cbd6f24277753555dee5ae10c439c"
+    }
+  ],
+  "candidate-acceptance-recovery.json": {
+    "version": "2026120904",
+    "commit": "b826d0ffbf897253eec2a464c84d36676c685909",
+    "archive": "C:\\zcb\\v9\\r\\p-ex6smgjo\\candidate.zip",
+    "sha256": "3c3dc7407e639b0f73214cf2eab18beede5ba3579a0f1e790a7cef79a7793dd9",
+    "complete": true,
+    "original_failure": "disk full during extraction; all 26 mandatory gates already passed",
+    "native_gates": [
+      "zima_cpp_bend_downstream_material_contract",
+      "zima_cpp_bend_downstream_material_ui_contract",
+      "zima_cpp_bend_end_constraints_contract",
+      "zima_cpp_fem_body_ui_contract",
+      "zima_cpp_fem_shaft_tests",
+      "zima_cpp_fem_shaft_ui_contract",
+      "zima_cpp_mech_gear_compound_tests",
+      "zima_cpp_mech_gear_geometry_tests",
+      "zima_cpp_mech_gear_ui_contract",
+      "zima_cpp_mech_spline_tests",
+      "zima_cpp_mech_spline_ui_contract",
+      "zima_cpp_sheet_boundary_skeleton_contract",
+      "zima_cpp_sheet_branch_common-parent",
+      "zima_cpp_sheet_branch_contained",
+      "zima_cpp_sheet_branch_edge-contact",
+      "zima_cpp_sheet_branch_face-contact",
+      "zima_cpp_sheet_branch_gui",
+      "zima_cpp_sheet_branch_line-bend",
+      "zima_cpp_sheet_branch_overlap",
+      "zima_cpp_sheet_branch_point-contact",
+      "zima_cpp_sheet_branch_separated",
+      "zima_cpp_sheet_exchange_tests",
+      "zima_cpp_sheet_transform_tests",
+      "zima_cpp_sheet_transform_ui_contract",
+      "zima_cpp_sheet_transition_command_tests",
+      "zima_cpp_sketch_toolbar_ui_contract"
+    ],
+    "retired_pristine": "C:\\zcb\\v9\\r\\p-ex6smgjo\\ZIMA-CAD",
+    "pristine_members_verified": 27836,
+    "retired_partial": "C:\\zcb\\v9\\r\\p-ex6smgjo\\ov\u011b\u0159en\u00ed bal\u00edku",
+    "free_before": 2101645312,
+    "free_after_retirement": 12540485632,
+    "final_archive": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\.dist-output\\2026120904-candidate\\ZIMA-CAD-2026120904.zip",
+    "standard_validators_and_full_smoke": "passed",
+    "free_after": 5429714944,
+    "partial_members_count": 17267,
+    "partial_members_bytes": 1664806344,
+    "complete_receipt_sha256": "b41e17b600c86d82e27343089e5cae1fe9e9c3675085604abdf326b02595f70a"
+  },
+  "signed-acceptance-recovery.json": {
+    "version": "2026120904",
+    "commit": "b826d0ffbf897253eec2a464c84d36676c685909",
+    "archive": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\.dist-output\\2026120904-signed-final\\ZIMA-CAD-2026120904.zip",
+    "sha256": "47b434c07a1ce13b26f335168bad6afbe94658d41b9cf88d1530bff1053f06e0",
+    "extraction": "C:\\zcb\\v9\\signed0904",
+    "complete": true,
+    "free_before": 11832418304,
+    "original_failure": "disk full during fresh signed extraction; unchanged signed assets retained",
+    "signed_manifest_and_attestation": "passed",
+    "candidate_members_equivalent": "passed",
+    "standard_validators_and_full_smoke": "passed",
+    "free_after": 5889351680,
+    "complete_receipt_sha256": "ba7b539e3bc8e853607c21ce784e8ef892c5dae9d2b7417800092b17397149e3"
+  },
+  "pristine-signing-input.json": {
+    "root": "C:\\zcb\\v9\\r\\p-ex6smgjo\\ov\u011b\u0159en\u00ed bal\u00edku\\ZIMA-CAD",
+    "archive": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\.dist-output\\2026120904-candidate\\ZIMA-CAD-2026120904.zip",
+    "sha256": "3c3dc7407e639b0f73214cf2eab18beede5ba3579a0f1e790a7cef79a7793dd9",
+    "complete": true,
+    "removed_empty_smoke_directories": [
+      ".updates",
+      "autosave",
+      "cache",
+      "recovery"
+    ],
+    "preserved_count": 188,
+    "preserved_bytes": 42165519,
+    "complete_receipt_sha256": "31870a47befeff64e5f0bef81163a50e036227da679b6234e09e5be976a15032"
+  },
+  "signed-copy-retirement.json": {
+    "candidate": "C:\\zcb\\v9\\r\\p-ex6smgjo\\ov\u011b\u0159en\u00ed bal\u00edku\\ZIMA-CAD",
+    "assembled": "C:\\zcb\\v9\\tmp\\zima-release-c60ro2za\\ZIMA-CAD",
+    "members": 27836,
+    "operation": "atomic move of consumed validated input; archive retained",
+    "standard_finalizer_sha256": "b24d71adae69b43b3a4b092e4b48cc7d93b1ae389d10d2f45b364d79e3e4d13e",
+    "free_before": 6742880256,
+    "complete": true,
+    "free_after": 6742880256,
+    "complete_receipt_sha256": "97451bc60cac842ee8efe9583a91c419062ce978b0127f6220723bc54d428a6f"
+  },
+  "retired-obsolete-archives.json": {
+    "retained": [
+      {
+        "path": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\.dist-output\\2026120901-signed-final\\ZIMA-CAD-2026120901.zip",
+        "sha256": "3d7d3ac1971528a644a690c1bf2279ddc83222b4fece81166e0e44742ad99e09"
+      },
+      {
+        "path": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\.dist-output\\2026120903-signed-final\\ZIMA-CAD-2026120903.zip",
+        "sha256": "f1c25da39a1f8d55c86b464218cacf2ac2178ad1433d1f5b405f36660682bc9b"
+      }
+    ],
+    "removed": [
+      {
+        "path": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\.dist-output\\2026120903-candidate\\ZIMA-CAD-2026120903.zip",
+        "sha256": "fce1389d698b8d32f28d5e85485d205acf10d87c65edc11b01159d4847e7edc6",
+        "bytes": 1355324029
+      },
+      {
+        "path": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\.dist-output\\2026120902-signed-final\\ZIMA-CAD-2026120902.zip",
+        "sha256": "be66488a65fa00bf31f4b6383dece6228811ceff83163aa733ba8d7f7c421475",
+        "bytes": 1356621532
+      }
+    ],
+    "complete": true,
+    "free_before": 1342210048,
+    "free_after": 4054151168,
+    "complete_receipt_sha256": "07e393d7c112cbfe894bc367b7fdbae4a96dcca69175bbace68c1a9ed41ae836"
+  },
+  "retired-signed-extraction.json": {
+    "root": "C:\\zcb\\v9\\signed0904\\ZIMA-CAD",
+    "archive": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\.dist-output\\2026120904-signed-final\\ZIMA-CAD-2026120904.zip",
+    "sha256": "47b434c07a1ce13b26f335168bad6afbe94658d41b9cf88d1530bff1053f06e0",
+    "complete": true,
+    "free_before": 5786890240,
+    "free_after": 12869734400,
+    "preserved_count": 189,
+    "preserved_bytes": 48119068,
+    "complete_receipt_sha256": "f425427e88d304eecb38dd29d553f59939230d149a601e6dbea00ac761d9d57f"
+  }
+}

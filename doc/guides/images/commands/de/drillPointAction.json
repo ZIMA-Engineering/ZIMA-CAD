@@ -1,0 +1,10 @@
+{
+    "action": "drillPointAction",
+    "enabled": false,
+    "height": 23,
+    "image": "drillPointAction.png",
+    "language": "de",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Bohrerspitze",
+    "width": 162
+}

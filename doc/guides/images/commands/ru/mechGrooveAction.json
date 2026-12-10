@@ -1,0 +1,10 @@
+{
+    "action": "mechGrooveAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechGrooveAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Канавка",
+    "width": 255
+}

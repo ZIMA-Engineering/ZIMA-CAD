@@ -21,7 +21,7 @@ def reference(native,v,source,target):
     d,l,k,dk=[v[key] for key in ('diameter_mm','length_mm','head_height_mm','head_diameter_mm')]
     scale=min((88 if 'dh' in v else 100)/(l+k),(28 if 'dh' in v else 32)/dk)
     view=native.run('drawing.view.create',sheet=sid,source=identifier,
-        camera=dict(horizontal=[0,0,1],vertical=[0,1,0],depth=[1,0,0]),
+        camera=dict(horizontal=[0,0,1],vertical=[0,1,0],depth=[-1,0,0]),
         x_mm=width-((38 if 'dh' in v else 30)+k*scale),y_mm=height-55,scale=scale,display_style='hidden_edges')['view']
     end=native.run('drawing.view.create',sheet=sid,parent_view=view,projection_direction='right',
         distance_mm=l*scale+22+dk*scale/2,scale=scale,display_style='hidden_edges')['view']

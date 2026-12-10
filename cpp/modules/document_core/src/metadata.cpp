@@ -1,5 +1,6 @@
 #include <zima/document/metadata.hpp>
 #include <zima/document/precision.hpp>
+#include <zima/document/part_format_conversion.hpp>
 #include <algorithm>
 #include <cctype>
 #include <set>
@@ -63,9 +64,18 @@ UserParameterData read_native_user_parameters(const std::filesystem::path& path)
     if(keep&&!line.empty())consume();
     const auto& header=sections["Document"];
     const auto type=header.find("type"),version=header.find("format_version");
+    // Metadata inspection does not decode or migrate the model. Retain its
+    // previously supported headers and recognize the published v9/current
+    // document headers as well; future unknown formats still fail closed.
+    const auto supported_part=[&] {
+        if(version==header.end())return false;
+        if(version->second=="57")return true;
+        try {static_cast<void>(PartFormatConversion::payload_version(version->second));return true;}
+        catch(const std::runtime_error&){return false;}
+    };
     if(version==header.end()||type==header.end()||
-        (type->second=="assembly"?version->second!="37":type->second!="part"||
-            version->second!="54"))
+        (type->second=="assembly"?(version->second!="39"&&version->second!="42"):
+            type->second!="part"||!supported_part()))
         throw std::runtime_error(type!=header.end()&&type->second=="assembly"?"Unsupported ZIMA-CAD Assembly document format":"Unsupported ZIMA-CAD Part document format");
     UserParameterData result;
     std::stringstream order(sections["UserParameters"]["Order"]);std::string name;

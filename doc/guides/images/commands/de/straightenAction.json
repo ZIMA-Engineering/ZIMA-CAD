@@ -1,0 +1,10 @@
+{
+    "action": "straightenAction",
+    "enabled": false,
+    "height": 23,
+    "image": "straightenAction.png",
+    "language": "de",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Geraderichten",
+    "width": 162
+}

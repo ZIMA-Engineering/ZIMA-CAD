@@ -1,0 +1,10 @@
+{
+    "action": "mechSplineAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechSplineAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Rovnoboké drážkování",
+    "width": 171
+}

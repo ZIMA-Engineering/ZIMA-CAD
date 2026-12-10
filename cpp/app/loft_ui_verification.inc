@@ -1,4 +1,7 @@
 int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,const std::filesystem::path& directory) {
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_LOFT_INTERSECTION_ONLY"))return verify_loft_intersection_ui(application,window,directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_POINT_CIRCLE_ONLY"))return verify_point_circle_ui(application,window,directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_ORDER_ONLY"))return verify_profile_point_order_ui(application,window,directory);
     const auto check=[](bool value,const char* text){if(!value)throw std::runtime_error(text);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
     const auto click=[&](QWidget* widget,QPoint point,Qt::MouseButton button=Qt::LeftButton){
@@ -12,6 +15,34 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
     };
     try {
         window.resize(1400,1050);window.show();flush();
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_MIXED_LOFT_FILE")) {
+#include "loft_offset_ui_verification.inc"
+        }
+        {
+            // The zero-offset working plane coincides with its parent datum.
+            // Check real rendering, not merely the existence of a preview edge.
+            viewer::MeshView probe(&window);probe.resize(500,400);probe.show();
+            // This is a draw-order check; the desktop pointer must not add a hover overlay.
+            probe.set_candidate_filter([](const auto&){return false;});
+            probe.set_reference_visibility(viewer::ReferenceVisibility::Planes,true);
+            probe.set_reference_visibility(viewer::ReferenceVisibility::Origins,true);
+            probe.set_feature_preview_owners({"owned-work-plane"});
+            kernel::ViewerMesh scene;kernel::ViewerEdge plane;
+            plane.reference={"owned-work-plane","border",{}};
+            plane.points={{-10,-10,0},{10,-10,0},{10,10,0},{-10,10,0},{-10,-10,0}};
+            plane.construction=true;scene.edges.push_back(plane);
+            probe.set_mesh(scene);probe.set_view_direction({0,0,1});probe.fit_all();flush();
+            const auto cyan=[](const QImage& image) {
+                std::size_t count{};for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x) {
+                    const auto color=image.pixelColor(x,y);if(color.red()<60&&color.green()>140&&color.blue()>180)++count;
+                }return count;
+            };
+            const auto visible=cyan(probe.grabFramebuffer());check(visible>100,"Working plane preview was not rendered cyan");
+            plane.reference={"parent-origin","origin:plane:xy",{}};scene.edges.push_back(plane);
+            probe.set_mesh(scene,false);flush();
+            const auto overlap=cyan(probe.grabFramebuffer());
+            if(overlap<visible*.9)throw std::runtime_error("Coincident parent datum erased the zero-offset cyan working plane: "+std::to_string(visible)+" -> "+std::to_string(overlap));
+        }
         const auto output_order=[&](QWidget* editor,const char* result_name,const char* operation_name,const char* profiles_name) {
             auto* result=editor->findChild<QComboBox*>(result_name);auto* operation=editor->findChild<QPushButton*>(operation_name);auto* profiles=editor->findChild<QTableWidget*>(profiles_name);
             check(result&&operation&&profiles,"Sweep output controls missing");
@@ -42,6 +73,7 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
         };
         activate(true);
         auto* action=window.findChild<QAction*>("loftAction");check(action&&action->isEnabled(),"Loft action missing");
+        check(action->text()==window.tr("Přechod"),"Loft menu does not use the startup language");
         bool grouped=false;
         for(auto* toolbar:window.findChildren<QToolBar*>()) {
             const auto actions=toolbar->actions();const auto index=actions.indexOf(action);
@@ -76,7 +108,7 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
         for(unsigned language=0;language<languages.size();++language) {
             QSettings settings(translations.filePath("config.ini"),QSettings::IniFormat);
             settings.setValue("Application/Language",languages[language]);
-            settings.setValue("Paths/Localization",QString::fromStdString(std::filesystem::absolute("config/localization").generic_string()));settings.sync();
+            settings.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));settings.sync();
             check(settings.value("Application/Language").toString()==languages[language],"Loft language fixture was not written");
             const auto localized_settings=ApplicationSettings::load(translations.path());
             if(localized_settings.qt_translations.value("Vlastnosti přechodu")!=QString::fromUtf8(titles[language]))
@@ -88,7 +120,6 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
                     localized_settings.config_path.toStdString()+"'");
             apply_application_translations(application,localized_settings);
             action->trigger();flush();auto* dialog=editor();check(dialog,"Localized Loft creation did not open");
-            if(language==0)check(action->text()==QString::fromUtf8("Přechod"),"Czech menu does not use Přechod");
             if(dialog->windowTitle()!=QString::fromUtf8(titles[language]))throw std::runtime_error(
                 "Loft title is not translated for "+std::string(languages[language])+": expected '"+
                 titles[language]+"', got '"+dialog->windowTitle().toStdString()+"'");
@@ -141,7 +172,7 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
             check(ref.owner_id==dialog->pending.container_origin.id,"New profile defaults to Body Origin");
         const auto id=dialog->pending.id;auto* profile_table=dialog->findChild<QTableWidget*>("loftProfiles");
         auto* guide_table=dialog->findChild<QTableWidget*>("loftGuides");
-        check(profile_table&&guide_table&&profile_table->columnCount()==5&&guide_table->columnCount()==5,"Loft reference list structure is wrong");
+        check(profile_table&&guide_table&&profile_table->columnCount()==6&&guide_table->columnCount()==5,"Loft reference list structure is wrong");
         check(profile_table->mapTo(dialog,QPoint(0,0)).y()<guide_table->mapTo(dialog,QPoint(0,0)).y(),"Loft lists are side by side or reversed");
         auto* operation=dialog->findChild<QPushButton*>("primitiveAddOperation");
         auto* output_type=dialog->findChild<QComboBox*>("loftResultType");
@@ -180,21 +211,34 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
             initial_child->findChild<QPushButton*>("containerDefaultOriginButton")->click();flush();
             auto* input=initial_child->findChild<QTableWidget*>("featureProfilePlaneView");check(input,"Owned Sketch View-plane field missing");
             const auto inherited=initial_child->pending_value().placement;
-            field(input,0,1);check(initial_child->pending_value().placement==inherited,"Arming View-plane entry changed inherited placement");
+            field(input,0,2);check(initial_child->pending_value().placement==inherited,"Arming View-plane entry changed inherited placement");
             initial_child->findChild<QPushButton*>("containerDefaultOriginButton")->click();flush();
-            check(!dynamic_cast<ui::ReferenceCellItem*>(input->item(0,1))->is_active_input(),"Default Origin left View-plane entry active");
-            field(input,0,1);
+            check(!dynamic_cast<ui::ReferenceCellItem*>(input->item(0,2))->is_active_input(),"Default Origin left View-plane entry active");
+            check(!dynamic_cast<WorkPlaneSelector*>(input->parentWidget())->entry_active,"Default Origin left the work-plane command armed");
+            field(input,0,2);
             click(view,view->rect().center(),Qt::MiddleButton);
             check(initial_child->pending_value().placement==inherited,"Cancelling View-plane entry removed inherited placement");
-            field(input,0,1);view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
+            field(input,0,2);view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
             QEventLoop camera;QTimer::singleShot(950,&camera,&QEventLoop::quit);camera.exec();
             std::optional<QPoint> hit;
             const auto owner=dialog->pending.container_origin.id;const auto semantic=std::string("origin:plane:")+key;
             for(int y=12;y<view->height()-12&&!hit;y+=4)for(int x=12;x<view->width()-12&&!hit;x+=4) {
                 const auto offered=view->selection_candidates_at(QPointF(x,y));
-                if(!offered.empty()&&offered.front().owner_id==owner&&offered.front().semantic_key==semantic)hit=QPoint(x,y);
+                if(std::ranges::any_of(offered,[&](const auto& candidate){return candidate.owner_id==owner&&candidate.semantic_key==semantic;}))hit=QPoint(x,y);
             }
-            check(hit.has_value(),"Inherited Loft Sketch cannot pick the requested plane in View");click(view,*hit);
+            check(hit.has_value(),"Inherited Loft Sketch cannot pick the requested plane in View");
+            // The inherited parent and the child's own plane are coincident.
+            // Exercise the shared RMB cycle before confirming the parent.
+            QMouseEvent hover(QEvent::MouseMove,QPointF(*hit),QPointF(view->mapToGlobal(*hit)),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(view,&hover);flush();
+            for(std::size_t i=0;i<view->selection_candidates_at(*hit).size();++i) {
+                const auto offered=view->offered_candidate();
+                if(offered&&offered->owner_id==owner&&offered->semantic_key==semantic)break;
+                click(view,*hit,Qt::RightButton);
+            }
+            const auto offered=view->offered_candidate();
+            check(offered&&offered->owner_id==owner&&offered->semantic_key==semantic,"Cannot cycle to the inherited parent plane");
+            click(view,*hit);
             const auto placed=initial_child->pending_value().placement;
             check(!placed.references.empty()&&placed.references.front().owner_id==owner&&placed.references.front().semantic_key==semantic&&
                 placed.references.front().orientation_role=="top","View-plane pick did not author a local XY attachment");
@@ -244,9 +288,47 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
         child->set_inline_parameter_value("placement:z",1);child->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
         check(dialog->isVisible()&&dialog->pending.loft==pending_before_editor,"Owned Sketch Cancel modified Loft draft");
         field(profile_table,0,3);flush();child=dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("generalSurfaceSketchProperties"));
+        const auto preview_calls=kernel::body_calculation_count.load();
+        const auto owned_wire_visible=[&] {
+            const auto frame=view->grabFramebuffer();
+            const auto corner=view->ray_at(QPointF(0,0)),right=view->ray_at(QPointF(1,0)),down=view->ray_at(QPointF(0,1));
+            check(corner&&right&&down,"Owned Loft preview has no viewport rays");
+            const auto dx=kernel::dimension_sub(right->first,corner->first),dy=kernel::dimension_sub(down->first,corner->first);
+            std::size_t curves{},visible{};
+            for(const auto& edge:view->mesh().edges) {
+                if(!edge.reference.semantic_key.starts_with("loft:input:")||edge.points.size()<2)continue;
+                ++curves;
+                const auto shown=std::ranges::find_if(view->transient_edges(),[&](const auto& candidate){return candidate.reference==edge.reference;});
+                check(shown!=view->transient_edges().end()&&shown->points==edge.points,
+                    "Owned Loft preview omitted or displaced a native profile curve");
+                const auto delta=kernel::dimension_sub(edge.points[edge.points.size()/3],corner->first);
+                const QPointF pixel(kernel::dimension_dot(delta,dx)/kernel::dimension_dot(dx,dx),
+                    kernel::dimension_dot(delta,dy)/kernel::dimension_dot(dy,dy));
+                if(!view->rect().contains(pixel.toPoint()))continue;
+                bool cyan=false;const double ratio=view->devicePixelRatioF();
+                const QPoint center(qRound(pixel.x()*ratio),qRound(pixel.y()*ratio));
+                for(int y=-3;y<=3;++y)for(int x=-3;x<=3;++x)if(frame.rect().contains(center+QPoint(x,y))) {
+                    const auto color=frame.pixelColor(center+QPoint(x,y));
+                    cyan=cyan||(color.red()<70&&color.green()>130&&color.blue()>160);
+                }
+                if(cyan)++visible;
+            }
+            check(curves>=5&&visible>=1,"Owned Loft Properties lost its rendered profile curves");
+        };
+        view->set_display_mode(viewer::DisplayMode::Shaded);view->fit_all();flush();
+        owned_wire_visible();
         child->findChild<QPushButton*>("featureSketchButton")->click();flush();
         auto* finish=window.findChild<QAction*>("finishSketchAction");check(finish&&finish->isEnabled(),"Owned Loft 2D Sketch did not enter ordinary Sketcher");
-        finish->trigger();flush();child->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        finish->trigger();flush();
+        owned_wire_visible();
+        check(child->set_inline_parameter_value("profile_offset",103.),"Owned profile offset is not editable");flush();owned_wire_visible();
+        check(child->set_inline_parameter_value("profile_offset",0.),"Owned profile offset cannot be restored");flush();owned_wire_visible();
+        for(const auto mode:{viewer::DisplayMode::Wire,viewer::DisplayMode::ShadedWithEdges,viewer::DisplayMode::Shaded}) {
+            view->set_display_mode(mode);flush();owned_wire_visible();
+        }
+        window.grab().save(QString::fromStdString((directory/"loft-owned-profile-return.png").string()));
+        check(kernel::body_calculation_count==preview_calls,"Owned Loft preview calculated material");
+        child->buttons()->button(QDialogButtonBox::Ok)->click();flush();
         check(dialog->isVisible()&&window.execute_console_command("documents").data==initial,"Owned Sketch editing committed Loft before parent OK");
         field(guide_table,guide_table->rowCount()-1,3);flush();
         child=dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("generalSurfaceSketchProperties"));
@@ -292,6 +374,11 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
         check(!calculated.empty()&&calculated.back().calculation_errors.empty(),"Loft GUI committed a failed calculation");
         check(std::abs(calculated.back().volume-1000*std::numbers::pi)<1e-4,"Loft GUI solid volume is wrong");
         const auto selection_state=window.execute_console_command("documents").data;
+        // Returning from the owned Sketch animates the camera. Finish that
+        // transition before mapping a face to a pixel for the mouse test;
+        // processEvents() alone may move the face between lookup and press.
+        for(auto* animation:view->findChildren<QVariantAnimation*>())
+            animation->setCurrentTime(animation->duration());
         view->fit_all();flush();std::optional<QPoint> feature_pick;
         for(int y=20;y<view->height()-20&&!feature_pick;y+=6)for(int x=20;x<view->width()-20&&!feature_pick;x+=6) {
             const auto candidates=view->selection_candidates_at(QPointF(x,y));
@@ -343,6 +430,15 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
         dialog->findChild<QComboBox*>("loftResultType")->setCurrentIndex(1);
         dialog->findChild<QDoubleSpinBox*>("loftThickness")->setValue(2);
         dialog->findChild<QComboBox*>("loftThinSide")->setCurrentIndex(2);flush();
+        const auto section_outlines=[&]{return std::ranges::count_if(view->transient_edges(),[](const auto& edge){return edge.reference.semantic_key.find(":thin:")!=std::string::npos;});};
+        check(section_outlines()>=6,"Thin Loft preview did not show both contours in every profile plane");
+        const auto first_thin_preview=view->transient_edges();
+        dialog->findChild<QDoubleSpinBox*>("loftThickness")->setValue(3);flush();
+        check(!std::ranges::equal(view->transient_edges(),first_thin_preview,[](const auto& a,const auto& b){return a.points==b.points;}),"Thin Loft thickness edit reused a stale preview");
+        dialog->findChild<QDoubleSpinBox*>("loftThickness")->setValue(2);flush();
+        view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
+        {QEventLoop settle;QTimer::singleShot(950,&settle,&QEventLoop::quit);settle.exec();}
+        window.grab().save(QString::fromStdString((directory/"loft-thin-section-preview.png").string()));
         check(std::ranges::any_of(view->mesh().dimensions,[&](const auto& dim){return dim.reference.owner_id==id&&dim.reference.semantic_key=="parameter:thickness";}),"Loft Thin parameter inspection is missing");
         dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
         check(window.execute_console_command("documents").data==state,"Loft Cancel committed pending result changes");
@@ -376,6 +472,27 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
         QApplication::sendEvent(view,&inspect_thin);flush();
         check(!editor()&&std::ranges::any_of(view->mesh().dimensions,[&](const auto& dim){return dim.reference.owner_id==id&&dim.reference.semantic_key=="parameter:thickness";}),"Thin Loft double click did not expose thickness");
         check(row(id)->isSelected()&&window.execute_console_command("documents").data==thin_selection_state,"Thin Loft inspection lost selection or changed the document");
+        window.show_tree_item_properties(row(id));flush();dialog=editor();check(dialog,"Surface Loft Properties missing");
+        dialog->findChild<QComboBox*>("loftResultType")->setCurrentIndex(2);flush();
+        check(!dialog->findChild<QPushButton*>("primitiveSubtractOperation")->isEnabled(),"Surface Loft permits subtraction");
+        dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        check(!editor(),"Surface Loft did not calculate on OK");
+        const auto surface_faces=[&]{return std::ranges::count_if(view->mesh().triangle_references,[&](const auto& face){return face.owner_id==id&&face.surface_result;});};
+        check(surface_faces()>0,"Surface Loft does not use the surface color classification");
+        auto* surface_visibility=window.findChild<QAction*>("showSurfacesAction");check(surface_visibility,"Surface visibility action missing");
+        surface_visibility->setChecked(false);flush();check(surface_faces()==0,"Hidden Loft Surface is still displayed");
+        surface_visibility->setChecked(true);flush();check(surface_faces()>0,"Showing surfaces did not restore the Loft");
+        window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+        const auto surface_saved=document::PartDocument::load(path,&calculated);
+        check(surface_saved.find_container(id)->loft.result_type==document::ProfileResultType::Surface&&
+            std::abs(calculated.back().surface_area-200*std::numbers::pi)<1e-4,"Surface Loft native reopen changed its result or area");
+        view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
+        {QEventLoop settle;QTimer::singleShot(950,&settle,&QEventLoop::quit);settle.exec();}
+        window.grab().save(QString::fromStdString((directory/"loft-surface-yellow.png").string()));
+        window.findChild<QAction*>("undoAction")->trigger();flush();check(surface_faces()==0,"Surface Loft Undo retained surface classification");
+        window.findChild<QAction*>("redoAction")->trigger();flush();check(surface_faces()>0,"Surface Loft Redo lost surface classification");
+        window.findChild<QAction*>("undoAction")->trigger();flush(); // Retain the Thin fixture for subsequent reference picks.
+        const auto face_entry_state=window.execute_console_command("documents").data;
         action->trigger();flush();dialog=editor();check(dialog,"Second Loft creation missing");
         click(view,view->rect().center(),Qt::MiddleButton);
         field(dialog->findChild<QTableWidget*>("loftProfiles"),0,3);flush();
@@ -384,7 +501,7 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
         std::string previous_face;
         for(unsigned pass=0;pass<2;++pass) {
             child->findChild<QPushButton*>("containerDefaultOriginButton")->click();flush();
-            field(child->findChild<QTableWidget*>("featureProfilePlaneView"),0,1);
+            field(child->findChild<QTableWidget*>("featureProfilePlaneView"),0,2);
             view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
             QEventLoop camera;QTimer::singleShot(950,&camera,&QEventLoop::quit);camera.exec();
             std::optional<QPoint> hit;viewer::ViewerCandidate face;std::vector<kernel::Vec3> triangles;
@@ -411,7 +528,139 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
         }
         child->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
         dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
-        check(window.execute_console_command("documents").data==thin_selection_state,"View-face entry Cancel changed the source Part");
+        check(window.execute_console_command("documents").data==face_entry_state,"View-face entry Cancel changed the source Part");
+        action->trigger();flush();dialog=editor();check(dialog,"Incomplete Loft creation did not open");
+        const auto incomplete_id=dialog->pending.id;
+        const auto before_incomplete=window.execute_console_command("documents").data;
+        dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        check(editor()==dialog&&window.execute_console_command("documents").data==before_incomplete,
+            "First invalid Loft OK committed or closed without acknowledgement");
+        dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        check(!editor(),"Second unchanged OK refused to retain an incomplete Loft");
+        window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+        std::vector<kernel::BodyResult> incomplete_cache;
+        const auto retained=document::PartDocument::load(path,&incomplete_cache);
+        check(retained.find_container(incomplete_id)&&retained.find_container(incomplete_id)->loft.profiles.empty()&&
+            !incomplete_cache.empty()&&incomplete_cache.back().calculation_errors.contains(incomplete_id),
+            "Incomplete Loft save/reopen lost its definition or diagnostic");
+        check(!view->mesh().triangles.empty(),"Incomplete Loft hid the preceding valid material");
+        const auto retained_state=window.execute_console_command("documents").data;
+        auto* incomplete_row=row(incomplete_id);check(incomplete_row,"Incomplete Loft disappeared from Tree");
+        window.show_tree_item_properties(incomplete_row);flush();dialog=editor();
+        check(dialog&&dialog->pending.id==incomplete_id,"Incomplete Loft could not reopen for repair");
+        dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+        check(window.execute_console_command("documents").data==retained_state,"Incomplete Loft Properties Cancel changed the document");
+        check(window.execute_console_command("new part numbered-loft-ui").ok,"Cannot create numbered Loft test Part");flush();
+        action->trigger();flush();dialog=editor();check(dialog,"Numbered Loft Properties missing");
+        for(unsigned station=0;station<2;++station) {
+            auto owned=document::create_general_surface_sketch(dialog->pending);
+            auto sketch=sketcher::Sketch::from_serialized(owned.sketch_serialized);sketch.plane_auto=false;
+            owned.sketch_feature->placement.z=20.*station;
+            if(station==0)static_cast<void>(sketch.add_rectangle(-10,-10,10,10));
+            else {
+                const auto circle=sketch.add_circle(0,0,10);
+                for(unsigned i=0;i<4;++i) {
+                    const double angle=(i+.5)*std::numbers::pi/2;
+                    const auto point=sketch.add_point(10*std::cos(angle),10*std::sin(angle));
+                    static_cast<void>(sketch.add_point_on_circle_constraint(point,circle));
+                }
+            }
+            owned.sketch_serialized=sketch.serialized();dialog->pending.loft.profiles.push_back(owned.sketch_feature->id);
+            dialog->pending.loft.sketches.push_back(std::move(owned));
+        }
+        dialog->refresh();dialog->changed();flush();
+        const auto second=dialog->pending.loft.profiles.back();
+        const auto numbering=document::sweep3d_profile_correspondence(sketcher::Sketch::from_serialized(dialog->pending.loft.sketches.back().sketch_serialized));
+        for(bool accept:{false,true}) {
+            dialog->findChild<QPushButton*>("loftPointOrder1")->click();flush();
+            auto* order=dynamic_cast<SweepPointOrderDialog*>(window.findChild<QWidget*>("sweepPointOrderDialog"));
+            check(order&&order->isVisible(),"Loft did not reuse the profile point-order editor");
+            auto* first=order->findChild<QComboBox*>("sweepFirstCorrespondencePoint");
+            const auto scene_publications=dialog->property("loftBaseSceneCount").toUInt();
+            view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
+            QEventLoop settle_order;QTimer::singleShot(950,&settle_order,&QEventLoop::quit);settle_order.exec();
+            const auto pick_order_point=[&](const std::string& point) {
+                std::optional<QPoint> hit;
+                for(int y=10;y<view->height()-10&&!hit;y+=3)for(int x=10;x<view->width()-10&&!hit;x+=3) {
+                    const auto offered=view->selection_candidates_at(QPointF(x,y));
+                    if(!offered.empty()&&offered.front().semantic_key.ends_with(":point:"+point))hit=QPoint(x,y);
+                }
+                check(hit.has_value(),"Point-order editor cannot pick its numbered profile point");click(view,*hit);flush();
+            };
+            pick_order_point(numbering.point_ids[2]);
+            check(first->currentData().toString().toStdString()==numbering.point_ids[2],"View click did not set the first native point");
+            auto* reverse=order->findChild<QCheckBox*>("sweepCorrespondenceReversed");
+            pick_order_point(numbering.point_ids[0]);
+            check(first->currentData().toString().toStdString()==numbering.point_ids[2]&&!reverse->isChecked(),"Nonadjacent point changed contour correspondence");
+            pick_order_point(numbering.point_ids[1]);
+            check(dialog->property("loftBaseSceneCount").toUInt()==scene_publications,"Point-order clicks republished the unchanged Loft input scene");
+            check(reverse->isChecked()&&dialog->pending.loft.correspondence_reversed.contains(second),"Second View click did not reverse the numbered contour");
+            check(std::ranges::count_if(view->transient_edges(),[](const auto& edge){return edge.reference.semantic_key.starts_with("loft:correspondence:");})==4,
+                "Point ordering lost one-to-one correspondence guides");
+            window.grab().save(QString::fromStdString((directory/"loft-point-order-view.png").string()));
+            if(accept)reverse->setChecked(false); // Keep the later guide-network fixture untwisted.
+            order->buttons()->button(accept?QDialogButtonBox::Ok:QDialogButtonBox::Cancel)->click();flush();
+            check(accept?dialog->pending.loft.correspondence_starts.at(second)==numbering.point_ids[2]:dialog->pending.loft.correspondence_starts.empty(),
+                "Loft first-point OK/Cancel did not retain the correct draft");
+            check(dialog->pending.loft.correspondence_reversed.empty(),"Point-order Cancel did not restore direction");
+        }
+        const auto anchors=document::loft_profile_anchor_mesh(dialog->pending,2);
+        check(anchors.points.size()==8,"Numbered Loft profile anchors missing");
+        check(view->transient_model_points().size()==8&&std::ranges::all_of(view->transient_model_points(),[](const auto& p){return !p.label.empty();}),
+            "Loft preview contains auxiliary points or lacks correspondence numbers");
+        view->fit_all();flush();window.grab().save(QString::fromStdString((directory/"loft-numbered-points.png").string()));
+        field(dialog->findChild<QTableWidget*>("loftGuides"),0,3);flush();
+        child=dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("generalSurfaceSketchProperties"));
+        check(child,"Numbered Loft guide Properties missing");
+        for(const auto& point:anchors.points)check(std::ranges::any_of(view->mesh().points,[&](const auto& shown){return shown.reference==point.reference&&shown.label==point.label;}),
+            "Guide placement does not display the numbered native profile points");
+        auto* references=child->findChild<QTableWidget*>("primitiveReferenceTable");
+        for(int i=2;i>=0;--i)if(auto* cell=references->cellWidget(i,0))if(auto* clear=cell->findChild<QPushButton*>();clear&&clear->isEnabled())clear->click();
+        references->cellClicked(0,1);flush();
+        view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
+        QEventLoop settle;QTimer::singleShot(950,&settle,&QEventLoop::quit);settle.exec();
+        std::optional<QPoint> anchor_pixel;std::size_t anchor_index{};
+        for(int y=10;y<view->height()-10&&!anchor_pixel;y+=3)for(int x=10;x<view->width()-10&&!anchor_pixel;x+=3) {
+            const auto offered=view->selection_candidates_at(QPointF(x,y));
+            for(std::size_t i=0;i<offered.size();++i)if(offered[i].owner_id==anchors.points.front().reference.owner_id&&offered[i].semantic_key==anchors.points.front().reference.semantic_key) {
+                anchor_pixel=QPoint(x,y);anchor_index=i;break;
+            }
+        }
+        check(anchor_pixel.has_value(),"Numbered profile point cannot be picked for guide placement");
+        QMouseEvent move_anchor(QEvent::MouseMove,QPointF(*anchor_pixel),QPointF(view->mapToGlobal(*anchor_pixel)),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(view,&move_anchor);flush();
+        for(std::size_t i=0;i<anchor_index;++i)click(view,*anchor_pixel,Qt::RightButton);
+        click(view,*anchor_pixel);flush();
+        check(!child->pending_value().placement.references.empty()&&child->pending_value().placement.references.front().owner_id==anchors.points.front().reference.owner_id&&
+            child->pending_value().placement.references.front().semantic_key==anchors.points.front().reference.semantic_key,"Guide placement replaced the native profile point identity");
+        const auto profile_sources=dialog->pending.loft.sketches;
+        child->findChild<QPushButton*>("featureSketchButton")->click();flush();
+        auto* external=window.findChild<QAction*>("sketchExternalReferenceAction");
+        check(external&&external->isEnabled(),"Owned guide Sketch cannot enter external reference mode");external->trigger();flush();
+        view->fit_all();flush();QEventLoop align;QTimer::singleShot(950,&align,&QEventLoop::quit);align.exec();
+        anchor_pixel.reset();
+        for(int y=10;y<view->height()-10&&!anchor_pixel;y+=3)for(int x=10;x<view->width()-10&&!anchor_pixel;x+=3) {
+            const auto offered=view->selection_candidates_at(QPointF(x,y));
+            for(std::size_t i=0;i<offered.size();++i)if(offered[i].owner_id==anchors.points.front().reference.owner_id&&offered[i].semantic_key==anchors.points.front().reference.semantic_key) {
+                anchor_pixel=QPoint(x,y);anchor_index=i;break;
+            }
+        }
+        check(anchor_pixel.has_value(),"Guide Sketcher cannot reference its preceding numbered profile point");
+        for(std::size_t i=0;i<anchor_index;++i)click(view,*anchor_pixel,Qt::RightButton);
+        click(view,*anchor_pixel);flush();
+        window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+        child->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        const auto guide=sketcher::Sketch::from_serialized(dialog->pending.loft.sketches.back().sketch_serialized);
+        check(std::ranges::any_of(guide.external_references,[&](const auto& reference){return !reference.broken&&reference.source_owner_id==anchors.points.front().reference.owner_id&&
+            reference.source_semantic_key==anchors.points.front().reference.semantic_key;}),"Guide Sketch lost the native numbered point reference");
+        check(dialog->pending.loft.sketches[0]==profile_sources[0]&&dialog->pending.loft.sketches[1]==profile_sources[1],"Guide reference entry changed its source profiles");
+        dialog->pending.loft.guides.clear();dialog->pending.loft.sketches.resize(2);dialog->refresh();dialog->changed();
+        const auto numbered_id=dialog->pending.id;
+        dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Numbered square/circle Loft OK did not close");
+        check(!view->mesh().triangles.empty(),"Numbered square/circle Loft did not create visible material");
+        window.show_tree_item_properties(row(numbered_id));flush();dialog=editor();
+        check(dialog&&dialog->pending.loft.correspondence_starts.at(second)==numbering.point_ids[2],"Loft Properties lost saved profile numbering");
+        dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
         std::cout<<"Loft GUI: five languages, automatic XY first-plane placement, manual XY/XZ/YZ preview and Sketcher alignment, View-plane and two real solid-face picks, stacked lists, owned 2D Sketch edit/add/remove, eye/order, whole Origin, numeric placement, resize, rollback, no-op, middle confirmation, View/Tree single/double inspection, Thin sides, native reopen and Undo/Redo passed"<<std::endl;
         return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<std::endl;return 1;}

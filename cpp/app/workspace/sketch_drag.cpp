@@ -1,12 +1,16 @@
+#include "sketch_fillet_helpers.hpp"
+#include <zima/sketcher/curve_geometry.hpp>
 #include "workspace_internal.hpp"
 #include <QElapsedTimer>
+#include "../motion_control_presentation.hpp"
 
 namespace zima::app {
 using namespace workspace_detail;
 
 
 bool AssemblyWorkspaceWindow::begin_sketch_point_drag(
-    const zima::viewer::ViewerCandidate& candidate) {
+    const zima::viewer::ViewerCandidate& candidate,
+    const zima::kernel::Vec3& origin, const zima::kernel::Vec3& direction) {
     if (qEnvironmentVariableIsSet("ZIMA_SKETCH_TRACE")) {
         QStringList workspace_selected;
         for (const auto& id : selected_sketch_geometry_ids_) {
@@ -72,16 +76,9 @@ bool AssemblyWorkspaceWindow::begin_sketch_point_drag(
     // the corner gesture. The workspace mirror can outlive a viewer clear or
     // a Sketch switch; using that stale pair blocked every unrelated point.
     for (const auto& selected : viewer_selection) {
-        if (selected.owner_id != active_sketch_id_ ||
-            selected.kind != zima::viewer::CandidateKind::SketchSegment ||
-            !selected.semantic_key.starts_with("segment:")) continue;
-        const auto selected_id = selected.semantic_key.substr(8);
-        if (std::any_of(sketch->segments.begin(), sketch->segments.end(),
-                [&](const auto& segment) { return segment.id == selected_id; }) &&
-            std::find(selected_segments.begin(), selected_segments.end(),
-                selected_id) == selected_segments.end()) {
+        const auto selected_id=sketch_fillet_candidate_id(sketch,selected);
+        if(!selected_id.empty() && std::ranges::find(selected_segments,selected_id)==selected_segments.end())
             selected_segments.push_back(selected_id);
-        }
     }
     // Tree/box selection is the persistent application-side truth. During
     // the press that starts a drag, MeshView may already have promoted the
@@ -91,53 +88,19 @@ bool AssemblyWorkspaceWindow::begin_sketch_point_drag(
     for (const auto& selected_id : selected_sketch_geometry_ids_) {
         if (std::ranges::find(selected_segments, selected_id) !=
             selected_segments.end()) continue;
-        if (std::ranges::any_of(sketch->segments,
-                [&](const auto& segment) { return segment.id == selected_id; })) {
+        if (zima::sketcher::fillet_curve_endpoints(*sketch,selected_id)) {
             selected_segments.push_back(selected_id);
         }
     }
     if (selected_segments.size() == 2) {
-        const auto first = std::find_if(sketch->segments.begin(), sketch->segments.end(),
-            [&](const auto& value) { return value.id == selected_segments[0]; });
-        const auto second = std::find_if(sketch->segments.begin(), sketch->segments.end(),
-            [&](const auto& value) { return value.id == selected_segments[1]; });
-        if (first != sketch->segments.end() && second != sketch->segments.end()) {
+        const auto first = zima::sketcher::fillet_curve_endpoints(*sketch,selected_segments[0]);
+        const auto second = zima::sketcher::fillet_curve_endpoints(*sketch,selected_segments[1]);
+        if (first && second) {
             std::string shared_point_id;
             std::string offered_corner_point_id;
-            const auto coincident = [&](const std::string& start,
-                                        const std::string& target) {
-                std::vector<std::string> pending{start};
-                std::unordered_set<std::string> visited;
-                while (!pending.empty()) {
-                    auto point_id = std::move(pending.back());
-                    pending.pop_back();
-                    if (!visited.insert(point_id).second) continue;
-                    if (point_id == target) return true;
-                    for (const auto& constraint : sketch->constraints) {
-                        if (constraint.suppressed || constraint.kind !=
-                                zima::sketcher::ConstraintKind::Coincident) continue;
-                        if (constraint.first_point_id == point_id)
-                            pending.push_back(constraint.second_point_id);
-                        else if (constraint.second_point_id == point_id)
-                            pending.push_back(constraint.first_point_id);
-                    }
-                }
-                return false;
-            };
-            for (const auto& first_point_id : {
-                     first->first_point_id, first->second_point_id}) {
-                for (const auto& second_point_id : {
-                         second->first_point_id, second->second_point_id}) {
-                    if (coincident(first_point_id, second_point_id)) {
-                        shared_point_id = first_point_id;
-                        if (candidate.semantic_key == "point:" + first_point_id)
-                            offered_corner_point_id = first_point_id;
-                        else if (candidate.semantic_key == "point:" + second_point_id)
-                            offered_corner_point_id = second_point_id;
-                        break;
-                    }
-                }
-                if (!shared_point_id.empty()) break;
+            if(const auto junction=zima::sketcher::fillet_curve_junction(*sketch,selected_segments[0],selected_segments[1])) {
+                shared_point_id=(*junction)[0];
+                for(const auto& point:*junction)if(candidate.semantic_key=="point:"+point)offered_corner_point_id=point;
             }
             const bool pressed_shared_point =
                 candidate.kind == zima::viewer::CandidateKind::SketchPoint &&
@@ -149,8 +112,8 @@ bool AssemblyWorkspaceWindow::begin_sketch_point_drag(
             if (!shared_point_id.empty() && pressed_shared_point) {
                 if (qEnvironmentVariableIsSet("ZIMA_SKETCH_TRACE")) {
                     qInfo().noquote() << "SKETCH_TRACE|BRANCH|CORNER_FILLET|segments="
-                        << QString::fromStdString(first->id) << ','
-                        << QString::fromStdString(second->id) << "|point="
+                        << QString::fromStdString(selected_segments[0]) << ','
+                        << QString::fromStdString(selected_segments[1]) << "|point="
                         << QString::fromStdString(shared_point_id);
                 }
                 if(sweep_profile_sketch_draft_) { section_drag_sketches_={*sweep_profile_sketch_draft_}; }
@@ -163,30 +126,8 @@ bool AssemblyWorkspaceWindow::begin_sketch_point_drag(
                     return false;
                 }
                 sketch_corner_drag_source_ = *sketch;
-                // Normalize a C-connected pair to one persisted vertex in
-                // the transient source. The same normalization is committed
-                // transactionally by add_corner_fillet during the drag.
-                static_cast<void>(sketch_corner_drag_source_->add_corner_fillet(
-                    first->id, second->id, 0.0));
-                const auto normalized_first = std::ranges::find_if(
-                    sketch_corner_drag_source_->segments,
-                    [&](const auto& value) { return value.id == first->id; });
-                const auto normalized_second = std::ranges::find_if(
-                    sketch_corner_drag_source_->segments,
-                    [&](const auto& value) { return value.id == second->id; });
-                if (normalized_first == sketch_corner_drag_source_->segments.end() ||
-                    normalized_second == sketch_corner_drag_source_->segments.end())
-                    return false;
-                for (const auto& point_id : {normalized_first->first_point_id,
-                                             normalized_first->second_point_id}) {
-                    if (point_id == normalized_second->first_point_id ||
-                        point_id == normalized_second->second_point_id) {
-                        shared_point_id = point_id;
-                        break;
-                    }
-                }
-                sketch_corner_drag_first_segment_id_ = first->id;
-                sketch_corner_drag_second_segment_id_ = second->id;
+                sketch_corner_drag_first_segment_id_ = selected_segments[0];
+                sketch_corner_drag_second_segment_id_ = selected_segments[1];
                 sketch_corner_drag_vertex_id_ = shared_point_id;
                 sketch_drag_point_id_.clear();
                 sketch_drag_changed_ = false;
@@ -200,15 +141,24 @@ bool AssemblyWorkspaceWindow::begin_sketch_point_drag(
             // that made the whole constrained geometry jump instead of
             // explaining why the fillet could not start.
             state_->setText(tr(
-                "Zaoblení rohu: táhněte společným bodem dvou vybraných úseček."));
+                "Zaoblení rohu: táhněte společným bodem dvou vybraných křivek."));
             return false;
         }
     }
-    if (candidate.kind != zima::viewer::CandidateKind::SketchPoint ||
-        !candidate.semantic_key.starts_with("point:")) return false;
-    const auto point_id = candidate.semantic_key.substr(6);
-    const auto* point = sketch->find_point(point_id);
-    if (point == nullptr || point->fixed) {
+    std::string point_id, geometry_id;
+    const auto press = sketch->intersect_ray(origin, direction);
+    const bool line = candidate.kind == zima::viewer::CandidateKind::SketchSegment && candidate.semantic_key.starts_with("segment:");
+    const bool circle = candidate.kind == zima::viewer::CandidateKind::SketchCurve && candidate.semantic_key.starts_with("circle:");
+    if (line || circle) {
+        if (!press) return false;
+        geometry_id = candidate.semantic_key.substr(line ? 8 : 7);
+        if (line && std::ranges::find(sketch->segments, geometry_id, &zima::sketcher::SketchSegment::id) == sketch->segments.end()) return false;
+        if (circle && std::ranges::find(sketch->circles, geometry_id, &zima::sketcher::SketchCircle::id) == sketch->circles.end()) return false;
+    } else if (candidate.kind == zima::viewer::CandidateKind::SketchPoint && candidate.semantic_key.starts_with("point:")) {
+        point_id = candidate.semantic_key.substr(6);
+    } else return false;
+    const auto* point = point_id.empty() ? nullptr : sketch->find_point(point_id);
+    if (geometry_id.empty() && (point == nullptr || point->fixed)) {
         state_->setText(tr("Fixovaný bod nelze táhnout."));
         return false;
     }
@@ -222,6 +172,11 @@ bool AssemblyWorkspaceWindow::begin_sketch_point_drag(
         return false;
     }
     sketch_drag_point_id_ = point_id;
+    sketch_drag_geometry_id_ = geometry_id;
+    if (!geometry_id.empty()) {
+        sketch_contour_drag_source_ = *sketch;
+        sketch_contour_drag_press_ = *press;
+    }
     if (qEnvironmentVariableIsSet("ZIMA_SKETCH_TRACE")) {
         qInfo().noquote() << "SKETCH_TRACE|BRANCH|MOVE_POINT|point="
             << QString::fromStdString(point_id)
@@ -256,28 +211,29 @@ void AssemblyWorkspaceWindow::update_sketch_point_drag(
         [&](const auto& value) { return value.id == active_sketch_id_; });
     if (sketch_corner_drag_source_) {
         const auto& source = *sketch_corner_drag_source_;
-        const auto first = std::find_if(source.segments.begin(), source.segments.end(),
-            [&](const auto& value) {
-                return value.id == sketch_corner_drag_first_segment_id_;
-            });
-        const auto second = std::find_if(source.segments.begin(), source.segments.end(),
-            [&](const auto& value) {
-                return value.id == sketch_corner_drag_second_segment_id_;
-            });
-        const auto* vertex = source.find_point(sketch_corner_drag_vertex_id_);
-        if (first == source.segments.end() || second == source.segments.end() ||
-            vertex == nullptr) return;
-        const auto outer_point = [&](const auto& segment) {
-            return source.find_point(segment.first_point_id == vertex->id
-                ? segment.second_point_id : segment.first_point_id);
+        const auto* vertex=source.find_point(sketch_corner_drag_vertex_id_);
+        if(!vertex)return;
+        const auto inward_vector=[&](const std::string& id) {
+            const auto ends=zima::sketcher::fillet_curve_endpoints(source,id);
+            if(!ends)return std::array{0.,0.};
+            const bool start=(*ends)[0]==vertex->id;
+            const auto curve=zima::sketcher::sketch_curve_geometry(source,id);
+            const double parameter=start?0.:1.;
+            const auto p=zima::kernel::bspline_value(curve,parameter);
+            const auto q=zima::kernel::bspline_value(curve,1.-parameter);
+            const auto n=zima::sketcher::curve_offset_point(curve,parameter,1.);
+            const double scale=std::hypot(p.x-q.x,p.y-q.y)*(start?1.:-1.);
+            return std::array{scale*(n.y-p.y),-scale*(n.x-p.x)};
         };
-        const auto* first_outer = outer_point(*first);
-        const auto* second_outer = outer_point(*second);
-        if (first_outer == nullptr || second_outer == nullptr) return;
-        const std::array first_vector{
-            first_outer->x - vertex->x, first_outer->y - vertex->y};
-        const std::array second_vector{
-            second_outer->x - vertex->x, second_outer->y - vertex->y};
+        std::array<double,2> first_vector,second_vector;
+        try {
+            first_vector=inward_vector(sketch_corner_drag_first_segment_id_);
+            second_vector=inward_vector(sketch_corner_drag_second_segment_id_);
+        } catch(const std::exception&) {
+            // An unusable draft tangent must not terminate a mouse gesture or
+            // replace the last valid preview.
+            return;
+        }
         const double first_length = std::hypot(first_vector[0], first_vector[1]);
         const double second_length = std::hypot(second_vector[0], second_vector[1]);
         if (first_length <= 1.0e-12 || second_length <= 1.0e-12) return;
@@ -337,6 +293,34 @@ void AssemblyWorkspaceWindow::update_sketch_point_drag(
         return;
     }
     if (next_sketch == sketches.end()) return;
+    if (sketch_contour_drag_source_) {
+        auto draft = *sketch_contour_drag_source_;
+        // Ray unprojection uses the View's floating-point matrices. Treat a
+        // hundredth of a pixel as returning to the original gesture, without
+        // rounding the geometry or changing the solver's tolerances.
+        const double return_tolerance = std::max(1e-9,
+            viewer_->world_tolerance_for_pixels(0.01 * viewer_->devicePixelRatioF()));
+        bool returned_to_press = std::hypot((*position)[0]-sketch_contour_drag_press_[0],
+            (*position)[1]-sketch_contour_drag_press_[1]) <= return_tolerance;
+        if (const auto circle = std::ranges::find(draft.circles, sketch_drag_geometry_id_, &zima::sketcher::SketchCircle::id);
+            circle != draft.circles.end()) {
+            const auto* center = draft.find_point(circle->center_point_id);
+            returned_to_press = std::abs(std::hypot((*position)[0]-center->x, (*position)[1]-center->y) -
+                std::hypot(sketch_contour_drag_press_[0]-center->x, sketch_contour_drag_press_[1]-center->y)) <= return_tolerance;
+        }
+        if (!returned_to_press && !draft.drag_contour(sketch_drag_geometry_id_, sketch_contour_drag_press_, *position)) {
+            state_->setText(tr("Obrys nelze přesunout mimo vazby nebo absolutní meze."));
+            return;
+        }
+        *next_sketch = std::move(draft);
+        sketch_drag_changed_ = next_sketch->points != sketch_contour_drag_source_->points ||
+            next_sketch->circles != sketch_contour_drag_source_->circles;
+        profile_phase("solver");
+        show_sketch_drag_preview(*next_sketch);
+        profile_phase("view");
+        state_->setText(tr("Tažení obrysu: změna se uloží po puštění levého tlačítka."));
+        return;
+    }
     bool moved = false;
     moved = next_sketch->move_point(
         sketch_drag_point_id_, (*position)[0], (*position)[1]);
@@ -354,6 +338,8 @@ void AssemblyWorkspaceWindow::update_sketch_point_drag(
 void AssemblyWorkspaceWindow::end_sketch_point_drag() {
     if (!sketch_drag_document_ && !assembly_sketch_drag_document_ && section_drag_sketches_.empty()) return;
     const bool corner_radius_drag = sketch_corner_drag_source_.has_value();
+    const auto dragged_geometry_id = sketch_drag_geometry_id_;
+    const bool restore_contour_scene = !dragged_geometry_id.empty() && sketch_drag_overlay_active_;
     const std::string dragged_point_id = sketch_drag_point_id_;
     sketch_drag_point_id_.clear();
     const bool changed = sketch_drag_changed_;
@@ -375,6 +361,8 @@ void AssemblyWorkspaceWindow::end_sketch_point_drag() {
     sketch_drag_document_.reset();
     assembly_sketch_drag_document_.reset();
     section_drag_sketches_.clear();
+    sketch_drag_geometry_id_.clear();
+    sketch_contour_drag_source_.reset();
     sketch_corner_drag_source_.reset();
     sketch_corner_drag_first_segment_id_.clear();
     sketch_corner_drag_second_segment_id_.clear();
@@ -385,13 +373,17 @@ void AssemblyWorkspaceWindow::end_sketch_point_drag() {
     // ordinary one-click selection, not a scene-changing operation. Rebuilding
     // here used to clear the freshly synchronized Tree/View selection and made
     // the point unavailable to the immediately following Delete key.
-    if (changed) refresh_scene();
-    if (!dragged_point_id.empty()) {
+    if (changed || restore_contour_scene) {
+        preserve_view_on_refresh_ = true;
+        refresh_scene();
+    }
+    if (!dragged_point_id.empty() || !dragged_geometry_id.empty()) {
         const auto* sketch = active_sketch();
-        if (sketch != nullptr && sketch->find_point(dragged_point_id) != nullptr) {
+        const auto selected_id = dragged_geometry_id.empty() ? dragged_point_id : dragged_geometry_id;
+        if (sketch != nullptr && (!dragged_geometry_id.empty() || sketch->find_point(dragged_point_id) != nullptr)) {
             clear_selected_sketch_geometry();
             selected_sketch_point_id_ = dragged_point_id;
-            selected_sketch_geometry_ids_ = {dragged_point_id};
+            selected_sketch_geometry_ids_ = {selected_id};
             {
                 // Rebuild selection as one atomic application-side state. The
                 // ordinary Tree callback would otherwise clear the point on
@@ -404,7 +396,7 @@ void AssemblyWorkspaceWindow::end_sketch_point_drag() {
                     if (item->data(0, Qt::UserRole + 3).toString() ==
                             QStringLiteral("sketch-geometry") &&
                         item->data(0, Qt::UserRole).toString() ==
-                            QString::fromStdString(dragged_point_id) &&
+                            QString::fromStdString(selected_id) &&
                         item->data(0, Qt::UserRole + 4).toString() ==
                             QString::fromStdString(active_sketch_id_)) {
                         item->setSelected(true);
@@ -415,11 +407,17 @@ void AssemblyWorkspaceWindow::end_sketch_point_drag() {
                     ++iterator;
                 }
             }
+            const bool line = std::ranges::find(sketch->segments, selected_id, &zima::sketcher::SketchSegment::id) != sketch->segments.end();
             viewer_->confirm_reference(active_sketch_id_,
-                "point:" + dragged_point_id, {},
-                zima::viewer::CandidateKind::SketchPoint);
-            sketch_fix_point_action_->setEnabled(true);
+                (dragged_geometry_id.empty() ? "point:" : line ? "segment:" : "circle:") + selected_id, {},
+                dragged_geometry_id.empty() ? zima::viewer::CandidateKind::SketchPoint :
+                line ? zima::viewer::CandidateKind::SketchSegment : zima::viewer::CandidateKind::SketchCurve);
+            sketch_fix_point_action_->setEnabled(dragged_geometry_id.empty());
         }
+    }
+    if (!dragged_geometry_id.empty()) {
+        state_->setText(changed ? tr("Změna obrysu byla uložena jako jedna revize.") : tr("Obrys se nezměnil."));
+        return;
     }
     state_->setText(changed
         ? corner_radius_drag
@@ -436,69 +434,102 @@ bool AssemblyWorkspaceWindow::begin_placement_reference_drag(
         !candidate.semantic_key.starts_with("placement-reference:") ||
         candidate.owner_id != workspace_.active_document_id() ||
         candidate.instance_path != workspace_.active_occurrence_path() ||
-        properties_dialog_ != nullptr) return false;
+        (properties_dialog_ && !component_placement_dialog_)) return false;
     auto* assembly = workspace_.open_assembly(candidate.owner_id);
     if (assembly == nullptr) return false;
-    const auto separator = candidate.semantic_key.rfind(':');
+    const auto key=candidate.semantic_key.ends_with(":handle")
+        ?candidate.semantic_key.substr(0,candidate.semantic_key.size()-7):candidate.semantic_key;
+    const auto separator = key.rfind(':');
     if (separator == std::string::npos || separator <= 20) return false;
     const std::string occurrence_id =
-        candidate.semantic_key.substr(20, separator - 20);
+        key.substr(20, separator - 20);
     std::size_t row_index{};
     try {
         row_index = static_cast<std::size_t>(
-            std::stoul(candidate.semantic_key.substr(separator + 1)));
+            std::stoul(key.substr(separator + 1)));
     } catch (const std::exception&) {
         return false;
     }
-    const auto* occurrence =
-        assembly->session.document().find_occurrence(occurrence_id);
+    auto input = assembly->session.document();
+    auto* occurrence = input.find_occurrence(occurrence_id);
+    if (component_placement_dialog_) {
+        if (!occurrence ||
+            component_placement_dialog_->occurrence_id() != occurrence_id) return false;
+        *occurrence = component_placement_dialog_->pending_value();
+        try { assembly::ComponentPlacementContext(input).solve(input,occurrence_id,false); }
+        catch (const std::exception&) { return false; }
+    }
     if (occurrence == nullptr ||
         row_index >= occurrence->placement_references.size()) return false;
     const auto& row = occurrence->placement_references[row_index];
-    if(row.offset_locked || occurrence->grounded || occurrence->suppressed)return false;
+    const bool free_rotation=row.mate_type==assembly::MateKind::AxisCoincident;
+    if((row.offset_locked&&!free_rotation) || occurrence->grounded || occurrence->suppressed)return false;
+    if(free_rotation&&!input.component_axis_rotation(occurrence_id,row_index,1.))return false;
     if (row.mate_type != zima::assembly::MateKind::PlaneCoincident &&
-        row.mate_type != zima::assembly::MateKind::PlaneAngle) return false;
+        row.mate_type != zima::assembly::MateKind::PlaneAngle && !free_rotation) return false;
     zima::kernel::Vec3 reference_point;
     zima::kernel::Vec3 reference_direction;
-    {
+    if(!free_rotation) {
         const auto target =
-            assembly->session.document().resolve_plane(row.target_reference);
+            input.resolve_plane(row.target_reference);
         if (target.status != zima::assembly::MateStatus::Valid) return false;
         reference_point = target.plane.point;
         reference_direction = target.plane.normal;
     }
-    placement_reference_drag_document_ = assembly->session.document();
+    placement_reference_drag_document_ = std::move(input);
+    prepare_component_motion_preview(*placement_reference_drag_document_);
     placement_reference_drag_document_id_ = candidate.owner_id;
     placement_reference_drag_occurrence_id_ = occurrence_id;
     placement_reference_drag_index_ = row_index;
     placement_reference_drag_axis_point_ = reference_point;
     placement_reference_drag_axis_direction_ = reference_direction;
+    placement_reference_drag_free_rotation_=free_rotation;
+    placement_reference_drag_preview_scale_=1.;
     placement_reference_drag_angular_ =
-        row.mate_type == zima::assembly::MateKind::PlaneAngle;
+        row.mate_type == zima::assembly::MateKind::PlaneAngle || free_rotation;
+    placement_reference_drag_last_angle_=free_rotation?0.:row.offset;
     if(placement_reference_drag_angular_) {
         if(row.flip)placement_reference_drag_axis_direction_={-reference_direction.x,-reference_direction.y,-reference_direction.z};
-        placement_reference_drag_plane_normal_=assembly->session.document().placement_reference_angle_axis(row);
+        if(!free_rotation)placement_reference_drag_plane_normal_=placement_reference_drag_document_->placement_reference_angle_axis(row);
         if(candidate.geometry_index<viewer_->mesh().dimensions.size())
             placement_reference_drag_plane_normal_=viewer_->mesh().dimensions[candidate.geometry_index].plane_normal;
-        if (const auto shown = viewer_->dimension_source(candidate); shown && shown->rotation_handle) {
+        if (const auto shown = viewer_->dimension_source(candidate); shown && shown->kind==kernel::ViewerDimensionKind::Angular) {
+            placement_reference_drag_last_angle_=shown->value;
             // Use the owning Assembly frame, not the displayed top-level
             // occurrence transform. The radial arm is perpendicular to the
             // reference plane's normal, so it also supplies the zero-angle ray.
-            const auto local_scene = assembly->session.document().build_scene();
-            for (const auto& dimension : local_scene.dimensions) {
-                if (dimension.reference.owner_id != candidate.owner_id ||
-                    dimension.reference.semantic_key != candidate.semantic_key ||
-                    !dimension.reference.instance_path.empty()) continue;
-                placement_reference_drag_axis_point_ = dimension.witness_first;
-                placement_reference_drag_axis_direction_ = {
-                    dimension.line_first.x - dimension.witness_first.x,
-                    dimension.line_first.y - dimension.witness_first.y,
-                    dimension.line_first.z - dimension.witness_first.z};
-                placement_reference_drag_plane_normal_ = dimension.plane_normal;
-                break;
+            auto origin = shown->witness_first;
+            auto end = shown->line_first;
+            auto normal = shown->plane_normal;
+            // The idle arm has a screen-sized endpoint. Retain its world
+            // radius for the transient circle without changing the native
+            // zero-angle ray or the placement/drag equations below.
+            if(shown->rotation_handle)if(const auto tip=viewer_->dimension_handle_position(candidate,0))
+                if(const auto ray=viewer_->ray_at(*tip)) {
+                    const auto dot=[](kernel::Vec3 a,kernel::Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;};
+                    const kernel::Vec3 delta{origin.x-ray->first.x,origin.y-ray->first.y,origin.z-ray->first.z};
+                    const double denominator=dot(ray->second,normal),length=std::hypot(end.x-origin.x,end.y-origin.y,end.z-origin.z);
+                    if(std::abs(denominator)>1e-12&&length>1e-12) {
+                        const double t=dot(delta,normal)/denominator;
+                        placement_reference_drag_preview_scale_=std::hypot(ray->first.x+t*ray->second.x-origin.x,
+                            ray->first.y+t*ray->second.y-origin.y,ray->first.z+t*ray->second.z-origin.z)/length;
+                    }
+                }
+            if (!candidate.instance_path.empty()) {
+                const auto prefix = assembly::InstancePath::decode(candidate.instance_path);
+                const auto top = workspace_.displayed_document_id();
+                origin = workspace_.occurrence_point_from_scene(top, prefix, origin);
+                end = workspace_.occurrence_point_from_scene(top, prefix, end);
+                normal = workspace_.occurrence_direction_from_scene(top, prefix, normal);
             }
+            placement_reference_drag_axis_point_ = origin;
+            placement_reference_drag_axis_direction_ = {
+                end.x - origin.x, end.y - origin.y, end.z - origin.z};
+            placement_reference_drag_plane_normal_ = normal;
         }
     }
+    placement_reference_drag_pointer_angle_=placement_reference_drag_last_angle_;
+    placement_reference_drag_start_value_=placement_reference_drag_last_angle_;
     placement_reference_drag_changed_ = false;
     state_->setText(placement_reference_drag_angular_
         ? tr("Tažením měníte úhel reference umístění.")
@@ -531,19 +562,70 @@ void AssemblyWorkspaceWindow::update_placement_reference_drag(
         placement_reference_drag_index_ >= occurrence->placement_references.size())
         return;
     auto& row = occurrence->placement_references[placement_reference_drag_index_];
-    if (row.lower_limit) value = std::max(value, *row.lower_limit);
-    if (row.upper_limit) value = std::min(value, *row.upper_limit);
-    if (std::abs(value - row.offset) <= 1.0e-9) return;
+    if(placement_reference_drag_angular_) {
+        // Raw pointer winding and the accepted stepped value are independent.
+        // Sub-degree samples must accumulate, including across +/-180 degrees.
+        const double turn=std::remainder(value-placement_reference_drag_pointer_angle_,360.);
+        if(std::abs(std::abs(turn)-180.)<1e-10)return;
+        placement_reference_drag_pointer_angle_+=turn;
+        value=placement_reference_drag_pointer_angle_;
+    }
+    value=assembly::manual_motion_step(value,placement_reference_drag_start_value_,1.);
+    if (!placement_reference_drag_free_rotation_ && row.lower_limit) value = std::max(value, *row.lower_limit);
+    if (!placement_reference_drag_free_rotation_ && row.upper_limit) value = std::min(value, *row.upper_limit);
+    if (std::abs(value - (placement_reference_drag_free_rotation_?placement_reference_drag_last_angle_:row.offset)) <= 1.0e-9) return;
     const double previous_value = row.offset;
-    row.offset = value;
-    try { placement_reference_drag_document_->calculate_placement_references(); }
+    const auto previous_placement=occurrence->placement;
+    if(placement_reference_drag_free_rotation_) {
+        const auto rotated=placement_reference_drag_document_->component_axis_rotation(
+            placement_reference_drag_occurrence_id_,placement_reference_drag_index_,
+            std::remainder(value-placement_reference_drag_last_angle_,360.));
+        if(!rotated)return;
+        occurrence->placement=*rotated;
+    }else row.offset = value;
+    try {
+        if(component_motion_context_&&component_motion_context_->matches(*placement_reference_drag_document_))
+            component_motion_context_->solve(*placement_reference_drag_document_,placement_reference_drag_occurrence_id_,false);
+        else assembly::ComponentPlacementContext(*placement_reference_drag_document_).solve(*placement_reference_drag_document_,placement_reference_drag_occurrence_id_,false);
+    }
     catch (const std::exception& error) {
         row.offset = previous_value;
+        occurrence->placement=previous_placement;
         state_->setText(QObject::tr(error.what()));
         return;
     }
     placement_reference_drag_changed_ = true;
-    if (placement_reference_drag_document_id_ != workspace_.displayed_document_id() &&
+    placement_reference_drag_last_angle_=value;
+    auto grip=placement_reference_drag_axis_point_;
+    std::vector<std::pair<kernel::Vec3,kernel::Vec3>> guides;
+    if(placement_reference_drag_angular_) {
+        const auto axis=placement_reference_drag_plane_normal_;
+        const auto source_ray=placement_reference_drag_axis_direction_;
+        const kernel::Vec3 ray{source_ray.x*placement_reference_drag_preview_scale_,
+            source_ray.y*placement_reference_drag_preview_scale_,source_ray.z*placement_reference_drag_preview_scale_};
+        const double length=std::hypot(axis.x,axis.y,axis.z);
+        if(length>1e-12) {
+            const kernel::Vec3 normal{axis.x/length,axis.y/length,axis.z/length};
+            const kernel::Vec3 side{normal.y*ray.z-normal.z*ray.y,
+                normal.z*ray.x-normal.x*ray.z,normal.x*ray.y-normal.y*ray.x};
+            const double angle=value*std::acos(-1.)/180.;
+            grip={grip.x+ray.x*std::cos(angle)+side.x*std::sin(angle),
+                grip.y+ray.y*std::cos(angle)+side.y*std::sin(angle),
+                grip.z+ray.z*std::cos(angle)+side.z*std::sin(angle)};
+            const auto radians=[](std::optional<double> v)->std::optional<double>{return v?std::optional{*v*std::numbers::pi/180.}:std::nullopt;};
+            guides=viewer::motion_guides(placement_reference_drag_axis_point_,grip,{},normal,true,
+                angle,radians(row.lower_limit),radians(row.upper_limit),1.);
+        }
+    }else {
+        const auto axis=placement_reference_drag_axis_direction_;
+        const double length=std::hypot(axis.x,axis.y,axis.z);
+        if(length>1e-12)grip={grip.x+axis.x*value/length,grip.y+axis.y*value/length,grip.z+axis.z*value/length};
+        guides=viewer::motion_guides(placement_reference_drag_axis_point_,grip,axis,{},false,value,row.lower_limit,row.upper_limit,30.);
+    }
+    if(update_component_motion_preview(*placement_reference_drag_document_,grip,std::move(guides),motion_value_label(*viewer_,value,placement_reference_drag_angular_))) {
+        // Only the driven component moves during this gesture. Its followers
+        // consume the final exact frame once, on release.
+    }else if (placement_reference_drag_document_id_ != workspace_.displayed_document_id() &&
         !workspace_.active_occurrence_path().empty()) {
         viewer_->set_mesh(workspace_.build_scene_with_assembly_override(
             workspace_.displayed_document_id(),
@@ -559,21 +641,49 @@ void AssemblyWorkspaceWindow::update_placement_reference_drag(
 
 void AssemblyWorkspaceWindow::end_placement_reference_drag() {
     if (!placement_reference_drag_document_) return;
+    const auto context=component_motion_context_;
+    const auto occurrence=placement_reference_drag_occurrence_id_;
+    end_component_motion_preview();
     const std::string document_id = placement_reference_drag_document_id_;
     auto result = std::move(*placement_reference_drag_document_);
     const bool changed = placement_reference_drag_changed_;
+    const bool free_rotation=placement_reference_drag_free_rotation_;
     placement_reference_drag_document_.reset();
     placement_reference_drag_document_id_.clear();
     placement_reference_drag_occurrence_id_.clear();
     placement_reference_drag_index_ = 0;
     placement_reference_drag_changed_ = false;
     placement_reference_drag_angular_ = false;
+    placement_reference_drag_free_rotation_=false;
+    if (component_placement_dialog_) {
+        // The drag owns a private candidate. Releasing updates the dialog's
+        // draft; its followers settle only when OK commits the transaction.
+        if(changed&&free_rotation) {
+            component_placement_dialog_->set_pending_placement(result.find_occurrence(occurrence)->placement);
+        }else if (changed) {
+            component_placement_dialog_->set_placement_references(
+                result.find_occurrence(occurrence)->placement_references);
+        } else {
+            component_placement_dialog_->set_pending_placement(
+                component_placement_dialog_->pending_value().placement);
+        }
+        if(pending_component_placement_index_)
+            component_placement_dialog_->set_active_reference_cell(
+                pending_component_placement_index_,pending_component_placement_component_side_);
+        return;
+    }
     if (changed) {
         if (auto* assembly = workspace_.open_assembly(document_id)) {
-            assembly->session.commit(std::move(result));
+            try {
+                if(context&&!context->matches(assembly->session.document()))throw std::runtime_error("The document changed while component properties were open.");
+                if(context)context->solve(result,occurrence);
+                else assembly::ComponentPlacementContext(result).solve(result,occurrence);
+                assembly->session.commit(std::move(result));
+            }catch(const std::exception& error){state_->setText(tr(error.what()));}
         }
     }
     refresh_tabs();
+    preserve_view_on_refresh_=true;
     refresh_scene();
 }
 

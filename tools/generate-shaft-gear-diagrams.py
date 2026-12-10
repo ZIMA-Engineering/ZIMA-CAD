@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[1] / 'config/lib/03-ENGINEERING-TABLES/0
 
 
 def save(folder, name, content):
-    target = ROOT / folder / '0000-index' / name
+    target_root = ROOT.parent / '18-TRANSMISSIONS/01-GEARS' if folder == '06-GEARS' else ROOT / folder
+    target = target_root / '0000-index' / name
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text('''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 260">
 <!-- Original ZIMA Engineering schematic; GPL-3.0-or-later. -->

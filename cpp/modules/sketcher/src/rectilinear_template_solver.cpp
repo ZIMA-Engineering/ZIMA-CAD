@@ -1,4 +1,6 @@
 #include "rectilinear_template_solver.hpp"
+#include "exact_external_circle.hpp"
+#include "derived_curve_contact.hpp"
 #include <zima/sketcher/external_curve_center.hpp>
 #include <zima/sketcher/sketch.hpp>
 #include <algorithm>
@@ -359,13 +361,33 @@ bool seed_equal_length_components(Sketch& sketch,const std::vector<std::string>&
 // This bounded seed covers native line/circle/arc graphs; unsupported equations
 // leave the transaction untouched and the ordinary solver verifies the result.
 bool seed_circular_equations(Sketch& sketch,const std::vector<std::string>& anchors,bool line_component,bool refine_drag_direction) {
+    detail::DerivedCurveEvaluationScope evaluation_scope;
     // A line-only native profile can still have circular equations through
     // immutable projected supports (e.g. a washer split following both rims).
     const bool external_circle=!line_component&&sketch.arcs.empty()&&sketch.circles.empty()&&
         std::ranges::any_of(sketch.external_references,[](const auto& r){return external_reference_circle(r).has_value();});
+    const bool curved_contact=std::ranges::any_of(sketch.constraints,[&](const auto& c) {
+        if(c.suppressed||c.kind!=ConstraintKind::Tangent||c.first_point_id.empty())return false;
+        const auto support=[&](const std::string& id) {
+            return std::ranges::any_of(sketch.elliptical_arcs,[&](const auto& arc){return arc.id==id&&
+                (arc.start_point_id==c.first_point_id||arc.end_point_id==c.first_point_id);}) ||
+                std::ranges::any_of(sketch.bsplines,[&](const auto& spline){return spline.id==id&&!spline.closed&&!spline.interpolating&&
+                    (spline.control_point_ids.front()==c.first_point_id||spline.control_point_ids.back()==c.first_point_id);});
+        };
+        return support(c.geometry_id)||support(c.second_geometry_id);
+    });
+    // Unrelated derived curves have no independent variables. Their presence
+    // must not disable a circular fit; the equation whitelist below still
+    // rejects every unsupported contact instead of omitting it.
+    const bool derived_only=(!sketch.offsets.empty()||!sketch.curve_trims.empty()) &&
+        std::ranges::all_of(sketch.bsplines,[&](const auto& curve){return sketch.bspline_properties_read_only(curve.id);});
+    const bool derived_contact=std::ranges::any_of(sketch.constraints,[&](const auto& c) {
+        return !c.suppressed&&c.kind==ConstraintKind::Tangent&&
+            detail::radial_derived_contact(sketch,c);
+    });
     if((!line_component&&sketch.arcs.empty()&&sketch.circles.empty()&&!external_circle)||
-       !sketch.ellipses.empty()||!sketch.elliptical_arcs.empty()||
-       !sketch.bsplines.empty()||!sketch.offsets.empty()||!sketch.curve_trims.empty())return false;
+       (!derived_contact&&(!sketch.ellipses.empty()||(!curved_contact&&(!sketch.elliptical_arcs.empty()||(!sketch.bsplines.empty()&&!derived_only)))||
+       ((!sketch.offsets.empty()||!sketch.curve_trims.empty())&&!derived_only))))return false;
     auto next=sketch;
     const auto point=[&](const std::string& id)->std::optional<std::array<double,2>> {
         if(id=="sketch_origin")return std::array{0.,0.};
@@ -407,7 +429,17 @@ bool seed_circular_equations(Sketch& sketch,const std::vector<std::string>& anch
         }
         const auto external=std::ranges::find(next.external_references,id,&SketchExternalReference::id);
         if(external!=next.external_references.end())return external_reference_circle(*external);
+        if(const auto circle=detail::exact_derived_circle(next,id))return std::array{circle->center[0],circle->center[1],circle->radius};
         return {};
+    };
+    const auto ellipse_frame=[&](const auto& arc) {
+        const auto c=point(arc.center_point_id),a=point(arc.major_point_id),b=point(arc.minor_point_id);
+        return std::array{(*c)[0],(*c)[1],(*a)[0]-(*c)[0],(*a)[1]-(*c)[1],(*b)[0]-(*c)[0],(*b)[1]-(*c)[1]};
+    };
+    const auto ellipse_coordinates=[](const auto& frame,const auto& p) {
+        const double det=frame[2]*frame[5]-frame[3]*frame[4];
+        return std::array{((p[0]-frame[0])*frame[5]-(p[1]-frame[1])*frame[4])/det,
+            (frame[2]*(p[1]-frame[1])-frame[3]*(p[0]-frame[0]))/det};
     };
     // A corner radius is a scalar modifier of its two native support lines,
     // not another circular support in the underlying constraint graph. Keep
@@ -443,6 +475,16 @@ bool seed_circular_equations(Sketch& sketch,const std::vector<std::string>& anch
     }
     const auto equations=[&]()->std::optional<std::vector<double>> {
         std::vector<double> r;
+        // Derived supports read the current conic parameters. Keep these in
+        // step with the point variables before evaluating Offset contacts.
+        for(auto& ellipse:next.ellipses) {
+            const auto f=ellipse_frame(ellipse);
+            ellipse.major_radius=std::hypot(f[2],f[3]);ellipse.minor_radius=std::hypot(f[4],f[5]);
+            ellipse.rotation=std::atan2(f[3],f[2]);
+            if(ellipse.major_radius<1e-9||ellipse.minor_radius<1e-9)return {};
+            if((f[2]*f[5]-f[3]*f[4]<0)!=ellipse.reversed)return {};
+            r.push_back((f[2]*f[4]+f[3]*f[5])/std::max(ellipse.major_radius,ellipse.minor_radius));
+        }
         // A free arc end carries no independent equation. Preserve its angle
         // during radial fitting instead of rotating it outside a valid contact
         // domain merely to minimize displacement of its old coordinates.
@@ -458,6 +500,16 @@ bool seed_circular_equations(Sketch& sketch,const std::vector<std::string>& anch
             const auto c=point(a.center_point_id);
             for(const auto& id:{a.start_point_id,a.end_point_id}) {
                 const auto p=point(id);r.push_back(std::hypot((*p)[0]-(*c)[0],(*p)[1]-(*c)[1])-a.radius);
+            }
+        }
+        for(const auto& arc:next.elliptical_arcs) {
+            const auto frame=ellipse_frame(arc);
+            const double a=std::hypot(frame[2],frame[3]),b=std::hypot(frame[4],frame[5]);
+            if(a<1e-9||b<1e-9||std::abs(frame[2]*frame[5]-frame[3]*frame[4])<1e-10)return {};
+            r.push_back((frame[2]*frame[4]+frame[3]*frame[5])/std::max(a,b));
+            for(const auto& id:{arc.start_point_id,arc.end_point_id}) {
+                const auto uv=ellipse_coordinates(frame,*point(id));
+                r.push_back((uv[0]*uv[0]+uv[1]*uv[1]-1)*std::min(a,b));
             }
         }
         for(const auto& c:next.constraints) {
@@ -478,6 +530,12 @@ bool seed_circular_equations(Sketch& sketch,const std::vector<std::string>& anch
                         (*p)[1]-(*support)[1])-(*support)[2]);
                 } else return {};
             } else if(c.kind==ConstraintKind::PointOnCircle) {
+                if(detail::noncircular_derived_curve(next,c.geometry_id)) {
+                    const auto p=point(c.first_point_id);if(!p)return {};
+                    const auto curve=detail::derived_curve_geometry(next,c.geometry_id);
+                    const auto projected=detail::project_derived_curve(*curve,{(*p)[0],(*p)[1],0});
+                    r.push_back((*p)[0]-projected.point.x);r.push_back((*p)[1]-projected.point.y);continue;
+                }
                 const auto p=point(c.first_point_id);const auto circle=circular(c.geometry_id);if(!p||!circle)return {};
                 r.push_back(std::hypot((*p)[0]-(*circle)[0],(*p)[1]-(*circle)[1])-(*circle)[2]);
             } else if(c.kind==ConstraintKind::Horizontal||c.kind==ConstraintKind::Vertical) {
@@ -493,6 +551,12 @@ bool seed_circular_equations(Sketch& sketch,const std::vector<std::string>& anch
                     r.push_back(length(*sa)-length(*sb));
                 } else r.push_back(c.kind==ConstraintKind::Parallel?(*a)[2]*(*b)[3]-(*a)[3]*(*b)[2]:(*a)[2]*(*b)[2]+(*a)[3]*(*b)[3]);
             } else if(c.kind==ConstraintKind::Tangent) {
+                if(const auto contact=detail::derived_circle_contact(next,c)) {
+                    const auto p=point(c.first_point_id),center=point(contact->pair.center_id);
+                    const double side=c.tangent_internal?-1.:1.;
+                    r.push_back((*center)[0]-(*p)[0]-side*contact->pair.radius*contact->normal[0]);
+                    r.push_back((*center)[1]-(*p)[1]-side*contact->pair.radius*contact->normal[1]);continue;
+                }
                 const auto first=circular(c.geometry_id),second=circular(c.second_geometry_id);
                 if(first && second) {
                     // Keep the persisted internal/external side; this is only
@@ -523,6 +587,28 @@ bool seed_circular_equations(Sketch& sketch,const std::vector<std::string>& anch
                         }
                     }
                     continue;
+                }
+                if(first || second) {
+                    const auto& other_id=first?c.second_geometry_id:c.geometry_id;
+                    const auto circle=first?first:second;const auto p=point(c.first_point_id);
+                    const auto ellipse=std::ranges::find(next.elliptical_arcs,other_id,&SketchEllipticalArc::id);
+                    const auto spline=std::ranges::find(next.bsplines,other_id,&SketchBSpline::id);
+                    if(p&&ellipse!=next.elliptical_arcs.end() &&
+                       (ellipse->start_point_id==c.first_point_id||ellipse->end_point_id==c.first_point_id)) {
+                        const auto f=ellipse_frame(*ellipse);const auto uv=ellipse_coordinates(f,*p);
+                        const double nx=f[5]*uv[0]-f[3]*uv[1],ny=f[2]*uv[1]-f[4]*uv[0];
+                        r.push_back((((*circle)[0]-(*p)[0])*ny-((*circle)[1]-(*p)[1])*nx)/std::hypot(nx,ny));
+                        continue;
+                    }
+                    if(p&&spline!=next.bsplines.end()&&!spline->closed&&!spline->interpolating&&
+                       (spline->control_point_ids.front()==c.first_point_id||spline->control_point_ids.back()==c.first_point_id)) {
+                        const auto& ids=spline->control_point_ids;
+                        const auto arm=point(ids[ids.front()==c.first_point_id?1:ids.size()-2]);
+                        const double dx=(*arm)[0]-(*p)[0],dy=(*arm)[1]-(*p)[1],length=std::hypot(dx,dy);
+                        if(length<1e-10)return {};
+                        r.push_back((((*circle)[0]-(*p)[0])*dx+((*circle)[1]-(*p)[1])*dy)/length);
+                        continue;
+                    }
                 }
                 const auto circle=first?first:second;
                 const auto& circle_id=first?c.geometry_id:c.second_geometry_id;
@@ -617,6 +703,13 @@ bool seed_circular_equations(Sketch& sketch,const std::vector<std::string>& anch
             if(d.kind==DimensionKind::Radius||d.kind==DimensionKind::Diameter) {
                 const auto value=radius(d.geometry_id);if(!value)return {};
                 r.push_back(*value-d.value*(d.kind==DimensionKind::Diameter?.5:1.));
+            } else if(d.kind==DimensionKind::EllipseMajorRadius||d.kind==DimensionKind::EllipseMinorRadius||d.kind==DimensionKind::EllipseRotation) {
+                const auto ellipse=std::ranges::find(next.ellipses,d.geometry_id,&SketchEllipse::id);
+                if(ellipse==next.ellipses.end())return {};
+                if(d.kind==DimensionKind::EllipseRotation) {
+                    double residual=ellipse->rotation*180./std::acos(-1.)-d.value;
+                    while(residual>180.)residual-=360.;while(residual<-180.)residual+=360.;r.push_back(residual);
+                } else r.push_back((d.kind==DimensionKind::EllipseMajorRadius?ellipse->major_radius:ellipse->minor_radius)-d.value);
             } else if(d.kind==DimensionKind::AngleBetween) {
                 const auto a=line(d.geometry_id),b=line(d.second_geometry_id);if(!a||!b)return {};
                 const double dot=(*a)[2]*(*b)[2]+(*a)[3]*(*b)[3],cross=(*a)[2]*(*b)[3]-(*a)[3]*(*b)[2];
@@ -669,9 +762,16 @@ bool seed_circular_equations(Sketch& sketch,const std::vector<std::string>& anch
         return r;
     };
     std::vector<double*> variables;
-    for(auto& p:next.points)if(!p.fixed&&!derived_endpoints.contains(p.id)&&std::ranges::find(anchors,p.id)==anchors.end()){variables.push_back(&p.x);variables.push_back(&p.y);}
-    for(auto& a:next.arcs)variables.push_back(&a.radius);
-    for(auto& c:next.circles)variables.push_back(&c.radius);
+    std::set<std::string> linked_points,linked_curves;
+    for(const auto& block:next.import_blocks)if(block.source_path.starts_with("external-reference:")) {
+        linked_points.insert(block.point_ids.begin(),block.point_ids.end());
+        linked_curves.insert(block.geometry_ids.begin(),block.geometry_ids.end());
+    }
+    for(const auto& spline:next.bsplines)if(next.bspline_properties_read_only(spline.id))
+        linked_points.insert(spline.control_point_ids.begin(),spline.control_point_ids.end());
+    for(auto& p:next.points)if(!p.fixed&&!linked_points.contains(p.id)&&!derived_endpoints.contains(p.id)&&std::ranges::find(anchors,p.id)==anchors.end()){variables.push_back(&p.x);variables.push_back(&p.y);}
+    for(auto& a:next.arcs)if(!linked_curves.contains(a.id))variables.push_back(&a.radius);
+    for(auto& c:next.circles)if(!linked_curves.contains(c.id))variables.push_back(&c.radius);
     for(auto& corner:next.corner_radii)if(!corner.dimension_visible)variables.push_back(&corner.radius);
     if(variables.empty())return false;
     // Bound the dense fit by its actual unknowns, not the number of authored
@@ -698,6 +798,20 @@ bool seed_circular_equations(Sketch& sketch,const std::vector<std::string>& anch
                 a.end_angle=std::atan2((*q)[1]-(*c)[1],(*q)[0]-(*c)[0]);
                 while(a.end_angle<=a.start_angle)a.end_angle+=6.283185307179586;
                 if(std::abs(a.end_angle-a.start_angle-old_sweep)>3.141592653589793)return false;
+            }
+            for(auto& arc:next.elliptical_arcs) {
+                const auto f=ellipse_frame(arc);
+                if((f[2]*f[5]-f[3]*f[4]<0)!=arc.reversed)return false;
+                arc.major_radius=std::hypot(f[2],f[3]);arc.minor_radius=std::hypot(f[4],f[5]);
+                arc.rotation=std::atan2(f[3],f[2]);
+                const auto p=ellipse_coordinates(f,*point(arc.start_point_id)),q=ellipse_coordinates(f,*point(arc.end_point_id));
+                const double old_start=arc.start_parameter,old_sweep=arc.end_parameter-arc.start_parameter;
+                arc.start_parameter=std::atan2(p[1],p[0]);
+                while(arc.start_parameter-old_start>3.141592653589793)arc.start_parameter-=6.283185307179586;
+                while(arc.start_parameter-old_start<-3.141592653589793)arc.start_parameter+=6.283185307179586;
+                arc.end_parameter=std::atan2(q[1],q[0]);
+                while(arc.end_parameter<=arc.start_parameter)arc.end_parameter+=6.283185307179586;
+                if(std::abs(arc.end_parameter-arc.start_parameter-old_sweep)>3.141592653589793)return false;
             }
             if(!next.corner_radii.empty()) {
                 try { static_cast<void>(next.evaluated_profile_sketch()); }

@@ -1,0 +1,10 @@
+{
+    "action": "mechSplineAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechSplineAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Straight-sided spline",
+    "width": 168
+}

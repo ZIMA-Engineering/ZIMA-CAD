@@ -1,0 +1,10 @@
+{
+    "action": "threadAction",
+    "enabled": false,
+    "height": 23,
+    "image": "threadAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Hole",
+    "width": 146
+}

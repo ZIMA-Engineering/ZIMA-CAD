@@ -1,5 +1,6 @@
 #include "../tests/profile_solid_fixture.hpp"
 #include "assembly_workspace_window.hpp"
+#include "application_settings.hpp"
 #include "section_properties_dialog.hpp"
 #include "section_source.hpp"
 #include "drawing_window.hpp"
@@ -17,6 +18,9 @@
 #include <QKeyEvent>
 #include <QRadioButton>
 #include <QToolBar>
+#include <QToolButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <iostream>
 namespace zima::app {
 int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,const std::filesystem::path& base){
@@ -49,8 +53,102 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         const auto cache=kernel.evaluate_history(part.kernel_operations());const auto path=dir/"section.prtz";part.save(path,cache);
         window.showMaximized();check(window.open_document_path(QString::fromStdString(path.string())),"Cannot open section fixture");flush();
         auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>());auto* tree=window.findChild<QTreeWidget*>("documentTree");auto* create=window.findChild<QAction*>("createSectionAction");auto* save=window.findChild<QAction*>("saveDocumentAction");
+        // Opening a Part activates its first editable Body. Exercise the new
+        // command at the user-requested Body-list level through normal Tree UI.
+        QTimer activate_root;activate_root.setInterval(10);
+        QObject::connect(&activate_root,&QTimer::timeout,[&]{if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+            activate_root.stop();auto* action=menu->findChild<QAction*>("activatePartAction");
+            check(action,"Part root activation action is missing");menu->setActiveAction(action);
+            QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);
+        }});activate_root.start();
+        QMetaObject::invokeMethod(tree,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,tree->visualItemRect(tree->topLevelItem(0)).center()));flush();activate_root.stop();
+        const auto section_command_location=[&] {
+            auto* tools=window.findChild<QToolBar*>("toolsToolbar");
+            auto* views=window.findChild<QToolBar*>("viewToolbar");
+            check(tools&&views&&std::ranges::any_of(tools->findChildren<QToolButton*>(),[&](const auto* button){return button->defaultAction()==create;})&&!views->actions().contains(create),
+                "Section creation must be in the right command panel, outside the View toolbar");
+            check(!create->icon().isNull(),"Section creation lost its shared Tree icon");
+        };
+        section_command_location();
         check(view&&tree&&create&&create->isEnabled(),"Missing Section action");view->set_standard_view(viewer::StandardView::Top);{QEventLoop animation;QTimer::singleShot(1000,&animation,&QEventLoop::quit);animation.exec();}flush();
         const auto dialog=[&]{return dynamic_cast<SectionPropertiesDialog*>(window.findChild<QDialog*>("sectionProperties"));};
+        const auto work_plane=[&] {
+            const auto section=dialog()->values();
+            const auto& edges=view->mesh().edges;
+            const auto border=std::ranges::find_if(edges,[&](const auto& edge){
+                return edge.reference.owner_id==section.sketch.id&&edge.reference.semantic_key=="border";
+            });
+            check(border!=edges.end()&&border->overlay&&border->points.size()==5,
+                "Section Properties omitted the selected Sketch work-plane border");
+            kernel::Vec3 center;
+            for(unsigned i=0;i<4;++i) {
+                const auto p=border->points[i];
+                center.x+=p.x/4;center.y+=p.y/4;center.z+=p.z/4;
+                const auto n=section.sketch.resolved_normal,o=section.sketch.resolved_origin;
+                check(std::abs((p.x-o.x)*n.x+(p.y-o.y)*n.y+(p.z-o.z)*n.z)<1e-8,
+                    "Section work-plane border does not lie on its resolved Sketch plane");
+            }
+            const auto o=section.sketch.resolved_origin;
+            check(std::hypot(center.x-o.x,center.y-o.y,center.z-o.z)<1e-8,
+                "Section work-plane border did not follow the placed Sketch origin");
+        };
+        unsigned placement_capture{};
+        const auto placement_layout=[&] {
+            auto* editor=dialog();auto* scroll=editor->findChild<QScrollArea*>("propertiesContentScrollArea");
+            auto* defaults=editor->findChild<QPushButton*>("containerDefaultOriginButton");
+            auto* origins=editor->findChild<QPushButton*>("containerOriginSelectionButton");
+            auto* title=editor->findChild<QWidget*>("propertiesTitleBar");
+            check(scroll&&defaults&&origins&&title&&editor->findChildren<QScrollArea*>().size()==1,
+                "Section must use the shared properties scroll area");
+            check(scroll->widget()->isAncestorOf(defaults)&&scroll->widget()->isAncestorOf(origins),
+                "Section Origin actions escaped the shared content layout");
+            const auto position=[&](QWidget* widget){return widget->mapTo(editor,QPoint{});};
+            check(defaults->isVisible()&&origins->isVisible()&&
+                std::abs(position(defaults).y()-position(origins).y())<=2&&
+                position(defaults).x()+defaults->width()<=position(origins).x()&&
+                position(defaults).y()>position(title).y()+title->height(),
+                "Section Origin buttons overlap the title or leave their common row");
+            auto* name=editor->findChild<QLineEdit*>("sectionName");
+            const auto size=editor->size();const auto anchor=position(name);
+            editor->resize(size.width()+60,size.height()+60);flush();
+            check(position(name).y()==anchor.y(),"Resizing Section spread its upper controls vertically");
+            editor->resize(size);flush();
+            const auto appearance=ApplicationSettings::load(QString::fromStdString(base.string()));
+            const auto camera=view->camera_state();const auto viewport_anchor=view->camera_viewport_anchor();
+            const auto plane=editor->values();
+            // A preceding Drawing/Sketch interaction may leave the Section's
+            // Origin outside the current viewport. Frame this visual oracle
+            // explicitly, then restore the user's camera for the next action.
+            for(const auto& edge:view->mesh().edges)
+                if(edge.reference.owner_id==plane.sketch.id&&edge.reference.semantic_key=="border") {
+                    view->fit_points(edge.points);break;
+                }
+            view->set_view_direction(plane.sketch.resolved_normal);
+            {QEventLoop animation;QTimer::singleShot(1000,&animation,&QEventLoop::quit);animation.exec();}
+            ++placement_capture;
+            for(const auto* theme:{"light","dark","light"}) {
+                auto changed=appearance;changed.theme=theme;apply_application_appearance(application,changed);flush();
+                check(position(name).y()==anchor.y()&&!defaults->icon().isNull()&&!origins->icon().isNull(),
+                    "Section theme change moved fields or lost Origin icons");
+                work_plane();
+                const auto highlighted=view->grabFramebuffer();
+                highlighted.save(QString::fromStdString((dir/("work-plane-"+std::to_string(placement_capture)+"-"+theme+".png")).string()));
+                const auto section=editor->values();
+                view->set_feature_preview_owners({section.container_origin.id});
+                const auto ordinary=view->grabFramebuffer();
+                view->set_feature_preview_owners({section.container_origin.id,section.sketch.id});
+                check(highlighted!=ordinary,"Section work plane was not visibly highlighted in this theme");
+                window.grab().save(QString::fromStdString((dir/("placement-"+std::to_string(placement_capture)+"-"+theme+".png")).string()));
+            }
+            apply_application_appearance(application,appearance);flush();
+            view->set_camera_state(camera);view->set_camera_viewport_anchor(viewport_anchor);flush();
+        };
+        const auto own_origin=[&] {
+            const auto owner=dialog()->values().container_origin.id;
+            check(std::ranges::any_of(view->mesh().points,[&](const auto& point){return point.reference.owner_id==owner;})&&
+                std::ranges::any_of(view->mesh().edges,[&](const auto& edge){return edge.reference.owner_id==owner;}),
+                "Section lost its own Origin outside reference entry");
+        };
         check(!tree->topLevelItem(0)->child(1)->isExpanded(),"Opening a Part expanded Sections");
         check(tree->headerItem()->text(0).isEmpty(),"Tree still shows the document-type heading");
         int previous_button_x=-1;
@@ -115,12 +213,41 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         };
         create->trigger();flush();check(dialog()&&dialog()->parentWidget()==&window&&(dialog()->windowFlags()&Qt::WindowType_Mask)==Qt::SubWindow,"Section is not shared internal dialog");
         check(dialog()->windowTitle()==QObject::tr("Vlastnosti řezu"),"Section Properties has an inconsistent title");
+        check(!dialog()->values().show_plane&&dialog()->values().sketch.segments.empty(),
+            "Work-plane regression must start with an empty Sketch and hidden cutting surface");
+        const auto opening_revision=window.execute_console_command("section.list").data.at("revision");
+        const auto opening_calculations=window.property("sectionCalculationCount").toULongLong();
+        for(int plane:{0,1,2,0}) {
+            dialog()->findChild<QComboBox*>("sectionSketchPlane")->setCurrentIndex(plane);flush();work_plane();
+        }
+        for(unsigned axis=0;axis<3;++axis)
+            dialog()->findChild<QDoubleSpinBox*>(QString("sweepRotation%1").arg(axis))->setValue(17+axis*6);
+        for(int plane:{0,1,2,0}) {
+            dialog()->findChild<QComboBox*>("sectionSketchPlane")->setCurrentIndex(plane);flush();work_plane();
+        }
+        for(unsigned axis=0;axis<3;++axis)
+            dialog()->findChild<QDoubleSpinBox*>(QString("sweepRotation%1").arg(axis))->setValue(0);
+        check(window.execute_console_command("section.list").data.at("revision")==opening_revision&&
+            window.property("sectionCalculationCount").toULongLong()==opening_calculations,
+            "Switching the Section work plane changed history or calculated a cutting surface");
+        placement_layout();
         check(!window.findChild<QAction*>("cancelSectionSketchAction"),"Section Sketch retains a separate Cancel action");
         const auto* sketch_button=dialog()->findChild<QPushButton*>("editSectionSketch");
         check(sketch_button&&sketch_button->text()==QObject::tr("Skica…"),"Section Sketch button is not localized");
-        check(dialog()->height()>=std::min(800,window.height()-24),"Section properties did not use the available vertical space");
         auto* scroll=dialog()->findChild<QScrollArea*>();auto* name=dialog()->findChild<QLineEdit*>("sectionName");auto* translation=dialog()->findChild<QDoubleSpinBox*>("sweepTranslation0");
-        check(scroll&&scroll->widget()->isAncestorOf(name)&&scroll->widget()->isAncestorOf(translation)&&translation->mapTo(dialog(),QPoint{}).y()>name->mapTo(dialog(),QPoint{}).y()+name->height(),"Section controls are outside their scroll layout");
+        // The shared content-fit policy replaces the old fixed 800-pixel floor.
+        // A form that fits must remain fully visible without a needless bar.
+        check(dialog()->geometry().top()>=0&&dialog()->geometry().bottom()<window.height()&&
+            scroll&&scroll->verticalScrollBar()->maximum()==0,
+            "Section properties clipped content or retained unnecessary scrolling");
+        auto* numeric=dialog()->findChild<QPushButton*>("numericPlacementToggle");
+        check(numeric&&numeric->isVisible()&&!translation->isVisible(),"Section numerical placement should start collapsed");
+        const auto compact_height=dialog()->height();numeric->click();flush();
+        check(scroll->widget()->isAncestorOf(name)&&scroll->widget()->isAncestorOf(translation)&&translation->isVisible()&&
+            translation->mapTo(dialog(),QPoint{}).y()>name->mapTo(dialog(),QPoint{}).y()+name->height(),"Section controls are outside their scroll layout");
+        numeric->click();flush();
+        check(!translation->isVisible()&&dialog()->height()==compact_height&&window.execute_console_command("section.list").data.at("revision")==opening_revision,
+            "Collapsing Section numerical placement changed history or retained empty space");
         QLabel* heading{};for(auto* label:dialog()->findChildren<QLabel*>())
             if(label->text()==QObject::tr("Umístění kontejneru"))heading=label;
         check(heading && heading->mapTo(dialog(),QPoint{}).y()-name->mapTo(dialog(),QPoint{}).y()-name->height()<40,
@@ -144,14 +271,19 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         click_tree(box.id);
         check(std::ranges::any_of(view->mesh().points,[&](const auto& point){return point.reference.owner_id==box.container_origin.id;}),
             "Section Origin button did not expose the selected container origin");
-        origins->click();flush();click_tree(origin_reference.owner_id);
+        check(!origins->isChecked(),"Section Origin chooser did not restore placement entry after revealing a container");
+        click_tree(origin_reference.owner_id);
         check(dialog()->values().placement.reference_valid&&std::ranges::count_if(dialog()->values().placement.references,[](const auto& ref){return !ref.orientation_only;})==3,
             "Clicking the whole document Origin did not fill Section placement planes");
         for(const auto& reference:dialog()->values().placement.references)
             check(reference.owner_id==origin_reference.owner_id && reference.semantic_key.starts_with("origin:plane:"),
                 "Section stored an incorrect document Origin reference");
+        own_origin();
+        work_plane();
+        window.grab().save(QString::fromStdString((dir/"origin-entry.png").string()));
         dialog()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();create->trigger();flush();
         dialog()->findChild<QDoubleSpinBox*>("sweepTranslation0")->setValue(7);dialog()->findChild<QComboBox*>("sectionSketchPlane")->setCurrentIndex(1);
+        work_plane();
         check(std::abs(dialog()->values().plane_origin.x-7)<1e-7&&std::abs(dialog()->values().plane_y.z+1)<1e-7,"Section placement or own XZ plane was ignored");
         dialog()->findChild<QPushButton*>("editSectionSketch")->click();flush();window.findChild<QAction*>("finishSketchAction")->trigger();flush();check(dialog()->isVisible()&&dialog()->values().sketch.segments.empty(),"Finishing an empty Section Sketch did not return to Properties");line(true);dialog()->findChild<QCheckBox*>("sectionShowCut")->setChecked(true);flush();
         window.grab().save(QString::fromStdString((dir/"section-properties.png").string()));
@@ -174,7 +306,7 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
                 const bool can_create=row->data(0,Qt::UserRole+3)=="document-sections";
                 if(!can_create)protected_ok&=menu->actions().front()->text()==QObject::tr("Aktivní")&&
                     (!menu->actions().front()->icon().isNull())==row->font(0).bold();
-                protected_ok&=std::ranges::count_if(menu->actions(),[](auto* action){return action->text()==QObject::tr("Nový řez…");})==(can_create?1:0);
+                protected_ok&=std::ranges::count_if(menu->actions(),[](auto* action){return action->text()==QObject::tr("Create section")&&!action->icon().isNull();})==(can_create?1:0);
                 for(auto* action:menu->actions()){if(protected_row&&(action->text()==QObject::tr("Odstranit")||action->text()==QObject::tr("Vlastnosti")||action->objectName()=="renameTreeItemAction"))protected_ok=false;
                     if(action->text()==label){chosen=true;menu->setActiveAction(action);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);return;}}
                 menu->close();return;
@@ -234,6 +366,16 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         window.show_tree_item_properties(group->child(1));flush();
         check(dialog()&&!dialog()->values().show_cut&&view->mesh().triangles.size()==cache.back().mesh.triangles.size(),
             "Editing an inactive Section clipped the solid");
+        work_plane();
+        const auto unchanged_revision=window.execute_console_command("section.list").data.at("revision");
+        const auto preview_sketch=dialog()->values().sketch.id;
+        dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        check(!dialog()&&window.execute_console_command("section.list").data.at("revision")==unchanged_revision,
+            "Unchanged Section OK created a history transaction");
+        check(std::ranges::none_of(view->mesh().edges,[&](const auto& edge){
+            return edge.reference.owner_id==preview_sketch&&edge.reference.semantic_key=="border";
+        }),"Closing Section Properties retained its transient work plane");
+        window.show_tree_item_properties(tree->topLevelItem(0)->child(1)->child(1));flush();work_plane();
         dialog()->findChild<QCheckBox*>("sectionShowPlane")->setChecked(true);flush();
         check(view->mesh().triangles.size()==cache.back().mesh.triangles.size()&&
             std::ranges::any_of(view->mesh().edges,[](const auto& edge){return edge.overlay&&edge.reference.semantic_key=="section:sketch";}),
@@ -249,6 +391,7 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         check(view->mesh().triangles.size()==cache.back().mesh.triangles.size(),"Active Section Properties clipped the solid");
         const auto plane_edges=view->mesh().edges.size();
         dialog()->findChild<QCheckBox*>("sectionShowPlane")->setChecked(false);flush();
+        work_plane();
         check(view->mesh().edges.size()<plane_edges,"Active Section ignores Show plane toggle");
         dialog()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
         group=tree->topLevelItem(0)->child(1);menu_action(group,{},true);check(menu_action(group->child(1),QObject::tr("Aktivní")),"A-A cannot be activated");
@@ -283,6 +426,10 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
             window.findChild<QAction*>("undoAction")->trigger();flush();
         }
         dw->select_view_for_test(cut.id);window.findChild<QAction*>("editDrawingViewAction")->trigger();flush();
+        auto* display_properties=window.findChild<QDialog*>("drawingViewProperties");
+        check(display_properties&&display_properties->findChild<QComboBox*>("drawingViewDisplay")->currentIndex()==int(drawing::DisplayStyle::HiddenEdges)&&
+            display_properties->findChild<QComboBox*>("drawingTangentEdgeStyle")->currentIndex()==int(drawing::TangentEdgeStyle::Hidden),
+            "New view Properties did not retain hidden-edge/tangent-hidden defaults after reopening");
         auto* props=window.findChild<QDialog*>("drawingViewProperties");check(props!=nullptr,"Missing drawing properties");auto* combo=props->findChild<QComboBox*>("drawingSection");check(combo&&combo->count()==2,"Saved Section is missing from drawing choices");combo->setCurrentIndex(1);check(!props->findChild<QCheckBox*>("drawingSectionAlign")&&props->findChild<QComboBox*>("drawingViewOrientation")->isEnabled()&&props->findChild<QPushButton*>("drawingRotateRight")->isEnabled(),"Section took ownership of view orientation");flush();
         auto* hatch_rows=dynamic_cast<SectionComponentsWidget*>(props->findChild<QTableWidget*>("sectionComponents"));check(hatch_rows&&hatch_rows->rowCount()>0,"Missing component hatch row");
         check(hatch_rows->findChildren<QCheckBox*>().empty(),"Redundant custom-hatch checkbox remains");
@@ -409,8 +556,34 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         // Read-only source resolution and repeated occurrence rows in Assembly.
         workspace::Workspace fixture;fixture.add_part(stored,cache,path);auto assembly=assembly::AssemblyDocument::create_default();const auto aid=assembly.document_id;const auto assembly_path=dir/"section.asmz";fixture.add_assembly(assembly,assembly_path);
         const auto first=fixture.insert_open_part(aid,part.document_id,"Tube 1"),second=fixture.insert_open_part(aid,part.document_id,"Tube 2");assembly=fixture.open_assembly(aid)->session.document();assembly.find_occurrence(second)->placement.x=65;assembly.save(assembly_path);
-        check(window.open_document_path(QString::fromStdString(assembly_path.string())),"Cannot open section Assembly");flush();view->set_standard_view(viewer::StandardView::Top);create->trigger();flush();line();check(dialog()!=nullptr,"Assembly Section dialog missing");auto* rows=dialog()->findChild<QTableWidget*>("sectionComponents");check(rows&&rows->rowCount()==2&&rows->item(0,0)->data(Qt::UserRole)!=rows->item(1,0)->data(Qt::UserRole),"Repeated components were merged in Section settings");
+        check(window.open_document_path(QString::fromStdString(assembly_path.string())),"Cannot open section Assembly");flush();section_command_location();view->set_standard_view(viewer::StandardView::Top);create->trigger();flush();line();check(dialog()!=nullptr,"Assembly Section dialog missing");auto* rows=dialog()->findChild<QTableWidget*>("sectionComponents");check(rows&&rows->rowCount()==2&&rows->item(0,0)->data(Qt::UserRole)!=rows->item(1,0)->data(Qt::UserRole),"Repeated components were merged in Section settings");
         const auto first_key=rows->item(0,0)->data(Qt::UserRole).toString().toStdString(),second_key=rows->item(1,0)->data(Qt::UserRole).toString().toStdString();
+        {
+            auto* input=dialog()->findChild<QTableWidget*>("pickSectionComponent");
+            auto* item=dynamic_cast<ui::ReferenceCellItem*>(input?input->item(0,2):nullptr);
+            check(item,"Section component locator lost the shared reference field");
+            const auto before=window.execute_console_command("documents").data;
+            const auto settings=dialog()->values().components;
+            input->cellClicked(0,2);flush();check(item->is_active_input(),"Section component input did not arm");
+            std::optional<QPointF> location;
+            for(int y=15;y<view->height()-15&&!location;y+=15)for(int x=15;x<view->width()-15&&!location;x+=15)
+                if(!view->selection_candidates_at(QPointF(x,y)).empty())location=QPointF(x,y);
+            check(location.has_value(),"Section component locator offers no displayed component");
+            for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type,*location,QPointF(view->mapToGlobal(location->toPoint())),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                    type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();
+            }
+            check(item->has_reference()&&!item->is_active_input()&&
+                (item->reference().toStdString()==first_key||item->reference().toStdString()==second_key),"Section locator did not retain the selected occurrence");
+            const auto selected=item->reference();input->cellClicked(0,2);flush();
+            for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type,*location,QPointF(view->mapToGlobal(location->toPoint())),Qt::MiddleButton,
+                    type==QEvent::MouseButtonPress?Qt::MiddleButton:Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();
+            }
+            check(!item->is_active_input()&&item->reference()==selected&&dialog()->isVisible(),"Section short MMB removed or committed the component locator");
+            check(window.execute_console_command("documents").data==before&&dialog()->values().components==settings,"Section locator edited cutting/hatching settings");
+        }
+        placement_layout();own_origin();
         auto* component_rows=dynamic_cast<SectionComponentsWidget*>(rows);check(component_rows!=nullptr,"Unexpected component table");
         rows->selectAll();static_cast<QPushButton*>(rows->cellWidget(0,6))->click();
         auto styles=component_rows->values();check(styles.at(first_key).custom_hatch&&styles.at(second_key).custom_hatch&&std::abs(styles.at(first_key).hatch.angle-styles.at(second_key).hatch.angle)==90,"Multirow reverse lost alternating hatch directions");
@@ -486,9 +659,16 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
             view->set_standard_view(viewer::StandardView::Top);create->trigger();flush();dialog()->findChild<QPushButton*>("editSectionSketch")->click();flush();
             {QEventLoop animation;QTimer::singleShot(1000,&animation,&QEventLoop::quit);animation.exec();}
             window.findChild<QAction*>("sketchExternalReferenceAction")->trigger();flush();
-            const QPointF center(view->width()/2.,view->height()/2.);
-            const auto candidates=view->selection_candidates_at(center);
-            check(std::ranges::any_of(candidates,[&](const auto& c){return c.kind==viewer::CandidateKind::Axis&&c.owner_id==thread.id;}),"Section Sketcher does not offer the perpendicular thread axis");
+            // Locate the axis through the common picker. The camera retains
+            // its screen anchor across the Properties/Sketch viewport resize;
+            // the projected axis need not occupy the viewport's midpoint.
+            std::optional<QPointF> axis_pixel;
+            for(int y=2;y<view->height()&&!axis_pixel;y+=4)for(int x=2;x<view->width();x+=4)
+                if(std::ranges::any_of(view->selection_candidates_at({double(x),double(y)}),[&](const auto& c){
+                    return c.kind==viewer::CandidateKind::Axis&&c.owner_id==thread.id;
+                })){axis_pixel=QPointF(x,y);break;}
+            check(axis_pixel.has_value(),"Section Sketcher does not offer the perpendicular thread axis");
+            const auto center=*axis_pixel;
             // Restrict the existing command's common candidate stream to its
             // axis entry, then confirm through the real mouse event path.
             const auto filter=view->candidate_filter();
@@ -539,6 +719,10 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
                 create->findChild<QLineEdit*>("newDocumentFileName")->setText(QString::fromStdString(std::string("axis-template-")+type+document::PartDocument::create_default().document_id));
                 for(auto* radio:create->findChildren<QRadioButton*>())radio->setChecked(radio->property("documentType").toString()==type);
                 create->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                if(window.findChild<QDialog*>("newDocumentDialog")) {
+                    std::cerr<<"Template creation "<<type<<": "<<modal_error.toStdString()<<'\n';
+                    for(auto* label:create->findChildren<QLabel*>())std::cerr<<label->text().toStdString()<<'\n';
+                }
                 check(!window.findChild<QDialog*>("newDocumentDialog"),"New template creation failed");
                 auto* command=window.findChild<QAction*>(std::string(type)=="part"?"featurePrototypeAction":"insertComponentAction");
                 check(command&&command->isEnabled(),"Start template lost its active Body/component context");

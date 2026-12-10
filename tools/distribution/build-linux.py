@@ -60,12 +60,12 @@ def deploy(runtime, sdk, qt_sdk):
     shutil.copytree(web_locales, runtime / 'translations/qtwebengine_locales')
     for group in ('platforms', 'imageformats', 'iconengines', 'tls', 'networkinformation',
                   'xcbglintegrations', 'wayland-shell-integration', 'wayland-graphics-integration-client',
-                  'wayland-decoration-client'):
+                  'wayland-decoration-client', 'multimedia'):
         if (plugins / group).is_dir():
             shutil.copytree(plugins / group, runtime / 'plugins' / group)
     for relative in ('platforms/libqwayland.so', 'platforms/libqxcb.so',
                      'platforms/libqoffscreen.so', 'imageformats/libqjpeg.so', 'imageformats/libqsvg.so',
-                     'tls/libqopensslbackend.so'):
+                     'tls/libqopensslbackend.so', 'multimedia/libffmpegmediaplugin.so'):
         if not (runtime / 'plugins' / relative).is_file():
             raise ValueError('Required Qt plugin missing: ' + relative)
     libraries = runtime / 'lib'; libraries.mkdir()
@@ -165,22 +165,30 @@ def main():
     shared.write_json(stage / 'source.json', dict(commit=commit))
     shared.run(['cmake', '-S', source / 'cpp', '-B', build, '-G', 'Ninja', '-U', 'Qt6*_DIR',
                 '-DCMAKE_BUILD_TYPE=Release',
-                '-DZIMA_BUILD_TESTS=OFF', '-DZIMA_SOURCE_COMMIT=' + commit, '-DCMAKE_PREFIX_PATH=' + str(sdk),
+                '-DZIMA_BUILD_TESTS=ON', '-DZIMA_SOURCE_COMMIT=' + commit, '-DCMAKE_PREFIX_PATH=' + str(sdk),
                 '-DZIMA_QT_SDK_ROOT=' + str(qt_sdk),
                 '-DOpenCASCADE_DIR=' + str(sdk / 'lib/cmake/opencascade')])
-    shared.run(['cmake', '--build', build, '--target', 'zima-cad-cpp', 'zima-cad-cli', 'zima-cad-update', '--parallel', str(args.jobs)])
+    shared.run(['cmake', '--build', build, '--target', 'zima-cad-cpp', 'zima-cad-cli', 'zima-cad-update',
+                'zima_cpp_sheet_branch_tests', 'zima_cpp_sheet_exchange_tests', 'zima_cpp_sheet_transform_tests',
+                'zima_cpp_sheet_transition_command_tests', 'zima_cpp_bend_command_tests',
+                '--parallel', str(args.jobs)])
+    branch_env = dict(os.environ, LD_LIBRARY_PATH=os.pathsep.join(map(str, (qt_sdk / 'lib', sdk / 'lib'))))
+    branch_acceptance = shared.sheet_branch_gate('ctest', build, stage, branch_env)
     assembly = Path(tempfile.mkdtemp(prefix='p-', dir=stage)); root = assembly / 'ZIMA-CAD'
     runtime = root / 'linux' / version; (runtime / 'bin').mkdir(parents=True)
     for name in ('zima-cad-cpp', 'zima-cad-cli', 'zima-cad-update'):
         shutil.copy2(build / name, runtime / 'bin' / name)
     for name in ('config', 'resources'):
         shutil.copytree(source / name, runtime / name, ignore=shutil.ignore_patterns('.gitkeep', '*.ini.[0-9]*', '*.frmz.[0-9]*', '*.tblz.[0-9]*'))
+    shared.copy_public_site(source, runtime)
     shared.prepare_factory_config(runtime)
     metadata.update(deploy(runtime, sdk, qt_sdk))
     metadata['occt_sdk'] = json.loads((sdk / 'sdk.json').read_text())
     shutil.copy2(source / 'LICENSE', root / 'LICENSE')
     shutil.copy2(source / 'LICENSE', runtime / 'licenses/ZIMA-CAD.txt')
     shutil.copy2(source / 'cpp/third_party/qtkeychain/COPYING', runtime / 'licenses/qtkeychain.txt')
+    shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE', runtime / 'licenses/simdjson.txt')
+    shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE-MIT', runtime / 'licenses/simdjson-MIT.txt')
     shutil.copy2(source / 'tools/distribution/launcher-linux.sh', root / 'ZIMA-CAD.sh')
     (root / 'ZIMA-CAD.sh').chmod(0o755)
     shutil.copytree(source, root / 'source' / version)
@@ -209,6 +217,7 @@ def main():
     if shared.sha(archive) != digest: raise ValueError('Archive copy differs')
     shared.write_json(output / (archive.stem + '.validation.json'), dict(archive=archive.name, sha256=digest,
                       commit=commit, version=version, windows_smoke='not-run', linux_smoke='passed', signed=False,
+                      sheet_branch_tests=branch_acceptance,
                       **smoke_result))
     print('Validated candidate:', archive)
 

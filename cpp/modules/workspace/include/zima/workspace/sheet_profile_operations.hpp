@@ -4,6 +4,12 @@
 
 namespace zima::workspace {
 
+// Prepare only the edited sheet feature/group against its calculated local
+// input. Earlier containers must retain their already resolved definitions;
+// the explicit calculation owns full ordered history resolution.
+void resolve_sheet_feature_drafts(document::PartDocument&,
+    const std::vector<std::string>&,kernel::ViewerReferenceGeometry);
+
 struct PreparedSheetProfile {
     document::PartDocument document;
     // Child IDs follow the authored contour, independently of executable Body
@@ -16,7 +22,8 @@ struct PreparedSheetProfile {
 // placement of the Profile's one owned Sketch.
 [[nodiscard]] PreparedSheetProfile prepare_sheet_profile(
     const document::PartDocument&, document::HistoryContainer,
-    sketcher::Sketch, kernel::ViewerReferenceGeometry references = {});
+    sketcher::Sketch, kernel::ViewerReferenceGeometry references = {},
+    bool adopt_master_width = true);
 
 // After an explicit source-feature edit, rebuild only directly attached
 // Profiles whose edge reference belongs to that source. Returns false without
@@ -25,9 +32,14 @@ struct PreparedSheetProfile {
     document::PartDocument&, const std::string& source_container_id,
     const kernel::ViewerReferenceGeometry&);
 
+// Explicit calculation only: consume current resolved native Sketches and
+// targets, then propagate the generated chain in route order. No kernel calls.
+[[nodiscard]] bool refresh_sheet_profile_definitions(document::PartDocument&,
+    const kernel::ViewerReferenceGeometry&,const document::HistoryReferenceViews&);
+
 // Reconcile edits made through the ordinary first Flat/Bend editor back into
 // the parent route, then regenerate the stable child group. Non-master
-// generated children are edited through the parent Profile Sketch instead.
+// children retain independent Flat-end/Bend-end corrections and corner closure.
 [[nodiscard]] PreparedSheetProfile prepare_sheet_profile_master_edit(
     const document::PartDocument&, document::HistoryContainer,
     sketcher::Sketch, kernel::ViewerReferenceGeometry references = {});

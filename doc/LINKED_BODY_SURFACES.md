@@ -2,7 +2,8 @@
 
 The zero-thickness **Surfaces from Body** command can extract an exact skin
 into a different active, editable Body. Select a face of the preceding ordinary
-source Body through the Source Body field, then optionally select faces to omit.
+source Body through the Source Body field, then select the faces to retain.
+Select at least one face, or use **Select all** for the complete skin.
 The source solid remains unchanged. Leaving the field at Active Body retains
 the established same-Body conversion. A thick Shell continues to operate on its
 own history input.
@@ -20,17 +21,17 @@ The exact source topology becomes the parent of distinct Shell-owned surface,
 edge and vertex identities. Calculated native bindings of the retained solid
 and extracted surface are persisted inside the Part; embedding the definition
 into FORM therefore needs no live source document or external shape file.
-Part envelope/schema versions remain 46/70; the current Shell entity gains the
-optional `source_body` field, and the source Part carries the optional
-`form_outward` authoring intent. Their empty/false defaults preserve ordinary
-current definitions without an alternate version execution path. Start Part
-templates were rewritten with the current serializer and reopened.
+The native Shell entity stores `source_body`; the source Part carries the
+`form_outward` authoring intent. Surface extraction persists `retained_faces`,
+while positive-thickness Shell persists `removed_faces`. The approved extraction
+definition conversion preserves existing geometry by explicitly enumerating the
+complement of each old removal list. It introduces no legacy loading branch.
 
 Creation and Properties use one shared dialog. Source entry, replacement, clear
 and independent inspection use the common reference-cell controls. Exactly one
 field owns input. Clear restores Active Body input and re-arms source selection;
-it also removes pending omitted-face references and inspection. Selecting a new
-source discards omitted faces from the previous source. Short MMB finishes entry
+it also removes pending retained-face references and inspection. Selecting a new
+source discards selected faces from the previous source. Short MMB finishes entry
 and inspection; ordinary shared double-MMB confirmation remains applicable.
 Cancel restores the complete scene and unchanged history. Unchanged OK neither
 calculates nor adds an Undo transaction.
@@ -41,7 +42,7 @@ filter and overlays. Changed OK owns the explicit calculation and commit;
 dialog destruction restores the normal full scene. No general container
 placement contract is changed.
 
-Windows native checks cover retained source volume, omitted-face area, unique
+Windows native checks cover retained source volume, retained-face area, unique
 native ancestry, source dimension changes, both translated/rotated Body frames,
 self/missing references, dependent Body reordering, suppressed source recovery,
 unchanged OK, Undo/Redo and save/reopen/regeneration. The GUI contract covers

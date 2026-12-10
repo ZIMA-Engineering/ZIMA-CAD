@@ -1,0 +1,10 @@
+{
+    "action": "mechSplineAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechSplineAction.png",
+    "language": "de",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Keilwellenverzahnung",
+    "width": 185
+}

@@ -1,0 +1,10 @@
+{
+    "action": "chamferAction",
+    "enabled": false,
+    "height": 23,
+    "image": "chamferAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Фаска",
+    "width": 187
+}

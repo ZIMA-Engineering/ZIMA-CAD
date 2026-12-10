@@ -29,6 +29,24 @@ int main(int argc,char** argv) {
             if(delayed.camera_state()[7]!=baseline)throw std::runtime_error("Fit changed established Origin size");
         }
         std::cout<<"Origin baseline survives delayed datum geometry, zoom and fit\n";
+        direct.show();application.processEvents();
+        for(const auto mode:{zima::viewer::ProjectionMode::Orthographic,zima::viewer::ProjectionMode::Perspective}) {
+            direct.set_projection_mode(mode);
+            direct.fit_points({{100,-20,-40},{200,30,10}});
+            auto state=direct.camera_state();state[5]=19;state[6]=-11;
+            direct.set_camera_state(state);
+            const auto anchor=direct.camera_viewport_anchor();
+            const QPointF pixel(390,260);
+            const auto original=direct.ray_at(pixel);
+            direct.fit_points({{-300,-60,-90},{200,50,80}},true);
+            if(direct.camera_state()==state)throw std::runtime_error("Transient framing did not change the view");
+            direct.set_camera_state(state);direct.set_camera_viewport_anchor(anchor);
+            const auto restored=direct.ray_at(pixel);
+            const auto near=[](const auto& a,const auto& b){return std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)<=1e-8;};
+            if(!original||!restored||!near(original->first,restored->first)||!near(original->second,restored->second))
+                throw std::runtime_error("Transient framing changed the restored camera ray");
+        }
+        std::cout<<"Transient framing restores actual orthographic and perspective camera rays\n";
         return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

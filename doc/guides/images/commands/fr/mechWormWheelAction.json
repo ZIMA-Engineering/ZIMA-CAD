@@ -1,0 +1,10 @@
+{
+    "action": "mechWormWheelAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechWormWheelAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Roue tangente",
+    "width": 215
+}

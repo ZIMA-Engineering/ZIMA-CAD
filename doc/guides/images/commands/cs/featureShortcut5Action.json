@@ -1,0 +1,10 @@
+{
+    "action": "featureShortcut5Action",
+    "enabled": true,
+    "height": 23,
+    "image": "featureShortcut5Action.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Rotace",
+    "width": 146
+}

@@ -1,6 +1,9 @@
+#include "bend_downstream_material_ui_verification.inc"
 int verify_arc_only_bend_ui(QApplication& application,const std::filesystem::path& directory) {
     using namespace zima;
     try {
+        if(const auto* source=std::getenv("ZIMA_VERIFY_BEND_DOWNSTREAM_MATERIAL"))
+            return verify_bend_downstream_material_ui(application,directory,source);
         const auto check=[](bool ok,const char* text){if(!ok)throw std::runtime_error(text);};
         const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
         app::AssemblyWorkspaceWindow window(QString::fromStdString(directory.string()));window.resize(1400,1000);window.show();flush();
@@ -25,6 +28,97 @@ int verify_arc_only_bend_ui(QApplication& application,const std::filesystem::pat
         const auto bend_dialog=[&]{return window.findChild<QDialog*>("bendPropertiesDialog");};
         bend_action->trigger();flush();auto* bend=bend_dialog();check(bend&&bend->windowType()==Qt::SubWindow,"Bend properties did not open internally");
         check(bend->windowTitle()==QObject::tr("Vlastnosti ohybu"),"Bend properties has a misleading profile title");
+        {
+            auto* dialog=dynamic_cast<app::SketchPropertiesDialog*>(bend);
+            auto* first=bend->findChild<QDoubleSpinBox*>("bendWidthFirst");
+            auto* second=bend->findChild<QDoubleSpinBox*>("bendWidthSecond");
+            auto* symmetric=bend->findChild<QCheckBox*>("bendWidthSymmetric");
+            check(dialog&&first&&second&&symmetric&&first->isVisible()&&second->isEnabled(),"General Bend width controls missing");
+            const auto before=window.execute_console_command("documents").data;
+            const auto width_calculations=kernel::body_calculation_count.load();
+            const auto verify_widths=[&](double a,double b) {
+                const auto sketch=dialog->pending_value().first;
+                const auto& segment=sketch.segments.front();
+                check(std::abs(sketch.find_point(segment.first_point_id)->x+b)<1e-8&&
+                    std::abs(sketch.find_point(segment.second_point_id)->x-a)<1e-8,"Bend UI width did not change exact start endpoints");
+                check(std::abs(sketch.find_point(segment.first_point_id)->y)<1e-8&&
+                    std::abs(sketch.find_point(segment.second_point_id)->y)<1e-8,"Bend UI width moved an endpoint off its axis");
+            };
+            second->setValue(13);flush();verify_widths(40,13);
+            first->setValue(27);flush();verify_widths(27,13);
+            symmetric->click();flush();verify_widths(27,27);
+            check(!second->isEnabled(),"Symmetric second width must be derived");
+            for(double value:{18.,32.,21.}) {first->setValue(value);flush();verify_widths(value,value);}
+            const auto retained=dialog->pending_value().first.serialized();
+            first->setValue(-2);flush();
+            check(dialog->pending_value().first.serialized()==retained&&first->value()==21.,"Rejected Bend width changed pending geometry");
+            for(bool locked:{false,true}) {
+                const auto sketch_id=dialog->pending_value().first.id;
+                check(dialog->mutate_sketch(sketch_id,[&](auto& sketch) {
+                    for(auto& dimension:sketch.dimensions)dimension.locked=locked&&dimension.driving;
+                }),"Cannot set Bend width drag locks");
+                dialog->findChild<QPushButton*>("sketchOpenButton")->click();flush();
+                QEventLoop animation;QTimer::singleShot(950,&animation,&QEventLoop::quit);animation.exec();
+                auto* view=dynamic_cast<viewer::MeshView*>(model_view);check(view,"Bend width View missing");
+                const auto frame=*window.active_sketch_for_test();
+                const auto first_id=frame.segments.front().first_point_id,last_id=frame.segments.front().second_point_id;
+                const auto local=[&](QPointF pixel) {
+                    const auto ray=view->ray_at(pixel);check(ray.has_value(),"Bend width ray missing");
+                    const auto point=frame.intersect_ray(ray->first,ray->second);check(point.has_value(),"Bend width plane missing");return *point;
+                };
+                const auto screen=[&](double x,double y) {
+                    const auto o=local({0,0}),u=local({100,0}),v=local({0,100});
+                    const double ux=(u[0]-o[0])/100,uy=(u[1]-o[1])/100,vx=(v[0]-o[0])/100,vy=(v[1]-o[1])/100,det=ux*vy-uy*vx;
+                    check(std::abs(det)>1e-12,"Bend width projection is degenerate");
+                    return QPointF(((x-o[0])*vy-(y-o[1])*vx)/det,(ux*(y-o[1])-uy*(x-o[0]))/det);
+                };
+                const auto mouse=[&](QPointF pixel,QEvent::Type type,Qt::MouseButton button,Qt::MouseButtons buttons=Qt::NoButton) {
+                    QMouseEvent event(type,pixel,QPointF(view->mapToGlobal(pixel.toPoint())),button,buttons,Qt::NoModifier);
+                    QApplication::sendEvent(view,&event);flush();
+                };
+                for(double delta:{1.,-2.,3.}) {
+                    const auto before=*window.active_sketch_for_test();
+                    const auto point=*before.find_point(last_id);
+                    view->fit_points({frame.world_point(-40,-20),frame.world_point(40,20)});flush();
+                    const auto from=screen(point.x,point.y),to=screen(point.x+delta,0);
+                    const double wanted=local(to)[0];view->clear_selection();flush();
+                    mouse(from,QEvent::MouseMove,Qt::NoButton);
+                    const auto offers=[&] {
+                        const auto candidate=view->hovered_candidate();
+                        return candidate&&candidate->owner_id==frame.id&&candidate->semantic_key=="point:"+last_id;
+                    };
+                    const auto count=view->selection_candidates_at(from).size();
+                    for(std::size_t n=0;!offers()&&n<count;++n) {
+                        mouse(from,QEvent::MouseButtonPress,Qt::RightButton,Qt::RightButton);
+                        mouse(from,QEvent::MouseButtonRelease,Qt::RightButton);
+                    }
+                    check(offers(),"Bend width point is not offered by the common picker");
+                    mouse(from,QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);
+                    mouse(to,QEvent::MouseMove,Qt::NoButton,Qt::LeftButton);
+                    mouse(to,QEvent::MouseButtonRelease,Qt::LeftButton);
+                    const auto after=*window.active_sketch_for_test();
+                    const double expected=locked?point.x:wanted;
+                    check(std::abs(after.find_point(last_id)->x-expected)<1e-6&&
+                        std::abs(after.find_point(first_id)->x+expected)<1e-6&&
+                        std::abs(after.find_point(first_id)->y)<1e-8&&std::abs(after.find_point(last_id)->y)<1e-8,
+                        "Bend width mouse drag lost symmetry, axis incidence or lock");
+                    if(!locked)check(std::abs(after.find_point(last_id)->x-point.x)>.1,"Unlocked Bend width mouse drag did not move");
+                }
+                window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+                check(dialog->isVisible(),"Bend width Sketch did not return to Properties");
+                const auto state=document::bend_width_state(dialog->pending_value().first);
+                check(state&&state->symmetric&&std::abs(first->value()-state->sides[0])<1e-6,
+                    "Bend width controls did not follow edited native dimensions");
+            }
+            check(dialog->mutate_sketch(dialog->pending_value().first.id,[](auto& sketch) {
+                for(auto& dimension:sketch.dimensions)dimension.locked=false;
+            }),"Cannot restore Bend width locks");
+            first->setValue(21);flush();
+            symmetric->click();flush();second->setValue(5);flush();verify_widths(21,5);
+            first->setValue(40);flush();second->setValue(0);flush();verify_widths(40,0);
+            check(window.execute_console_command("documents").data==before,"Bend width preview committed the document");
+            check(kernel::body_calculation_count.load()==width_calculations,"Bend width preview or Sketch drag calculated material");
+        }
         auto* thickness=bend->findChild<QDoubleSpinBox*>("bendThickness");auto* override=bend->findChild<QCheckBox*>("bendThicknessOverride");
         check(thickness&&override&&!override->isChecked()&&!thickness->isEnabled()&&thickness->value()==2.,"Bend did not inherit Part thickness");
         auto* radius_override=bend->findChild<QCheckBox*>("bendRadiusOverride");
@@ -51,6 +145,37 @@ int verify_arc_only_bend_ui(QApplication& application,const std::filesystem::pat
             auto* finish=window.findChild<QAction*>("finishSketchAction");check(finish&&finish->isEnabled(),"Owned Bend Sketch did not activate");
             finish->trigger();flush();check(bend->isVisible(),"Owned Bend Sketch did not return to properties");
         }
+        {
+            auto* end_button=bend->findChild<QPushButton*>("bendEndSketchButton");
+            end_button->click();flush();
+            const auto* draft=window.active_sketch_for_test();check(draft,"Bend end draft missing");
+            const auto end_id=draft->id;
+            const auto remove_row=[&](const std::string& id) {
+                QTreeWidgetItem* row=nullptr;
+                for(QTreeWidgetItemIterator it(tree);*it;++it)
+                    if((*it)->data(0,Qt::UserRole).toString().toStdString()==id){row=*it;break;}
+                check(row,"Bend end editing row missing");tree->setCurrentItem(row);flush();
+                QKeyEvent remove(QEvent::KeyPress,Qt::Key_Delete,Qt::NoModifier);
+                QApplication::sendEvent(&window,&remove);flush();
+            };
+            remove_row(end_id+":difference:first");
+            check(window.active_sketch_for_test()->dimensions.size()==1,"Bend endpoint dimension deletion failed");
+            window.findChild<QAction*>("undoAction")->trigger();flush();
+            check(window.active_sketch_for_test()->dimensions.size()==2,"Bend endpoint deletion Undo failed");
+            window.findChild<QAction*>("redoAction")->trigger();flush();
+            check(window.active_sketch_for_test()->dimensions.size()==1,"Bend endpoint deletion Redo failed");
+            window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+            check(bend->isVisible()&&!window.active_sketch_for_test(),"Deleted endpoint dimension trapped Bend Sketch editor");
+            end_button->click();flush();
+            check(window.active_sketch_for_test()->dimensions.size()==1,"Bend recreated a deleted endpoint dimension");
+            remove_row(window.active_sketch_for_test()->segments.front().id);
+            window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+            check(bend->isVisible()&&!window.active_sketch_for_test(),"Invalid Bend profile trapped Sketch editor");
+            end_button->click();flush();
+            check(!bend->isVisible()&&window.active_sketch_for_test(),"Invalid Bend draft cannot be reopened for repair");
+            window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+            check(bend->isVisible(),"Invalid Bend draft failed second return to Properties");
+        }
         override->setChecked(true);thickness->setValue(3.);override->setChecked(false);check(thickness->value()==2.,"Disabling local thickness did not restore Part value");
         bend->findChild<QDoubleSpinBox*>("bendRadius")->setValue(7.);bend->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
         window.findChild<QAction*>("saveDocumentAction")->trigger();flush();check(document::PartDocument::load(bend_path).history.empty(),"Bend Cancel inserted history");
@@ -65,6 +190,35 @@ int verify_arc_only_bend_ui(QApplication& application,const std::filesystem::pat
         const auto initial_path=sketcher::Sketch::from_serialized(saved_bend.history.front().bend.auxiliary_sketches[0]);
         check(initial_path.arcs.size()==1 && std::ranges::none_of(initial_path.segments,[](const auto& line){return !line.construction;}),
             "New Bend must contain only a circular trajectory");
+        {
+            const auto edit_width=[&] {
+                QTreeWidgetItem* row=nullptr;
+                for(QTreeWidgetItemIterator it(tree);*it;++it)
+                    if((*it)->data(0,Qt::UserRole).toString().toStdString()==saved_bend.history.front().id&&
+                        (*it)->data(0,Qt::UserRole+3)=="part-container"){row=*it;break;}
+                check(row,"Bend width edit Tree row missing");window.show_tree_item_properties(row);flush();
+                return dynamic_cast<app::SketchPropertiesDialog*>(bend_dialog());
+            };
+            auto* dialog=edit_width();check(dialog,"Bend width edit did not open");
+            dialog->findChild<QDoubleSpinBox*>("bendWidthFirst")->setValue(27);
+            dialog->findChild<QCheckBox*>("bendWidthSymmetric")->click();flush();
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!bend_dialog(),"Bend symmetric width OK failed");
+            const auto verify_saved=[&](double a,double b,bool symmetric) {
+                window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+                const auto part=document::PartDocument::load(bend_path);
+                check(part.history.size()==1&&part.sketches.size()==1,"Bend width altered history ownership");
+                const auto state=document::bend_width_state(part.sketches.front());
+                check(state&&state->symmetric==symmetric&&std::abs(state->sides[0]-a)<1e-8&&
+                    std::abs(state->sides[1]-b)<1e-8,"Bend width persistence/Undo/Redo mismatch");
+            };
+            verify_saved(27,27,true);
+            window.findChild<QAction*>("undoAction")->trigger();flush();verify_saved(40,0,false);
+            window.findChild<QAction*>("redoAction")->trigger();flush();verify_saved(27,27,true);
+            dialog=edit_width();check(dialog&&dialog->findChild<QCheckBox*>("bendWidthSymmetric")->isChecked(),"Bend width edit lost symmetry");
+            dialog->findChild<QDoubleSpinBox*>("bendWidthFirst")->setValue(34);flush();
+            dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();verify_saved(27,27,true);
+            window.findChild<QAction*>("undoAction")->trigger();flush();verify_saved(40,0,false);
+        }
         QTreeWidgetItem* bend_row{};for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==saved_bend.history.front().id&&(*it)->data(0,Qt::UserRole+3)=="part-container"){bend_row=*it;break;}
         check(bend_row,"Bend history row missing");window.show_tree_item_properties(bend_row);flush();bend=bend_dialog();check(bend,"First Bend history edit cannot enter rollback");
         QApplication::sendEvent(model_view,&middle);flush();check(!bend_dialog(),"Bend middle double-click did not confirm");
@@ -122,6 +276,16 @@ int verify_arc_only_bend_ui(QApplication& application,const std::filesystem::pat
             ++outside_offsets;
         }
         check(outside_offsets==4,"Bend inspection must show all four outside offsets");
+        for(const auto flags:{std::array{1.,0.},std::array{0.,1.},std::array{0.,0.},std::array{.25,.75},std::array{.5,.5}}) {
+            inline_edit("parameter:corner_first",QString::number(flags[0]));
+            inline_edit("parameter:corner_last",QString::number(flags[1]));
+            window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            check(document::PartDocument::load(bend_path).history.front().bend.corner==flags,
+                "View CC labels did not persist independent corner closure flags");
+            window.findChild<QAction*>("undoAction")->trigger();flush();
+            window.findChild<QAction*>("redoAction")->trigger();flush();
+            window.show_parameter_dimensions(bend_id);flush();
+        }
         window.grab().save("build/bend-three-sketch-view.png");
         auto* annotation_view=dynamic_cast<viewer::MeshView*>(model_view);
         annotation_view->set_standard_view(viewer::StandardView::Isometric);annotation_view->fit_all();flush();
@@ -246,8 +410,21 @@ int verify_arc_only_bend_ui(QApplication& application,const std::filesystem::pat
         auto equations=saved_profile;check(equations.solve().remaining_degrees_of_freedom==0&&equations.solve().maximum_residual<1e-8,
             "Saved prepared Flat is not fully constrained");
         const auto before_cancel=window.execute_console_command("documents").data;
+        // The first Flat consumes the parent's joining cap in its authored
+        // branch. A second creation must pick a current free boundary, just
+        // as the View does, instead of injecting that obsolete cap reference.
+        std::optional<kernel::ViewerEdge> cancel_edge;
+        for(const auto& edge:flat_view->mesh().edges)
+            if(edge.reference.owner_id==attached_part.history.back().id)try {
+                const auto refs=document::flat_sheet_references(edge);
+                if(document::bend_attachment_profile_direction(refs,
+                        document::sheet_attachment_reference_geometry(flat_view->mesh()))) {
+                    cancel_edge=edge;break;
+                }
+            }catch(const std::exception&){}
+        check(cancel_edge.has_value(),"Attached Flat has no current free boundary for a second Flat");
         flat_action->trigger();flush();flat=flat_dialog();check(flat,"Second attached Flat did not open");
-        check(flat->set_reference(0,{flat_edge->reference.instance_path,flat_edge->reference.owner_id,flat_edge->reference.semantic_key},"Bend end"),
+        check(flat->set_reference(0,{cancel_edge->reference.instance_path,cancel_edge->reference.owner_id,cancel_edge->reference.semantic_key},"Flat boundary"),
             "Second Flat attachment failed");flush();
         check(flat->pending_value().first.segments.size()==4,"Second Flat was not seeded before Cancel");
         flat->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
@@ -259,6 +436,7 @@ int verify_arc_only_bend_ui(QApplication& application,const std::filesystem::pat
         check(flat&&std::abs(flat->pending_value().first.dimensions.front().value-12)<1e-8,
             "Editing an existing Flat replaced its authored height");
         flat->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+        app::verify_bend_side_ui(application,window,directory);
         std::cout<<"Arc-only Bend and attached Flat UI passed\n";return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

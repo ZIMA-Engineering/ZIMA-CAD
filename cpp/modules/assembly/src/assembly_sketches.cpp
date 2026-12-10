@@ -27,6 +27,9 @@ void AssemblyDocument::insert_sketch(sketcher::Sketch sketch,
     sketch_containers.push_back(std::move(container));sketches.push_back(std::move(sketch));
 }
 void AssemblyDocument::validate_sketch_containers() const {
+    if(std::ranges::any_of(cuts,[](const auto& cut) {
+        return cut.definition.feature_kind==document::FeatureKind::Feature&&cut.definition.feature.linked_sketch;
+    }))document::validate_linked_sketch_sources(feature_document());
     std::set<std::string> ids,owners;
     for(const auto& container:sketch_containers) {
         if(container.feature_kind!=document::FeatureKind::Sketch||container.id.empty()||

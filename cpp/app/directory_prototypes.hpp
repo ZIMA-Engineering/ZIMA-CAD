@@ -1,0 +1,43 @@
+#pragma once
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QUuid>
+#include <QObject>
+#include <stdexcept>
+
+namespace zima::app {
+// Copy into a private sibling first. A failed copy never exposes a partial
+// directory or overwrites an existing destination; the prototype is read-only.
+inline void create_directory_from_prototype(const QString& parent,const QString& name,const QString& source) {
+    const auto fail=[] {throw std::runtime_error(QObject::tr("The folder cannot be created from this prototype.").toStdString());};
+    const QDir destination(parent);
+    if(name.isEmpty()||QFileInfo(name).fileName()!=name||name=="."||name==".."||QFileInfo::exists(destination.filePath(name)))fail();
+    if(source.isEmpty()) {if(!destination.mkdir(name))fail();return;}
+    const QFileInfo original(source);
+    if(!original.isDir()||original.isSymLink())fail();
+    const auto canonical=original.canonicalFilePath();
+    const auto target_parent=QFileInfo(parent).canonicalFilePath();
+    if(target_parent==canonical||target_parent.startsWith(canonical+'/',Qt::CaseInsensitive))fail();
+    QTemporaryDir stage(destination.filePath(".zima-prototype-XXXXXX"));if(!stage.isValid())fail();
+    const auto copy=[&](auto&& self,const QString& from,const QString& to)->void {
+        for(const auto& item:QDir(from).entryInfoList(QDir::AllEntries|QDir::NoDotAndDotDot|QDir::Hidden|QDir::System,QDir::Name)) {
+            if(item.isSymLink())fail();
+            const auto path=QDir(to).filePath(item.fileName());
+            if(item.isDir()) {if(!QDir().mkdir(path))fail();self(self,item.absoluteFilePath(),path);}
+            else if(!item.isFile()||!QFile::copy(item.absoluteFilePath(),path))fail();
+        }
+        const auto metadata=QDir(to).filePath("0000-index/metadata.ini");
+        if(QFileInfo::exists(metadata)) {
+            QSettings data(metadata,QSettings::IniFormat);data.setAtomicSyncRequired(true);
+            data.setValue("Directory/Id",QUuid::createUuid().toString(QUuid::WithoutBraces));data.sync();
+            if(data.status()!=QSettings::NoError)fail();
+        }
+    };
+    copy(copy,canonical,stage.path());
+    if(QFileInfo::exists(destination.filePath(name))||!QDir().rename(stage.path(),destination.filePath(name)))fail();
+    stage.setAutoRemove(false);
+}
+}

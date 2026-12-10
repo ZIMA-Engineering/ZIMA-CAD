@@ -49,11 +49,22 @@ Json derived_copy_details(const workspace::Workspace& live,const std::string& id
         {"axis",direction.local_axis>=0&&direction.local_axis<3?Json(std::string(1,"xyz"[direction.local_axis])):Json(nullptr)},
         {"spacing_mm",direction.spacing},{"count",direction.count},{"reverse_count",direction.reverse_count},
         {"distribution",distribution(direction.distribution)},{"resolved_direction",xyz(direction.direction)}});
-    Json count=nullptr;
-    try {count=kernel::pattern_instance_count(request);}catch(const std::invalid_argument&){}
-    result["pattern"]={{"mode",request.circular?"circular":"linear"},{"count",request.count},
+    Json count=nullptr,enabled=nullptr;
+    try {count=kernel::pattern_instance_count(request);
+        enabled=1+kernel::pattern_enabled_copy_count(kernel::validated_pattern(request));
+    }catch(const std::invalid_argument&){}
+    result["pattern"]={{"mode",request.path?"path":request.circular?"circular":"linear"},{"count",request.count},
         {"instance_count",std::move(count)},{"full_circle",request.full_circle},{"angle_degrees",request.angle_degrees},
-        {"resolved_origin",xyz(request.origin)},{"resolved_axis",xyz(request.axis)},{"linear",std::move(linear)}};
+        {"resolved_origin",xyz(request.origin)},{"resolved_axis",xyz(request.axis)},{"linear",std::move(linear)},
+        {"enabled_instance_count",std::move(enabled)},{"excluded_copies",request.excluded_copies}};
+    if(request.path) {
+        const auto& path=*request.path;
+        result["pattern"]["path"]={{"start_mm",path.start},{"spacing_mm",path.spacing},{"full_path",path.full_path},
+            {"reversed",path.reversed},{"follow_tangent",path.follow_tangent},
+            {"sketch",p.path_sketch.empty()?Json(nullptr):Json::parse(p.path_sketch)},
+            {"plane",p.path_plane?Json{{"owner",p.path_plane->owner_id},{"key",p.path_plane->semantic_key},
+                {"instance_path",p.path_plane->instance_path},{"offset_mm",p.path_plane->offset}}:Json(nullptr)}};
+    }
     return result;
 }
 void Host::register_derived_copy_queries() {

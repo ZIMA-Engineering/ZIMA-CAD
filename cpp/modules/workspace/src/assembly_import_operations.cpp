@@ -103,7 +103,7 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
             defaults=part_from_template(*templates);
         }
         if(format==interchange::Format::Step) {
-            imported=interchange::import_step_assembly(source,directory.path,precision,geometry.mesh_deflection);
+            imported=interchange::import_step_assembly(source,directory.path,precision,geometry.mesh_deflection,geometry.allow_invalid_step_geometry);
             report.skipped_step_parts=imported->skipped_parts;
             for(auto& part:imported->parts)part.document.document_units=units;
             for(auto& assembly:imported->assemblies)assembly.document.document_units=units;
@@ -136,6 +136,19 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
     if(runner)runner(std::move(calculate));else calculate();
     if(!imported)throw ImportOperationError("incomplete_import","The import runner did not complete the calculation.");
     unchanged();
+    std::vector<assembly::PartOccurrence> insertions;
+    if(format==interchange::Format::Step) {
+        if(options.insert_components_directly) {
+            // import_step_assembly always supplies an identity root, wrapping
+            // nonidentity STEP roots inside it. Removing precisely that level
+            // preserves every authored placement and repeated-product identity.
+            if(imported->root_occurrence.placement!=assembly::ComponentPlacement{})
+                throw std::logic_error("STEP import produced a nonidentity document root");
+            auto root=imported->assemblies.begin()+imported->root_index;
+            insertions=std::move(root->document.components);
+            imported->assemblies.erase(root);
+        } else insertions.push_back(std::move(imported->root_occurrence));
+    }
     // Remap every definition before insertion so all dependency links point to
     // collision-free native files in the selected working directory.
     if(options.output_directory.empty()) {
@@ -154,8 +167,8 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
         for(auto& assembly:imported->assemblies)assembly.path=allocate(assembly.document.document_id,assembly.path);
         for(auto& assembly:imported->assemblies)for(auto& component:assembly.document.components)
             component.source_path=paths.at(component.source_document_id);
-        if(format==interchange::Format::Step)
-            imported->root_occurrence.source_path=paths.at(imported->root_occurrence.source_document_id);
+        for(auto& occurrence:insertions)
+            occurrence.source_path=paths.at(occurrence.source_document_id);
     }
     // Build the complete insertion privately through existing model contracts.
     Workspace prepared;prepared.add_assembly(before);
@@ -176,14 +189,21 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
         prepared.open_assembly(report.assembly_ids.back())->background_import_source=true;
     }
     if(format==interchange::Format::Step) {
-        auto next=before;report.occurrence_id=imported->root_occurrence.occurrence_id;
-        report.source_document_id=imported->root_occurrence.source_document_id;
-        next.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Component,report.occurrence_id);
-        next.components.push_back(std::move(imported->root_occurrence));
+        auto next=before;
+        for(auto& occurrence:insertions) {
+            report.occurrence_ids.push_back(occurrence.occurrence_id);
+            if(report.occurrence_id.empty()) {
+                report.occurrence_id=occurrence.occurrence_id;
+                report.source_document_id=occurrence.source_document_id;
+            }
+            next.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Component,occurrence.occurrence_id);
+            next.components.push_back(std::move(occurrence));
+        }
         static_cast<void>(next.build_scene());prepared.open_assembly(owner)->session.commit(std::move(next));
     } else {
         report.source_document_id=report.part_ids.at(0);
         report.occurrence_id=prepared.insert_open_part(owner,report.source_document_id,prepared.open_part(report.source_document_id)->session.document().name);
+        report.occurrence_ids.push_back(report.occurrence_id);
     }
     std::function<void()> save=[&] {
         for(const auto& id:report.part_ids) {

@@ -48,7 +48,13 @@ int verify_external_circular_profiles_ui(QApplication& application,const std::fi
             QMouseEvent event(type,*hit,QPointF(view->mapToGlobal(hit->toPoint())),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
                 type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();
         }
-        const auto snapshot=[&]{window.findChild<QAction*>("saveDocumentAction")->trigger();flush();return document::PartDocument::load(file);};
+        const auto snapshot=[&] {
+            auto saved=document::PartDocument::load(file);
+            const auto* draft=window.active_sketch_for_test();
+            if(!draft||draft->id!=target.id)throw std::runtime_error("Circular Profile draft is not active");
+            *std::ranges::find(saved.sketches,target.id,&sketcher::Sketch::id)=*draft;
+            return saved;
+        };
         const auto stored=snapshot();
         const auto& result=*std::ranges::find(stored.sketches,target.id,&sketcher::Sketch::id);
         const bool analytic_type=result.external_references.size()==(closed?1u:3u)&&result.import_blocks.size()==1&&
@@ -67,7 +73,7 @@ int verify_external_circular_profiles_ui(QApplication& application,const std::fi
         window.findChild<QAction*>("redoAction")->trigger();flush();const auto redone=snapshot();
         const auto& restored=*std::ranges::find(redone.sketches,target.id,&sketcher::Sketch::id);
         if(!verify(restored.points==points&&restored.circles==curves&&restored.arcs==arcs&&restored.import_blocks==result.import_blocks,
-            "Mouse contour Redo/save/reopen changed geometry or projection identity"))return 1;
+            "Mouse contour draft Redo changed geometry or projection identity"))return 1;
         const auto current_serialized=[&] {
             const auto current=snapshot();
             const auto found=std::ranges::find(current.sketches,target.id,&sketcher::Sketch::id);
@@ -137,7 +143,28 @@ int verify_external_circular_profiles_ui(QApplication& application,const std::fi
             "Undo after Reference Profile deletion did not restore its exact identities"))return 1;
         window.findChild<QAction*>("redoAction")->trigger();flush();
         if(!verify(current_serialized()==contour_deleted.serialized(),
-            "Redo/save/reopen after Reference Profile deletion changed the retained reference"))return 1;
+            "Draft Redo after Reference Profile deletion changed the retained reference"))return 1;
+        window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+        const auto before_commit=document::PartDocument::load(file);
+        if(!verify(std::ranges::find(before_commit.sketches,target.id,&sketcher::Sketch::id)->external_references.empty(),
+            "Save committed pending Reference Profile edits"))return 1;
+        window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+        bool confirmed=false;
+        for(auto* dialog:window.findChildren<QDialog*>())if(dialog->isVisible())
+            if(auto* buttons=dialog->findChild<QDialogButtonBox*>())
+                if(auto* ok=buttons->button(QDialogButtonBox::Ok);ok&&ok->isEnabled()){ok->click();confirmed=true;}
+        flush();if(!verify(confirmed,"Reference Profile owning Properties was not confirmed"))return 1;
+        const auto persisted_sketch=[&] {
+            window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            const auto saved=document::PartDocument::load(file);
+            return *std::ranges::find(saved.sketches,target.id,&sketcher::Sketch::id);
+        };
+        if(!verify(persisted_sketch().serialized()==contour_deleted.serialized(),"Reference Profile OK/save/reopen changed the retained reference"))return 1;
+        window.findChild<QAction*>("undoAction")->trigger();flush();
+        if(!verify(persisted_sketch().serialized()==std::ranges::find(before_commit.sketches,target.id,&sketcher::Sketch::id)->serialized(),
+            "Reference Profile document Undo did not restore the original Sketch"))return 1;
+        window.findChild<QAction*>("redoAction")->trigger();flush();
+        if(!verify(persisted_sketch().serialized()==contour_deleted.serialized(),"Reference Profile document Redo/save/reopen changed the retained reference"))return 1;
         window.grab().save(QString::fromStdString(document::path_to_utf8((directory/(closed?"circular-contour-ui.png":"arc-contour-ui.png")))));
     }
     std::cout<<"Circular body contour mouse insertion, native type, Undo/Redo and persistence passed\n";return 0;

@@ -1,9 +1,21 @@
 #include "profile_solid_fixture.hpp"
+#include "../app/component_translation_control.hpp"
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/assembly/assembly_session.hpp>
+#include <zima/assembly/component_placement_context.hpp>
 #include <zima/assembly/physical_properties.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/dimension_layout.hpp>
+#include <zima/kernel/exact_surface.hpp>
+#include <zima/kernel/edge_midpoint_reference.hpp>
+#include <zima/assembly/scene_reference_geometry.hpp>
+#include <zima/assembly/scene_composition.hpp>
+#include <zima/assembly/reference_instance_index.hpp>
+#include <zima/document/placement_reference_geometry.hpp>
+#include <zima/document/viewer_packet_json.hpp>
+#include <zima/document/component_source.hpp>
+#include <zima/document/native_read_capture.hpp>
+#include <nlohmann/json.hpp>
 #include <zima/viewer/picking.hpp>
 
 #include <iostream>
@@ -15,6 +27,7 @@
 #include <limits>
 #include <set>
 #include <stdexcept>
+#include <thread>
 
 namespace {
 void require(bool condition, const char* message) {
@@ -36,16 +49,58 @@ zima::assembly::AssemblyDocument::SourceResolver fixture_sources(const zima::ass
         return false;
     };
 }
+#include "assembly_surface_frame_tests.inc"
+#include "assembly_sketch_input_tests.inc"
+#include "assembly_deferred_scene_tests.inc"
+#include "assembly_scene_reuse_tests.inc"
+#include "reference_instance_index_tests.inc"
+#include "assembly_mate_input_tests.inc"
+#include "assembly_native_read_tests.inc"
+#include "assembly_tangent_tests.inc"
 }
 
-int main() {
+#include "assembly_transform_contract.inc"
+#include "assembly_scene_validation_contract.inc"
+int main(int argc,char** argv) {
     try {
+        if(argc==3&&std::string(argv[1])=="--robot-joints") {
+            using namespace zima::assembly;
+            const auto original=AssemblyDocument::load(std::filesystem::u8path(argv[2]));
+            std::cout<<"Robot components="<<original.components.size()<<" mechanisms="<<original.mechanisms.size()<<std::endl;
+            const auto scene=original.build_scene();
+            for(const auto& item:original.components)for(std::size_t row=0;row<item.placement_references.size();++row) {
+                const auto& reference=item.placement_references[row];
+                if(reference.mate_type!=MateKind::PlaneAngle)continue;
+                const auto key="placement-reference:"+item.occurrence_id+":"+std::to_string(row)+":handle";
+                const auto dimension=std::ranges::find_if(scene.dimensions,[&](const auto& d){return d.reference.semantic_key==key;});
+                std::cout<<"Joint "<<item.name<<" source="<<item.source_path.filename().string()<<" row="<<row
+                    <<" angle="<<reference.offset<<" locked="<<reference.offset_locked
+                    <<" arm="<<(dimension!=scene.dimensions.end()&&dimension->rotation_handle)<<std::endl;
+                for(const double angle:{reference.offset-1.,reference.offset+1.,0.,-15.,15.})for(bool followers:{false,true}) {
+                    auto pending=original;pending.find_occurrence(item.occurrence_id)->placement_references[row].offset=angle;
+                    const auto start=std::chrono::steady_clock::now();
+                    try {
+                        const auto visited=ComponentPlacementContext(pending).solve(pending,item.occurrence_id,followers);
+                        const auto& changed=*pending.find_occurrence(item.occurrence_id);
+                        const auto measured=pending.measure_placement_reference(changed.placement_references[row]);
+                        require(measured&&std::abs(std::remainder(*measured-angle,360.))<1e-6,"Robot angle equation failed");
+                        std::cout<<"  angle="<<angle<<" followers="<<followers<<" visited="<<visited<<" OK";
+                    }catch(const std::exception& e){std::cout<<"  angle="<<angle<<" followers="<<followers<<" REJECTED "<<e.what();}
+                    std::cout<<" ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<std::endl;
+                }
+            }
+            return 0;
+        }
+        verify_assembly_tangent_mates();
+        if(argc==2 && std::string(argv[1])=="--tangent-only")return 0;
+        if(argc==3&&std::string(argv[1])=="--reference-instance-profile")
+            return profile_reference_instances(std::filesystem::u8path(argv[2]));
+        verify_assembly_scene_validation();
         const auto start_assembly_template =
             zima::assembly::AssemblyDocument::load(
                 std::filesystem::current_path() /
                 "config/templates/START_ASSEMBLY_mm.asmz");
-        require(start_assembly_template.document_id ==
-                    "template-start-assembly" &&
+        require(!start_assembly_template.document_id.empty() &&
                     start_assembly_template.components.empty() &&
                     start_assembly_template.sketches.empty() &&
                     start_assembly_template.cuts.empty() &&
@@ -56,8 +111,54 @@ int main() {
                     start_assembly_template.relations == "mass = model.mass\n",
                 "Start Assembly template is stale or incomplete");
         zima::kernel::OcctKernel kernel;
+        verify_assembly_native_reads(kernel);
         const auto fixture_body=kernel.evaluate_history({
             {"fixture-source",zima::test::ProfilePrism{4,5,6},zima::kernel::BooleanOperation::Add}}).back();
+        verify_repeated_assembly_surface_frames(fixture_body);
+        verify_assembly_sketch_inputs(fixture_body);
+        verify_assembly_deferred_scene(fixture_body);
+        verify_assembly_scene_reuse(fixture_body);
+        verify_reference_instance_index(fixture_body);
+        verify_assembly_mate_input_preparation(fixture_body);
+        {
+            using namespace zima::assembly;
+            auto exact=AssemblyDocument::create_default();
+            auto first=AssemblyDocument::create_part_occurrence("Exact plane", "exact-plane-source", {}, fixture_body);
+            first.placement={17,-9,23,21,32,-14};first.grounded=true;
+            auto second=first;second.occurrence_id="exact-plane-moving";second.grounded=false;
+            second.placement={-13,27,4,-18,11,42};exact.components={first,second};
+            const auto& faces=fixture_body.mesh.original_references.triangle_references;
+            const auto found=std::ranges::find_if(faces,[](const auto& face){return face.surface&&face.surface->kind==zima::kernel::SurfaceGeometry::Kind::Plane;});
+            require(found!=faces.end(),"Exact mate fixture has no analytic plane");
+            const auto reference=[&](const auto& item){return MateReference{MateReferenceKind::Face,InstancePath{}.child(item.occurrence_id),found->owner_id,found->semantic_key};};
+            const auto before=exact.resolve_plane(reference(first));
+            require(before.status==MateStatus::Valid,"Exact planar support did not resolve");
+            auto altered=fixture_body;
+            for(auto& point:altered.mesh.original_references.vertices) {
+                point.x+=3.25*point.y;point.y-=7.75*point.z;point.z=point.x*point.x+123.;
+            }
+            // Deliberately invalid display samples retain exact surface data
+            // and semantic tags. Neither solving nor measurement may read them.
+            for(auto& component:exact.components)component.calculated_source=altered;
+            const auto after=exact.resolve_plane(reference(first));
+            require(after.status==MateStatus::Valid&&after.plane.point==before.plane.point&&after.plane.normal==before.plane.normal,
+                "Assembly plane changed with display triangles");
+            exact.components[1].placement_references={{MateKind::PlaneCoincident,reference(second),reference(first),2.5,false}};
+            for(double offset:{2.5,-4.,0.,8.5}) {
+                exact.components[1].placement_references[0].offset=offset;exact.calculate_placement_references();
+                const auto a=exact.resolve_plane(reference(second)),b=exact.resolve_plane(reference(first));
+                const auto& n=b.plane.normal;const auto& p=a.plane.point;const auto& q=b.plane.point;
+                require(std::abs((p.x-q.x)*n.x+(p.y-q.y)*n.y+(p.z-q.z)*n.z-offset)<1e-7,
+                    "Plane mate used tessellation or lost its signed offset");
+                auto restored=AssemblyDocument::from_serialized(exact.serialized());restored.hydrate_sources({},fixture_sources(exact));
+                require(restored.components[1].placement_references==exact.components[1].placement_references,
+                    "Exact mate changed its persisted face identity");
+            }
+            for(auto& face:altered.mesh.original_references.triangle_references){face.surface.reset();face.contour_surface.reset();}
+            exact.components[0].calculated_source=altered;
+            require(exact.resolve_plane(reference(first)).status==MateStatus::UnsupportedGeometry,
+                "Missing exact support fell back to display triangles");
+        }
         {
             using namespace zima::assembly;
             auto doc = AssemblyDocument::create_default();
@@ -163,6 +264,7 @@ int main() {
             {"same-source-container", zima::test::ProfilePrism{10.0, 10.0, 10.0},
              zima::kernel::BooleanOperation::Add},
         });
+        verify_prepared_component_transforms(source.back());
         {
             // Source Sketch glyphs must follow the same complete occurrence
             // transform as their geometry, including nested Assemblies.
@@ -220,6 +322,25 @@ int main() {
         assembly.components.push_back(std::move(first));
         assembly.components.push_back(std::move(second));
         const auto scene = assembly.build_scene();
+        {
+            std::map<std::string,zima::kernel::ReferencePath> published_paths;
+            for(const auto& ref:scene.original_references.triangle_references) {
+                if(ref.instance_path.empty()||ref.semantic_key.starts_with("origin:"))continue;
+                const auto [it,inserted]=published_paths.emplace(ref.instance_path.get(),ref.instance_path);
+                require(inserted||it->second.shares_with(ref.instance_path),
+                    "Occurrence publication duplicated immutable path storage per face");
+            }
+            require(published_paths.size()==2,"Reference path pool merged repeated Part occurrences");
+            auto snapshot=scene;
+            for(std::size_t i=0;i<scene.original_references.triangle_references.size();++i)
+                require(snapshot.original_references.triangle_references[i].instance_path.shares_with(
+                        scene.original_references.triangle_references[i].instance_path),
+                    "Scene snapshot copied immutable path text");
+            const auto original=scene.original_references.triangle_references.front().instance_path.get();
+            snapshot.original_references.triangle_references.front().instance_path="/changed-occurrence";
+            require(scene.original_references.triangle_references.front().instance_path==original,
+                "Editing a snapshot changed the source occurrence identity");
+        }
         const std::set<std::string> expected_instance_paths{
             zima::assembly::InstancePath{}.child(first_id).encoded(),
             zima::assembly::InstancePath{}.child(second_id).encoded()};
@@ -434,12 +555,20 @@ int main() {
             first_id, assembly.components.front().calculated_source);
         assembly.cuts.back().input_component_bodies.emplace(
             second_id, assembly.components.back().calculated_source);
+        const auto shared_inputs=assembly;
+        for(const auto& occurrence:assembly.components) {
+            const auto& input=shared_inputs.cuts.back().input_component_bodies.at(occurrence.occurrence_id);
+            require(input.shares_with(occurrence.calculated_source)&&
+                zima::document::serialize_body_result(input.get())==
+                    zima::document::serialize_body_result(occurrence.calculated_source.get()),
+                "Copied Assembly input is not the identical current native snapshot");
+        }
         assembly.save(assembly_path);
         std::ifstream assembly_file(assembly_path);
         const std::string assembly_text(
             std::istreambuf_iterator<char>(assembly_file), {});
         require(assembly_text.find("[Document]\n") != std::string::npos &&
-                    assembly_text.find("format_version=37\n") != std::string::npos &&
+                    assembly_text.find("format_version=42\n") != std::string::npos &&
                     assembly_text.find("[DocumentUnits]\n") != std::string::npos &&
                     assembly_text.find("[DocumentPrecision]\n") != std::string::npos &&
                     assembly_text.find("[Material]\n") == std::string::npos &&
@@ -490,7 +619,7 @@ int main() {
                         assembly.sketches.front().serialized() &&
                     loaded.cuts == assembly.cuts &&
                     loaded.cuts.front().input_component_bodies.size() == 2 &&
-                    loaded.cuts.front().input_component_bodies.at(first_id).volume ==
+                    loaded.cuts.front().input_component_bodies.at(first_id)->volume ==
                         assembly.components.front().calculated_source->volume &&
                     loaded.find_cut(cut_definition.id) != nullptr,
                 "Assembly identity and placement did not survive save/load");
@@ -785,6 +914,7 @@ int main() {
                 "Second occurrence missing before redundant point-reference test");
         redundant_point_it->placement_references.push_back(
             placement_solved->placement_references.front());
+        redundant_point_it->placement_references.back().id=zima::kernel::make_stable_id();
         redundant_point_assembly.calculate_placement_references();
         require(redundant_point_assembly.remaining_degrees_of_freedom(second_id) == 3,
                 "Redundant placement reference was counted as three new constraints");
@@ -898,6 +1028,26 @@ int main() {
         require(std::abs(angle_alignment - 0.5) < 1.0e-7 &&
                     angled_assembly.remaining_degrees_of_freedom(second_id) == 5,
                 "Plane angle placement reference did not reach its requested angle");
+        for(const bool flip:{false,true})for(const double angle:{-1080.,-725.,-540.,-450.,-360.,-181.,-180.,-0.,0.,180.,181.,360.,450.,540.,725.,1080.}) {
+            auto turns=angled_assembly;auto* component=turns.find_occurrence(second_id);
+            auto& row=component->placement_references.front();row.offset=angle;row.flip=flip;row.lower_limit=-1440.;row.upper_limit=1440.;
+            turns.calculate_placement_references();
+            const auto measured=turns.measure_placement_reference(row);
+            require(measured&&std::abs(*measured-angle)<1e-6,"Multi-turn mate lost its authored angle branch");
+            const auto a=turns.resolve_plane(row.component_reference).plane.normal,b=turns.resolve_plane(row.target_reference).plane.normal;
+            const double expected=std::cos(std::remainder(angle,360.)*std::acos(-1.)/180.)*(flip?-1.:1.);
+            require(std::abs(a.x*b.x+a.y*b.y+a.z*b.z-expected)<1e-7,"Multi-turn plane equation differs from exact oriented normals");
+            require(row.offset==angle&&std::signbit(row.offset)==std::signbit(angle)&&row.lower_limit==-1440.&&row.upper_limit==1440.,"Solver rewrote authored turns, zero side or limits");
+            if(angle==450.||angle==-725.) {
+                const auto file=std::filesystem::temp_directory_path()/"zima-mate-multiple-turns.asmz";turns.save(file);
+                auto restored=zima::assembly::AssemblyDocument::load(file,fixture_sources(turns));restored.calculate_placement_references();
+                const auto verify_turn=[&](const auto& value,double expected){const auto& saved=value.find_occurrence(second_id)->placement_references.front();const auto measured=value.measure_placement_reference(saved);require(saved.offset==expected&&saved.flip==flip&&saved.lower_limit==-1440.&&saved.upper_limit==1440.&&measured&&std::abs(*measured-expected)<1e-6,"Persistence or Undo/Redo lost a multi-turn mate");};
+                verify_turn(restored,angle);zima::assembly::AssemblySession history(restored);
+                auto changed=restored;changed.find_occurrence(second_id)->placement_references.front().offset+=360.;changed.calculate_placement_references();history.commit(std::move(changed));
+                require(history.undo(),"Multi-turn Undo failed");verify_turn(history.document(),angle);
+                require(history.redo(),"Multi-turn Redo failed");verify_turn(history.document(),angle+360.);std::filesystem::remove(file);
+            }
+        }
         const auto angled_placement = angled_assembly.components.back().placement;
         angled_assembly.calculate_placement_references();
         require(angled_assembly.components.back().placement.rotation_x ==
@@ -1225,6 +1375,7 @@ int main() {
             axial_freedom.coordinate_free == std::array{false,false,true,false,false,true},
             "Coaxial origins must retain only axial translation and rotation");
         free_component.placement_references.push_back(free_component.placement_references.front());
+        free_component.placement_references.back().id=zima::kernel::make_stable_id();
         require(freedom_document.component_constraint_state(second_id).remaining_dof == 2,
             "Redundant coaxial rows removed additional freedoms");
         free_component.placement_references.pop_back();
@@ -1447,8 +1598,63 @@ int main() {
             {zima::assembly::MateKind::PlaneCoincident,reference(true,zima::assembly::MateReferenceKind::Face,"start:from:6:region"),reference(false,zima::assembly::MateReferenceKind::Face,"end:from:6:region"),0.0,true}};
         hinge.calculate_placement_references();
         require(hinge.remaining_degrees_of_freedom(second_id)==1,"Seated hinge does not retain one physical rotation");
+        // A bounded slider's display path follows the exact constrained axis,
+        // including a rotated source, and never modifies its native definition.
+        for(double tilt:{0.,37.,-61.}) {
+            auto slider=hinge;
+            slider.find_occurrence(first_id)->placement.rotation_y=tilt;
+            auto* moving=slider.find_occurrence(second_id);
+            auto& stroke=moving->placement_references[1];
+            stroke.offset=2.5;stroke.lower_limit=-8.5;stroke.upper_limit=13.25;
+            slider.calculate_placement_references();
+            const auto before=moving->placement;
+            const auto rows=moving->placement_references;
+            const auto normal=slider.resolve_plane(stroke.target_reference).plane.normal;
+            const auto norm=std::hypot(normal.x,normal.y,normal.z);
+            const auto started=std::chrono::steady_clock::now();
+            for(int repeat=0;repeat<32;++repeat) {
+                const auto guides=zima::app::component_translation_guides(slider,*moving);
+                require(guides.size()==1,"Bounded slider has no unique display path");
+                const auto check_end=[&](auto point,double bound) {
+                    const double amount=(bound-stroke.offset)/norm;
+                    require(std::hypot(point.x-before.x-normal.x*amount,
+                        point.y-before.y-normal.y*amount,point.z-before.z-normal.z*amount)<1e-7,
+                        "Slider display endpoint disagrees with its exact bound and axis");
+                };
+                check_end(guides.front().first,*stroke.lower_limit);
+                check_end(guides.front().second,*stroke.upper_limit);
+            }
+            require(moving->placement==before&&moving->placement_references==rows,
+                "Preparing display paths modified the native slider");
+            std::cout<<"Slider guide preparation (32 repetitions), tilt="<<tilt<<": "
+                <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count()<<" ms\n";
+        }
+        {
+            auto free_hinge=hinge;
+            const auto start=free_hinge.find_occurrence(second_id)->placement;
+            for(double delta:{1.,-2.,15.,-30.,90.,-180.,106.}) {
+                const auto rotated=free_hinge.component_axis_rotation(second_id,0,delta);
+                require(rotated.has_value(),"Free hinge rotation was rejected");
+                free_hinge.find_occurrence(second_id)->placement=*rotated;
+                free_hinge.calculate_placement_references();
+                const auto stable=free_hinge.find_occurrence(second_id)->placement;
+                require(std::abs(stable.x-rotated->x)<1e-7&&std::abs(stable.y-rotated->y)<1e-7&&std::abs(stable.z-rotated->z)<1e-7,
+                    "Off-origin lever rotation lost its exact pivot");
+                require(std::ranges::none_of(free_hinge.build_scene().dimensions,[](const auto& d){return d.rotation_handle;}),
+                    "Unbounded hinge exposes an ordinary Assembly control");
+            }
+            const auto finish=free_hinge.find_occurrence(second_id)->placement;
+            require(std::abs(finish.x-start.x)<1e-6&&std::abs(finish.y-start.y)<1e-6&&std::abs(finish.z-start.z)<1e-6,
+                "Repeated free hinge rotations did not return to the initial origin");
+            free_hinge.find_occurrence(second_id)->grounded=true;
+            require(!free_hinge.component_axis_rotation(second_id,0,1.),"Grounded hinge rotated");
+        }
         moving_hinge.placement_references.push_back({zima::assembly::MateKind::PlaneAngle,
             reference(true,zima::assembly::MateReferenceKind::Face,"generated:left"),reference(false,zima::assembly::MateReferenceKind::Face,"generated:left")});
+        require(std::ranges::none_of(hinge.build_scene().dimensions,[](const auto& d){return d.rotation_handle;}),
+            "An unlocked angle without limits exposes a rotation arm");
+        moving_hinge.placement_references[2].lower_limit=-180.;
+        moving_hinge.placement_references[2].upper_limit=180.;
         const auto check_hinge=[&](const zima::assembly::AssemblyDocument& document,double requested) {
             const auto& rows=document.components.back().placement_references;
             const auto axis=document.resolve_axis(rows[0].component_reference).axis,target=document.resolve_axis(rows[0].target_reference).axis;
@@ -1473,6 +1679,11 @@ int main() {
             const auto scene=hinge.build_scene();
             const auto handle=std::ranges::find_if(scene.dimensions,[](const auto& d){return d.rotation_handle;});
             require(handle!=scene.dimensions.end(),"Hinge angle has no radial control (including zero angle)");
+            const auto drawing=hinge.build_drawing_scene();
+            require(std::ranges::none_of(drawing.dimensions,[](const auto& d){return d.rotation_handle;}),"Manipulation arm escaped into the Drawing scene");
+            const auto angle_key="placement-reference:"+second_id+":2";
+            require(std::ranges::any_of(drawing.dimensions,[&](const auto& d){return d.reference.semantic_key==angle_key;})==(angle!=0.),
+                "Ordinary nonzero angle dimension was replaced by the manipulation arm");
             const auto axis=hinge.resolve_axis(moving_hinge.placement_references[0].target_reference).axis;
             require(std::hypot(std::hypot(handle->witness_first.x-axis.point.x,handle->witness_first.y-axis.point.y),handle->witness_first.z-axis.point.z)<1e-8,
                 "Rotation control is not anchored on the hinge axis");

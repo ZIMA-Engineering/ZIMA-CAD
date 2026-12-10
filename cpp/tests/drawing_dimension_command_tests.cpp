@@ -6,15 +6,19 @@
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/workspace/drawing_projection.hpp>
 #include "profile_command_fixture.hpp"
+#include "drawing_rounded_boundary_fixture.hpp"
+#include "drawing_rotational_dimension_fixture.hpp"
 #include <cmath>
 #include <iostream>
 #include <numbers>
 #include <cstdlib>
+#include <fstream>
 using namespace zima;
 using commands::Json;
 namespace {
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 #include "drawing_surface_contour_tests.inc"
+#include "drawing_symmetric_dimension_tests.inc"
 void repair_copied_annotations(const std::filesystem::path& input,const std::string& previous,const std::filesystem::path& output,bool local_primary=false) {
     require(std::filesystem::absolute(input).lexically_normal()!=std::filesystem::absolute(output).lexically_normal(),"Repair output must be an independent file");
     auto document=drawing::DrawingDocument::load(input);unsigned repaired=0;
@@ -100,7 +104,7 @@ void verify_actual_shaft_rounding(const kernel::OcctKernel& kernel,std::filesyst
     const auto fillet=run(host,"fillet.create",{{"radius_mm",1},{"routes",Json::array({Json{{"edges",Json::array({Json{{"owner",ring->reference.owner_id},{"key",ring->reference.semantic_key}}})}}})}}).data.at("container").get<std::string>();
     std::set<std::pair<std::string,std::string>> expected;
     drawing::DrawingDocument saved;
-    unsigned measurements{};
+    unsigned measurements{},shaft_diameters{};
     for(double radius:{1.,2.5,1.5}) {
         run(host,"fillet.set",{{"container",fillet},{"radius_mm",radius}});
         require(live.open_part(part_id)->session.calculated_boundaries().back().calculation_errors.empty(),"Actual shaft rounding did not calculate");
@@ -124,6 +128,26 @@ void verify_actual_shaft_rounding(const kernel::OcctKernel& kernel,std::filesyst
                 }
             }
             require(references.size()==2,"Actual rounded shaft has no two exact selectable fillet arcs");
+            unsigned generators{};
+            for(const auto& curve:drawing::projected_measurement_curves(view))
+                if(curve.source.semantic_key.starts_with("drawing-contour:")&&curve.diameter_offset) {
+                    drawing::MeasurementPickRequest request;request.circles_only=true;request.cylinder_diameters=true;
+                    const auto middle=curve.points[curve.points.size()/2];
+                    const auto picks=drawing::measurement_candidates(view,middle,.01,request);
+                    const auto pick=std::ranges::find_if(picks,[&](const auto& p){return p.attachment.reference==curve.source;});
+                    require(pick!=picks.end(),"Rounded shaft cylinder silhouette cannot be selected for diameter");
+                    auto dimension=drawing::make_drawing_dimension(view.id,drawing::DrawingDimensionKind::Diameter);
+                    dimension.attachments[0]=pick->attachment;
+                    for(auto delta:std::array{drawing::Point2{1,2},drawing::Point2{-2,-1},drawing::Point2{1,-1}}) {
+                        drawing::refresh_drawing_dimension(view,dimension);drawing::drag_drawing_dimension(view,dimension,0,0,delta);
+                        const auto result=drawing::evaluate_drawing_dimension(view,dimension);
+                        require(result.state==drawing::MeasurementState::Resolved&&std::abs(result.presentations.front().value-20)<1e-7&&
+                            drawing::drawing_dimension_text(dimension,result.presentations.front())=="⌀20",
+                            "Cylinder diameter was confused with its end fillet diameter");
+                    }
+                    dimensions.push_back(std::move(dimension));++generators;++shaft_diameters;
+                }
+            require(generators==2,"Rounded shaft lost either cylindrical diameter silhouette");
             if(expected.empty())expected=references;else require(references==expected,"Changing actual shaft rounding replaced its contour identities");
             saved=drawing::DrawingDocument::create_default();saved.source_document_id=part_id;saved.source_path=view.source_path;
             saved.sheets.front().views={view};saved.sheets.front().dimensions=std::move(dimensions);
@@ -132,11 +156,20 @@ void verify_actual_shaft_rounding(const kernel::OcctKernel& kernel,std::filesyst
     run(host,"save");
     const auto file=directory/"rounded-shaft.drwz";saved.save(file);
     const auto reopened=drawing::DrawingDocument::load(file);
-    for(const auto& dimension:reopened.sheets.front().dimensions)
-        require(drawing::evaluate_drawing_dimension(reopened.sheets.front().views.front(),dimension).state==drawing::MeasurementState::Resolved,"Actual shaft fillet dimension did not reopen");
+    for(const auto& dimension:reopened.sheets.front().dimensions) {
+        const auto result=drawing::evaluate_drawing_dimension(reopened.sheets.front().views.front(),dimension);
+        if(result.state!=drawing::MeasurementState::Resolved) {
+            std::cerr<<"Reopen failed: "<<dimension.attachments.front().reference.semantic_key<<" "<<result.message<<'\n';
+            for(const auto& c:drawing::projected_measurement_curves(reopened.sheets.front().views.front()))
+                if(c.source.semantic_key.starts_with("drawing-"))std::cerr<<"Reopened curve "<<c.source.semantic_key<<" line="<<c.line<<" diameter="<<bool(c.diameter_offset)<<'\n';
+        }
+        require(result.state==drawing::MeasurementState::Resolved,"Actual shaft fillet dimension did not reopen");
+    }
     std::cout<<"Actual native shaft Fillet: "<<measurements<<" R/diameter checks, repeated radius changes, label drags, stable references and native reopen passed\n";
+    std::cout<<"Rounded shaft cylinder diameter: "<<shaft_diameters<<" side/facing/fillet-radius checks passed\n";
 }
 void verify(const kernel::OcctKernel& kernel,std::filesystem::path directory) {
+    verify_symmetric_dimensions(directory);
     verify_surface_contours(directory);
     verify_actual_shaft_rounding(kernel,directory);
     for(const auto kind:{drawing::DrawingDimensionKind::Linear,drawing::DrawingDimensionKind::Chain})
@@ -231,6 +264,50 @@ void verify(const kernel::OcctKernel& kernel,std::filesystem::path directory) {
 }
 int main(int argc,char** argv) {
     try {
+        if(argc==4&&std::string_view(argv[1])=="--verify-drawing-files") {
+            std::ifstream input(std::filesystem::u8path(argv[2]));nlohmann::json files;input>>files;
+            const auto directory=std::filesystem::u8path(argv[3]);std::filesystem::create_directories(directory);unsigned count{},dimensions{};
+            for(const auto& item:files) {
+                const auto document=drawing::DrawingDocument::load(std::filesystem::u8path(item.get<std::string>()));
+                const auto output=directory/"roundtrip.drwz";document.save(output);
+                const auto loaded=drawing::DrawingDocument::load(output);
+                require(document.sheets.size()==loaded.sheets.size(),"Factory Drawing lost sheets");
+                for(std::size_t s=0;s<document.sheets.size();++s) {
+                    require(document.sheets[s].dimensions==loaded.sheets[s].dimensions,"Factory Drawing dimension identity/layout changed");
+                    for(const auto& dimension:document.sheets[s].dimensions) {
+                        const auto a=drawing::evaluate_drawing_dimension(*document.find_view(dimension.view_id),dimension);
+                        const auto b=drawing::evaluate_drawing_dimension(*loaded.find_view(dimension.view_id),dimension);
+                        require(a.state==b.state&&a.presentations==b.presentations,"Factory Drawing measurement changed on reopen");++dimensions;
+                    }
+                }
+                std::cout<<"Drawing roundtrip "<<++count<<" "<<item.get<std::string>()<<std::endl;
+            }
+            std::cout<<count<<" factory Drawings and "<<dimensions<<" dimensions preserved through native save/reopen\n";return 0;
+        }
+        if(argc==3&&std::string_view(argv[1])=="--verify-shaft-drawing") {
+            const auto doc=drawing::DrawingDocument::load(std::filesystem::u8path(argv[2]));
+            unsigned sides{},circles{};
+            for(const auto& sheet:doc.sheets)for(const auto& view:sheet.views) {
+                for(const auto& curve:drawing::projected_measurement_curves(view))if(curve.diameter_offset||curve.source.semantic_key=="gear:pitch-circle") {
+                    const auto fragments=drawing::measurement_reference_geometry(view,curve.source);
+                    if(curve.diameter_offset&&std::abs(std::hypot(curve.diameter_offset->x,curve.diameter_offset->y)-100.)>1e-8)continue;
+                    require(!fragments.empty(),"User shaft/pitch reference has no pickable displayed fragment");
+                    for(const auto& fragment:fragments)if(fragment.size()>1)for(double fraction:{.23,.51,.79}) {
+                        drawing::MeasurementPickRequest request;request.automatic_dimension=true;
+                        const auto p=curve.circular?fragment[std::size_t(fraction*(fragment.size()-1))]:drawing::Point2{
+                            (1-fraction)*fragment.front().x+fraction*fragment.back().x,(1-fraction)*fragment.front().y+fraction*fragment.back().y};
+                        const auto picks=drawing::measurement_candidates(view,p,.1,request);
+                        const auto found=std::ranges::find_if(picks,[&](const auto& c){return c.attachment.reference==curve.source;});
+                        require(found!=picks.end(),"User shaft/pitch cannot be picked by the automatic dimension command");
+                        if(curve.circular)require(drawing::automatic_dimension_kind(view,found->attachment)==drawing::DrawingDimensionKind::Diameter,"User pitch circle did not select diameter");
+                    }
+                    if(curve.circular)++circles;else ++sides;
+                }
+            }
+            require(sides>=8&&circles>=1,"User drawing is missing expected shaft sides/pitch circle");
+            std::cout<<"User drawing: "<<sides<<" shaft sides and "<<circles<<" pitch circles pickable at three locations each\n";
+            return 0;
+        }
         if(argc==3&&std::string_view(argv[1])=="--verify-bolt-head") {
             const auto path=std::filesystem::u8path(argv[2]);auto doc=drawing::DrawingDocument::load(path);
             auto& view=doc.sheets.front().views.front();

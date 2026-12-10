@@ -5,11 +5,18 @@
 #include <zima/workspace/edge_treatment_operations.hpp>
 #include <zima/workspace/operation_input.hpp>
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/workspace/profile_operations.hpp>
+#include <zima/workspace/sheet_exchange_operations.hpp>
 #include <zima/document/edge_treatment_selection.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
+#include <zima/kernel/tangent_edge_route.hpp>
 #include <BRepClass3d_SolidClassifier.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBndLib.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -40,6 +47,192 @@ using commands::Json;
 namespace fs=std::filesystem;
 namespace {
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+void verify_two_sided_supports(const kernel::OcctKernel& engine) {
+    for(int mode=0;mode<3;++mode) {
+        auto part=document::PartDocument::create_default();
+        document::BodyHistoryGraph graph;static_cast<void>(graph.create_body("Two-sided supports"));part.set_body_history(graph);
+        auto sketch=sketcher::Sketch::create_default();
+        static_cast<void>(sketch.add_rectangle(0,0,40,30));
+        auto box=document::PartDocument::create_feature_container(sketch.id);
+        sketch.owner_container_id=box.id;part.sketches.push_back(std::move(sketch));
+        box.feature.sides[0].length=30.;box.feature.symmetric=mode==1;
+        if(mode==2) {box.feature.sides[1].operation=document::FeatureSideOperation::Extrusion;box.feature.sides[1].length=17.;}
+        part.insert_history_entry(document::PartHistoryKind::Feature,box.id);part.history.push_back(box);
+        auto cache=workspace::calculate_part_with_resolved_references(engine,part);
+        document::DocumentSession source(part,cache);
+        const auto* input=workspace::calculated_operation_input(source);
+        require(input&&!input->mesh.edges.empty(),"Two-sided fixture input missing");
+        const auto rail=std::ranges::find_if(input->mesh.edges,[](const auto& edge) {
+            return edge.reference.valid()&&edge.points.size()>1&&
+                std::abs(edge.points.front().x)<1e-7&&std::abs(edge.points.back().x)<1e-7&&
+                std::abs(edge.points.front().y)<1e-7&&std::abs(edge.points.back().y)<1e-7&&
+                std::abs(edge.points.front().z-edge.points.back().z)>1.;
+        });
+        require(rail!=input->mesh.edges.end(),"Two-sided fixture corner rail missing");
+        auto first=document::PartDocument::create_fillet_container(kernel::tangent_edge_route(input->mesh.edges,rail->reference));
+        first.edge_treatment.primary_size=4.;
+        first.edge_treatment.calculation_method=document::EdgeTreatmentParameters::CalculationMethod::Zima;
+        workspace::Workspace live;live.add_part(part,cache);live.activate(part.document_id);
+        static_cast<void>(workspace::commit_edge_treatment(live,engine,part.document_id,first,workspace::EdgeTreatmentEditMode::Create));
+        auto* state=live.open_part(part.document_id);input=workspace::calculated_operation_input(state->session);
+        require(input&&input->calculation_errors.empty(),"Two-sided fixture first Fillet failed");
+        const auto verify_faces=[](const kernel::BodyResult& body) {
+            require(std::ranges::all_of(body.mesh.triangle_references,[](const auto& face){return face.valid();}),
+                "Two-sided treatment left a visible face without a selectable identity");
+            std::map<std::string,std::vector<kernel::FaceReference>> aliases;
+            for(const auto& binding:body.kernel_faces)aliases[binding.locator].push_back(binding.reference);
+            BRep_Builder builder;BRepTools_ShapeSet archive(builder);
+            std::istringstream stream(body.kernel_shape.get());archive.Read(stream);
+            for(const auto& [locator,faces]:aliases)if(faces.size()==2) {
+                for(const auto& face:faces)
+                    require(std::ranges::find(body.mesh.original_references.triangle_references,face)!=
+                        body.mesh.original_references.triangle_references.end(),
+                        "Merged side publication lost an authored face alias");
+                TopoDS_Shape face;std::istringstream face_locator(locator);archive.Read(face,face_locator);
+                NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> borders;
+                TopExp::MapShapes(face,TopAbs_EDGE,borders);
+                for(const auto& binding:body.kernel_edges) {
+                    TopoDS_Shape edge;std::istringstream edge_locator(binding.locator);archive.Read(edge,edge_locator);
+                    if(!borders.Contains(edge))continue;
+                    const auto packet=std::ranges::find(body.mesh.edges,binding.reference,&kernel::ViewerEdge::reference);
+                    require(packet!=body.mesh.edges.end()&&packet->edge_treatment_side_references.size()==2,
+                        "Two-sided treatment lost a boundary support of its merged wall");
+                }
+            }
+        };
+        verify_faces(*input);
+        const auto base=state->session.document();const auto boundaries=state->session.calculated_boundaries();
+        for(bool upper:{false,true}) {
+            const auto cap=std::ranges::find_if(input->mesh.edges,[&](const auto& edge) {
+                return edge.reference.owner_id==first.id&&edge.points.size()>2&&
+                    std::abs(edge.points.front().z-edge.points.back().z)<1e-7&&
+                    std::abs(edge.points.front().z-(upper?30.:(mode==0?0.:(mode==1?-30.:-17.))))<1e-7;
+            });
+            require(cap!=input->mesh.edges.end(),"Two-sided fixture rounded cap missing");
+            const auto route=kernel::tangent_edge_route(input->mesh.edges,cap->reference);
+            if(route.size()!=3)std::cerr<<"Two-sided mode="<<mode<<" upper="<<upper<<" route="<<route.size()<<" cap="<<cap->reference.semantic_key<<'\n';
+            require(route.size()==3,"Two-sided cap did not offer straight/arc/straight");
+            auto second=document::PartDocument::create_fillet_container(route);
+            second.edge_treatment.primary_size=1.;second.edge_treatment.calculation_method=first.edge_treatment.calculation_method;
+            const auto wire=document::current_treatment_selection_wire(second.edge_treatment,0,{},input->mesh);
+            require(wire.size()==3&&std::ranges::all_of(wire,[](const auto& edge){return edge.edge_treatment_side_references.size()==2;}),
+                "Two-sided alias dropped a straight edge support");
+            const auto paths=app::workspace_detail::ordered_edge_treatment_preview_paths(wire);
+            require(paths.size()==1&&paths.front().edges.size()==3,"Two-sided preview lost part of its route");
+            const auto preview=app::workspace_detail::edge_treatment_preview_wire({wire},second.edge_treatment,second.feature_kind,second.id,&input->mesh);
+            const auto ends=workspace::edge_treatment_route_endpoints(input->mesh.edges,route);
+            require(ends.size()==2&&preview.terminal_labels.size()==2,"Two-sided route terminals missing");
+            for(const auto& label:preview.terminal_labels) {
+                require(std::ranges::find(ends,label.vertex)!=ends.end(),"Preview chose internal arc endpoints");
+                auto& slot=second.edge_treatment.route_end_faces.front();
+                (label.first?slot.first_vertex:slot.last_vertex)=label.vertex;
+                (label.first?slot.first_mode:slot.last_mode)=document::EdgeTreatmentParameters::RouteEndMode::Cut;
+            }
+            for(bool reverse:{false,true}) {
+                auto feature=second;if(reverse)std::ranges::reverse(feature.edge_treatment.routes.front());
+                workspace::Workspace edited;edited.add_part(base,boundaries);edited.activate(base.document_id);
+                auto* entry=edited.open_part(base.document_id);
+                for(double radius:{1.,1.25,.75}) {
+                    feature.edge_treatment.primary_size=radius;
+                    static_cast<void>(workspace::commit_edge_treatment(edited,engine,base.document_id,feature,
+                        entry->session.document().find_container(feature.id)?workspace::EdgeTreatmentEditMode::Replace:workspace::EdgeTreatmentEditMode::Create));
+                    require(entry->session.calculated_boundaries().back().calculation_errors.empty(),"Two-sided cap Fillet failed");
+                    verify_faces(*workspace::calculated_operation_input(entry->session));
+                }
+                require(entry->session.undo()&&entry->session.redo(),"Two-sided cap Undo/Redo failed");
+                const auto file=fs::path("build")/("two-sided-support-"+std::to_string(mode)+(upper?"-upper":"-lower")+(reverse?"-reverse":"")+".prtz");
+                entry->session.document().save(file,entry->session.calculated_boundaries());
+                std::vector<kernel::BodyResult> loaded;auto reopened=document::PartDocument::load(file,&loaded);
+                document::DocumentSession reopened_session(reopened,loaded);
+                verify_faces(*workspace::calculated_operation_input(reopened_session));
+                require(reopened.find_container(feature.id)->edge_treatment==feature.edge_treatment,"Two-sided cap persistence lost route or sides");
+                const auto cold=workspace::calculate_part_with_resolved_references(engine,reopened);
+                require(!cold.empty()&&cold.back().calculation_errors.empty(),"Two-sided cap cold regeneration failed");
+                if(!reverse&&mode>0) {
+                    document::DocumentSession current(reopened,cold);
+                    const auto* skin=workspace::calculated_operation_input(current);
+                    std::map<std::string,std::vector<kernel::FaceReference>> aliases;
+                    for(const auto& binding:skin->kernel_faces)aliases[binding.locator].push_back(binding.reference);
+                    std::size_t converted_count{};
+                    for(const auto& [locator,faces]:aliases)if(faces.size()==2) {
+                        const auto selected=std::ranges::find_if(skin->mesh.triangle_references,[&](const auto& face) {
+                            return std::ranges::find(faces,face)!=faces.end();
+                        });
+                        require(selected!=skin->mesh.triangle_references.end(),"Joined conversion wall is not selectable");
+                        // The final cap radius is 0.75 mm. A 1 mm sheet is
+                        // physically impossible there; exercise a 0.25 mm sheet.
+                        std::cout<<"Joined sheet conversion mode="<<mode<<" upper="<<upper
+                            <<" wall="<<converted_count<<std::endl;
+                        const auto converted=workspace::prepare_sheet_from_body(reopened,cold,*selected,.25,engine);
+                        require(converted.created.size()>3&&converted.skipped==0&&
+                            converted.calculated.back().calculation_errors.empty(),"Joined wall conversion omitted a connected branch");
+                        for(const auto& feature:reopened.history)
+                            require(*converted.document.find_container(feature.id)==feature,"Conversion changed its source history");
+                        const auto converted_file=fs::path("build")/("two-sided-sheet-"+std::to_string(mode)+
+                            (upper?"-upper-":"-lower-")+std::to_string(converted_count++)+".prtz");
+                        converted.document.save(converted_file,converted.calculated);
+                        auto restored=document::PartDocument::load(converted_file);
+                        std::cout<<"Joined sheet cold regeneration"<<std::endl;
+                        const auto regenerated=workspace::calculate_part_with_resolved_references(engine,restored);
+                        require(!regenerated.empty()&&regenerated.back().calculation_errors.empty(),
+                            "Joined wall conversion did not survive native cold reopening");
+                    }
+                    require(converted_count==2,"Joined wall conversion did not cover both side faces");
+                }
+                if(!reverse&&upper) {
+                    auto lost=entry->session.document();
+                    auto missing=route.front();missing.semantic_key+=":removed-member";
+                    lost.find_container(feature.id)->edge_treatment.routes.front().push_back(missing);
+                    const auto repaired_loss=workspace::calculate_part_with_resolved_references(engine,lost,&entry->session.calculated_boundaries());
+                    require(!repaired_loss.empty()&&repaired_loss.back().calculation_errors.empty()&&
+                        lost.find_container(feature.id)->edge_treatment==feature.edge_treatment,
+                        "Regeneration did not calculate a valid surviving route without Properties");
+                    auto partial=entry->session.document();
+                    auto& selected=partial.find_container(feature.id)->edge_treatment;
+                    selected.routes={{route.front()}};
+                    const auto single_ends=workspace::edge_treatment_route_endpoints(input->mesh.edges,selected.routes.front());
+                    require(single_ends.size()==2,"Partial selection fixture terminals missing");
+                    selected.route_end_faces.front().first_vertex=single_ends.front();
+                    selected.route_end_faces.front().last_vertex=single_ends.back();
+                    require(!workspace::refresh_edge_treatment_references(partial,entry->session.calculated_boundaries()),
+                        "Automatic repair expanded a deliberately partial route");
+                    selected.routes={{missing}};const auto missing_definition=selected;
+                    require(!workspace::refresh_edge_treatment_references(partial,entry->session.calculated_boundaries())&&selected==missing_definition,
+                        "Automatic repair discarded a fully unresolved route");
+                    auto changed=entry->session.document();
+                    changed.find_container(first.id)->suppressed=true;
+                    auto removed=workspace::calculate_part_with_resolved_references(engine,changed,&entry->session.calculated_boundaries());
+                    require(changed.find_container(feature.id)->edge_treatment.routes.front().size()==2,
+                        "Regeneration did not remove a vanished interior member");
+                    // Removing this round creates a sharp right-angle route.
+                    // Its current sweep may fail, but must remain editable;
+                    // restoring the source must rediscover the missing arc.
+                    require(!removed.empty()&&changed.find_container(feature.id),
+                        "Interior reference loss discarded the treatment");
+                    const auto surviving=changed;
+                    changed.find_container(first.id)->suppressed=false;
+                    auto restored=workspace::calculate_part_with_resolved_references(engine,changed,&removed);
+                    require(changed.find_container(feature.id)->edge_treatment.routes.front().size()==3,
+                        "Regeneration did not rediscover a new tangent interior member");
+                    require(!restored.empty()&&restored.back().calculation_errors.empty(),
+                        "Restored tangent treatment failed");
+                    require(changed.find_container(feature.id)->edge_treatment.route_end_faces==feature.edge_treatment.route_end_faces,
+                        "Automatic topology repair changed authored terminal choices");
+                    entry->session.commit(surviving,removed);entry->session.commit(changed,restored);
+                    require(entry->session.undo()&&entry->session.document().find_container(feature.id)->edge_treatment.routes.front().size()==2&&
+                        entry->session.redo()&&entry->session.document().find_container(feature.id)->edge_treatment.routes.front().size()==3,
+                        "Automatic topology repair Undo/Redo failed");
+                    changed.save(file,restored);auto repaired=document::PartDocument::load(file);
+                    const auto regenerated=workspace::calculate_part_with_resolved_references(engine,repaired);
+                    require(!regenerated.empty()&&regenerated.back().calculation_errors.empty()&&
+                        repaired.find_container(feature.id)->edge_treatment==changed.find_container(feature.id)->edge_treatment,
+                        "Automatic topology repair did not survive cold native reopening");
+                }
+            }
+        }
+    }
+    std::cout<<"One-sided/symmetric/two-sided: both caps, reversed routes, three radii, preview endpoints, native reopening and Undo/Redo passed\n";
+}
 void verify_support_packet_roundtrip(const kernel::OcctKernel& engine) {
     test::ProfilePrism box{30,40,50};box.translation={17,-11,8};box.rotation_degrees={13,21,37};
     std::vector<kernel::HistoryOperation> history{{"support-box",box}};
@@ -80,6 +273,35 @@ void verify_support_packet_roundtrip(const kernel::OcctKernel& engine) {
         for(std::size_t side=0;side<a.edge_treatment_side_references.size();++side)
             require(a.edge_treatment_side_references[side].surface->reversed==b.edge_treatment_side_references[side].surface->reversed,"Reopen changed a current support's material orientation");
     }
+    std::vector<kernel::HistoryOperation> rounded_history{{"support-cylinder",test::CircularExtrusion{30,20}}};
+    const auto cylinder=engine.evaluate_history(rounded_history).back();
+    const auto rim=std::ranges::find_if(cylinder.mesh.edges,[](const auto& edge) {
+        return edge.reference.valid()&&edge.points.size()>2&&
+            std::ranges::all_of(edge.points,[](const auto& p){return std::abs(p.z-20)<1.e-7;});
+    });
+    require(rim!=cylinder.mesh.edges.end(),"Torus support fixture has no rim");
+    kernel::FilletRequest round{{rim->reference},5.};
+    round.calculation_method=kernel::EdgeTreatmentCalculationMethod::Zima;
+    rounded_history.push_back({"support-torus",round});
+    const auto toroidal=engine.evaluate_history(rounded_history).back();
+    require(toroidal.calculation_errors.empty(),"Torus support fixture failed");
+    const auto count=kernel::body_calculation_count.load();
+    const auto restored=document::load_body_result(document::serialize_body_result(toroidal));
+    require(kernel::body_calculation_count.load()==count,"Support packet reopening calculated geometry");
+    std::size_t torus_contacts{};
+    for(const auto& edge:toroidal.mesh.edges)for(std::size_t side=0;side<edge.edge_treatment_side_references.size();++side) {
+        const auto& support=edge.edge_treatment_side_references[side];
+        if(!support.contour_surface||support.contour_surface->kind!=kernel::SurfaceGeometry::Kind::Torus)continue;
+        const auto found=std::ranges::find(restored.mesh.edges,edge.reference,&kernel::ViewerEdge::reference);
+        require(found!=restored.mesh.edges.end()&&found->edge_treatment_side_references.size()==2,
+            "Native reopen lost a toroidal contact edge");
+        const auto& after=found->edge_treatment_side_references[side];
+        require(after==support&&!after.surface&&after.contour_surface&&
+                *after.contour_surface==*support.contour_surface,
+            "Native reopen changed a toroidal support or exposed it as a placement surface");
+        ++torus_contacts;
+    }
+    require(torus_contacts>=2,"Support packet regression did not cover both toroidal contacts");
 }
 // Explicit calculation oracle for regression checks. Product interaction has
 // no disposable body-preview API: it uses only the persisted input wire data.
@@ -834,6 +1056,7 @@ double wire_boundary_deviation(const app::workspace_detail::EdgeTreatmentPreview
     }
     return worst;
 }
+#include "conical_runout_fillet_tests.inc"
 void verify_node_wires(const kernel::OcctKernel& kernel,fs::path directory) {
     workspace::Workspace live;command_host::Options options;
     options.settings=[] {command_host::Settings s;s.templates={fs::absolute("config/templates"),"START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Body"};return s;};
@@ -963,6 +1186,59 @@ void verify_node_wires(const kernel::OcctKernel& kernel,fs::path directory) {
     check_node({-10,-10,5},2,true);
     check_node({-10,-10,5},2,true,true);
 }
+void verify_saved_radius_edits(const kernel::OcctKernel& kernel,const fs::path& path,
+        const std::string& profile_id) {
+    std::vector<kernel::BodyResult> boundaries;
+    auto document=document::PartDocument::load(path,&boundaries);
+    const auto* found=document.find_container(profile_id);
+    require(found&&found->feature_kind==document::FeatureKind::Feature,"Saved profile is missing");
+    const auto profile=*found;
+    workspace::Workspace live;live.add_part(document,boundaries);live.activate(document.document_id);
+    auto& session=live.open_part(document.document_id)->session;
+    const auto base=std::ranges::find(document.sketches,profile.feature.sketch_id,&sketcher::Sketch::id);
+    require(base!=document.sketches.end(),"Saved profile Sketch is missing");
+    std::vector<std::pair<std::string,double>> radii;
+    for(const auto& d:base->dimensions)if(d.kind==sketcher::DimensionKind::Radius&&d.driving&&!d.suppressed)
+        radii.emplace_back(d.id,d.value);
+    require(!radii.empty(),"Saved profile has no driving radii");
+    for(double factor:{1.01,1.,.99,1.}) {
+        auto draft=*std::ranges::find(session.document().sketches,base->id,&sketcher::Sketch::id);
+        for(const auto& [id,radius]:radii)require(draft.set_dimension_value(id,radius*factor),"Radius edit did not solve");
+        const auto calculations=kernel::body_calculation_count.load();
+        const auto start=std::chrono::steady_clock::now();
+        workspace::commit_profile(live,kernel,document.document_id,profile,workspace::ProfileEditMode::Replace,draft);
+        std::cout<<"RADIUS EDIT factor="<<factor<<" ms="
+            <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()
+            <<" body_calculations="<<kernel::body_calculation_count.load()-calculations<<std::endl;
+        require(!session.calculated_boundaries().empty(),"Radius edit lost its Body");
+        auto result=session.calculated_boundaries().back();
+        for(const auto& [id,message]:result.calculation_errors)std::cout<<"RADIUS error "<<id<<": "<<message<<std::endl;
+        require(result.calculation_errors.empty(),"Radius edit broke a dependent operation");
+        require(BRepCheck_Analyzer(kernel::read_calculated_body_shape(result),true,false,true).IsValid(),"Radius edit produced invalid geometry");
+        const auto revision=session.revision();const auto count=kernel::body_calculation_count.load();
+        const auto accepted=*std::ranges::find(session.document().sketches,base->id,&sketcher::Sketch::id);
+        workspace::commit_profile(live,kernel,document.document_id,*session.document().find_container(profile_id),workspace::ProfileEditMode::Replace,accepted);
+        require(session.revision()==revision&&kernel::body_calculation_count.load()==count,"Unchanged profile OK recalculated or committed");
+        require(session.undo()&&session.redo(),"Radius edit Undo/Redo failed");
+        require(kernel::body_calculation_count.load()==count&&session.calculated_boundaries().back().kernel_shape==result.kernel_shape,"Radius Undo/Redo recalculated or changed geometry");
+        kernel.ensure_body_properties(result);
+        std::cout<<"RADIUS volume="<<std::setprecision(15)<<result.volume<<" unchanged_OK=1 undo_redo=1\n";
+    }
+    const auto output=path.parent_path()/"radius-edited.prtz";
+    session.document().save(output,session.calculated_boundaries());
+    std::vector<kernel::BodyResult> restored;
+    auto reopened=document::PartDocument::load(output,&restored);
+    require(reopened.history==session.document().history&&reopened.sketches.size()==session.document().sketches.size()&&
+        std::equal(reopened.sketches.begin(),reopened.sketches.end(),session.document().sketches.begin(),
+            [](const auto& a,const auto& b){return a.serialized()==b.serialized();}),"Radius reopen changed authored definitions");
+    workspace::PartCalculationPolicy policy;policy.publish_complete_history=true;
+    const auto fresh=workspace::calculate_part(kernel,reopened,nullptr,policy);
+    require(!fresh.empty()&&fresh.back().calculation_errors.empty(),"Radius result failed fresh regeneration");
+    auto a=restored.back(),b=fresh.back();kernel.ensure_body_properties(a);kernel.ensure_body_properties(b);
+    near(a.volume,b.volume);
+    require(BRepCheck_Analyzer(kernel::read_calculated_body_shape(b),true,false,true).IsValid(),"Fresh radius regeneration is invalid");
+    std::cout<<"RADIUS save_reopen=1 cold_regeneration=1 volume="<<b.volume<<std::endl;
+}
 void verify_saved_treatment(const kernel::OcctKernel& kernel,const fs::path& path,
         const std::string& owner) {
     std::vector<kernel::BodyResult> boundaries;
@@ -986,6 +1262,30 @@ void verify_saved_treatment(const kernel::OcctKernel& kernel,const fs::path& pat
     const auto& session=prepared.open_part(document.document_id)->session;
     const auto* input=workspace::calculated_operation_input(session,owner);
     require(input,"Saved treatment has no calculated input");
+    if(std::getenv("ZIMA_VERIFY_SAVED_TREATMENT_FAILURE")) {
+        auto candidate=feature;
+        candidate.edge_treatment.calculation_method=document::EdgeTreatmentParameters::CalculationMethod::Zima;
+        workspace::Workspace trial;trial.add_part(session.document(),session.calculated_boundaries());
+        const auto revision=trial.open_part(document.document_id)->session.revision();
+        require(workspace::commit_edge_treatment(trial,kernel,document.document_id,candidate,
+            workspace::EdgeTreatmentEditMode::Replace),"Failed treatment edit did not retain its definition");
+        auto& edited=trial.open_part(document.document_id)->session;
+        require(edited.calculated_boundaries().back().calculation_errors.contains(owner)&&
+                *edited.document().find_container(owner)==candidate&&edited.revision()==revision+1,
+            "Failed treatment lost its complete route, terminal choices or single transaction");
+        const auto saved=path.parent_path()/("failed-route-"+owner+".prtz");
+        edited.document().save(saved,edited.calculated_boundaries());
+        std::vector<kernel::BodyResult> restored;
+        const auto reopened=document::PartDocument::load(saved,&restored);
+        require(*reopened.find_container(owner)==candidate&&!restored.empty()&&
+                restored.back().calculation_errors.contains(owner),
+            "Native reopen lost the failed treatment definition or error");
+        require(edited.undo()&&*edited.document().find_container(owner)==feature&&
+                edited.redo()&&*edited.document().find_container(owner)==candidate,
+            "Failed treatment route or terminals changed across Undo/Redo");
+        std::cout<<"Failed treatment: complete route and terminals, one transaction, save/reopen and Undo/Redo passed\n";
+        return;
+    }
     if(std::getenv("ZIMA_VERIFY_SAVED_PREVIEW_ONLY")) {
         std::vector<std::vector<kernel::ViewerEdge>> groups;
         for(std::size_t r=0;r<feature.edge_treatment.routes.size();++r)
@@ -1002,8 +1302,11 @@ void verify_saved_treatment(const kernel::OcctKernel& kernel,const fs::path& pat
         auto measured_input=*input;kernel.ensure_body_properties(measured_input);
         std::cout<<"BLEND input_volume="<<std::setprecision(15)<<measured_input.volume<<std::endl;
         for(const bool native:{false,true}) {
+            if(!native&&std::getenv("ZIMA_VERIFY_SAVED_BLEND_OCCT_ONLY"))continue;
             if(native&&std::getenv("ZIMA_VERIFY_SAVED_BLEND_ZIMA_ONLY"))break;
             auto candidate=feature;
+            if(const auto* radius=std::getenv("ZIMA_VERIFY_SAVED_BLEND_RADIUS"))
+                candidate.edge_treatment.primary_size=std::stod(radius);
             if(const auto* mode=std::getenv("ZIMA_VERIFY_SAVED_BLEND_CHAMFER")) {
                 candidate.feature_kind=document::FeatureKind::Chamfer;
                 candidate.edge_treatment.primary_size=2.;
@@ -1031,6 +1334,8 @@ void verify_saved_treatment(const kernel::OcctKernel& kernel,const fs::path& pat
                 require(body.calculation_errors.empty(),"Blend calculation retained an error");
                 const auto shape=kernel::read_calculated_body_shape(body);
                 require(!shape.IsNull()&&BRepCheck_Analyzer(shape).IsValid(),"Blend produced invalid native topology");
+                if(candidate.feature_kind==document::FeatureKind::Fillet)
+                    require(BRepCheck_Analyzer(shape,true,false,true).IsValid(),"Blend has inaccurate native edge/face curves");
                 auto brep_path=target;brep_path.replace_extension(".brep");
                 BRepTools::Write(shape,brep_path.string().c_str());
                 std::cout<<"BLEND native="<<native<<" R="<<candidate.edge_treatment.primary_size<<" volume="<<std::setprecision(15)<<body.volume<<std::endl;
@@ -1086,6 +1391,23 @@ void verify_saved_treatment(const kernel::OcctKernel& kernel,const fs::path& pat
                     TopoDS_Shape face;std::istringstream locator(binding.locator);archive.Read(face,locator);rounded.Add(face);
                 }
                 std::cout<<"BLEND owned_faces="<<rounded.Extent()<<std::endl;
+                if(std::getenv("ZIMA_VERIFY_SAVED_BLEND_FACE_DIAGNOSTICS")) {
+                    BRepAlgoAPI_Cut outside(solid,kernel::read_calculated_body_shape(*input));
+                    require(outside.IsDone(),"Blend material-difference diagnostic failed");
+                    GProp_GProps added;BRepGProp::VolumeProperties(outside.Shape(),added,1.e-10);
+                    std::cout<<"BLEND material outside input="<<added.Mass()<<std::endl;
+                    std::size_t index{};
+                    for(TopExp_Explorer item(solid,TopAbs_FACE);item.More();item.Next()) {
+                        const auto face=TopoDS::Face(item.Current());++index;
+                        GProp_GProps props;BRepGProp::SurfaceProperties(face,props,1.e-10);
+                        if(props.Mass()>2.)continue;
+                        Bnd_Box bounds;BRepBndLib::AddOptimal(face,bounds,false,false);
+                        double x0,y0,z0,x1,y1,z1;bounds.Get(x0,y0,z0,x1,y1,z1);
+                        std::cout<<"BLEND small_face="<<index<<" owned="<<rounded.Contains(face)
+                            <<" type="<<int(BRepAdaptor_Surface(face).GetType())<<" area="<<props.Mass()
+                            <<" min="<<x0<<','<<y0<<','<<z0<<" max="<<x1<<','<<y1<<','<<z1<<std::endl;
+                    }
+                }
                 NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> adjacent;
                 TopExp::MapShapesAndAncestors(solid,TopAbs_EDGE,TopAbs_FACE,adjacent);
                 std::size_t seams{};double maximum{};
@@ -1112,6 +1434,9 @@ void verify_saved_treatment(const kernel::OcctKernel& kernel,const fs::path& pat
                     std::cout<<"  seam="<<seams<<" types="<<int(BRepAdaptor_Surface(first).GetType())<<"/"<<int(BRepAdaptor_Surface(second).GetType())<<" angle="<<angle*180./std::numbers::pi<<std::endl;
                 }
                 std::cout<<"BLEND seams="<<seams<<" max_angle="<<maximum*180./std::numbers::pi<<std::endl;
+                if(const auto* limit=std::getenv("ZIMA_VERIFY_SAVED_BLEND_MAX_SEAM_DEGREES"))
+                    require(seams>0&&maximum*180./std::numbers::pi<=std::stod(limit),
+                        "Blend retained a non-tangent material flap");
             }catch(const std::exception& failure) {
                 std::cout<<"BLEND native="<<native<<" failure="<<failure.what()<<std::endl;
                 if(!native)throw;
@@ -1272,8 +1597,15 @@ void verify_saved_nodes(const kernel::OcctKernel& kernel,const fs::path& path,
 }
 }
 int main(){try{kernel::OcctKernel kernel;
+    if(const auto* directory=std::getenv("ZIMA_VERIFY_CONICAL_RUNOUT")) {
+        fs::create_directories(fs::u8path(directory));verify_conical_runout_fillet(kernel,fs::u8path(directory));return 0;
+    }
+    if(std::getenv("ZIMA_VERIFY_TWO_SIDED_SUPPORTS")){verify_two_sided_supports(kernel);return 0;}
     if(std::getenv("ZIMA_VERIFY_SUPPORT_PACKET")){verify_support_packet_roundtrip(kernel);std::cout<<"Current analytic supports and native packet roundtrip passed\n";return 0;}
     if(const auto* path=std::getenv("ZIMA_VERIFY_SAVED_TREATMENT")) {
+        if(const auto* profile=std::getenv("ZIMA_VERIFY_SAVED_RADIUS_EDITS")) {
+            verify_saved_radius_edits(kernel,fs::u8path(path),profile);return 0;
+        }
         const auto* owner=std::getenv("ZIMA_VERIFY_SAVED_TREATMENT_OWNER");
         require(owner,"Saved treatment verification requires its owner");
         if(std::getenv("ZIMA_VERIFY_SAVED_END_MODES"))verify_saved_end_modes(kernel,fs::u8path(path),owner);
@@ -1285,6 +1617,6 @@ int main(){try{kernel::OcctKernel kernel;
         verify_preview_recovery_script(kernel,fs::u8path(script));return 0;
     }
     const auto directory=fs::temp_directory_path()/("zima-edge-commands-"+document::PartDocument::create_default().document_id);
-    require(fs::create_directory(directory),"Cannot create test directory");verify_support_packet_roundtrip(kernel);verify(kernel,directory);verify_node_wires(kernel,directory);fs::remove_all(directory);
+    require(fs::create_directory(directory),"Cannot create test directory");verify_two_sided_supports(kernel);verify_support_packet_roundtrip(kernel);verify(kernel,directory);verify_conical_runout_fillet(kernel,directory);verify_node_wires(kernel,directory);fs::remove_all(directory);
     std::cout<<"Edge treatment commands: radii, section distances, volumes, reference ownership, locks, rollback and native files passed\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

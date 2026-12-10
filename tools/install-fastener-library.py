@@ -6,7 +6,6 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
-from PIL import Image
 
 ROOT=Path(__file__).resolve().parents[1]
 LIBRARY=ROOT/'config/lib/03-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD'
@@ -38,6 +37,7 @@ def update_ini(path,changes):
 
 
 def main():
+    from PIL import Image
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--manifest',type=Path,required=True)
     parser.add_argument('--stage',type=Path,action='append',required=True)

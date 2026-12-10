@@ -79,14 +79,14 @@ int verify_multisolid_shell_ui(QApplication& application,const std::filesystem::
         // Populate the shared reference table deterministically. Mouse picking
         // of all four supplied openings is a separate, unverified GUI variant.
         dialog()->set_shell_faces(selected);flush();
-        check(dialog()->pending_value().shell.removed_faces==selected,"Shell reference table lost openings");
+        check(dialog()->pending_value().shell.selected_faces==selected,"Shell reference table lost openings");
         dialog()->findChild<QDoubleSpinBox*>("shellThickness")->setValue(3);flush();
         const auto id=dialog()->pending_value().id;
         dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
         check(!dialog(),"Multi-solid Shell OK did not close");
         check(window.execute_console_command("save").ok,"Shell GUI Save failed");
         std::vector<kernel::BodyResult> result;const auto committed=document::PartDocument::load(path,&result);
-        check(committed.history.size()==original.history.size()+1&&committed.history.back().shell.removed_faces.size()==4,"Shell GUI OK lost history or openings");
+        check(committed.history.size()==original.history.size()+1&&committed.history.back().shell.selected_faces.size()==4,"Shell GUI OK lost history or openings");
         check(result.back().calculation_errors.empty()&&result.back().volume>0&&result.back().volume<cached.back().volume,"Shell GUI result failed");
         window.findChild<QAction*>("undoAction")->trigger();flush();check(window.execute_console_command("save").ok,"Shell GUI Undo Save failed");
         check(document::PartDocument::load(path).history==original.history,"Shell GUI Undo changed input history");

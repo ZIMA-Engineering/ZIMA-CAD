@@ -153,6 +153,22 @@ void verify_sweep_commands(const kernel::OcctKernel& kernel, const fs::path& dir
         f.state().session.revision() == revision && f.state().session.calculated_boundaries().data() == cache && !f.host.change(), "Sweep query changed calculated data or lost ownership");
     require(get.at("precision_mm")==definition.sweep_precision.effective()&&!get.at("custom_precision").get<bool>(),
         "Sweep query lost its default precision");
+    if(kind==document::FeatureKind::Sweep2D) {
+        const auto profile=definition.sweep2d.profiles.front().id;
+        const auto start=get.at("stations").front().at("point"),end=get.at("stations").back().at("point");
+        for(unsigned flip=0;flip<4;++flip) {
+            const bool reversed=flip%2==0;
+            const auto changed=f.run("sweep2d.set",{{"container",id},{"path_reversed",reversed},
+                {"profiles",Json::array({{{"profile",profile}}})}});
+            require(changed.at("path_reversed")==reversed&&changed.at("stations").front().at("point")==
+                (reversed?end:start),"Combined direction/profile edit lost its start");
+            near(f.volume(),initial,1e-8);
+            f.run("undo");require(f.run("sweep2d.get",{{"container",id}}).at("path_reversed")!=reversed,
+                "Direction Undo failed");
+            f.run("redo");require(f.run("sweep2d.get",{{"container",id}}).at("path_reversed")==reversed,
+                "Direction Redo failed");
+        }
+    }
     f.reject(prefix+".set",{{"container",id},{"precision_mm",0}},"sweep_rejected");
     const auto precision=f.run(prefix+".set",{{"container",id},{"precision_mm",.05}});
     require(precision.at("precision_mm")==.05&&precision.at("custom_precision").get<bool>(),"Custom sweep precision not committed");
@@ -297,20 +313,23 @@ void verify_sweep_commands(const kernel::OcctKernel& kernel, const fs::path& dir
 }
 std::string add_route_point(Fixture& f, const kernel::OcctKernel& kernel,
         const std::string& route_owner, const document::ConstructionReference& anchor,
-        double distance) {
+        double distance,const std::string& route_key="placement-route:3d") {
     auto next=f.state().session.document();
     auto sketch=sketcher::Sketch::create_default();
     auto point=document::PartDocument::create_feature_container(sketch.id);
     sketch.owner_container_id=point.id;next.sketches.push_back(std::move(sketch));
     point.feature.type=document::FeatureType::Point;
-    point.placement.references={document::ConstructionReference{{},route_owner,"placement-route:3d"},anchor};
+    point.placement.references={document::ConstructionReference{{},route_owner,route_key},anchor};
     point.placement.references.back().station_mode=document::PlacementStationMode::Distance;
     point.placement.references.back().supports_offset=true;
     point.placement.references.back().offset=distance;
     const auto id=point.id;
     next.insert_history_entry(document::PartHistoryKind::Feature,id);next.history.push_back(point);
     auto calculated=workspace::calculate_part_with_resolved_references(kernel,next,&f.state().session.calculated_boundaries());
-    require(next.find_container(id)->placement.reference_valid,"Route Point fixture did not resolve");
+    if(!next.find_container(id)->placement.reference_valid) {
+        for(const auto& [owner,error]:next.reference_errors)std::cerr<<owner<<": "<<error<<'\n';
+        throw std::runtime_error("Route Point fixture did not resolve: "+route_owner+" / "+route_key);
+    }
     f.state().session.commit(std::move(next),std::move(calculated));return id;
 }
 void verify_trajectory_conversion(const kernel::OcctKernel& kernel, const fs::path& directory) {
@@ -358,6 +377,16 @@ void verify_trajectory_conversion(const kernel::OcctKernel& kernel, const fs::pa
     const auto revision = session.revision();
     workspace::convert_curve_to_sweep(f.live,kernel,id,std::move(sweep));
     std::cout<<"  Converted to Sweep\n"<<std::flush;
+    static_cast<void>(workspace::materialize_part_history_input_boundary(f.live,kernel,id,route_point));
+    const auto input=session.rollback_boundary(route_point);
+    require(input&&input->input_body&&!input->input_body->mesh.triangles.empty(),
+        "Point Properties input lost the preceding converted Sweep solid");
+    auto context=session.document().body_history;
+    const auto boundary=context.rollback_before(route_point);
+    context.activate(boundary.body_id);
+    context.set_history_cursor(boundary.body_id,boundary.entry_count);
+    require(!session.body_context_mesh(&context).triangles.empty(),
+        "Point Properties Body context hid the preceding converted Sweep solid");
     const auto& converted = session.document();
     require(session.revision()==revision+1 && converted.history_order.size()==initial_order.size() &&
                 !converted.find_construction(path_id) && converted.find_container(sweep_id),
@@ -393,6 +422,28 @@ void verify_trajectory_conversion(const kernel::OcctKernel& kernel, const fs::pa
                 !reopened.find_container(sweep_id),
         "The saved converted path lost native points or retained the Sweep");
 }
+void verify_planar_point_route(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    Fixture f(kernel,directory);f.run("new",{{"type","part"},{"name","planar-route-point"}});
+    auto sweep=test_support::sweep_fixture(document::FeatureKind::Sweep2D);
+    auto path=sketcher::Sketch::from_serialized(sweep.sweep2d.path_sketch);
+    static_cast<void>(path.add_segment(0,20,0,40));sweep.sweep2d.path_sketch=path.serialized();
+    const auto owner=f.live.active_document_id();
+    workspace::commit_sweep(f.live,kernel,owner,sweep,workspace::SweepEditMode::Create);
+    const auto route_key="placement-route:segment:"+path.segments.front().id;
+    document::ConstructionReference anchor{{},path.id,"point:"+path.segments.front().first_point_id,0.,true};
+    const auto point=add_route_point(f,kernel,path.id,anchor,23.,route_key);
+    auto& session=f.state().session;
+    require(session.document().find_container(point)->placement.reference_valid,"2D Sweep whole-route Point is unresolved");
+    const auto geometry=session.document().sketch_placement_reference_geometry(point);
+    require(std::ranges::any_of(geometry.edges,[&](const auto& edge){return edge.reference.owner_id==path.id&&edge.display_owner_id==sweep.id;}),
+        "2D Sweep axis has no authored path association");
+    require(kernel::placement_route_pieces(geometry.edges,path.id,route_key,{}).size()==2,"2D Sweep whole route omits a segment");
+    static_cast<void>(workspace::materialize_part_history_input_boundary(f.live,kernel,owner,point));
+    const auto boundary=session.rollback_boundary(point);
+    require(boundary&&boundary->input_body&&!boundary->input_body->mesh.triangles.empty(),"2D Sweep Point Properties hid its source solid");
+    if(const auto* output=std::getenv("ZIMA_VERIFY_ROUTE_FIXTURES"))session.document().save(fs::path(output)/"planar-sweep.prtz",session.calculated_boundaries());
+    std::cout<<"2D Sweep multi-segment route Point, source ownership and rollback solid passed\n";
+}
 void verify_helical_curve_conversion(const kernel::OcctKernel& kernel, const fs::path& directory) {
     std::cout<<"Whole-route Helical conversion fixture\n"<<std::flush;
     Fixture f(kernel,directory);
@@ -406,12 +457,35 @@ void verify_helical_curve_conversion(const kernel::OcctKernel& kernel, const fs:
     const auto path=[&] {return document::PartDocument::helical_curve_geometry(
         *session.document().find_container(owner));};
     const auto refs=path().original_references.edges;
+    const auto endpoints=path().original_references.points;
+    require(endpoints.size()==4&&path().points.size()==4&&path().axes.size()==1,
+        "Helical Curve path and rotation-axis endpoints are not offered");
+    std::vector<std::string> attached;
+    for(const auto& endpoint:endpoints) {
+        auto point=document::PartDocument::create_construction(document::ConstructionKind::Point);
+        point.references={{{},endpoint.reference.owner_id,endpoint.reference.semantic_key}};
+        attached.push_back(point.id);
+        workspace::commit_construction(f.live,id,point,workspace::ConstructionEditMode::Create);
+    }
+    const auto check_endpoints=[&](const auto& part) {
+        const auto current=document::PartDocument::helical_curve_geometry(*part.find_container(owner));
+        require(current.original_references.points.size()==4,"Helical endpoint references disappeared");
+        for(std::size_t i=0;i<endpoints.size();++i) {
+            const auto& endpoint=current.original_references.points[i];
+            require(endpoint.reference==endpoints[i].reference,"Helical endpoint identity changed");
+            const auto* point=part.find_construction(attached[i]);
+            require(point&&point->reference_valid,"Dependent endpoint Point became unresolved");
+            near(point->origin.x,endpoint.position.x);near(point->origin.y,endpoint.position.y);near(point->origin.z,endpoint.position.z);
+        }
+    };
+    check_endpoints(session.document());
     auto anchor=document::PartDocument::create_construction(document::ConstructionKind::Point);
     anchor.origin=refs.front().points.front();const auto anchor_origin=anchor.container_origin.id;
     workspace::commit_construction(f.live,id,anchor,workspace::ConstructionEditMode::Create);
     const auto route_point=add_route_point(f,kernel,owner,{{},anchor_origin,"point"},12.);
     const auto station=session.document().find_container(route_point)->placement;
     const auto check_point=[&](const auto& part) {
+        check_endpoints(part);
         const auto& p=part.find_container(route_point)->placement;
         require(p.reference_valid&&p.references==station.references,"Helical conversion broke the route Point reference");
         near(p.x,station.x);near(p.y,station.y);near(p.z,station.z);
@@ -433,6 +507,8 @@ void verify_helical_curve_conversion(const kernel::OcctKernel& kernel, const fs:
     require(session.calculated_boundaries().back().has_solid() &&
         same_path(path().original_references.edges),
         "Helical Sweep changed the curve or failed to add material");
+    for(const auto& endpoint:endpoints)require(std::ranges::any_of(session.calculated_boundaries().back().mesh.points,
+        [&](const auto& point){return point.reference==endpoint.reference;}),"Sweep centerline replaced a Curve endpoint identity");
     auto curve=*session.document().find_container(owner);
     curve.helical.curve_only=true;
     workspace::commit_sweep(f.live,kernel,id,curve,workspace::SweepEditMode::Replace);
@@ -454,6 +530,56 @@ void verify_helical_curve_conversion(const kernel::OcctKernel& kernel, const fs:
     check(session.document());
     f.run("save");
     check(document::PartDocument::load(directory/"helical-curve-conversion.prtz"));
+    for(double pitch:{7.,3.,6.}) {
+        auto changed=*session.document().find_container(owner);changed.helical.pitch=pitch;
+        changed.helical.left_handed=!changed.helical.left_handed;
+        auto guide=sketcher::Sketch::from_serialized(changed.helical.sketches[1]);
+        for(auto& point:guide.points)if(point.id!=changed.helical.guide_start_point_id)point.y+=1.;
+        changed.helical.sketches[1]=guide.serialized();
+        workspace::commit_sweep(f.live,kernel,id,changed,workspace::SweepEditMode::Replace);
+        check_endpoints(session.document());
+        f.run("undo");check_endpoints(session.document());f.run("redo");check_endpoints(session.document());
+        f.run("save");check_endpoints(document::PartDocument::load(directory/"helical-curve-conversion.prtz"));
+    }
+}
+
+void verify_helical_endpoint_with_cap(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    Fixture f(kernel,directory);
+    f.run("new",{{"type","part"},{"name","helical-endpoint-with-cap"}});
+    const auto source=test_support::sweep_fixture(document::FeatureKind::HelicalSweep);
+    const auto document_id=f.live.active_document_id();
+    workspace::commit_sweep(f.live,kernel,document_id,source,workspace::SweepEditMode::Create);
+    auto& session=f.state().session;
+    const auto path=document::PartDocument::helical_curve_geometry(*session.document().find_container(source.id));
+    const auto endpoint=std::ranges::find_if(path.original_references.points,[](const auto& p){return p.reference.semantic_key.starts_with("sweep:path-point:end:");});
+    require(endpoint!=path.original_references.points.end(),"Helical end Point is missing");
+    const auto& faces=session.calculated_boundaries().back().mesh.original_references.triangle_references;
+    const auto cap=std::ranges::find_if(faces,[&](const auto& face){return face.owner_id==source.id&&face.semantic_key.starts_with("end:from:");});
+    require(cap!=faces.end(),"Helical end cap is missing");
+    auto point=document::PartDocument::create_construction(document::ConstructionKind::Point);
+    point.references={{{},source.id,endpoint->reference.semantic_key},{{},source.id,cap->semantic_key}};
+    auto& direction=point.references.back();direction.orientation_only=true;
+    direction.orientation_drives_rotation=true;direction.orientation_role="direction";
+    const auto point_id=point.id;
+    workspace::commit_construction(f.live,document_id,point,workspace::ConstructionEditMode::Create);
+    const auto references=session.document().find_construction(point_id)->references;
+    const auto check=[&](const document::PartDocument& part) {
+        const auto geometry=document::PartDocument::helical_curve_geometry(*part.find_container(source.id));
+        const auto current=std::ranges::find_if(geometry.original_references.points,[&](const auto& p){return p.reference==endpoint->reference;});
+        const auto* attached=part.find_construction(point_id);
+        require(attached&&attached->reference_valid&&attached->references==references,
+            "Exact cap selection masked the authored Helical endpoint");
+        require(current!=geometry.original_references.points.end(),"Helical endpoint identity changed");
+        near(attached->origin.x,current->position.x);near(attached->origin.y,current->position.y);near(attached->origin.z,current->position.z);
+    };
+    check(session.document());
+    for(double pitch:{7.,3.,6.}) {
+        auto changed=*session.document().find_container(source.id);changed.helical.pitch=pitch;
+        changed.helical.left_handed=!changed.helical.left_handed;
+        workspace::commit_sweep(f.live,kernel,document_id,changed,workspace::SweepEditMode::Replace);
+        check(session.document());f.run("undo");check(session.document());f.run("redo");check(session.document());
+        f.run("save");check(document::PartDocument::load(directory/"helical-endpoint-with-cap.prtz"));
+    }
 }
 
 void verify_release_trajectory_points(const kernel::OcctKernel& kernel, const fs::path& directory) {
@@ -671,7 +797,16 @@ void verify_profile_management(const kernel::OcctKernel& kernel, const fs::path&
     reject(Json::array({Json{{"profile", first_profile}, {"incoming", 1}}}), "invalid_profile");
     reject(Json::array({Json{{"profile", first_profile}, {"sketch", source_id}}}), "invalid_profile");
     reject(Json::array({Json{{"profile", first_profile}, {"point", "foreign-point"}}}), "invalid_profile");
-    reject(Json::array({Json{{"profile", second_profile}}}), "sweep_rejected");
+    if (planar) {
+        // The retained endpoint profile also defines the leading span, so a
+        // direction change does not require moving or duplicating its Sketch.
+        update(Json::array({Json{{"profile", second_profile}}}));
+        near(f.volume(), 180 * std::numbers::pi, 1e-6);
+        require(query().at("profiles").size() == 1 &&
+            query().at("profiles")[0].at("profile") == second_profile,
+            "Endpoint-only planar Sweep replaced its authored profile");
+        f.run("undo"); near(f.volume(), 380 * std::numbers::pi / 3, 1e-6);
+    } else reject(Json::array({Json{{"profile", second_profile}}}), "sweep_rejected");
     if (!planar) reject(Json::array({keep, Json{{"profile", second_profile}, {"point", details.at("stations")[0].at("point")},
         {"incoming", !details.at("stations")[0].at("incoming").get<bool>()}}}), "invalid_profile");
     update(Json::array({keep})); near(f.volume(), 80 * std::numbers::pi);
@@ -874,6 +1009,30 @@ void verify_helical_source_frames() {
         } catch(const std::exception& error) {throw std::runtime_error("Helical source frame "+std::to_string(scenario)+": "+error.what());}
     }
 }
+void verify_helical_guide_redraw(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    Fixture f(kernel,directory);f.run("new",{{"type","part"},{"name","helical-redrawn-guide"}});
+    auto feature=test_support::sweep_fixture(document::FeatureKind::HelicalSweep);
+    const auto id=feature.id,owner=f.live.active_document_id();
+    workspace::commit_sweep(f.live,kernel,owner,feature,workspace::SweepEditMode::Create);
+    const auto guide_id=sketcher::Sketch::from_serialized(feature.helical.sketches[1]).id;
+    for(double height:{12.,8.,10.}) {
+        const auto before=*f.state().session.document().find_container(id);
+        std::string endpoint;
+        require(workspace::mutate_document_sketch(f.live,owner,guide_id,[&](auto& guide) {
+            guide.remove_geometry(guide.segments.front().id);
+            static_cast<void>(guide.add_segment(0,0,0,height));endpoint=guide.segments.front().first_point_id;
+        }),"Guide redraw was not committed");
+        const auto updated=*f.state().session.document().find_container(id);
+        require(updated.helical.guide_start_point_id==endpoint&&endpoint!=before.helical.guide_start_point_id,
+            "Owned Sketch transaction retained the deleted guide start");
+        f.run("undo");require(f.state().session.document().find_container(id)->helical==before.helical,"Undo lost the old guide reference or frame");
+        f.run("redo");require(f.state().session.document().find_container(id)->helical==updated.helical,"Redo lost the new guide reference or frame");
+        f.run("regenerate");near(f.volume(),std::numbers::pi*.25*height*std::hypot(4*std::numbers::pi,1.),1e-3);
+        f.run("save");const auto reopened=document::PartDocument::load(directory/"helical-redrawn-guide.prtz");
+        require(reopened.find_container(id)->helical.guide_start_point_id==endpoint,"Save/reopen lost the redrawn guide start");
+    }
+    std::cout<<"Owned Helical guide redraw, regeneration, Undo/Redo and native reopening passed\n";
+}
 void verify_helical_creation(const kernel::OcctKernel& kernel, const fs::path& directory) {
     Fixture f(kernel,directory);f.run("new",{{"type","part"},{"name","helical-created"}});
     const auto definition=test_support::sweep_fixture(document::FeatureKind::HelicalSweep);
@@ -1028,6 +1187,7 @@ int main(int argc,char** argv) {
         if(argc==2&&std::string_view(argv[1])=="--route-conversion") {
             verify_trajectory_conversion(kernel,directory);
             verify_helical_curve_conversion(kernel,directory);
+            verify_planar_point_route(kernel,directory);
             require(directory.parent_path()==root,"Unexpected cleanup path");fs::remove_all(directory);
             std::cout<<"3D/Helical whole-route Point conversion, native reopen and Undo/Redo passed\n";
             return 0;
@@ -1038,10 +1198,12 @@ int main(int argc,char** argv) {
         verify_trajectory_conversion(kernel, directory);
         verify_release_trajectory_points(kernel, directory);
         verify_helical_curve_conversion(kernel, directory);
+        verify_helical_endpoint_with_cap(kernel,directory);
         verify_creation_profiles(kernel, directory);
         verify_planar_creation(kernel, directory);
         verify_planar_curved_creation(kernel, directory);
         verify_helical_source_frames();
+        verify_helical_guide_redraw(kernel,directory);
         verify_helical_creation(kernel, directory);
         verify_path_plane(kernel, directory);
         verify_original_path_plane(kernel, directory);

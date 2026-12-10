@@ -4,6 +4,11 @@ The initial macOS target is Apple Silicon on macOS 26 or later. Build with
 Homebrew and Xcode or its Command Line Tools. The deployment target covers the
 floating-point `std::from_chars` used by the shared numeric parser.
 
+The macOS port incorporates the product source from release tag
+`ZIMA-CAD-2026121001`. Its native Part reader opens formats 59 and 60.
+For future updates, start with the product release tag that matches the
+documents you need to open. The default `main` branch can lag those tags.
+
 ## Local development
 
 ```bash
@@ -22,7 +27,7 @@ digest against the checkout.
 
 macOS requires Qt 6.11.2 or newer. An older Qt version can
 crash Cocoa when a project dialog's move cursor appears. Refresh an older
-Homebrew Qt installation with `brew upgrade qtbase qtsvg qtwebengine`, then
+Homebrew Qt installation with `brew upgrade qtbase qtsvg qtwebengine qtmultimedia`, then
 rebuild the app. [QTBUG-147602](https://bugreports.qt.io/browse/QTBUG-147602)
 
 Homebrew can produce a reusable bottle from the formula:
@@ -65,3 +70,5 @@ settings. User settings and browser data belong under
 `~/Library/Application Support/ZIMA-CAD`. macOS builds are updated by
 replacing the app bundle. The existing managed updater supports Windows and
 Linux installations.
+
+The 3Dconnexion USB HID transport currently supports Windows and Linux.

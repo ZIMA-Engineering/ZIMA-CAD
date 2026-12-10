@@ -1,4 +1,5 @@
 #include <zima/workspace/sketch_properties.hpp>
+#include <zima/workspace/sketch_reference_operations.hpp>
 #include <zima/workspace/value_lock_operations.hpp>
 #include <zima/workspace/placement_edit.hpp>
 #include <zima/document/placement_json.hpp>
@@ -17,7 +18,9 @@ void Host::add_sketch_command(commands::Command command,std::function<Json(Sketc
         try {
             const auto doc=workspace_.active_document_id();Json result;
             const bool changed=workspace::mutate_document_sketch(workspace_,doc,args["sketch"].get<std::string>(),
-                [&](Sketch& sketch){result=operation(sketch,args);});
+                [&](Sketch& sketch){
+                    result=operation(sketch,args);
+                });
             result["document"]=doc;result["sketch"]=args["sketch"];result["changed"]=changed;
             if(const auto* part=workspace_.open_part(doc))result["revision"]=part->session.revision();
             else result["revision"]=workspace_.open_assembly(doc)->session.revision();
@@ -44,6 +47,40 @@ commands::Dispatcher Host::sketch_draft_dispatcher(Sketch& sketch) const {
     return batch;
 }
 void Host::register_sketch_commands() {
+    dispatcher_.add({"sketch.edit",tr("Edit a standalone Sketch in one atomic batch."),
+        {{"sketch",true},{"operations",true,Type::Array},{"document",false}},true},[this](const Json& args) {
+        const auto checked=target(args);if(!checked.ok)return checked;
+        if(interaction().template_document)return Result::failure("unsupported_document",tr("Sketch commands require an ordinary Part or Assembly."));
+        const auto& operations=args.at("operations");
+        if(operations.empty()||operations.size()>1000)return Result::failure("invalid_arguments",tr("A Sketch batch requires 1 to 1000 operations."));
+        try {
+            const auto doc=workspace_.active_document_id(),id=args.at("sketch").get<std::string>();
+            const auto before=workspace::document_sketch(workspace_,doc,id);
+            if(const auto* part=workspace_.open_part(doc)) {
+                const auto* owner=part->session.document().find_container(before.owner_container_id);
+                if(!owner||owner->feature_kind!=document::FeatureKind::Sketch)
+                    throw workspace::SketchOperationError("profile_owned","Edit this Sketch through its owning feature.");
+            } else if(!workspace_.open_assembly(doc)->session.document().find_sketch_container(before.owner_container_id))
+                throw workspace::SketchOperationError("profile_owned","Edit this Sketch through its owning feature.");
+            auto draft=before;const auto batch=sketch_draft_dispatcher(draft);auto results=Json::array();
+            for(std::size_t i=0;i<operations.size();++i) {
+                auto result=batch.execute(operations[i]);if(!result.ok){result.data={{"operation_index",i}};return result;}
+                results.push_back(std::move(result.data));
+            }
+            const bool changed=before.serialized()!=draft.serialized();
+            if(changed) {
+                static_cast<void>(workspace::mutate_document_sketch(workspace_,doc,id,[&](auto& sketch){sketch=draft;}));
+                change_=Change{ChangeKind::Model,doc,true};
+            }
+            auto result=metadata(draft);result["document"]=doc;result["changed"]=changed;result["body_calculated"]=false;
+            result["results"]=std::move(results);
+            if(const auto* part=workspace_.open_part(doc))result["revision"]=part->session.revision();
+            else result["revision"]=workspace_.open_assembly(doc)->session.revision();
+            return Result::success(std::move(result));
+        }catch(const workspace::SketchOperationError& error){return Result::failure(error.code,tr(error.what()));}
+         catch(const workspace::DocumentDependencyError& error){return Result::failure(error.code,tr(error.what()));}
+         catch(const std::exception& error){return Result::failure("sketch_rejected",tr(error.what()));}
+    });
     const auto query=[this](commands::Command command,std::function<Json(const Json&)> operation) {
         dispatcher_.add(std::move(command),[this,operation=std::move(operation)](const Json& args) {
             try {return Result::success(operation(args));}

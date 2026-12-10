@@ -1,8 +1,21 @@
 #pragma once
 #include <filesystem>
 #include <string>
+#ifdef __APPLE__
+#include <format>
+#endif
 
 namespace zima::document {
+inline std::string file_time_ticks(std::filesystem::file_time_type time) {
+    const auto ticks = time.time_since_epoch().count();
+    // Darwin's filesystem clock can have a 128-bit representation.
+#ifdef __APPLE__
+    return std::format("{}", ticks);
+#else
+    return std::to_string(ticks);
+#endif
+}
+
 // Native paths use wide characters on Windows. Persisted text and command JSON
 // always use UTF-8, independently of the machine's ANSI code page.
 inline std::string path_to_utf8(const std::filesystem::path& path) {
