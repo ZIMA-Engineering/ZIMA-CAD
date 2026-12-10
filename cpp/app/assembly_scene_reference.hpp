@@ -52,6 +52,25 @@ struct ActiveAssemblyReferenceSnapshot {
     std::uint64_t generation{},root_generation{},publication{};
     kernel::ViewerReferenceGeometry geometry;
 };
+// One command-owned rollback packet may survive its private Sketch editor.
+// The caller proves the exact source, occurrence and history boundary; MeshView
+// retains the already prepared geometry, picking indices and GPU upload.
+struct OwnedProfileInput {
+    QPointer<viewer::MeshView> view;
+    std::string key;
+    std::function<bool()> source_current;
+    std::uint64_t publication{};
+    ~OwnedProfileInput() { if(view)view->discard_retained_scene(key); }
+    bool retain() const {
+        return view&&source_current()&&view->base_mesh_revision()==publication&&
+            view->retain_scene_on_replacement(key);
+    }
+    bool restore() {
+        if(!view||!source_current())return false;
+        if(view->base_mesh_revision()!=publication&&!view->restore_retained_scene(key))return false;
+        publication=view->base_mesh_revision();return true;
+    }
+};
 }
 Q_DECLARE_METATYPE(std::shared_ptr<const zima::app::AssemblyReferenceSnapshot>)
 Q_DECLARE_METATYPE(std::shared_ptr<const zima::app::ActiveAssemblyReferenceSnapshot>)

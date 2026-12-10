@@ -58,6 +58,7 @@ class QVariantAnimation;
 namespace zima::ui { class ContainerPlacementSection; class OperationActivity; class PropertiesSubWindow; }
 
 namespace zima::viewer { class MeshView; struct ViewerCandidate; }
+namespace zima::app { struct OwnedProfileInput; }
 namespace zima::document { class PlacementReferenceGeometryIndex; }
 
 namespace zima::command_host { class Host; struct Change; }
@@ -583,6 +584,7 @@ private:
         std::optional<zima::kernel::BodyResult> input_body;
     };
     std::optional<PartRollbackContext> part_rollback_;
+    std::shared_ptr<OwnedProfileInput> owned_profile_input_;
     struct AssemblyCutRollbackContext {
         std::string assembly_document_id;
         std::string cut_id;

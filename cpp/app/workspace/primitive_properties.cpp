@@ -2975,6 +2975,8 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             }
             active_sketch_id_ = sketch_id;
             selected_sketch_id_ = active_sketch_id_;
+            if(edit_mode&&!assembly_cut&&owned_profile_input_)
+                static_cast<void>(owned_profile_input_->retain());
             retain_sketch_scene_=retain_creation_scene ? std::function<bool()>{[this,retain_creation_scene,sketch_id] {
                 return active_sketch_id_==sketch_id&&retain_creation_scene();
             }} : std::function<bool()>{};
@@ -3299,6 +3301,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         viewer_->set_edge_treatment_selection_edges({});
         viewer_->set_feature_hover_edges({});
         if (!entering_owned_profile_sketch) {
+            owned_profile_input_.reset();
             part_rollback_.reset();
             assembly_cut_rollback_.reset();
         }

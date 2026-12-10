@@ -3218,7 +3218,16 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     } else if (part_rollback_ && !part_rollback_->instance_path.empty() && !part_sketch_input_layer) {
         const auto* active_part =
             workspace_.open_part(part_rollback_->part_document_id);
-        if (active_part != nullptr) {
+        const bool owned_profile=active_part&&!editing_sketch&&
+            dynamic_cast<PrimitivePropertiesDialog*>(properties_dialog_)&&property_owned_sketch_draft_&&
+            part_rollback_->history_limit<active_part->session.document().history.size()&&
+            property_owned_sketch_draft_->owner_container_id==
+                active_part->session.document().history[part_rollback_->history_limit].id;
+        if(owned_profile&&owned_profile_input_&&owned_profile_input_->restore()) {
+            // The profile, its work plane and parameter dimensions use their
+            // ordinary transient channels. Only this unchanged rollback packet
+            // is restored; normal Tree/selection/source initialization still ran.
+        } else if (active_part != nullptr) {
             zima::kernel::BodyResult boundary = part_rollback_->input_body
                 .value_or(zima::kernel::BodyResult{});
             append_boundary_input_sketches(boundary.mesh, active_part->session.document());
@@ -3230,6 +3239,29 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 document.document_id,
                 zima::assembly::InstancePath::decode(part_rollback_->instance_path),
                 std::move(boundary)), fit_assembly_view);
+            if(owned_profile) {
+                owned_profile_input_.reset();
+                auto input=std::make_shared<OwnedProfileInput>();input->view=viewer_;
+                input->key=part_rollback_->part_document_id+":owned-profile-input";
+                input->publication=viewer_->base_mesh_revision();
+                input->source_current=[this,id=part_rollback_->part_document_id,
+                        view=QPointer<viewer::MeshView>(viewer_),
+                        identity=active_part->runtime_identity,generation=active_part->session.data_generation(),
+                        top_id=document.document_id,top_identity=assembly->runtime_identity,
+                        top_generation=assembly->session.data_generation(),path=part_rollback_->instance_path,
+                        limit=part_rollback_->history_limit,origins=visible_local_origin_ids_,
+                        occurrences=visible_occurrence_origin_paths_] {
+                    const auto* part=workspace_.open_part(id);const auto* top=workspace_.open_assembly(top_id);
+                    return view&&viewer_==view&&part&&top&&part->runtime_identity==identity&&part->session.data_generation()==generation&&
+                        top->runtime_identity==top_identity&&top->session.data_generation()==top_generation&&
+                        workspace_.active_document_id()==id&&workspace_.displayed_document_id()==top_id&&
+                        workspace_.active_occurrence_path()==path&&part_rollback_&&
+                        part_rollback_->part_document_id==id&&part_rollback_->instance_path==path&&
+                        part_rollback_->history_limit==limit&&visible_local_origin_ids_==origins&&
+                        visible_occurrence_origin_paths_==occurrences;
+                };
+                owned_profile_input_=std::move(input);
+            }
         } else {
             auto display = active_assembly_display(document);
             if(section_dialog_&&sweep_profile_sketch_draft_)append_mesh(display,sketch_viewer_mesh(*sweep_profile_sketch_draft_));
