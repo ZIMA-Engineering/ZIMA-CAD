@@ -1,5 +1,17 @@
 # Native versioned distribution
 
+Signed Windows [2026121001](verification/20261210-windows-1001-public.md) was
+published at `2026-12-10T10:28:51Z` from immutable source
+`7598ef38e0f67d515d4aabdce448afb53a81d9c5`. It combines update library/configuration review,
+Fillet/Loft/Pattern repairs, pulley and motor, spring preview/visibility and XZ
+examples, and source replacement with repair in the owning Assembly. All 26
+mandatory gates, 15 additional native contracts, installer/update checks, 14
+packaged GUI runs and 1,705 factory loads passed. Candidate/signed smoke,
+anonymous downloads, Ed25519 and trusted/current updater checks passed. The
+normal local launcher uses the accepted binaries with personal settings
+preserved. Part 60 / 83 retains the version-9 reader; converted factory assets
+and start templates are included. Linux execution remains unverified.
+
 Signed Windows [2026120904](verification/20261209-windows-0904-public.md) was
 published at `2026-12-09T18:08:06Z` from immutable source
 `b826d0ffbf897253eec2a464c84d36676c685909`. It adds multi-turn Assembly angles,
