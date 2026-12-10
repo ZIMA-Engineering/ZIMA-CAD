@@ -809,6 +809,73 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 auto* dialog=dynamic_cast<PrimitivePropertiesDialog*>(window.properties_dialog_);
                 check(dialog&&dialog->isVisible()&&dialog->pending_value().combine_mode==document::CombineMode::Subtract,
                     "Changed profile fixture did not open new subtractive Extrusion Properties");
+                const auto verify_owned_return=[&](const char* phase) {
+                    if(!qEnvironmentVariableIsSet("ZIMA_VERIFY_OWNED_SKETCH_RETURN"))return;
+                    const auto documents=window.execute_console_command("documents").data;
+                    for(int repeat=0;repeat<2;++repeat) {
+                        const auto input_vertices=view->mesh().vertices;
+                        const auto input_triangles=view->mesh().triangles;
+                        const auto input_faces=view->mesh().triangle_references;
+                        const auto input_references=QCryptographicHash::hash(QByteArray::fromStdString(
+                            document::serialize_viewer_reference_geometry(view->mesh().original_references).dump()),
+                            QCryptographicHash::Sha256);
+                        auto* open=dialog->findChild<QPushButton*>("primitiveOwnSketchButton");
+                        check(open&&open->isEnabled(),"Owned Extrusion Sketch entry missing");
+                        open->click();flush();render_frame();
+                        QElapsedTimer settle;settle.start();
+                        const auto running=[&] {
+                            const auto animations=view->findChildren<QVariantAnimation*>();
+                            return std::ranges::any_of(animations,[](const auto* animation) {
+                                return animation->state()==QAbstractAnimation::Running;
+                            });
+                        };
+                        while(running()&&settle.elapsed()<5000) {
+                            QEventLoop loop;QTimer::singleShot(16,&loop,&QEventLoop::quit);loop.exec();
+                        }
+                        check(!running()&&window.active_sketch_for_test(),"Owned Extrusion Sketch did not become ready");
+                        if(std::string_view(phase)=="edit"&&repeat==1) {
+                            const auto original=window.active_sketch_for_test()->circles.front().radius;
+                            std::string dimension;
+                            check(window.mutate_active_sketch([&](auto& sketch) {
+                                auto radius=sketch.create_circle_radius_dimension(sketch.circles.front().id);
+                                dimension=radius.id;sketch.apply_dimension(radius);
+                            }),"Cannot dimension the private owned circle");
+                            for(const double factor:{1.1,.9}) {
+                                check(window.mutate_active_sketch([&](auto& sketch) {
+                                    check(sketch.set_dimension_value(dimension,original*factor),"Owned circle radius edit failed");
+                                }),"Cannot change the private owned radius");
+                                check(std::abs(window.active_sketch_for_test()->circles.front().radius-original*factor)<1e-8,
+                                    "Owned circle dimension did not change its exact radius");
+                            }
+                            flush();render_frame();
+                        }
+                        const auto sketch=window.active_sketch_for_test()->serialized();
+                        const auto publications=view->base_mesh_revision(),references=view->reference_mesh_build_count();
+                        const auto refreshes=view->property("sourceRefreshCount").toULongLong();
+                        const auto calculations=kernel::body_calculation_count.load();
+                        auto* finish=window.findChild<QAction*>("finishSketchAction");
+                        check(finish&&finish->isEnabled(),"Owned Extrusion Sketch finish missing");
+                        QElapsedTimer elapsed;elapsed.start();finish->trigger();flush();render_frame();
+                        std::cout<<"Assembly owned Extrusion Sketch return phase="<<phase<<" repeat="<<repeat
+                            <<" ready_ms="<<elapsed.nsecsElapsed()/1e6
+                            <<" publications="<<view->base_mesh_revision()-publications
+                            <<" reference_builds="<<view->reference_mesh_build_count()-references
+                            <<" source_refreshes="<<view->property("sourceRefreshCount").toULongLong()-refreshes<<std::endl;
+                        dialog=dynamic_cast<PrimitivePropertiesDialog*>(window.properties_dialog_);
+                        check(dialog&&dialog->isVisible()&&!window.active_sketch_for_test(),"Owned Extrusion Sketch did not return to Properties");
+                        check(window.property_owned_sketch_draft_&&window.property_owned_sketch_draft_->serialized()==sketch,
+                            "Owned Extrusion return changed the private Sketch definition");
+                        check(window.execute_console_command("documents").data==documents&&
+                            kernel::body_calculation_count.load()==calculations,"Owned Sketch return calculated or committed geometry");
+                        check(view->mesh().vertices==input_vertices&&view->mesh().triangles==input_triangles&&
+                            view->mesh().triangle_references==input_faces&&input_references==QCryptographicHash::hash(
+                                QByteArray::fromStdString(document::serialize_viewer_reference_geometry(view->mesh().original_references).dump()),
+                                QCryptographicHash::Sha256),"Owned Sketch return changed rollback geometry or exact reference identities");
+                        if(std::string_view(phase)=="edit")check(view->reference_mesh_build_count()==references,
+                            "Owned Sketch return rebuilt its unchanged rollback reference packet");
+                    }
+                };
+                verify_owned_return("create");
                 auto* ok=dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
                 check(ok&&ok->isEnabled(),"Changed profile fixture has no enabled OK");
                 QElapsedTimer timer;timer.start();ok->click();
@@ -823,6 +890,16 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 const auto* committed=part?part->session.document().find_container(feature.id):nullptr;
                 check(committed&&committed->combine_mode==document::CombineMode::Subtract,
                     "Changed Extrusion OK lost its subtractive definition");
+                if(qEnvironmentVariableIsSet("ZIMA_VERIFY_OWNED_SKETCH_RETURN")) {
+                    const auto documents=window.execute_console_command("documents").data;
+                    window.show_primitive_properties(document::FeatureKind::Extrusion,feature.id);flush();render_frame();
+                    dialog=dynamic_cast<PrimitivePropertiesDialog*>(window.properties_dialog_);
+                    check(dialog&&dialog->isVisible(),"Committed Extrusion Properties did not reopen");
+                    verify_owned_return("edit");
+                    dialog->reject();flush();render_frame();
+                    check(window.execute_console_command("documents").data==documents,
+                        "Cancelling existing owned Sketch inspection changed the document");
+                }
                 return feature.id;
             };
             verify_assembly_part_hole_refresh(application,window,*view,window.workspace_,render_frame,commit_profile);return 0;

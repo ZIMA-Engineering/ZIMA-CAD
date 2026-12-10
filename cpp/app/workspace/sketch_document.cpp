@@ -1000,7 +1000,7 @@ void AssemblyWorkspaceWindow::finish_active_sketch() {
     selected_sketch_point_id_.clear();
     viewer_->clear_selection();
     preserve_view_on_refresh_ = true;
-    // A private material-profile draft returns straight to Properties, which
+    // A private owned-profile draft returns straight to Properties, which
     // initializes the Tree, selection and preview from this same retained
     // input. Do not initialize that identical Assembly context twice. Existing
     // history/rollback editors and invalidated inputs keep their normal path.
@@ -1010,10 +1010,20 @@ void AssemblyWorkspaceWindow::finish_active_sketch() {
         property_owned_sketch_draft_ && !return_container_id.empty() &&
         !returning_part->session.document().find_container(return_container_id) &&
         (return_feature_kind==document::FeatureKind::Extrusion ||
-            return_feature_kind==document::FeatureKind::Revolution) &&
-        visible_local_origin_ids_.empty() && has_only_native_assembly_dimensions(*viewer_) &&
+            return_feature_kind==document::FeatureKind::Revolution ||
+            return_feature_kind==document::FeatureKind::Feature) &&
+        visible_local_origin_ids_.empty() && construction_dimension_object_id_.empty() &&
+        has_only_native_assembly_dimensions(*viewer_) &&
         !part_rollback_ && !construction_parameter_preview_;
-    if(!parent_publishes_input)refresh_scene({},true,std::move(retain_input));
+    const bool parent_restores_rollback=returning_part&&property_owned_sketch_draft_&&
+        property_owned_sketch_draft_->owner_container_id==return_container_id&&
+        (return_feature_kind==document::FeatureKind::Extrusion ||
+            return_feature_kind==document::FeatureKind::Revolution ||
+            return_feature_kind==document::FeatureKind::Feature)&&
+        owned_profile_input_&&owned_profile_input_->source_current()&&
+        viewer_->has_retained_scene(owned_profile_input_->key);
+    if(!parent_publishes_input&&!parent_restores_rollback)
+        refresh_scene({},true,std::move(retain_input));
     state_->setText(tr("Skica dokončena. Návrat do vlastností kontejneru."));
     if (return_feature_kind && !return_container_id.empty()) {
         QTimer::singleShot(0, this,

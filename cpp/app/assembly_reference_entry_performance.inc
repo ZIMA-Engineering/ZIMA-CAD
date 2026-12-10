@@ -679,7 +679,12 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                 }
                 auto* finish=window.findChild<QAction*>("finishSketchAction");
                 check(finish&&finish->isEnabled(),"Feature Sketch finish action unavailable");
+                const auto return_refreshes=view.property("sourceRefreshCount").toULongLong();
+                const auto return_publication=view.base_mesh_revision();
                 measure("finish-feature-sketch",[&]{finish->trigger();});
+                if(active_context=="part")check(view.base_mesh_revision()==return_publication&&
+                        view.property("sourceRefreshCount").toULongLong()==return_refreshes+1,
+                    "Private Feature Sketch return rebuilt material or initialized its input twice");
                 // The existing Feature lifecycle recreates its Properties
                 // window after retiring the Sketch editor. Follow the same
                 // owning feature rather than dereferencing the retired dialog.
