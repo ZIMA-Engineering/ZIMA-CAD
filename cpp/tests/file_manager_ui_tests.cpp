@@ -24,6 +24,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QCursor>
+#include <QWindow>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -222,6 +223,40 @@ void verify_directory_includes(QApplication& application){
     {QSettings linked(source+"/0000-index/metadata.ini",QSettings::IniFormat);linked.remove("Directory/IncludeParameters");linked.sync();QSettings local(exports+"/0000-index/metadata.ini",QSettings::IniFormat);local.setValue("Directory/IncludeThumbnails","../missing");local.sync();}tab.navigate(exports);check(!tab.findChild<QLabel*>("fileManagerIncludeStatus")->text().isEmpty(),"Missing thumbnail include was silently ignored");
     const QStringList absolute{source,source};check(zima::app::directory_includes(exports,"Directory/IncludeParameters",&absolute).directories.size()==2,"Absolute or duplicate source resolution failed");
 }
+void verify_project_overview(QApplication& application, zima::app::FileManagerTab& manager,
+                             int source_row, const QString& directory) {
+    auto* sources = manager.findChild<QListWidget*>("fileManagerSources");
+    check(sources && sources->item(source_row), "Project source is missing");
+    bool offered = false;
+    QTimer::singleShot(0, &manager, [&] {
+        auto* menu = manager.findChild<QMenu*>("fileManagerSourceMenu");
+        if (!menu) return;
+        auto* action = menu->findChild<QAction*>("fileManagerSourceProject");
+        offered = action && action->isEnabled();
+        if (offered) action->trigger();
+        menu->close();
+    });
+    sources->customContextMenuRequested(sources->visualItemRect(sources->item(source_row)).center());
+    application.processEvents();
+    check(offered, "Project overview creation was not offered");
+    auto* dialog = manager.findChild<QDialog*>("fileManagerProjectEditor");
+    check(dialog, "Project overview editor did not open");
+    if (application.platformName() == "cocoa") {
+        const auto* title = dialog->findChild<QWidget*>("propertiesTitleBar");
+        auto* window = manager.windowHandle();
+        check(title && window, "Project dialog cursor fixture is missing");
+        window->setCursor(title->cursor());
+        window->unsetCursor();
+    }
+    auto* buttons = dialog->findChild<QDialogButtonBox*>();
+    check(buttons && buttons->button(QDialogButtonBox::Ok), "Project confirmation is missing");
+    buttons->button(QDialogButtonBox::Ok)->click();
+    application.processEvents();
+    const QSettings metadata(QDir(directory).filePath("0000-index/metadata.ini"), QSettings::IniFormat);
+    check(metadata.value("Directory/Version").toInt() == 3 && metadata.value("Directory/Kind").toString() == "project",
+          "Project overview metadata was not saved");
+}
+
 void verify_background_file_operations(QApplication& application){
     QTemporaryDir fixture;check(fixture.isValid(),"Cannot create file operations fixture");const auto root=fixture.path();
     const auto source=root+"/source",copy=root+"/copy",moved=root+"/moved";
@@ -348,6 +383,18 @@ int main(int argc,char** argv){
     QApplication application(argc,argv);std::cout.setf(std::ios::unitbuf);
     try{
         if(argc==2&&std::string(argv[1])=="--source-branding") {verify_source_branding(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--project-overview") {
+            QTemporaryDir fixture;
+            check(fixture.isValid(),"Cannot create a project fixture");
+            zima::app::ApplicationSettings settings;
+            zima::app::FileManagerTab manager(settings,fixture.path(),fixture.path());
+            manager.resize(1100,700);
+            manager.show();
+            application.processEvents();
+            verify_project_overview(application,manager,0,fixture.path());
+            std::cout<<"Project overview opened and saved through the File Manager\n";
+            return 0;
+        }
         if(argc==2&&std::string(argv[1])=="--file-operations-small") {verify_background_file_operations(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-operations") {verify_background_file_operations(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--portable-factory-sources") {verify_portable_factory_file_manager_ui(application);return 0;}
@@ -503,10 +550,7 @@ int main(int argc,char** argv){
         bool working_source_action=false;QTimer::singleShot(0,[&]{auto* menu=first.findChild<QMenu*>("fileManagerSourceMenu");if(!menu)return;auto* action=menu->findChild<QAction*>("fileManagerSetWorkingDirectory");working_source_action=action&&action->isEnabled();if(action)action->trigger();menu->close();});sources->customContextMenuRequested(sources->visualItemRect(sources->item(1)).center());check(working_source_action&&requested_working==QDir::cleanPath(source),"Source root does not request the working directory through its context menu");
         requested_working.clear();source_tree->scrollTo(project_index);application.processEvents();bool working_tree_action=false;QTimer::singleShot(0,[&]{auto* menu=first.findChild<QMenu*>("fileManagerTreeMenu");if(!menu)return;auto* action=menu->findChild<QAction*>("fileManagerSetWorkingDirectory");working_tree_action=action&&action->isEnabled();if(action)action->trigger();menu->close();});source_tree->customContextMenuRequested(source_tree->visualRect(project_index).center());check(working_tree_action&&requested_working==QDir::cleanPath(project),"Directory tree does not request the selected working directory");if(!project_index.data(Qt::ToolTipRole).toString().contains(QDir::toNativeSeparators(project)))throw std::runtime_error("Directory tooltip actual="+project_index.data(Qt::ToolTipRole).toString().toStdString()+" expected="+QDir::toNativeSeparators(project).toStdString());
         bool source_properties_action=false;QTimer::singleShot(0,[&]{auto* menu=first.findChild<QMenu*>("fileManagerSourceMenu");if(!menu)return;auto* action=menu->findChild<QAction*>("fileManagerSourceProperties");source_properties_action=action;if(action)action->trigger();menu->close();});sources->customContextMenuRequested(sources->visualItemRect(sources->item(1)).center());application.processEvents();check(source_properties_action,"Configured source does not offer directory properties");auto* directory_editor=first.findChild<QDialog*>("fileManagerDirectoryEditor");check(directory_editor,"Directory properties editor did not open for the configured source");auto* en_label=directory_editor->findChild<QLineEdit*>("fileManagerDirectoryLabel_en");auto* subdirectories=directory_editor->findChild<QCheckBox*>("fileManagerDirectorySubdirectories");auto* protection=directory_editor->findChild<QCheckBox*>("fileManagerDirectoryPreventRemoval");auto* parameters=directory_editor->findChild<QTableWidget*>("fileManagerDirectoryParameters");check(en_label&&subdirectories&&protection&&parameters,"Directory properties fields are incomplete");en_label->setText("Engineering library");subdirectories->setChecked(true);protection->setChecked(true);parameters->insertRow(0);parameters->setItem(0,0,new QTableWidgetItem("note"));parameters->setItem(0,1,new QTableWidgetItem("Poznámka"));for(int column=2;column<6;++column)parameters->setItem(0,column,new QTableWidgetItem("Note"));auto* directory_buttons=directory_editor->findChild<QDialogButtonBox*>();check(directory_buttons&&directory_buttons->button(QDialogButtonBox::Ok),"Directory properties confirmation is missing");directory_buttons->button(QDialogButtonBox::Ok)->click();application.processEvents();QSettings directory_metadata(source+"/0000-index/metadata.ini",QSettings::IniFormat);check(directory_metadata.value("Directory/Label/en").toString()=="Engineering library"&&directory_metadata.value("Directory/SubdirectoriesAsParts").toBool()&&directory_metadata.value("Directory/PreventRemoval").toBool()&&directory_metadata.value("Directory/Parameters").toString()=="note","Directory properties were not persisted");check(!first.findChild<QPushButton*>("fileManagerMove")->isEnabled()&&!first.findChild<QPushButton*>("fileManagerDelete")->isEnabled(),"Protected directory still enabled destructive file operations");
-        bool source_project_action=false;QTimer::singleShot(0,[&]{auto* menu=first.findChild<QMenu*>("fileManagerSourceMenu");if(!menu)return;auto* action=menu->findChild<QAction*>("fileManagerSourceProject");source_project_action=action&&action->isEnabled();if(action)action->trigger();menu->close();});
-        sources->customContextMenuRequested(sources->visualItemRect(sources->item(1)).center());application.processEvents();check(source_project_action,"Configured source does not offer project overview creation");
-        auto* project_editor=first.findChild<QDialog*>("fileManagerProjectEditor");check(project_editor,"Project overview editor did not open for the configured source");project_editor->accept();application.processEvents();
-        QSettings source_metadata(source+"/0000-index/metadata.ini",QSettings::IniFormat);check(source_metadata.value("Directory/Version").toInt()==3&&source_metadata.value("Directory/Kind").toString()=="project","Project overview was not created at the configured source root");
+        verify_project_overview(application,first,1,source);
         check(views&&views->count()==2,"File Manager must expose only Overview and Files");first.navigate(project);
         auto* overview_title=first.findChild<QLabel*>("fileManagerOverviewTitle");auto* overview_details=first.findChild<QLabel*>("fileManagerOverviewDetails");
         check(overview_title&&overview_title->text()=="Ukázkový projekt"&&overview_details&&overview_details->text().contains("DEMO-001"),"Project information is not integrated into Overview");

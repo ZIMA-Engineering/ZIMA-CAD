@@ -12005,6 +12005,9 @@ int verify_startup_contract(
             if (rendered.isNull() || rendered.width() < 32 || rendered.height() < 32)
                 throw std::runtime_error("Portable GUI did not render a usable View");
 #ifdef Q_OS_MACOS
+            // Exercise the same native bitmap cursor as the draggable properties title bars.
+            window.windowHandle()->setCursor(Qt::SizeAllCursor);
+            window.windowHandle()->unsetCursor();
             run(QStringLiteral("browser.open"));
             auto* browser = window.findChild<QWebEngineView*>(QStringLiteral("browserView"));
             if (!browser) throw std::runtime_error("Portable browser view is missing");

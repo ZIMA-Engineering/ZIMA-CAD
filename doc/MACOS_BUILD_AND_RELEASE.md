@@ -20,6 +20,11 @@ local Homebrew tap. That formula builds the shared OCCT 8.0.1 source with the
 same Gauss patch as Windows and Linux. CMake verifies the installed patch
 digest against the checkout.
 
+macOS requires Qt 6.11.2 or newer. An older Qt version can
+crash Cocoa when a project dialog's move cursor appears. Refresh an older
+Homebrew Qt installation with `brew upgrade qtbase qtsvg qtwebengine`, then
+rebuild the app. [QTBUG-147602](https://bugreports.qt.io/browse/QTBUG-147602)
+
 Homebrew can produce a reusable bottle from the formula:
 
 ```bash
