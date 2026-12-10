@@ -125,6 +125,93 @@ full relevant Sketcher manipulation matrix when reusing its trajectory editor.
 Windows and Linux share the implementation; Linux execution remains a separate
 host verification requirement.
 
+## Preliminary motor and motion-program notes (2026-12-10)
+
+The user explicitly described these as preliminary notes while testing Windows
+2026121001. They are design inputs for a later iteration, not completed features
+or a request to change the already signed release. Multiple orientation methods
+are acceptable; the detailed interaction and execution model remain open.
+
+- Motor Properties should use the existing shared reference-entry field, armed
+  when opened, so the user can select the target in the View. Joint/motor marks
+  must remain visible during this selection. The present dialog removes the
+  motion controller and its marks, and offers only a driven-joint combo box.
+  The current native definition contains one explicit drive per mechanism;
+  independently configured drives for several robot axes need further design.
+- Consider desired speed separately from maximum speed, acceleration and
+  deceleration limits. Include jerk limits when smooth acceleration transitions
+  are required. Rotational and translational coordinates need their own units.
+  Unknown capabilities must remain unspecified, not silently become zero or
+  an invented manufacturer rating.
+- Consider continuous and peak torque (or linear force), the speed-dependent
+  capability curve, permitted peak duration and duty cycle. Identify whether
+  values describe the motor shaft or the driven output, including reduction
+  ratio and efficiency where applicable. These are capabilities; required
+  torque depends on inertia, gravity, friction and external loads. Current
+  constant-speed playback does not perform that dynamic verification.
+- A future Attach manipulation point to path command should reference an
+  authored Point and exact native curve. Preserve reference/occurrence identity,
+  selected direction and solution branch. Display tessellation must never
+  define the path. Retain the last valid pose at an unreachable state.
+- A motion-program window should sequence requested point poses and individual
+  drives, with timing and waits. Candidate steps include point/path motion,
+  axis motion, motor start/stop and wait. Coordinated axes share one trajectory
+  time; incompatible simultaneous commands for the same degree of freedom need
+  explicit handling. The program supplies path, orientation and timing; native
+  kinematics solves joint positions and verifies drive limits. Time scaling can
+  address feasible speed/acceleration limits, but cannot repair unreachable
+  geometry or every load/singularity problem.
+- Consider a later Find efficient motion between two points task/command. Its
+  endpoints also need orientation conditions, collision geometry/clearance and
+  drive constraints. Define the objective explicitly (for example execution
+  time); shortest geometric distance is not generally minimum travel time.
+  Preserve exact geometry and verify every proposed solution. Do not claim a
+  global time optimum from a heuristic search. The user identified this as a
+  deeper future task, not part of the current release.
+
+### Orientation alternatives to investigate
+
+A position path supplies three position coordinates, not a complete tool pose.
+Use the manipulation point's attached frame to express tool orientation.
+The same program step should be able to select among:
+
+1. A fixed orientation in a specified reference frame.
+2. Authored orientation keyframes with continuous rotation interpolation and
+   explicit handling of intended complete turns.
+3. A second guide path, paired with the position path, plus roll about the tool
+   axis or another orientation reference. For paired points `P(s)` and `Q(s)`,
+   the direction is `(Q(s)-P(s))/|Q(s)-P(s)|`. This determines two rotational
+   freedoms; it leaves rotation about that direction unresolved. Correspondence
+   between the two curves must be authored explicitly: equal raw curve
+   parameters or independent nearest-point projection are not sufficient.
+
+If a tangent-following option is offered, it likewise needs roll/up-reference
+semantics. Coincident guide points, a parallel up-reference, inflections, closed
+seams and reversals require defined behavior instead of arbitrary flips.
+These are mathematical checks on the proposal, not acceptance evidence.
+
+### Research and next verification boundary
+
+PTC distinguishes prescribed position/velocity/acceleration profiles from
+force-driven dynamic analysis: [servo motors](https://support.ptc.com/help/creo/creo_pma/r13/usascii/simulate/mech_des/motor_servo_top.html)
+and [force motors](https://support.ptc.com/help/creo/creo_pma/r13/usascii/simulate/mech_des/motor_force_top.html).
+Kollmorgen documents separate acceleration, deceleration and jerk controls in
+[motion profiles](https://webhelp.kollmorgen.com/kas4.05/Content/3.UnderstandKAS/S-curve-Trapezoidal-Acceleration-Deceleration.htm)
+and the load/inertia/transmission inputs needed for
+[servo sizing](https://www.kollmorgen.com/sites/default/files/Sizing%20and%20Selecting%20Servos%20WP_Final_0.pdf).
+These sources inform the proposal; their product-specific conventions are not
+automatically ZIMA contracts.
+
+Before extending persistence beyond the approved trajectory/contact scope,
+agree the concrete per-drive capabilities/program data, internal conversion,
+factory/start-template updates and protected-project copy checks. The View field
+can reuse existing drive persistence. Future verification must cover actual
+picking and independent inspection, Cancel/no-op OK, repeated selection,
+source loss, nested ownership, Undo/Redo and save/reopen. Trajectory verification
+must independently check positions, orientations, branch continuity, timing and
+limits; torque claims additionally require validated dynamic equations and load
+data. No application text changed in this documentation-only discussion.
+
 ## Appearance ideas discussed on 2026-12-09
 
 The user approved carbon weave and raised teardrop/checker-plate bitmap surfaces.
