@@ -76,7 +76,8 @@ void prepare_pattern_asset_oracle(const std::filesystem::path& source,
 }
 
 std::string pattern_asset_contract_error(const std::vector<zima::kernel::BodyResult>& before,
-        const std::vector<zima::kernel::BodyResult>& after,nlohmann::json& added_references) {
+        const std::vector<zima::kernel::BodyResult>& after,nlohmann::json& added_references,
+        bool allow_compact_prefix_properties=false) {
     if(before.size()!=after.size())return "Pattern boundary count changed";
     auto projected=after;
     const auto key=[](const auto& reference) {
@@ -113,7 +114,23 @@ std::string pattern_asset_contract_error(const std::vector<zima::kernel::BodyRes
         }
         added_references.push_back(count-current.edges.size()-current.points.size()-current.axes.size()-current.triangle_references.size());
     }
-    return format_migration_calculated_contract_error(before,projected);
+    return format_migration_calculated_contract_error(before,projected,false,allow_compact_prefix_properties);
+}
+
+// Final-first caches can contain an entirely deferred intermediate packet.
+// Its default scalar zero is not an independently measured empty solid. This
+// predicate does not apply to a saved BRep, mesh, positive properties or the
+// final result. Callers must also prove the native final-cache encoding.
+bool additive_deferred_material_packet(const zima::kernel::BodyResult& body) {
+    return body.kernel_shape.empty()&&body.kernel_compound_bodies.empty()&&
+        body.kernel_placements.empty()&&body.kernel_faces.empty()&&
+        body.kernel_edges.empty()&&body.kernel_vertices.empty()&&
+        body.mesh.vertices.empty()&&body.mesh.triangles.empty()&&
+        body.mesh.triangle_references.empty()&&body.mesh.edges.empty()&&
+        body.mesh.points.empty()&&body.mesh.axes.empty()&&
+        body.body_inputs.empty()&&body.body_outputs.empty()&&body.body_boundaries.empty()&&
+        body.volume==0&&body.surface_area==0&&!body.volume_integrals&&
+        !body.surface_centroid&&!body.solid_present&&body.calculation_errors.empty();
 }
 
 void verify_pattern_prefix_comparison() {
@@ -140,5 +157,19 @@ void verify_pattern_prefix_comparison() {
     if(equal(changed))throw std::runtime_error("Pattern audit ignored a final geometry change");
     changed=extra;changed[0].volume+=1;
     if(equal(changed))throw std::runtime_error("Pattern audit missed changed intermediate mass");
+    // Missing intermediate material is explicitly distinct from known mass.
+    auto deferred=baseline;deferred[0]=BodyResult{};
+    if(!additive_deferred_material_packet(deferred[0]))throw std::runtime_error("Deferred packet was not recognized");
+    deferred[0].physical_properties_current=false;
+    nlohmann::json additions=nlohmann::json::array();
+    if(!pattern_asset_contract_error(deferred,baseline,additions,true).empty())
+        throw std::runtime_error("Additive audit treated omitted prefix mass as measured zero");
+    changed=baseline;changed.back().volume+=1;additions=nlohmann::json::array();
+    if(pattern_asset_contract_error(deferred,changed,additions,true).empty())
+        throw std::runtime_error("Additive audit ignored changed final mass");
+    auto known=BodyResult{};known.volume=1;
+    if(additive_deferred_material_packet(known))throw std::runtime_error("Known mass was classified as omitted");
+    known=BodyResult{};known.mesh.vertices.push_back({0,0,0});
+    if(additive_deferred_material_packet(known))throw std::runtime_error("Saved material was classified as omitted");
 }
 }

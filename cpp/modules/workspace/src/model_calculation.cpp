@@ -26,6 +26,7 @@
 #include <zima/workspace/sheet_profile_operations.hpp>
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include <zima/workspace/mech_groove_operations.hpp>
+#include <zima/workspace/mech_v_pulley_operations.hpp>
 #include <zima/workspace/mech_spline_operations.hpp>
 #include <zima/workspace/mech_gear_operations.hpp>
 #include <zima/workspace/history_policy.hpp>
@@ -1190,6 +1191,9 @@ calculate_part_reference_state(
         const bool has_mech_keyways=std::ranges::any_of(document.history,[](const auto& feature){
             return feature.feature_kind==document::FeatureKind::MechKeyway&&!feature.suppressed;
         });
+        const bool has_mech_v_pulleys=std::ranges::any_of(document.history,[](const auto& feature){
+            return feature.feature_kind==document::FeatureKind::MechVPulley&&!feature.suppressed;
+        });
         const bool has_mech_grooves=std::ranges::any_of(document.history,[](const auto& feature){
             return feature.feature_kind==document::FeatureKind::MechGroove&&!feature.suppressed;
         });
@@ -1200,7 +1204,7 @@ calculate_part_reference_state(
             return feature.feature_kind==document::FeatureKind::MechGear&&!feature.suppressed;
         });
         document::HistoryReferenceViews state_views;
-        if(!reuse_reference_resolution||has_sheet_profiles||has_mech_keyways||has_mech_grooves||has_mech_splines||has_mech_gears) {
+        if(!reuse_reference_resolution||has_sheet_profiles||has_mech_keyways||has_mech_grooves||has_mech_v_pulleys||has_mech_splines||has_mech_gears) {
             auto reference_geometry=construction_resolution_geometry(document,calculated);
             state_views=calculated.empty()?document::HistoryReferenceViews{}:
                 document::solid_state_reference_views(document,calculated.back(),reference_geometry);
@@ -1225,13 +1229,15 @@ calculate_part_reference_state(
         }
         const bool sheet_from_body_changed=
             refresh_sheet_from_body_associations(document,calculated,kernel,&sheet_source_cache);
+        const bool mech_v_pulleys_changed=has_mech_v_pulleys&&refresh_mech_v_pulleys(
+            document,construction_resolution_geometry(document,calculated),state_views);
         const bool mech_grooves_changed=has_mech_grooves&&refresh_mech_grooves(
             document,construction_resolution_geometry(document,calculated),state_views);
         phase("Sheet from Body associations");
         // A changed placement describes the next geometry pass. Projecting
         // this pass's old source mesh into that new Sketch frame can create
         // a false constraint conflict while the dependency chain is settling.
-        if(sheet_from_body_changed||mech_grooves_changed||document.history!=history_before||document.constructions!=constructions_before||
+        if(sheet_from_body_changed||mech_grooves_changed||mech_v_pulleys_changed||document.history!=history_before||document.constructions!=constructions_before||
             document.body_history.bodies()!=bodies_before||attached_flat_profiles()!=flat_profiles_before||
             sketch_frames()!=sketch_frames_before) {
             if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,

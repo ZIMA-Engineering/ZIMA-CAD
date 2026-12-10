@@ -112,7 +112,15 @@ MechanismDefinitionDialog::MechanismDefinitionDialog(AssemblyDocument source,Pla
     connect(lower_enabled_,&QCheckBox::toggled,this,limit_changed);connect(upper_enabled_,&QCheckBox::toggled,this,limit_changed);
     connect(lower_,&QDoubleSpinBox::valueChanged,this,limit_changed);connect(upper_,&QDoubleSpinBox::valueChanged,this,limit_changed);
     drive_=new QComboBox(this);drive_->setObjectName("mechanismDrive");auto* drive_form=new QFormLayout;content_layout()->addLayout(drive_form);drive_form->addRow(tr("Driven joint"),drive_);
-    connect(drive_,&QComboBox::currentIndexChanged,this,[this]{pending.driven_joint_id=drive_->currentData().toString().toStdString();});
+    connect(drive_,&QComboBox::currentIndexChanged,this,[this]{pending.driven_joint_id=drive_->currentData().toString().toStdString();refresh_motor();});
+    motor_speed_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Angle,this);motor_speed_->setObjectName("mechanismMotorSpeed");
+    motor_speed_->setRange(-1e9,1e9);drive_form->addRow(tr("Motor speed"),motor_speed_);
+    auto* motor_help=new QLabel(tr("Signed speed follows the joint direction."),this);motor_help->setWordWrap(true);drive_form->addRow(motor_help);
+    motor_controls_={drive_,drive_form->labelForField(drive_),motor_speed_,drive_form->labelForField(motor_speed_),motor_help};
+    connect(motor_speed_,&QDoubleSpinBox::valueChanged,this,[this](double value){
+        const auto joint=std::ranges::find(pending.joints,pending.driven_joint_id,&MechanismJoint::id);
+        if(joint!=pending.joints.end())pending.drive_speed=value/(joint->kind==MechanismJointKind::Revolute?degrees:1.);
+    });
     auto* coupling_actions=new QHBoxLayout;content_layout()->addLayout(coupling_actions);
     for(const auto kind:{MechanismCouplingKind::RotationRatio,MechanismCouplingKind::Screw}) {
         auto* add=new QPushButton(resource_icon("new"),kind==MechanismCouplingKind::Screw?tr("Add screw coupling"):tr("Add rotation ratio"),this);
@@ -184,6 +192,10 @@ void MechanismDefinitionDialog::select_member(const std::string& id) {
 }
 void MechanismDefinitionDialog::begin_command(AuthoringCommand command,const std::vector<std::string>& selected) {
     command_=command;initial_members_=pending.components;
+    if(command==AuthoringCommand::Motor) {
+        input_=Input::None;guided_supports_=ground_member_=false;refresh_motor();refresh_command();
+        set_initial_size({580,300});return;
+    }
     if(command==AuthoringCommand::Ground) {
         ground_member_=true;arm(Input::Member,int(pending.components.size()));
         status_->setText(tr("Select the component to fix to the Assembly."));
@@ -218,7 +230,7 @@ void MechanismDefinitionDialog::edit_anchor(const std::string& id) {
     command_=AuthoringCommand::Ground;initial_members_=pending.components;ground_target_=id;edited_anchor_=id;ground_member_=true;input_=Input::None;refresh();
 }
 void MechanismDefinitionDialog::arm(Input input,int row){status_->clear();input_=input;member_row_=row;refresh();notify();}
-void MechanismDefinitionDialog::end_input(){input_=Input::None;ground_member_=command_==AuthoringCommand::Ground;guided_supports_=command_&& !ground_member_;inspected_members_.clear();inspected_supports_.clear();inspect_plane_=false;refresh();notify();}
+void MechanismDefinitionDialog::end_input(){input_=Input::None;ground_member_=command_==AuthoringCommand::Ground;guided_supports_=command_&& !ground_member_&&command_!=AuthoringCommand::Motor;inspected_members_.clear();inspected_supports_.clear();inspect_plane_=false;refresh();notify();}
 bool MechanismDefinitionDialog::accepts_member(const std::string& id) const {
     const auto* c=source_.find_occurrence(id);return input_==Input::Member&&c&&!c->source_missing&&!source_.effectively_suppressed_occurrences().contains(id);
 }
@@ -387,6 +399,7 @@ void MechanismDefinitionDialog::refresh() {
         if(selected_joint_.empty()&&!pending.joints.empty())selected_joint_=pending.joints.front().id;joint_->setCurrentIndex(joint_->findData(QString::fromStdString(selected_joint_)));
         drive_->setCurrentIndex(std::max(0,drive_->findData(QString::fromStdString(pending.driven_joint_id))));}
     refresh_joint();
+    refresh_motor();
     refresh_couplings();
     refresh_flexibility();
     refresh_command();
@@ -394,6 +407,12 @@ void MechanismDefinitionDialog::refresh() {
 void MechanismDefinitionDialog::refresh_command() {
     if(!command_)return;
     for(auto* control:overview_controls_)control->hide();
+    if(*command_==AuthoringCommand::Motor) {
+        set_internal_title(tr("Motor properties"));members_->hide();joint_->hide();
+        for(auto* control:joint_controls_)control->hide();
+        for(auto* control:motor_controls_)control->show();
+        return;
+    }
     const bool ground=*command_==AuthoringCommand::Ground;
     const bool movable=!ground&&*command_!=AuthoringCommand::Fixed;
     set_internal_title(ground?tr("Fix to Assembly"):*command_==AuthoringCommand::Fixed?tr("Fix parts together"):
@@ -494,7 +513,25 @@ void MechanismDefinitionDialog::refresh_joint() {
     lower_->setEnabled(editable&&j->lower.has_value());upper_->setEnabled(editable&&j->upper.has_value());
     findChild<QPushButton*>("removeMechanismJoint")->setEnabled(j);
 }
+void MechanismDefinitionDialog::refresh_motor() {
+    const auto joint=std::ranges::find(pending.joints,pending.driven_joint_id,&MechanismJoint::id);
+    const bool supported=joint!=pending.joints.end()&&(joint->kind==MechanismJointKind::Revolute||joint->kind==MechanismJointKind::Prismatic);
+    const bool angular=joint==pending.joints.end()||joint->kind==MechanismJointKind::Revolute;
+    const QSignalBlocker blocked(motor_speed_);
+    motor_speed_->set_quantity(angular?ui::InputQuantity::Angle:ui::InputQuantity::Length);
+    motor_speed_->setSuffix(motor_speed_->suffix()+QStringLiteral("/s"));
+    motor_speed_->setValue(pending.drive_speed*(angular?degrees:1.));motor_speed_->setEnabled(supported);
+}
 bool MechanismDefinitionDialog::submit() {
+    if(command_==AuthoringCommand::Motor&&!pending.driven_joint_id.empty()) {
+        const auto joint=std::ranges::find(pending.joints,pending.driven_joint_id,&MechanismJoint::id);
+        if(joint==pending.joints.end()||(joint->kind!=MechanismJointKind::Revolute&&joint->kind!=MechanismJointKind::Prismatic)) {
+            status_->setText(tr("Choose a revolute or sliding joint for the motor."));return false;
+        }
+        if(!std::isfinite(pending.drive_speed)||pending.drive_speed==0) {
+            status_->setText(tr("Enter a non-zero motor speed."));return false;
+        }
+    }
     if(command_==AuthoringCommand::Ground&&ground_target_.empty()){status_->setText(tr("Select the component to fix to the Assembly."));return false;}
     if(pending.kinematics==MechanismKinematics::Planar&&plane_->currentIndex()==3&&!pending.plane_reference){status_->setText(tr("Select the motion plane."));return false;}
     if(QString::fromStdString(pending.name).trimmed().isEmpty()){status_->setText(tr("Specify a nonempty object name."));return false;}

@@ -3,10 +3,13 @@
 #include <zima/assembly/spatial_motion_input.hpp>
 #include <QObject>
 #include <QPointer>
+#include <QElapsedTimer>
 #include <functional>
 #include <set>
 
-namespace zima::viewer { class MeshView; }
+class QTimer;
+
+namespace zima::viewer { class MeshView; struct TransientScreenIcon; }
 namespace zima::workspace {class Workspace;class MechanismPartSources;}
 namespace zima::app {
 class MechanismFlexibilityScene;
@@ -23,6 +26,12 @@ public:
     void set_part_sources(const workspace::Workspace& live){workspace_=&live;}
     void retire();
     void reset();
+    bool start_motor();
+    void pause_motor();
+    [[nodiscard]] bool motor_running() const { return motor_running_; }
+    // Elapsed monotonic seconds since Start/resume; shared by timer playback
+    // and deterministic equation verification. Values are never display-rounded.
+    bool advance_motor(double elapsed_seconds);
     void inspect_joint(const std::string&,bool lever = false);
     struct Grip {std::string id,name;std::size_t body{};kernel::Vec3 local;bool attached{};kernel::Matrix3 rotation{1,0,0,0,1,0,0,0,1};};
     [[nodiscard]] const auto& grips() const {return grips_;}
@@ -51,9 +60,16 @@ private:
     void install_controls();
     void prepare_grips();
     void publish_joints();
-    void append_fixed_symbols(std::vector<kernel::ViewerEdge>&);
+    void append_fixed_symbols(std::vector<kernel::ViewerEdge>&,std::vector<viewer::TransientScreenIcon>&);
     void source_changed();
     void set_status(const QString&);
+    void stop_motor();
+    QTimer* motor_timer_{};
+    QElapsedTimer motor_clock_;
+    bool motor_running_{};
+    std::size_t motor_joint_{};
+    double motor_origin_{},motor_speed_{},motor_elapsed_{};
+    mechanisms::MotionCoordinateLimits motor_limits_;
     QPointer<viewer::MeshView> view_;
     const assembly::AssemblySession* session_;
     assembly::InstancePath prefix_;

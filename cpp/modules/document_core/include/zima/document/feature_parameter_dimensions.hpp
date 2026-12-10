@@ -7,7 +7,7 @@ namespace zima::document {
 // Read-only parameter annotations shared by modeling inspection and Drawings.
 // Consume resolved placement data without solving references or bodies.
 inline bool has_primitive_parameter_dimensions(FeatureKind kind) {
-        return kind==FeatureKind::MechGear||kind==FeatureKind::Hole||kind==FeatureKind::Thread||
+        return kind==FeatureKind::MechVPulley||kind==FeatureKind::MechGear||kind==FeatureKind::Hole||kind==FeatureKind::Thread||
         kind==FeatureKind::Loft||kind==FeatureKind::TwistedSheet;
 }
 inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer& feature) {
@@ -116,6 +116,24 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                         zima::kernel::ViewerDimensionKind::Radius;
                 };
                 using zima::document::FeatureKind;
+                if(container->feature_kind==FeatureKind::MechVPulley) {
+                    v_pulley_geometry::Dimensions d;
+                    try{d=v_pulley_geometry::dimensions(container->mech_v_pulley);}catch(const std::exception&){return mesh;}
+                    const auto diameter=[&](const char* key,double radius,double angle,bool driving) {
+                        if(radius<=0)return;
+                        const auto rim=local(radius*std::cos(angle),radius*std::sin(angle),0);
+                        kernel::ViewerDimension value{origin,rim,origin,rim,2*radius,{container->id,std::string("parameter:")+key,{}},""};
+                        value.kind=kernel::ViewerDimensionKind::Diameter;value.label_prefix="⌀ ";
+                        value.plane_normal=local_vector({0,0,1});value.driving=driving&&!container->value_locks.contains(key);
+                        if(driving)value.value_lock_key=key;
+                        mesh.dimensions.push_back(std::move(value));
+                    };
+                    diameter("pulley_datum_diameter",d.datum_radius,2.4,true);
+                    diameter("pulley_bore_diameter",d.bore_radius,.5,true);
+                    diameter("pulley_outer_diameter",d.outer_radius,3.8,false);
+                    linear("pulley_width","",local(d.outer_radius,0,0),local(d.outer_radius,0,d.width),{8,0,0},d.width);
+                    mesh.dimensions.back().driving=false;
+                }
                 if(container->feature_kind==FeatureKind::MechGear) {
                     const auto values=gear_parameter_values(*container);
                     const auto value=[&](const char* key){const auto found=std::ranges::find(values,std::string(key),&GearParameterValue::key);return found==values.end()?0.:found->value;};

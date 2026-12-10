@@ -41,6 +41,7 @@ class ProjectionParameterPanel;
 class WrappingParameterPanel;
 class MechKeywayParameterPanel;
 class MechGrooveParameterPanel;
+class MechVPulleyParameterPanel;
 class MechSplineParameterPanel;
 class MechGearParameterPanel;
 class SheetFormPlacementSection;
@@ -69,6 +70,7 @@ public:
     WrappingParameterPanel* wrapping_panel()const;
     MechKeywayParameterPanel* mech_keyway_panel()const {return mech_keyway_panel_;}
     MechGrooveParameterPanel* mech_groove_panel()const {return mech_groove_panel_;}
+    MechVPulleyParameterPanel* mech_v_pulley_panel()const {return mech_v_pulley_panel_;}
     MechSplineParameterPanel* mech_spline_panel()const {return mech_spline_panel_;}
     MechGearParameterPanel* mech_gear_panel()const {return mech_gear_panel_;}
     void initialize_mech_keyway_placement(const zima::document::Placement&);
@@ -273,6 +275,7 @@ private:
     [[nodiscard]] bool retains_unbound_treatment_ends(std::size_t route) const;
     MechKeywayParameterPanel* mech_keyway_panel_{};
     MechGrooveParameterPanel* mech_groove_panel_{};
+    MechVPulleyParameterPanel* mech_v_pulley_panel_{};
     MechSplineParameterPanel* mech_spline_panel_{};
     MechGearParameterPanel* mech_gear_panel_{};
     std::string sheet_form_body_origin_;

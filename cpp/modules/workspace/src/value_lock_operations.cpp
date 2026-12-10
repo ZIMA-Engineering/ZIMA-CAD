@@ -1,3 +1,4 @@
+#include <zima/document/v_pulley_parameters.hpp>
 #include <zima/workspace/value_lock_operations.hpp>
 #include <algorithm>
 #include <type_traits>
@@ -74,6 +75,9 @@ template<class Document> auto fields(Document& doc,const std::string& owner) {
             // The numeric slots actually exposed by the shared Properties
             // dialogs. Catalog selections and derived values are not locks.
             switch(object.feature_kind) {
+            case Kind::MechVPulley:
+                for(const auto& parameter:document::v_pulley_parameter_values(object))if(parameter.writable)number(out,object.value_locks,parameter.key);
+                break;
             case Kind::MechGear:
                 for(const auto& parameter:document::gear_parameter_values(object))if(parameter.writable)number(out,object.value_locks,parameter.key);
                 break;

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280">
+<!-- Original ZIMA Engineering dimension schematic; GPL-3.0-or-later. -->
+<style>:root{color-scheme:light dark;--bg:#ffffff;--ink:#17232f;--muted:#647382;--fill:#e7edf3;--accent:#237db5}
+@media(prefers-color-scheme:dark){:root{--bg:#1d2228;--ink:#eef3f8;--muted:#adbac7;--fill:#354554;--accent:#68c4ff}}
+text{font:16px Arial,sans-serif;fill:var(--ink)}.body{fill:var(--fill);stroke:var(--ink);stroke-width:2}
+.line{fill:none;stroke:var(--ink);stroke-width:1.5}.axis{fill:none;stroke:var(--muted);stroke-width:1;stroke-dasharray:8 4 2 4}
+.ext{fill:none;stroke:var(--muted);stroke-width:1}.dim{fill:none;stroke:var(--ink);stroke-width:1;marker-start:url(#a);marker-end:url(#a)}
+.datum{fill:none;stroke:var(--accent);stroke-width:1.5;stroke-dasharray:6 4}</style>
+<defs><marker id="a" markerWidth="7" markerHeight="7" refX="3" refY="3" orient="auto-start-reverse"><path d="M0 0L6 3L0 6Z" fill="var(--ink)"/></marker></defs>
+<rect width="760" height="280" fill="var(--bg)"/>
+<path class="body" d="M55 110Q185 86 315 110V230Q185 254 55 230Z"/><path class="axis" d="M30 170H345M185 70V260"/><path class="ext" d="M55 50V110M315 50V110M185 98H355M315 110H355"/><path class="dim" d="M55.0000 55.0000L315.0000 55.0000"/><text x="180" y="45">b</text><path class="line" d="M345 73V98M345 110V138"/><path class="line" marker-end="url(#a)" d="M345 73V98M345 138V110"/><text x="357" y="110">h</text><g id="open-belt" data-R="60" data-r="30" data-C="170"><circle class="body" cx="490" cy="155" r="60"/><circle class="body" cx="660" cy="155" r="30"/><path class="line tangent" d="M500.588235294118 95.941645185830L665.294117647059 125.470822592915"/><path class="line tangent" d="M500.588235294118 214.058354814170L665.294117647059 184.529177407085"/><path class="axis" d="M410 155H710M490 80V245M660 112V245"/><path class="dim" d="M490.0000 238.0000L660.0000 238.0000"/><text x="570" y="261">C</text><path class="dim" d="M490.0000 155.0000L490.0000 95.0000"/><text x="502" y="127">R</text><path class="dim" d="M660.0000 155.0000L690.0000 155.0000"/><text x="667" y="146">r</text></g></svg>

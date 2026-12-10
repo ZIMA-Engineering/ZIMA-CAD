@@ -95,6 +95,7 @@ struct TransientScreenIcon {
     kernel::EdgeReference reference;
     QIcon icon;
     QSize size{24,24};
+    QPoint pixel_offset{};
 };
 struct ExtentManipulator {
     std::string start_key;

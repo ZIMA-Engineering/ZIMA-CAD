@@ -242,8 +242,16 @@ std::vector<RollingPreviewMember> rolling_preview_path(
             if(!center)return {};
             (index==0?member.first_center:member.last_center)=*center;
         }
-        const auto middle=rolling_preview_center(member,edge.points[edge.points.size()/2],
-            edge_preview_offset(member.first_center,edge_preview_difference(member.last_center,member.first_center),.5));
+        // The chord midpoint of a semicircle lies on its support axis and
+        // cannot identify the authored branch. Start from the actual middle
+        // source station, just as at either end of the rolling path.
+        const auto& middle_source=edge.points[edge.points.size()/2];
+        const auto a=rolling_preview_normal_distance(*member.supports[0],middle_source).first;
+        const auto b=rolling_preview_normal_distance(*member.supports[1],middle_source).first;
+        const double divisor=1.+edge_preview_dot(a,b);if(divisor<1.e-12)return {};
+        auto middle_guess=edge_preview_offset(middle_source,a,member.signed_radius/divisor);
+        middle_guess=edge_preview_offset(middle_guess,b,member.signed_radius/divisor);
+        const auto middle=rolling_preview_center(member,middle_source,middle_guess);
         if(!middle)return {};
         member.middle_center=*middle;
         result.push_back(member);

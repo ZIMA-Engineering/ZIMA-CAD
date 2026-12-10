@@ -38,7 +38,7 @@ struct Segment {
     double first{},last{};
     bool collapsed{};
 };
-struct Result { TopoDS_Shape solid;std::vector<TopoDS_Face> faces; };
+struct Result { TopoDS_Shape solid;std::vector<TopoDS_Face> faces;bool replace_support_contacts{}; };
 // Keep the accurate 3D contact curve fixed. Refine its UV representation using
 // the surface metric, and measure interpolation error back in 3D millimetres.
 inline void precise_pcurve(const TopoDS_Edge& edge,const TopoDS_Face& face,double tolerance) {
@@ -524,8 +524,9 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
             segments.back().end=center;segments.front().start=center;
         }
     }
-    const bool common_plane=std::ranges::any_of(segments.front().supports,[&](const auto& candidate) {
-        if(BRepAdaptor_Surface(candidate.face).GetType()!=GeomAbs_Plane)return false;
+    const auto common_support=std::ranges::find_if(segments.front().supports,[&](const auto& candidate) {
+        const auto type=BRepAdaptor_Surface(candidate.face).GetType();
+        if(type!=GeomAbs_Plane&&type!=GeomAbs_Cylinder)return false;
         return std::ranges::all_of(segments,[&](const auto& segment) {
             return std::ranges::any_of(segment.supports,[&](const auto& other) {
                 return same(candidate,other,tolerance)&&
@@ -533,7 +534,7 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
             });
         });
     });
-    const bool joined_bands=common_plane&&!torus_route&&!component_tools&&segments.size()>1&&
+    const bool joined_bands=common_support!=segments.front().supports.end()&&!torus_route&&!component_tools&&segments.size()>1&&
         std::ranges::none_of(segments,[](const auto& segment){return segment.collapsed;});
     Result result;
     for(auto& item:segments) {
@@ -738,8 +739,7 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
                     // swept spline, even for plane/cylinder supports. Preserve
                     // the analytic 3D contact and refine its UV curve by the
                     // measured surface metric before joining support bands.
-                    if(torus_route||joined_bands)precise_pcurve(edge,lateral_faces.front(),tolerance);
-                    else fix.FixSameParameter(edge,tolerance);
+                    precise_pcurve(edge,lateral_faces.front(),tolerance);
                     split.Add(edge,lateral_faces.front());
                     contact_edges.push_back({edge,support_index});
                 }
@@ -772,10 +772,14 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
             const auto middle=item.centers->Value(.5*(u+v));
             double source_first,source_last;
             const auto source_curve=BRep_Tool::Curve(item.source,source_first,source_last);
-            GeomAPI_ProjectPointOnCurve projection(middle,source_curve,source_first,source_last);
-            auto edge_point=source_curve->Value(source_first);
-            if(middle.Distance(source_curve->Value(source_last))<middle.Distance(edge_point))edge_point=source_curve->Value(source_last);
-            if(projection.NbPoints()&&projection.LowerDistance()<middle.Distance(edge_point))edge_point=projection.NearestPoint();
+            const auto source_station=[&](const gp_Pnt& center) {
+                GeomAPI_ProjectPointOnCurve projection(center,source_curve,source_first,source_last);
+                auto point=source_curve->Value(source_first);
+                if(center.Distance(source_curve->Value(source_last))<center.Distance(point))point=source_curve->Value(source_last);
+                if(projection.NbPoints()&&projection.LowerDistance()<center.Distance(point))point=projection.NearestPoint();
+                return point;
+            };
+            auto edge_point=source_station(middle);
             gp_Pnt section_center;gp_Vec section_tangent;
             item.centers->D1(.5*(u+v),section_center,section_tangent);
             GeomAPI_IntCS cross_section(source_curve,new Geom_Plane(middle,gp_Dir(section_tangent)));
@@ -787,8 +791,15 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
             if(torus_route)edge_point=section_corner(item,middle,gp_Dir(section_tangent),edge_point,tolerance);
             const auto inside=edge_point.Translated(gp_Vec(edge_point,middle)*.05);
             const bool toroidal=BRepAdaptor_Surface(item.supports[0].face).GetType()==GeomAbs_Torus||BRepAdaptor_Surface(item.supports[1].face).GetType()==GeomAbs_Torus;
+            // Regular sections already have exact contact boundaries and
+            // select their envelope from pipe_shape below. Do not construct
+            // an unused Boolean cell: a tangent trim can fail despite the
+            // authored band being valid, particularly on a reversed route.
+            const bool exact_boundaries=binormal||toroidal||
+                (normal(item.supports[0].face,first).Dot(normal(item.supports[1].face,first))<1.-1.e-12&&
+                 normal(item.supports[0].face,last).Dot(normal(item.supports[1].face,last))<1.-1.e-12);
             BRepAlgoAPI_Cut cut;
-            if(!toroidal) {
+            if(!exact_boundaries) {
             Bnd_Box bounds;BRepBndLib::Add(rail,bounds);bounds.Enlarge(4.*(radius+middle.Distance(edge_point)));
             double x0,y0,z0,x1,y1,z1;bounds.Get(x0,y0,z0,x1,y1,z1);
             TopoDS_Shape cell=BRepPrimAPI_MakeBox(gp_Pnt(x0,y0,z0),gp_Pnt(x1,y1,z1)).Shape();
@@ -822,18 +833,13 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
             if(!cut.IsDone()||!BRepCheck_Analyzer(cut.Shape()).IsValid())
                 throw std::runtime_error("Rolling route cutter failed");
             }
-            Result component;if(!toroidal)component.solid=cut.Shape();
+            Result component;if(!exact_boundaries)component.solid=cut.Shape();
             {
                 NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> selected;
                 // Trim regular sections from the exact contact boundaries.
                 // Boolean intersection at tangent surfaces can leave two
                 // nearby seams and a flap even when each face is valid. Keep
                 // the established limiting construction at a collapsed end.
-                const bool exact_boundaries=binormal ||
-                    BRepAdaptor_Surface(item.supports[0].face).GetType()==GeomAbs_Torus||
-                    BRepAdaptor_Surface(item.supports[1].face).GetType()==GeomAbs_Torus||
-                    (normal(item.supports[0].face,first).Dot(normal(item.supports[1].face,first))<1.-1.e-12&&
-                     normal(item.supports[0].face,last).Dot(normal(item.supports[1].face,last))<1.-1.e-12);
                 std::array<std::array<TopoDS_Edge,2>,2> cap_edges;
                 std::array<std::array<gp_Pnt,2>,2> cap_contacts;
                 if(exact_boundaries) {
@@ -861,8 +867,12 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
                         builder.UpdateVertex(end,std::max(tolerance,2.*BRep_Tool::Pnt(end).Distance(b)));
                         return edge;
                     };
-                    const auto corner_first=section_corner(item,first,gp_Dir(tangent_first),edge_point,tolerance);
-                    const auto corner_last=section_corner(item,last,gp_Dir(tangent_last),edge_point,tolerance);
+                    // A normal section of two cylinders can intersect both
+                    // ends of the same semicircular route. Seed each solve
+                    // from its own authored station; the shared middle seed
+                    // can converge to the opposite end and cross the cap wire.
+                    const auto corner_first=section_corner(item,first,gp_Dir(tangent_first),source_station(first),tolerance);
+                    const auto corner_last=section_corner(item,last,gp_Dir(tangent_last),source_station(last),tolerance);
                     TopoDS_Edge source_edge;
                     try {source_edge=between(source_curve,corner_first,corner_last);}
                     catch(const std::runtime_error&) {
@@ -933,6 +943,16 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
                                         (surface.GetType()==GeomAbs_Cylinder&&
                                          gp_Dir(gp_Vec(from,to)).IsParallel(surface.Cylinder().Axis().Direction(),1.e-9)))
                                     return BRepBuilderAPI_MakeEdge(from,to).Edge();
+                                if(surface.GetType()==GeomAbs_Cylinder&&same(support,*common_support,tolerance)) {
+                                    // Adjacent normal sections overlap at a curved
+                                    // support and can leave detached corner slivers.
+                                    // Join both bands at the authored source vertex.
+                                    // This exact cylinder/plane section is shared
+                                    // by both bands, independent of route direction.
+                                    const auto midpoint=from.Translated(gp_Vec(from,to)*.5);
+                                    const auto section_normal=gp_Vec(from,to).Crossed(gp_Vec(normal(support.face,midpoint)));
+                                    return boundary(midpoint,section_normal,from,to);
+                                }
                                 for(TopExp_Explorer it(support.face,TopAbs_EDGE);it.More();it.Next()) {
                                     double lo,hi;auto curve=BRep_Tool::Curve(TopoDS::Edge(it.Current()),lo,hi);
                                     if(curve.IsNull())continue;
@@ -1027,7 +1047,7 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
                 if(!exact_boundaries)
                 for(const auto& end:std::array{std::pair{first,tangent_first},std::pair{last,tangent_last}}) {
                     if(normal(item.supports[0].face,end.first).Dot(normal(item.supports[1].face,end.first))>1.-1.e-12)continue;
-                    auto corner=section_corner(item,end.first,gp_Dir(end.second),edge_point,tolerance);
+                    auto corner=section_corner(item,end.first,gp_Dir(end.second),source_station(end.first),tolerance);
                     const auto cap_inside=corner.Translated(gp_Vec(corner,end.first)*.05);
                     select_at(cut.Shape(),cap_inside,[&](const TopoDS_Face& face) {
                         const BRepAdaptor_Surface surface(face);
@@ -1100,6 +1120,12 @@ inline Result build(std::span<const TopoDS_Edge> ordered,
         if(!BRepLib::OrientClosedSolid(solid)||!BRepCheck_Analyzer(solid).IsValid())
             throw std::runtime_error("Authored support shell is not a solid");
         result.solid=solid;result.faces.clear();
+        // A closed cut on a cylinder already supplies all exact support
+        // bands. Intersecting its tangent envelope with the Body again can
+        // create a duplicated contact seam. Reuse the shared support-patch
+        // replacement, retaining these contacts instead of reintersecting them.
+        result.replace_support_contacts=route_closed&&!adds&&
+            BRepAdaptor_Surface(common_support->face).GetType()==GeomAbs_Cylinder;
         for(const auto& face:route_envelopes)
             result.faces.push_back(sewing.IsModified(face)?TopoDS::Face(sewing.Modified(face)):face);
     }

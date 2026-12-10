@@ -11,6 +11,7 @@
 #include <QCheckBox>
 #include "../tests/planar_motion_fixture.hpp"
 #include <zima/workspace/profile_operations.hpp>
+#include <zima/workspace/save_properties.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include <QAction>
@@ -99,6 +100,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
         auto moving_drive=motion_fixture.document;moving_drive.document_id=kernel::make_stable_id();
         moving_drive.mechanisms[0].driven_joint_id=moving_drive.mechanisms[0].joints[1].id;
         moving_drive.save(motion_directory/"moving-drive.asmz");
+#include "mechanism_motor_ui_verification.inc"
         for(const auto* language:{"cs","en","de","fr","ru"}) {
             nested.save(nested_path);top.save(top_path);
             QTemporaryDir settings_dir;check(settings_dir.isValid(),"Assembly mode settings directory failed");
@@ -109,6 +111,19 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
             AssemblyWorkspaceWindow window(QString::fromStdWString(directory.wstring()),settings_dir.path());
             window.resize(1400,950);window.show();
             check(window.open_document_path(QString::fromStdWString(top_path.wstring())),"Assembly mode fixture failed to open");flush();
+            // Opening schedules deferred physical analysis. Finish that setup
+            // before measuring context-menu invariance: its asynchronous
+            // completion may clear needs_save without an authored edit.
+            const auto opened_revision=window.workspace_.open_assembly(top.document_id)->session.revision();
+            window.run_background_physical_analysis();
+            QElapsedTimer analysis_wait;analysis_wait.start();
+            const auto analysis_pending=[&] {
+                return workspace::save_properties_pending(*window.workspace_.open_assembly(top.document_id),window.workspace_)||
+                    !window.background_physical_analysis_jobs_.empty();
+            };
+            while(analysis_pending()&&analysis_wait.elapsed()<10000)flush();
+            check(!analysis_pending()&&window.workspace_.open_assembly(top.document_id)->session.revision()==opened_revision,
+                "Assembly fixture physical analysis did not settle without an authored edit");
             auto* tree=window.tree_;auto* toolbar=window.tools_toolbar_;
             auto* assembly_action=window.findChild<QAction*>("applicationModeAction1");
             auto* mechanisms_action=window.findChild<QAction*>("applicationModeAction10");
@@ -171,7 +186,10 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
                 });
                 tree->customContextMenuRequested(tree->visualItemRect(item).intersected(tree->viewport()->rect()).center());flush();
                 if(!found||!correct)throw std::runtime_error(std::string("Assembly context checkmark/label disagrees: ")+role+" path="+path+" expected="+std::to_string(expected_active));
-                check(window.execute_console_command("documents").data==before&&kernel::body_calculation_count.load()==calculations,
+                const auto after=window.execute_console_command("documents").data;
+                if(after!=before||kernel::body_calculation_count.load()!=calculations)
+                    std::cout<<"Context role="<<role<<" path="<<path<<" choose="<<choose<<" calculations="<<calculations<<" -> "<<kernel::body_calculation_count.load()<<" before="<<before<<" after="<<after<<std::endl;
+                check(after==before&&kernel::body_calculation_count.load()==calculations,
                     "Assembly context menu modified native data or calculated geometry");
                 if(!choose)check(window.workspace_.active_document_id()==owner&&window.workspace_.active_occurrence_path()==occurrence&&
                     window.active_application_==mode,"Opening an activation menu activated its group");
@@ -229,9 +247,9 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
                 toolbar->actions().contains(prepare_action)&&!window.findChild<QAction*>("manualMechanismAction")&&
                 !toolbar->actions().contains(window.findChild<QAction*>("insertComponentAction"))&&
                 !toolbar->actions().contains(window.findChild<QAction*>("defineMechanismAction"))&&
-                window.command_insert_menu_->actions()==QList<QAction*>{window.findChild<QAction*>("createMechanismAction"),prepare_action,window.findChild<QAction*>("createManipulationPointAction"),reset_action,
+                window.command_insert_menu_->actions()==QList<QAction*>{window.findChild<QAction*>("createMechanismAction"),prepare_action,window.findChild<QAction*>("createManipulationPointAction"),reset_action,window.findChild<QAction*>("runMechanismMotorAction"),
                     window.findChild<QAction*>("groundMechanismComponentAction"),window.findChild<QAction*>("fixMechanismComponentsAction"),
-                    window.findChild<QAction*>("addMechanismRevoluteAction"),window.findChild<QAction*>("addMechanismPrismaticAction")},"Mechanisms command scope is incorrect");
+                    window.findChild<QAction*>("addMechanismRevoluteAction"),window.findChild<QAction*>("addMechanismPrismaticAction"),window.findChild<QAction*>("defineMechanismMotorAction")},"Mechanisms command scope is incorrect");
             check(prepare_action->text()==settings.qt_translations.value("Evaluate constraints")&&reset_action->text()==settings.qt_translations.value("Construction position"),"Direct motion actions are not localized");
             prepare_action->trigger();flush();
             check(!window.properties_dialog_&&!window.viewer_->rigid_motion_active(),"Empty Assembly offered invalid preparation");

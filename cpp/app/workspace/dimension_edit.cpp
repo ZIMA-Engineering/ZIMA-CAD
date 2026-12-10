@@ -2,6 +2,8 @@
 #include <zima/workspace/loft_operations.hpp>
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include <zima/workspace/mech_groove_operations.hpp>
+#include <zima/workspace/mech_v_pulley_operations.hpp>
+#include <zima/document/v_pulley_parameters.hpp>
 #include <zima/workspace/mech_spline_operations.hpp>
 #include <zima/workspace/mech_gear_operations.hpp>
 #include <zima/document/groove_catalog.hpp>
@@ -735,6 +737,8 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                         width.sides[key=="side0_up_to_length_correction"?0:1].up_to.length_correction=next_value;
                     }
                     container->sheet_profile_binding.width=std::move(width);changed=true;
+                } else if(container->feature_kind==FeatureKind::MechVPulley) {
+                    document::assign_v_pulley_parameter(*container,key,next_value);changed=true;
                 } else if(container->feature_kind==FeatureKind::MechGroove) {
                     auto& p=container->mech_groove;
                     if(key=="groove_width"&&p.profile==document::GrooveProfile::Rectangular) {
@@ -1065,6 +1069,8 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
             } else if(edited_feature&&edited_feature->feature_kind==document::FeatureKind::MechSpline) {
                 static_cast<void>(workspace::commit_mech_spline(workspace_,kernel_,next.document_id,*edited_feature));
                 construction_dimension_object_id_=edited_feature->id;
+            } else if(edited_feature&&edited_feature->feature_kind==document::FeatureKind::MechVPulley) {
+                static_cast<void>(workspace::commit_mech_v_pulley(workspace_,kernel_,next.document_id,*edited_feature));
             } else if(edited_feature&&edited_feature->feature_kind==document::FeatureKind::MechGroove) {
                 static_cast<void>(workspace::commit_mech_groove(workspace_,kernel_,next.document_id,*edited_feature));
                 construction_dimension_object_id_=edited_feature->id;

@@ -161,6 +161,7 @@
     <file alias="icons/select-parent.svg">../../resources/icons/select-parent.svg</file>
     <file alias="icons/ground.svg">../../resources/icons/ground.svg</file>
     <file alias="icons/mechanism-ground.svg">../../resources/icons/mechanism-ground.svg</file>
+    <file alias="icons/mechanism-motor.svg">../../resources/icons/mechanism-motor.svg</file>
     <file alias="icons/mechanism-spherical.svg">../../resources/icons/mechanism-spherical.svg</file>
     <file alias="icons/release.svg">../../resources/icons/release.svg</file>
     <file alias="icons/regenerate.svg">../../resources/icons/regenerate.svg</file>

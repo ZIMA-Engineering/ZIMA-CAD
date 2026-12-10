@@ -22,6 +22,7 @@ ARTWORK={
  '15-SEMI-FINISHED':'<path d="M11 20l12-8h30v13H25v28H11zM11 20h14M25 20l12-8M25 25h28M11 53h14M35 36h18v17H35z"/>',
  '16-MATERIALS':'<path d="M22 11h20l11 19-11 20H22L11 30zM22 11l10 19-10 20M42 11L32 30l10 20M11 30h42"/><circle cx="32" cy="30" r="4"/>',
  '17-TECHNICAL-DRAWING':'<path d="M13 9h30l8 8v38H13zM43 9v10h8M21 29h20v14H21zM18 48h27M21 45v6M41 45v6M21 23h20"/>',
+ '18-TRANSMISSIONS':'<circle cx="20" cy="32" r="11"/><circle cx="46" cy="32" r="15"/><circle cx="20" cy="32" r="3"/><circle cx="46" cy="32" r="4"/><path d="M18 21l26-4M18 43l26 4M20 17v4M5 32h4M20 43v4M31 32h4M46 13v4M61 32h2M46 47v4"/>',
  '51-CALCULATIONS':'<rect x="15" y="8" width="34" height="48" rx="4"/><path d="M21 15h22v11H21zM22 35h7M25.5 32v6M36 35h7M22 46h7M36 43l7 7M43 43l-7 7"/>',
 }
 

@@ -326,6 +326,8 @@ add_library(zima_document_core
     modules/document_core/src/spline_catalog.cpp
     ${ZIMA_SPLINE_CATALOG_SOURCE}
     modules/document_core/src/mech_groove.cpp
+    modules/document_core/src/mech_v_pulley.cpp
+    modules/document_core/src/native_pitch_circle.cpp
     modules/document_core/src/groove_catalog.cpp
     "${ZIMA_GROOVE_CATALOG_SOURCE}"
     modules/document_core/src/keyway_catalog.cpp
@@ -510,6 +512,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/mech_spline_operations.cpp
     modules/workspace/src/mech_gear_operations.cpp
     modules/workspace/src/mech_groove_operations.cpp
+    modules/workspace/src/mech_v_pulley_operations.cpp
     modules/workspace/src/sheet_state_operations.cpp
     modules/workspace/src/solid_state_operations.cpp
     modules/workspace/src/sheet_exchange_operations.cpp
@@ -816,6 +819,7 @@ add_executable(zima-cad-cpp
     app/linked_owned_sketch_ui_verification.cpp
     app/rotation_axis_ui_verification.cpp
     app/mech_groove_ui_verification.cpp
+    app/mech_v_pulley_ui_verification.cpp
     app/mech_gear_ui_verification.cpp
     app/assembly_modes_ui_verification.cpp
     app/mechanism_motion_controller.cpp
@@ -2458,7 +2462,15 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_edge_treatment_command_tests tests/edge_treatment_command_tests.cpp)
     add_executable(zima_cpp_mech_spline_tests tests/mech_spline_tests.cpp)
     add_executable(zima_cpp_mech_gear_geometry_tests tests/mech_gear_geometry_tests.cpp)
+    add_executable(zima_cpp_v_pulley_geometry_tests tests/v_pulley_geometry_tests.cpp)
+    target_include_directories(zima_cpp_v_pulley_geometry_tests PRIVATE modules/document_core/include)
+    add_test(NAME zima_cpp_v_pulley_geometry_tests COMMAND zima_cpp_v_pulley_geometry_tests)
+    set_tests_properties(zima_cpp_v_pulley_geometry_tests PROPERTIES TIMEOUT 60)
     add_executable(zima_cpp_internal_gear_geometry_tests tests/internal_gear_geometry_tests.cpp)
+    add_executable(zima_cpp_transmission_pitch_geometry_tests tests/transmission_pitch_geometry_tests.cpp)
+    target_include_directories(zima_cpp_transmission_pitch_geometry_tests PRIVATE modules/document_core/include modules/kernel_api/include)
+    add_test(NAME zima_cpp_transmission_pitch_geometry_tests COMMAND zima_cpp_transmission_pitch_geometry_tests)
+    set_tests_properties(zima_cpp_transmission_pitch_geometry_tests PROPERTIES TIMEOUT 60)
     add_executable(zima_cpp_bevel_gear_geometry_tests tests/bevel_gear_geometry_tests.cpp)
     target_include_directories(zima_cpp_bevel_gear_geometry_tests PRIVATE modules/document_core/include modules/kernel_api/include)
     add_test(NAME zima_cpp_bevel_gear_geometry_tests COMMAND zima_cpp_bevel_gear_geometry_tests)
@@ -3508,6 +3520,21 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_sheet_profile_tests tests/sheet_profile_tests.cpp)
     add_executable(zima_cpp_mech_keyway_tests tests/mech_keyway_tests.cpp)
     add_executable(zima_cpp_mech_groove_tests tests/mech_groove_tests.cpp)
+    add_executable(zima_cpp_mech_v_pulley_tests tests/mech_v_pulley_tests.cpp)
+    add_executable(zima_cpp_native_pitch_circle_tests tests/native_pitch_circle_tests.cpp)
+    target_link_libraries(zima_cpp_native_pitch_circle_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_native_pitch_circle_tests COMMAND zima_cpp_native_pitch_circle_tests)
+    set_tests_properties(zima_cpp_native_pitch_circle_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 60)
+    target_link_libraries(zima_cpp_mech_v_pulley_tests PRIVATE zima_workspace TKTopAlgo Qt6::Core)
+    add_test(NAME zima_cpp_mech_v_pulley_tests COMMAND zima_cpp_mech_v_pulley_tests)
+    set_tests_properties(zima_cpp_mech_v_pulley_tests PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;mechanics;compatibility")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/mech-v-pulley-ui-contract")
+    add_test(NAME zima_cpp_mech_v_pulley_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/mech-v-pulley-ui-contract")
+    set_tests_properties(zima_cpp_mech_v_pulley_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_MECH_V_PULLEY_WORKSPACE=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 300 LABELS "mandatory;mechanics;gui")
     target_link_libraries(zima_cpp_mech_groove_tests PRIVATE zima_workspace TKTopAlgo Qt6::Core)
     add_test(NAME zima_cpp_mech_groove_tests COMMAND zima_cpp_mech_groove_tests)
     set_tests_properties(zima_cpp_mech_groove_tests PROPERTIES

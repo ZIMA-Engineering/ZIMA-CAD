@@ -31,6 +31,7 @@
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
+#include <GC_MakeArcOfCircle.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <GeomLProp_SLProps.hxx>
 #include <BRepTools.hxx>
@@ -1601,11 +1602,15 @@ void verify_toroidal_runouts(double tangent_residual=0.) {
     }
 }
 
+#include "cylindrical_slot_fillet_tests.inc"
+
 } // namespace
 
 #include "oversized_fillet_corner_fixture.hpp"
 
 int main() try {
+    verify_cylindrical_slot_fillet();
+    if(std::getenv("ZIMA_VERIFY_CYLINDRICAL_SLOT")){std::cout<<"Cylindrical slot Fillet matrix passed\n";return 0;}
     verify_closed_oblique_round_route();
     if(std::getenv("ZIMA_VERIFY_CLOSED_OBLIQUE_ROUTE")){std::cout<<"Closed oblique support joins passed\n";return 0;}
     verify_oversized_fillet_corners();

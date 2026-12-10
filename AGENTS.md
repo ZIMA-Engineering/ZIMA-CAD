@@ -510,6 +510,20 @@ anchored. The shared properties-window implementation owns this layout policy.
   Do not remove a reader or conversion required by this compatibility promise.
   Internal memory/performance changes should preserve the native format whenever
   possible. Older releases are not assumed able to read future new features.
+- Every native format or persisted-contract change must include its corresponding
+  internal version conversion in the same change. The application opens each
+  supported older version through explicit, validated conversion steps to the
+  current in-memory representation; users must not run a separate converter.
+  An additive change may use an explicit default-initialization conversion, but
+  must not omit the version transition or silently reinterpret existing data.
+  Preserve authored definitions, exact geometry, stable IDs, reference sides,
+  dependencies and last valid frames. Opening alone never overwrites the source;
+  write the current format only on an explicit Save or Save As.
+  Retain every conversion needed for files from version 9 onward and verify the
+  complete conversion chain against immutable released fixtures, including
+  dependencies, save/reopen and Undo/Redo. A missing or failing conversion blocks
+  the format change and release. This does not expand support to pre-version-9
+  legacy files. The user explicitly reaffirmed this rule on 2026-12-09.
 - Compatibility with pre-version-9 legacy `.prt`, `.prtz`, `.asm`, `.asmz`
   and `.drwz` files remains outside this promise. Do not introduce unrequested
   migration or geometry fallback paths for those earlier formats.

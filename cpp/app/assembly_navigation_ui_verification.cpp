@@ -1182,7 +1182,7 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 "wrapSketchAction","wrapReliefAction","surfaceFeatureAction","straightenAction","restoreShapeAction"};
             if(command_group=="assembly")command_names={"assemblyProjectCurveAction","assemblyWrapCurveAction"};
             if(command_group=="mechanical")command_names={"mechKeywayAction","mechGrooveAction","mechSplineAction",
-                "mechGearAction","mechInternalGearAction","mechBevelGearAction","mechWormAction","mechWormWheelAction"};
+                "mechGearAction","mechInternalGearAction","mechBevelGearAction","mechWormAction","mechWormWheelAction","mechVPulleyAction"};
             if(mechanical_support)command_names={"mechKeywayAction","mechGrooveAction","mechSplineAction"};
             if(command_group=="surface")command_names={"generalSurfaceAction","boundarySurfaceAction","surfaceSewingAction",
                 "surfaceIntersectionAction","surfaceTrimAction","surfaceFromSolidAction","surfaceThickenAction"};

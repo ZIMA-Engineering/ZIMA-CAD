@@ -11559,11 +11559,31 @@ int verify_component_references(QApplication& application, const std::filesystem
             if(auto* d=dynamic_cast<app::ComponentPropertiesDialog*>(child);d && d->isVisible())return d;
         return nullptr;
     };
+    const auto click_tree=[&](QTreeWidgetItem* item) {
+        if(!item)return false;
+        for(auto* parent=item->parent();parent;parent=parent->parent())parent->setExpanded(true);
+        tree->scrollToItem(item);flush();
+        const QPointF position(tree->visualItemRect(item).center());
+        for(const auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+            QMouseEvent event(type,position,QPointF(tree->viewport()->mapToGlobal(position.toPoint())),
+                type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(tree->viewport(),&event);flush();
+        }
+        return true;
+    };
     const auto pick=[&](int row,bool component,const std::string& id,const std::string& path,const std::string& key=std::string{}) {
         auto* d=dialog();if(!d)return false;
         d->findChild<QTableWidget*>("componentPlacementTable")->cellClicked(row,component?1:2);flush();
         auto* item=find(id,path,key);if(!item){std::cerr<<"Missing reference tree item: "<<id<<" / "<<path<<" / "<<key<<'\n';return false;}
-        tree->clearSelection();tree->setCurrentItem(item);flush();return true;
+        // Reference entry consumes itemClicked once; selection alone does not
+        // confirm a reference or advance its source/target field.
+        if(!click_tree(item))return false;
+        if(key.empty())return true; // Whole-Origin and rejected self-reference checks follow at the call site.
+        d=dialog();if(!d||row>=d->placement_references().size())return false;
+        const auto& reference=component?d->placement_references()[row].component_reference:
+            d->placement_references()[row].target_reference;
+        return reference.owner_id==id&&reference.semantic_key==key;
     };
     const auto check_freedom=[&](int count,const std::array<bool,6>& editable) {
         auto* d=dialog();if(!d)return false;
@@ -11576,7 +11596,7 @@ int verify_component_references(QApplication& application, const std::filesystem
             std::cerr<<"Coordinate "<<i<<" expected editable="<<editable[i]<<'\n';return false;}
         return true;
     };
-    const auto drag_origin=[&](const std::string& path,bool cancel=false) {
+    const auto origin_hit=[&](const std::string& path) {
         std::optional<QPointF> hit;
         view->clear_selection();
         for(int y=10;y<view->height()-10 && !hit;y+=3)
@@ -11585,6 +11605,10 @@ int verify_component_references(QApplication& application, const std::filesystem
                 if(!candidates.empty() && candidates.front().kind==viewer::CandidateKind::Vertex &&
                     candidates.front().semantic_key=="origin:point" && candidates.front().instance_path==path)hit=QPointF(x,y);
             }
+        return hit;
+    };
+    const auto drag_origin=[&](const std::string& path,bool cancel=false) {
+        const auto hit=origin_hit(path);
         if(!verify(hit.has_value(),"Purple origin handle is missing from the common picker"))return false;
         const auto target=*hit+QPointF(31,23);
         for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseMove,QEvent::MouseButtonRelease}) {
@@ -11797,8 +11821,13 @@ int verify_component_references(QApplication& application, const std::filesystem
     if(!verify(pick(0,true,origin,second_path,"origin:plane:xy") && pick(0,false,origin,first_path,"origin:plane:xy"),
         "Cannot prepare reversible plane Flip"))return 1;
     for(const bool flipped:{true,false,true,false}) {
+        if(!verify(dialog()&&!dialog()->placement_references().empty(),
+            "Plane Flip has no pending reference row before clicking"))return 1;
         auto* button=dialog()->findChild<QTableWidget*>("componentPlacementTable")->cellWidget(0,5)->findChild<QToolButton*>("referenceRowFlipButton");
+        if(!verify(button&&button->isEnabled(),"Plane Flip button is unavailable"))return 1;
         button->click();flush();
+        if(!verify(dialog()&&!dialog()->placement_references().empty(),
+            "Plane Flip lost its pending reference row after clicking"))return 1;
         if(!verify(dialog()->placement_references()[0].flip==flipped &&
             verify_mates_in_view(view->mesh(),dialog()->placement_references()),"Plane Flip button failed to reverse back in the actual preview"))return 1;
     }
@@ -11824,20 +11853,37 @@ int verify_component_references(QApplication& application, const std::filesystem
         if(!verify(!view->candidate_filter()(candidate),"Source picker accepts another occurrence of the same Part"))return 1;
     }
     std::optional<QPointF> origin_axis_hit;
+    std::optional<viewer::ViewerCandidate> origin_axis_candidate;
+    std::size_t origin_axis_candidates{};
     for(int y=10;y<view->height()-10 && !origin_axis_hit;y+=3)
         for(int x=10;x<view->width()-10 && !origin_axis_hit;x+=3) {
             const auto candidates=view->selection_candidates_at(QPointF(x,y));
-            if(!candidates.empty() && candidates.front().kind==viewer::CandidateKind::Axis &&
-                candidates.front().owner_id==origin && candidates.front().instance_path==second_path &&
-                candidates.front().semantic_key=="origin:axis:z")origin_axis_hit=QPointF(x,y);
+            const auto axis=std::ranges::find_if(candidates,[&](const auto& candidate) {
+                return candidate.kind==viewer::CandidateKind::Axis&&candidate.owner_id==origin&&
+                    candidate.instance_path==second_path&&candidate.semantic_key=="origin:axis:z";
+            });
+            if(axis!=candidates.end()) {
+                origin_axis_hit=QPointF(x,y);origin_axis_candidate=*axis;origin_axis_candidates=candidates.size();
+            }
         }
     if(!verify(origin_axis_hit.has_value(),"Component origin Z axis is missing from the common View picker"))return 1;
-    for(const auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+    const auto axis_mouse=[&](QEvent::Type type,Qt::MouseButton button) {
         QMouseEvent event(type,*origin_axis_hit,QPointF(view->mapToGlobal(origin_axis_hit->toPoint())),
-            type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
-            type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+            button,type==QEvent::MouseButtonPress?button:Qt::NoButton,Qt::NoModifier);
         QApplication::sendEvent(view,&event);flush();
+    };
+    const auto offers_axis=[&] {
+        const auto offered=view->offered_candidate();
+        return offered&&offered->kind==origin_axis_candidate->kind&&offered->geometry==origin_axis_candidate->geometry&&
+            offered->geometry_index==origin_axis_candidate->geometry_index&&offered->owner_id==origin&&
+            offered->semantic_key=="origin:axis:z"&&offered->instance_path==second_path;
+    };
+    axis_mouse(QEvent::MouseMove,Qt::NoButton);
+    for(std::size_t cycle=0;cycle<origin_axis_candidates&&!offers_axis();++cycle) {
+        axis_mouse(QEvent::MouseButtonPress,Qt::RightButton);axis_mouse(QEvent::MouseButtonRelease,Qt::RightButton);
     }
+    if(!verify(offers_axis(),"Origin Z axis could not be offered through the common RMB cycle"))return 1;
+    axis_mouse(QEvent::MouseButtonPress,Qt::LeftButton);axis_mouse(QEvent::MouseButtonRelease,Qt::LeftButton);
     if(!verify(!dialog()->placement_references().empty() &&
         dialog()->placement_references()[0].component_reference.semantic_key=="origin:axis:z" &&
         dialog()->placement_references()[0].component_reference.instance_path.encoded()==second_path,
@@ -11855,8 +11901,10 @@ int verify_component_references(QApplication& application, const std::filesystem
     if(!verify(pick(1,true,origin,second_path,"origin:plane:xy") && pick(1,false,origin,first_path,"origin:plane:xy") &&
         check_freedom(1,{false,false,false,false,false,true}),"Origin plane does not remove axial translation"))return 1;
     const auto seat_start=dialog()->pending_value().placement;
-    if(!verify(drag_origin(second_path) && dialog()->pending_value().placement==seat_start,
-        "Seated origin moved despite having only a rotational freedom"))return 1;
+    // The translation grip is intentionally absent for a pure rotational
+    // freedom. Do not require a nonexistent grip to perform a blocked drag.
+    if(!verify(!origin_hit(second_path) && dialog()->pending_value().placement==seat_start,
+        "Seated component still offers a translation grip without a translation freedom"))return 1;
     if(!verify(pick(2,true,origin,second_path,"origin:plane:yz") && pick(2,false,origin,first_path,"origin:plane:yz"),
         "Cannot add hinge phase reference"))return 1;
     auto* phase_type=qobject_cast<QComboBox*>(dialog()->findChild<QTableWidget*>("componentPlacementTable")->cellWidget(2,3));
@@ -11891,12 +11939,12 @@ int verify_component_references(QApplication& application, const std::filesystem
     dialog()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
     window.show_tree_item_properties(find(second,second_path));flush();
     // No cell is armed: clicking the owning Assembly origin must still work.
-    tree->clearSelection();tree->setCurrentItem(find(assembly_id+":origin",{}));flush();
+    if(!verify(click_tree(find(assembly_id+":origin",{})),"Cannot click the owning Assembly origin"))return 1;
     if(!verify(dialog() && check_origin_rows(part.document_id,second,assembly_id) &&
         check_freedom(0,{false,false,false,false,false,false}),"Idle properties did not accept Assembly origin shortcut"))return 1;
     const auto fully_fixed=dialog()->pending_value().placement;
-    if(!verify(drag_origin(second_path) && dialog()->pending_value().placement==fully_fixed,
-        "Fully constrained origin handle moved the component"))return 1;
+    if(!verify(!origin_hit(second_path) && dialog()->pending_value().placement==fully_fixed,
+        "Fully constrained component still offers a translation grip"))return 1;
     window.grab().save(QString::fromStdString((directory/"component-origin-references.png").string()));
     dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
     if(!verify(!dialog(),"Component origin placement did not commit"))return 1;
@@ -11906,18 +11954,23 @@ int verify_component_references(QApplication& application, const std::filesystem
 
     window.show_tree_item_properties(find(second,second_path));flush();
     auto sliding=dialog()->placement_references();
-    sliding.resize(1);sliding[0]={assembly::MateKind::AxisCoincident,
+    sliding.resize(2);sliding[0]={assembly::MateKind::AxisCoincident,
         {assembly::MateReferenceKind::Axis,assembly::InstancePath{}.child(second),origin,"origin:axis:z"},
         {assembly::MateReferenceKind::Axis,{},assembly_id+":origin","origin:axis:z"}};
-    sliding[0].lower_limit=-5;sliding[0].upper_limit=5;
+    // Outside Properties, direct motion edits an explicitly bounded driving
+    // distance. Coaxiality alone does not author that distance or its limits.
+    sliding[1]={assembly::MateKind::PlaneCoincident,
+        {assembly::MateReferenceKind::Face,assembly::InstancePath{}.child(second),origin,"origin:plane:xy"},
+        {assembly::MateReferenceKind::Face,{},assembly_id+":origin","origin:plane:xy"}};
+    sliding[1].lower_limit=-5;sliding[1].upper_limit=5;
     dialog()->set_placement_references(sliding);
     dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
     window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
     const auto direct_before=assembly::AssemblyDocument::load(assembly_path).find_occurrence(second)->placement;
-    tree->clearSelection();tree->setCurrentItem(find(second,second_path));flush();
+    if(!verify(click_tree(find(second,second_path)),"Cannot select the component for bounded dragging"))return 1;
     if(!verify(!dialog() && drag_origin(second_path),"Selected component origin cannot be dragged without Properties"))return 1;
     window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
-    tree->clearSelection();tree->setCurrentItem(find(second,second_path));flush();
+    if(!verify(click_tree(find(second,second_path)),"Cannot select the moved component"))return 1;
     const auto handle_image=view->grab().toImage();
     int purple_pixels=0;
     for(int y=0;y<handle_image.height();++y)for(int x=0;x<handle_image.width();++x) {
@@ -11929,14 +11982,18 @@ int verify_component_references(QApplication& application, const std::filesystem
     window.grab().save(QString::fromStdString((directory/"component-direct-origin.png").string()));
     const auto directly_moved=assembly::AssemblyDocument::load(assembly_path);
     const auto direct_after=directly_moved.find_occurrence(second)->placement;
+    auto expected_sliding=sliding;
+    expected_sliding[1].offset=directly_moved.find_occurrence(second)->placement_references.at(1).offset;
     if(!verify(std::abs(direct_after.z-direct_before.z)>1e-3 && std::abs(direct_after.x-direct_before.x)<1e-7 &&
-        std::abs(direct_after.y-direct_before.y)<1e-7 && directly_moved.find_occurrence(second)->placement_references==sliding,
+        std::abs(direct_after.y-direct_before.y)<1e-7 && std::abs(expected_sliding[1].offset)<=5 &&
+        std::abs(expected_sliding[1].offset-std::round(expected_sliding[1].offset))<1e-9 &&
+        directly_moved.find_occurrence(second)->placement_references==expected_sliding,
         "Direct origin drag escaped its axis or lost its stored mates"))return 1;
     window.findChild<QAction*>("undoAction")->trigger();flush();
     window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
     if(!verify(assembly::AssemblyDocument::load(assembly_path).find_occurrence(second)->placement==direct_before,
         "Direct origin drag was not exactly one undoable transaction"))return 1;
-    tree->clearSelection();tree->setCurrentItem(find(second,second_path));flush();
+    if(!verify(click_tree(find(second,second_path)),"Cannot reselect the component after drag Undo"))return 1;
     if(!verify(drag_origin(second_path,true),"Cannot cancel direct component origin drag"))return 1;
     window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
     if(!verify(assembly::AssemblyDocument::load(assembly_path).find_occurrence(second)->placement==direct_before,
@@ -12075,9 +12132,11 @@ int verify_component_references(QApplication& application, const std::filesystem
     // Insertion starts on the source cell; the target-origin shortcut bypasses
     // that side selection, but never crosses into a higher Assembly owner.
     dialog()->findChild<QTableWidget*>("componentPlacementTable")->cellClicked(0,1);flush();
-    tree->clearSelection();tree->setCurrentItem(find(top_id+":origin",{}));flush();
+    // The Tree exposes the active owning Assembly's origin. The passive
+    // higher Assembly has no editable origin row while its child is active.
+    if(!verify(!find(top_id+":origin",{}),"Nested placement exposes a higher Assembly origin row"))return 1;
     if(!verify(dialog()->placement_references()==nested_initial_rows,"Nested placement accepted higher Assembly origin"))return 1;
-    tree->clearSelection();tree->setCurrentItem(find(assembly_id+":origin",outer_path));flush();
+    if(!verify(click_tree(find(assembly_id+":origin",outer_path)),"Cannot click the local Assembly origin"))return 1;
     if(!verify(check_origin_rows(part.document_id,second,assembly_id) &&
         check_freedom(0,{false,false,false,false,false,false}),"Nested Assembly origin is not accepted as a local target"))return 1;
     const auto passive_path=assembly::InstancePath{{passive}}.encoded();
@@ -12105,7 +12164,7 @@ int verify_component_references(QApplication& application, const std::filesystem
     if(!verify(dialog() && dialog()->windowTitle()==QObject::tr("Vlastnosti sestavy"),
         "Inserted Assembly does not use Assembly properties"))return 1;
     dialog()->findChild<QTableWidget*>("componentPlacementTable")->cellClicked(0,1);flush();
-    tree->clearSelection();tree->setCurrentItem(find(top_id+":origin",{}));flush();
+    if(!verify(click_tree(find(top_id+":origin",{})),"Cannot click the inserted Assembly target origin"))return 1;
     if(!verify(check_origin_rows(assembly_id,outer,top_id) && check_freedom(0,{false,false,false,false,false,false}),
         "Assembly origin shortcut failed for an inserted subassembly"))return 1;
     dialog()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
@@ -12985,6 +13044,7 @@ int verify_startup_contract(
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_MECH_SPLINE_WORKSPACE")) return zima::app::verify_mech_spline_workspace_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_MECH_GEAR_WORKSPACE")) return zima::app::verify_mech_gear_workspace_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_MECH_GROOVE_WORKSPACE")) return zima::app::verify_mech_groove_workspace_ui(application,window,test_directory);
+    if (qEnvironmentVariableIsSet("ZIMA_VERIFY_MECH_V_PULLEY_WORKSPACE")) return zima::app::verify_mech_v_pulley_workspace_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_MODES")) return zima::app::verify_assembly_modes_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_FLEXIBILITY_ONLY")) return zima::app::verify_flexibility_ui(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_WRAPPING_ONLY")) return zima::app::verify_wrapping_ui(application,window,test_directory);

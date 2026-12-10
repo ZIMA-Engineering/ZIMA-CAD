@@ -25,6 +25,7 @@
 #include <fstream>
 #include <iterator>
 #include "drawing_camera_dimension_repair.hpp"
+#include "drawing_section_comparison.hpp"
 
 namespace {
 auto comparable_history(std::vector<zima::document::HistoryContainer> history) {
@@ -1629,6 +1630,11 @@ void attach_verified_legacy_part_cache(
 #include "surface_selection_asset_conversion.inc"
 
 int main(int argc,char** argv){try{
+    if(argc==2&&std::string_view(argv[1])=="--verify-section-label-comparison") {
+        verify_section_label_comparison();
+        std::cout<<"Section label audit retains geometry, sides and reference identities\n";
+        return 0;
+    }
     if(argc==5&&std::string_view(argv[1])=="--prepare-surface-selection-oracle") {
         prepare_surface_selection_oracle(std::filesystem::u8path(argv[2]),
             std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));
@@ -2445,6 +2451,7 @@ int main(int argc,char** argv){try{
         // while still checking every other authored dimension field directly.
         const auto authored_definition=[&](const nlohmann::json& packet) {
             auto value=definition(packet);
+            omit_refreshed_section_labels(value);
             for(auto& sheet:value.at("sheets"))for(auto& dimension:sheet.at("dimensions")) {
                 const auto kind=dimension.at("kind").get<int>();
                 if(kind!=int(drawing::DrawingDimensionKind::Linear)&&kind!=int(drawing::DrawingDimensionKind::Chain))continue;
@@ -2456,9 +2463,14 @@ int main(int argc,char** argv){try{
             return value;
         };
         if(!approximately_same_contract(authored_definition(original_packet),authored_definition(regenerated_packet))||
-                !approximately_same_contract(definition(baseline_packet),definition(regenerated_packet)))
+                !approximately_same_contract(definition(baseline_packet),definition(regenerated_packet))) {
+            std::ofstream(report)<<nlohmann::json{
+                {"authored_difference",nlohmann::json::diff(authored_definition(original_packet),authored_definition(regenerated_packet))},
+                {"source_difference",nlohmann::json::diff(definition(baseline_packet),definition(regenerated_packet))}}.dump(2)<<'\n';
             throw std::runtime_error("Drawing regeneration changed authored views, dimensions or sheet content");
+        }
         std::size_t measured_views{},exact_patches{},additional_measurement_references{};
+        auto preexisting_unresolved_annotations=nlohmann::json::array();
         for(const auto& sheet:updated.sheets)for(const auto& view:sheet.views) {
             const auto* before=authored.find_view(view.id);
             const auto* baseline=source_baseline.find_view(view.id);
@@ -2469,18 +2481,33 @@ int main(int argc,char** argv){try{
             // available source annotations must not become visible by default.
             for(const auto& old:before->model_annotations) {
                 const auto found=std::ranges::find_if(view.model_annotations,[&](const auto& item){return item.source==old.source;});
+                const auto source_value=std::ranges::find_if(baseline->model_annotations,[&](const auto& item){return item.source==old.source;});
+                // A stale saved annotation can already be unresolved when the
+                // original, untouched Part is refreshed. Record that limitation;
+                // conversion must preserve its definition and must not introduce
+                // an additional unresolved reference relative to that oracle.
+                const bool already_unresolved=source_value!=baseline->model_annotations.end()&&source_value->unresolved;
                 if(found==view.model_annotations.end()||found->kind!=old.kind||
                         found->visible!=old.visible||found->paper_handles!=old.paper_handles||
                         found->view_layout!=old.view_layout||
                         found->handle_camera_horizontal!=old.handle_camera_horizontal||
                         found->handle_camera_vertical!=old.handle_camera_vertical||
-                        (!old.unresolved&&found->unresolved))
+                        (!old.unresolved&&found->unresolved&&!already_unresolved)) {
+                    std::ofstream(report)<<nlohmann::json{{"annotation_owner",old.source.owner_id},
+                        {"annotation_semantic",old.source.semantic_id},{"stored_unresolved",old.unresolved},
+                        {"original_source_present",source_value!=baseline->model_annotations.end()},
+                        {"original_source_unresolved",source_value!=baseline->model_annotations.end()&&source_value->unresolved},
+                        {"converted_source_present",found!=view.model_annotations.end()},
+                        {"converted_source_unresolved",found!=view.model_annotations.end()&&found->unresolved}}.dump(2)<<'\n';
                     throw std::runtime_error("Drawing regeneration changed an authored annotation decision, value or reference: "+
                         old.source.owner_id+"/"+old.source.semantic_id);
-                const auto source_value=std::ranges::find_if(baseline->model_annotations,[&](const auto& item){return item.source==old.source;});
+                }
                 if(source_value==baseline->model_annotations.end()||source_value->unresolved!=found->unresolved||
                         !approximately_same_contract(nlohmann::json(source_value->value),nlohmann::json(found->value)))
                     throw std::runtime_error("Drawing annotation value differs from the untouched source Part");
+                if(!old.unresolved&&already_unresolved)
+                    preexisting_unresolved_annotations.push_back({{"view",view.id},
+                        {"owner",old.source.owner_id},{"semantic",old.source.semantic_id}});
             }
             for(const auto& item:view.model_annotations)
                 if(item.visible&&std::ranges::none_of(before->model_annotations,[&](const auto& old){return item.source==old.source;}))
@@ -2524,6 +2551,7 @@ int main(int argc,char** argv){try{
             {"exact_surface_regeneration_repeatable",true},{"views",count},
             {"output_views",measured_views},{"exact_surface_triangles",exact_patches},
             {"additional_measurement_references",additional_measurement_references},
+            {"preexisting_unresolved_annotations",preexisting_unresolved_annotations},
             {"dimension_clearance_source_refresh_matches",true}}.dump(2)<<'\n';
         return evidence?0:1;
     }
@@ -2575,6 +2603,7 @@ int main(int argc,char** argv){try{
             std::string_view(argv[1])=="--regenerate-pattern-asset"||
             std::string_view(argv[1])=="--regenerate-exact-surface-asset"||
             std::string_view(argv[1])=="--regenerate-format-asset"||
+            std::string_view(argv[1])=="--regenerate-additive-format-asset"||
             std::string_view(argv[1])==
                 "--regenerate-format-asset-from-authored-history"||
             std::string_view(argv[1])=="--regenerate-topology-asset"||
@@ -2582,13 +2611,15 @@ int main(int argc,char** argv){try{
         const auto source=std::filesystem::u8path(argv[2]),output=std::filesystem::u8path(argv[3]);
         const auto report=std::filesystem::u8path(argv[4]);
         const bool pattern_extension=std::string_view(argv[1])=="--regenerate-pattern-asset";
+        const bool additive_format_extension=
+            std::string_view(argv[1])=="--regenerate-additive-format-asset";
         const bool exact_surface_upgrade=std::string_view(argv[1])=="--regenerate-exact-surface-asset";
         const bool authored_history_format_baseline=
             std::string_view(argv[1])==
                 "--regenerate-format-asset-from-authored-history";
         const bool topology_migration=
             std::string_view(argv[1])=="--regenerate-topology-asset";
-        const bool format_migration=pattern_extension||
+        const bool format_migration=pattern_extension||additive_format_extension||
             std::string_view(argv[1])=="--regenerate-format-asset"||
             authored_history_format_baseline;
         if(std::filesystem::absolute(source).lexically_normal()==std::filesystem::absolute(output).lexically_normal())
@@ -2597,16 +2628,29 @@ int main(int argc,char** argv){try{
         // This explicit recovery mode defines both sides of its oracle from
         // authored history. Do not attach a derived cache whose fingerprint
         // necessarily became stale after a declared definition migration.
+        document::NativeCalculatedCachePtr retained_native_cache;
         const auto source_authored=authored_history_format_baseline
             ?document::PartDocument::load(source)
-            :document::PartDocument::load(source,&cached);
+            :document::PartDocument::load(source,&cached,&retained_native_cache);
         auto authored=source_authored;
         kernel::OcctKernel engine;std::size_t embedded_forms{};
         // Some authored tools defer mass/area while retaining the original
         // exact BRep. Measure that saved shape for the comparison; do not
         // substitute regenerated geometry for the input oracle.
-        if(exact_surface_upgrade||pattern_extension)
+        if(exact_surface_upgrade||pattern_extension||additive_format_extension)
             cached=analyze_retained_native_baseline(cached,engine);
+        auto omitted_material_prefixes=nlohmann::json::array();
+        if(additive_format_extension&&retained_native_cache&&
+                retained_native_cache->encoding=="zima-final-body-result-v2") {
+            for(std::size_t i=0;i+1<cached.size();++i)
+                if(additive_deferred_material_packet(cached[i])) {
+                    // This is a private audit annotation, never saved to the
+                    // asset. Exact saved references and final material still
+                    // compare normally; absent prefix mass has no old oracle.
+                    cached[i].physical_properties_current=false;
+                    omitted_material_prefixes.push_back(i);
+                }
+        }
         std::vector<kernel::BodyResult> authored_history_baseline;
         if(authored_history_format_baseline) {
             workspace::PartCalculationPolicy baseline_policy;
@@ -2624,7 +2668,9 @@ int main(int argc,char** argv){try{
         const auto& placement_migration_geometry=
             authored_history_format_baseline
                 ?authored_history_baseline:cached;
-        auto placement_frame_migrations = format_migration
+        // An additive format converter must preserve all existing placement
+        // definitions. Do not mix the legacy orientation migration into it.
+        auto placement_frame_migrations = format_migration&&!additive_format_extension
             ? reparameterize_legacy_single_orientation_placements(
                 authored, placement_migration_geometry)
             : nlohmann::json::array();
@@ -2720,8 +2766,9 @@ int main(int argc,char** argv){try{
         const auto& format_baseline=authored_history_format_baseline
             ?authored_history_baseline:cached;
         auto pattern_added_references=nlohmann::json::array();
-        const auto calculated_contract_error=pattern_extension
-            ?pattern_asset_contract_error(format_baseline,verification_calculated,pattern_added_references)
+        const auto calculated_contract_error=(pattern_extension||additive_format_extension)
+            ?pattern_asset_contract_error(format_baseline,verification_calculated,pattern_added_references,
+                !omitted_material_prefixes.empty())
             :(format_migration||exact_surface_upgrade)
             ?format_migration_calculated_contract_error(
                 format_baseline,verification_calculated,exact_surface_upgrade)
@@ -2911,6 +2958,7 @@ int main(int argc,char** argv){try{
             {"sketch_entity_id_sets_unchanged",true},
             {"topology_reference_migration",topology_migration},
             {"format_migration",format_migration},
+            {"additive_format_extension",additive_format_extension},
             {"exact_surface_upgrade",exact_surface_upgrade},
             {"resolved_frame_roundoff_only",declared_placement_numeric_normalization},
             {"exact_surface_regeneration_repeatable",exact_surface_upgrade},
@@ -2921,7 +2969,10 @@ int main(int argc,char** argv){try{
             {"calculated_contracts_preserved",
                 (format_migration||exact_surface_upgrade)&&calculated_contracts_preserved},
             {"native_readback_exact",true}};
-        if(pattern_extension)evidence["additional_intermediate_reference_counts"]=pattern_added_references;
+        if(pattern_extension||additive_format_extension)
+            evidence["additional_intermediate_reference_counts"]=pattern_added_references;
+        if(additive_format_extension)
+            evidence["source_omitted_material_prefixes"]=omitted_material_prefixes;
         if(topology_migration) {
             evidence["authored_definition_change_count"]=topology_changes.size();
             evidence["authored_definition_change_paths"]=nlohmann::json::array();

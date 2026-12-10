@@ -31,7 +31,7 @@ void AssemblyWorkspaceWindow::refresh_mechanism_motion_tree() {
     if(!parent)return;
     for(int i=parent->childCount()-1;i>=0;--i) {
         const auto role=parent->child(i)->data(0,Qt::UserRole+3);
-        if(role!="mechanism-anchor"&&role!="assembly-construction")delete parent->takeChild(i);
+        if(role!="mechanism-anchor"&&role!="mechanism-motor"&&role!="assembly-construction")delete parent->takeChild(i);
     }
     const auto add=[&](const std::string& id,const QString& name,const char* icon,const char* role){
         auto* item=new QTreeWidgetItem(parent,{name});item->setData(0,Qt::UserRole,QString::fromStdString(id));
@@ -123,6 +123,11 @@ MechanismMotionController* AssemblyWorkspaceWindow::mechanism_controller(const s
             if(auto* reset=findChild<QAction*>("resetMechanismAction")) {
                 const auto* current=MechanismMotionController::find(this);reset->setEnabled(current&&current->active());
             }
+            if(auto* motor=findChild<QAction*>("runMechanismMotorAction")) {
+                const auto* current=MechanismMotionController::find(this);const bool running=current&&current->motor_running();
+                motor->setText(running?tr("Pause motor"):tr("Start motor"));
+                motor->setIcon(resource_icon(running?"media-pause":"media-play"));
+            }
         });
     motion->set_part_sources(workspace_);return motion;
 }
@@ -135,7 +140,7 @@ void AssemblyWorkspaceWindow::inspect_mechanism_selection(const std::string& sel
         const auto role=item->data(0,Qt::UserRole+3).toString();
         if(role.endsWith("-occurrence"))path=item->data(0,Qt::UserRole+1).toString().toStdString();
         else if(role=="mechanism-anchor")path=assembly::InstancePath::decode(workspace_.active_occurrence_path()).child(item->data(0,Qt::UserRole).toString().toStdString()).encoded();
-        else if(role=="mechanism-joint") {viewer_->set_feature_selected_edges({});motion->inspect_joint(item->data(0,Qt::UserRole).toString().toStdString());return;}
+        else if(role=="mechanism-joint"||role=="mechanism-motor") {viewer_->set_feature_selected_edges({});motion->inspect_joint(item->data(0,Qt::UserRole).toString().toStdString());return;}
     }
     const auto prefix=assembly::InstancePath::decode(workspace_.active_occurrence_path());
     const auto selected=assembly::InstancePath::decode(path);

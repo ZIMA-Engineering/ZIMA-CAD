@@ -288,9 +288,47 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
         child->set_inline_parameter_value("placement:z",1);child->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
         check(dialog->isVisible()&&dialog->pending.loft==pending_before_editor,"Owned Sketch Cancel modified Loft draft");
         field(profile_table,0,3);flush();child=dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("generalSurfaceSketchProperties"));
+        const auto preview_calls=kernel::body_calculation_count.load();
+        const auto owned_wire_visible=[&] {
+            const auto frame=view->grabFramebuffer();
+            const auto corner=view->ray_at(QPointF(0,0)),right=view->ray_at(QPointF(1,0)),down=view->ray_at(QPointF(0,1));
+            check(corner&&right&&down,"Owned Loft preview has no viewport rays");
+            const auto dx=kernel::dimension_sub(right->first,corner->first),dy=kernel::dimension_sub(down->first,corner->first);
+            std::size_t curves{},visible{};
+            for(const auto& edge:view->mesh().edges) {
+                if(!edge.reference.semantic_key.starts_with("loft:input:")||edge.points.size()<2)continue;
+                ++curves;
+                const auto shown=std::ranges::find_if(view->transient_edges(),[&](const auto& candidate){return candidate.reference==edge.reference;});
+                check(shown!=view->transient_edges().end()&&shown->points==edge.points,
+                    "Owned Loft preview omitted or displaced a native profile curve");
+                const auto delta=kernel::dimension_sub(edge.points[edge.points.size()/3],corner->first);
+                const QPointF pixel(kernel::dimension_dot(delta,dx)/kernel::dimension_dot(dx,dx),
+                    kernel::dimension_dot(delta,dy)/kernel::dimension_dot(dy,dy));
+                if(!view->rect().contains(pixel.toPoint()))continue;
+                bool cyan=false;const double ratio=view->devicePixelRatioF();
+                const QPoint center(qRound(pixel.x()*ratio),qRound(pixel.y()*ratio));
+                for(int y=-3;y<=3;++y)for(int x=-3;x<=3;++x)if(frame.rect().contains(center+QPoint(x,y))) {
+                    const auto color=frame.pixelColor(center+QPoint(x,y));
+                    cyan=cyan||(color.red()<70&&color.green()>130&&color.blue()>160);
+                }
+                if(cyan)++visible;
+            }
+            check(curves>=5&&visible>=1,"Owned Loft Properties lost its rendered profile curves");
+        };
+        view->set_display_mode(viewer::DisplayMode::Shaded);view->fit_all();flush();
+        owned_wire_visible();
         child->findChild<QPushButton*>("featureSketchButton")->click();flush();
         auto* finish=window.findChild<QAction*>("finishSketchAction");check(finish&&finish->isEnabled(),"Owned Loft 2D Sketch did not enter ordinary Sketcher");
-        finish->trigger();flush();child->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        finish->trigger();flush();
+        owned_wire_visible();
+        check(child->set_inline_parameter_value("profile_offset",103.),"Owned profile offset is not editable");flush();owned_wire_visible();
+        check(child->set_inline_parameter_value("profile_offset",0.),"Owned profile offset cannot be restored");flush();owned_wire_visible();
+        for(const auto mode:{viewer::DisplayMode::Wire,viewer::DisplayMode::ShadedWithEdges,viewer::DisplayMode::Shaded}) {
+            view->set_display_mode(mode);flush();owned_wire_visible();
+        }
+        window.grab().save(QString::fromStdString((directory/"loft-owned-profile-return.png").string()));
+        check(kernel::body_calculation_count==preview_calls,"Owned Loft preview calculated material");
+        child->buttons()->button(QDialogButtonBox::Ok)->click();flush();
         check(dialog->isVisible()&&window.execute_console_command("documents").data==initial,"Owned Sketch editing committed Loft before parent OK");
         field(guide_table,guide_table->rowCount()-1,3);flush();
         child=dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("generalSurfaceSketchProperties"));

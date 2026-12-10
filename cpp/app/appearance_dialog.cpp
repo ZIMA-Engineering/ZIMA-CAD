@@ -26,6 +26,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 #include <zima/ui/reference_cell.hpp>
 namespace zima::app {
 namespace {
@@ -89,20 +90,30 @@ std::vector<kernel::NamedStyle> texture_surface_palette(const QString& folder) {
   static std::map<QByteArray,std::shared_ptr<const kernel::SurfaceImage>> cache;
   std::vector<kernel::NamedStyle> result;
   for(const auto& [id,name]:{std::pair{"spruce",QT_TR_NOOP("Smrk")},{"oak",QT_TR_NOOP("Dub")},
-      {"beech",QT_TR_NOOP("Buk")},{"osb",QT_TR_NOOP("OSB")}}) {
+      {"beech",QT_TR_NOOP("Buk")},{"osb",QT_TR_NOOP("OSB")},
+      {"carbon",QT_TR_NOOP("Carbon weave")},{"teardrop",QT_TR_NOOP("Teardrop tread")}}) {
     QFile file(QDir(folder).filePath(QString::fromUtf8(id)+".png"));
     if(!file.open(QIODevice::ReadOnly))throw std::runtime_error(QObject::tr("Nelze načíst texturu: %1").arg(file.fileName()).toStdString());
     const auto bytes=file.readAll();const auto key=QCryptographicHash::hash(bytes,QCryptographicHash::Sha256);
     auto found=cache.find(key);
     if(found==cache.end()) {
-      const auto image=QImage::fromData(bytes,"PNG").convertToFormat(QImage::Format_RGB888);
-      if(image.isNull()||image.width()>2048||image.height()>2048)throw std::runtime_error(QObject::tr("Neplatný obrázek textury: %1").arg(file.fileName()).toStdString());
+      const auto source=QImage::fromData(bytes,"PNG");
+      if(source.isNull()||source.width()>2048||source.height()>2048)throw std::runtime_error(QObject::tr("Neplatný obrázek textury: %1").arg(file.fileName()).toStdString());
+      auto image=source.convertToFormat(QImage::Format_RGB888);
+      if(source.hasAlphaChannel()) {
+        // White is the neutral multiplier for the shared View/render color map.
+        // Composite the factory overlay once, then embed the ordinary RGB map.
+        // Transparent texels preserve the authored base color, not body opacity.
+        image.fill(Qt::white);QPainter painter(&image);painter.drawImage(0,0,source);
+      }
       std::vector<std::uint8_t> rgb(std::size_t(image.width())*image.height()*3);
       for(int y=0;y<image.height();++y)std::copy_n(image.constScanLine(y),image.width()*3,rgb.data()+std::size_t(y)*image.width()*3);
       if(cache.size()>=8)cache.erase(cache.begin());
       found=cache.emplace(key,document::make_surface_image(image.width(),image.height(),std::move(rgb))).first;
     }
     kernel::SurfaceStyle style{"#FFFFFF",.8,0};style.texture.emplace();style.texture->image=found->second;
+    if(std::string_view(id)=="carbon") {style.texture->size_mm={40,40};style.roughness=.35;}
+    if(std::string_view(id)=="teardrop")style.texture->size_mm={60,60};
     result.push_back({std::string("texture-")+id,name,"Textury",std::move(style)});
   }
   return result;
@@ -278,7 +289,9 @@ AppearanceDialog::AppearanceDialog(
           [this](QListWidgetItem *item) {
             const auto index = item->data(Qt::UserRole).toInt();
             palette_selection_=palette_.at(index).id;
-            target_style() = palette_.at(index).style;
+            if(std::size_t(index)<builtin_count_&&palette_selection_=="texture-teardrop")
+              target_style().texture=palette_.at(index).style.texture;
+            else target_style() = palette_.at(index).style;
             name_->setText(palette_name(palette_[index],index<builtin_count_));
             save_category_->setCurrentIndex(save_category_->findData(QString::fromStdString(palette_[index].category)));
             update_palette_controls();
@@ -437,6 +450,8 @@ void AppearanceDialog::refresh_palette() {
         style_icon(p.style), palette_name(p,i<builtin_count_), palette_list_);
     item->setData(Qt::UserRole, static_cast<int>(i));
     auto tooltip=palette_name(p,i<builtin_count_);
+    if(i<builtin_count_&&p.id=="texture-teardrop")
+      tooltip+='\n'+tr("Adds the pattern while preserving the current color and finish.");
     tooltip+='\n'+(i<builtin_count_?tr("Výchozí barva — lze ji použít nebo přidat vlastní kopii."):tr("Vlastní barva — lze ji upravit nebo smazat z palety."));
     if(p.category=="RAL") {
       tooltip+='\n'+tr("Approximate screen color. Use a physical RAL sample for paint matching.");

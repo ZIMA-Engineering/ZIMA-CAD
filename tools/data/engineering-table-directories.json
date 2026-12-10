@@ -42,11 +42,11 @@
   "04-HRIDELE, DRAZKY A OZUBENI": {
     "storage": "04-SHAFTS-SPLINES-GEARS",
     "labels": {
-      "cs": "HŘÍDELE, DRÁŽKY A OZUBENÍ",
-      "en": "SHAFTS, SPLINES AND GEARS",
-      "de": "WELLEN, VERZAHNUNGEN UND ZAHNRÄDER",
-      "fr": "ARBRES, CANNELURES ET ENGRENAGES",
-      "ru": "ВАЛЫ, ШЛИЦЫ И ЗУБЧАТЫЕ ПЕРЕДАЧИ"
+      "cs": "Hřídele a drážky",
+      "en": "Shafts and splines",
+      "de": "Wellen und Verzahnungen",
+      "fr": "Arbres et cannelures",
+      "ru": "Валы и шлицы"
     }
   },
   "05-SROUBY, MATICE A PODLOZKY": {
@@ -440,14 +440,15 @@
     }
   },
   "04-HRIDELE, DRAZKY A OZUBENI/06-Ozubeni": {
-    "storage": "06-GEARS",
+    "storage": "01-GEARS",
     "labels": {
       "cs": "Ozubení",
       "en": "Gears",
       "de": "Zahnräder",
       "fr": "Engrenages",
       "ru": "Зубчатые передачи"
-    }
+    },
+    "destination": "18-TRANSMISSIONS/01-GEARS"
   },
   "05-SROUBY, MATICE A PODLOZKY/01-Unosnost sroubu": {
     "storage": "01-CAPACITY",

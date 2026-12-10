@@ -1,5 +1,17 @@
 # Native versioned distribution
 
+Signed Windows [2026120904](verification/20261209-windows-0904-public.md) was
+published at `2026-12-09T18:08:06Z` from immutable source
+`b826d0ffbf897253eec2a464c84d36676c685909`. It adds multi-turn Assembly angles,
+stepped manual motion and visible limits, PDF tabs and printing, and parent
+navigation above Home. The nested-subassembly mate-selection repair from 0903
+is included. All 26 mandatory gates, nine additional packaged GUI cases, the
+full five-language Assembly/Mechanisms GUI matrix and 1,705 factory loads passed.
+Candidate/signed smoke, anonymous downloads, Ed25519 and trusted/current updater
+checks passed. The stable root BAT launches the accepted binaries with personal
+settings preserved. Native formats are unchanged. Linux and physical-printer
+execution remain unverified; the acceptance record describes storage recovery.
+
 Signed Windows [2026120902](verification/20261209-windows-0902-public.md) was
 published at `2026-12-09T12:01:01Z` from immutable source `c0163956bf4a7885a26c1089621ee571d4f25aee`.
 It includes improved spring motion and three native examples, Assembly Direction

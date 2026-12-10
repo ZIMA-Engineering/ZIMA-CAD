@@ -1,3 +1,4 @@
+#include <zima/document/v_pulley_parameters.hpp>
 #include <zima/document/dimension_identifiers.hpp>
 #include <zima/document/part_document.hpp>
 #include <zima/document/pattern_dimensions.hpp>
@@ -142,6 +143,9 @@ void append_dimension_parameters(std::vector<DimensionParameter>& out,
     if(feature.feature_kind==FeatureKind::SheetProfile||!feature.sheet_profile_binding.parent_id.empty())
         add({"side0_length","side1_length","direction","side0_up_to_length_correction","side1_up_to_length_correction"});
     switch (feature.feature_kind) {
+    case FeatureKind::MechVPulley:
+        for(const auto& p:v_pulley_parameter_values(feature))out.push_back({feature.id,"parameter:"+p.key,feature.name,p.quantity});
+        break;
     case FeatureKind::MechGear:
         for(const auto& p:gear_parameter_values(feature))out.push_back({feature.id,"parameter:"+p.key,feature.name,p.quantity});
         break;
