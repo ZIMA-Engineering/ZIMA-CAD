@@ -4301,5 +4301,6 @@
   "Try": "Essayer",
   "Try the pending flexibility without saving. Drag the purple control in View.": "Essayer la flexibilité en cours sans enregistrer. Faites glisser la poignée violette dans la vue.",
   "Open the Part in its own tab to try flexibility.": "Ouvrez la pièce dans son propre onglet pour essayer la flexibilité.",
-  "φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending.": "φ = 0° correspond à la forme initiale. La lame fléchit dans le plan choisi ; les angles positifs et négatifs agissent dans des directions opposées. Le schéma montre une flexion positive."
+  "φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending.": "φ = 0° correspond à la forme initiale. La lame fléchit dans le plan choisi ; les angles positifs et négatifs agissent dans des directions opposées. Le schéma montre une flexion positive.",
+  "The selected file is not the original source document. Select the original document to repair its location.": "Le fichier sélectionné n’est pas le document source d’origine. Sélectionnez le document d’origine pour corriger son emplacement."
 }

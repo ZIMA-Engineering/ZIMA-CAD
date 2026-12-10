@@ -208,11 +208,14 @@ void AssemblyWorkspaceWindow::show_component_properties(
     const auto selected_variant = std::make_shared<std::string>(initial_variant);
     const auto selected_generic = std::make_shared<std::string>(generic);
     const auto selected_file = std::make_shared<std::filesystem::path>(source_file);
+    const auto source_replaced = std::make_shared<bool>(false);
     const auto edit = zima::workspace::prepare_component_edit(workspace_,address->owner_assembly_document_id,address->occurrence_id);
     auto* dialog = new ComponentPropertiesDialog(
         *occurrence,
-        [this,edit,generic,initial_variant,selected_variant,selected_generic,selected_file](zima::assembly::PartOccurrence committed) {
-            if (*selected_generic == generic && *selected_variant == initial_variant) {
+        [this,edit,generic,initial_variant,source_file,selected_variant,selected_generic,selected_file,source_replaced](zima::assembly::PartOccurrence committed) {
+            const bool same_source = *selected_generic == generic && *selected_variant == initial_variant;
+            const bool relocated = *selected_generic == generic && *selected_file != source_file;
+            if (same_source && !relocated) {
                 static_cast<void>(workspace::commit_component_properties(workspace_,edit,workspace::component_properties(committed)));
                 return;
             }
@@ -220,23 +223,27 @@ void AssemblyWorkspaceWindow::show_component_properties(
             // Publish placement and source together as one undoable transaction.
             auto pending = workspace_;
             static_cast<void>(workspace::commit_component_properties(pending,edit,workspace::component_properties(committed)));
+            if (relocated)
+                workspace::relink_component_source(pending,edit.document_id,edit.occurrence_id,*selected_file);
             if (!pending.find(*selected_generic)) {
                 auto prepared = workspace::read_native_document(*selected_file,workspace::native_source_resolver(pending));
                 if (prepared.id() != *selected_generic) throw std::runtime_error("The component source file belongs to a different document.");
                 static_cast<void>(workspace::insert_native_document(pending,std::move(prepared)));
             }
             std::string source = *selected_generic;
-            if (!selected_variant->empty()) {
+            if (!same_source && !selected_variant->empty()) {
                 const auto table = workspace::family_table(pending,*selected_generic);
                 const auto row = std::ranges::find(table.instances,*selected_variant,&document::FamilyInstance::id);
                 if (row == table.instances.end()) throw std::runtime_error("Family variant no longer exists.");
                 source = workspace::open_family_instance(pending,kernel_,*selected_generic,row->name,false);
             }
-            static_cast<void>(workspace::replace_component(pending,kernel_,edit.document_id,edit.occurrence_id,source));
+            if (!same_source)
+                static_cast<void>(workspace::replace_component(pending,kernel_,edit.document_id,edit.occurrence_id,source));
             auto final_document = pending.open_assembly(edit.document_id)->session.document();
             pending.open_assembly(edit.document_id)->session = workspace_.open_assembly(edit.document_id)->session;
             pending.open_assembly(edit.document_id)->session.commit(std::move(final_document));
             workspace_ = std::move(pending);
+            *source_replaced = !same_source;
         }, this);
     dialog->set_variant_choices(variants,initial_variant,[selected_variant](std::string value) { *selected_variant=std::move(value); });
     const auto owner_directory = assembly->path.empty() ? working_directory_ : std::filesystem::absolute(assembly->path).parent_path();
@@ -256,12 +263,20 @@ void AssemblyWorkspaceWindow::show_component_properties(
             const auto file = std::filesystem::absolute(std::filesystem::u8path(path.toStdString())).lexically_normal();
             auto inspection = workspace_;
             auto id = inspection.document_id_for_path(file);
-            if (!id) id = workspace::insert_native_document(inspection,workspace::read_native_document(file,workspace::native_source_resolver(inspection)));
+            if (!id) {
+                auto prepared=workspace::read_native_document(file,workspace::native_source_resolver(inspection));
+                id=prepared.id();
+                if (!inspection.find(*id))
+                    static_cast<void>(workspace::insert_native_document(inspection,std::move(prepared)));
+                else if ((prepared.type()==workspace::NativeDocumentType::Part)!=bool(inspection.open_part(*id)))
+                    throw std::runtime_error("The component source file belongs to a different document.");
+            }
             const auto root = workspace::family_owner(inspection,*id);
             std::vector<std::pair<std::string,std::string>> choices{{"",tr("Výchozí (nativní)").toStdString()}};
             for (const auto& row : workspace::family_table(inspection,root).instances) choices.emplace_back(row.id,row.name);
-            *selected_generic = root; *selected_file = file; selected_variant->clear();
-            dialog->set_variant_choices(choices,"",[selected_variant](std::string value){*selected_variant=std::move(value);});
+            if (root != *selected_generic) selected_variant->clear();
+            *selected_generic = root; *selected_file = file;
+            dialog->set_variant_choices(choices,*selected_variant,[selected_variant](std::string value){*selected_variant=std::move(value);});
             show_source(file,inspection.open_assembly(root)!=nullptr);
         } catch (const std::exception& error) { dialog->set_placement_error(tr(error.what())); }
     });
@@ -513,6 +528,17 @@ void AssemblyWorkspaceWindow::show_component_properties(
             // this handler. Check the original scene after source refresh.
             if(restore_cancelled_insertion && restore_cancelled_insertion())return true;
             return retain_initial_scene && retain_initial_scene();
+        });
+    });
+    connect(dialog,&QObject::destroyed,this,[this,source_replaced,
+            owner=address->owner_assembly_document_id,displayed=workspace_.displayed_document_id(),
+            active_path=workspace_.active_occurrence_path()] {
+        if(!*source_replaced)return;
+        // The shared guide collects only the immediate owning Assembly's
+        // unresolved references and opens its existing component editor.
+        QTimer::singleShot(0,this,[this,owner,displayed,active_path] {
+            if(workspace_.active_document_id()==owner&&workspace_.displayed_document_id()==displayed&&
+                    workspace_.active_occurrence_path()==active_path)show_reference_repair(false);
         });
     });
     bind_local_origin_selection(dialog);

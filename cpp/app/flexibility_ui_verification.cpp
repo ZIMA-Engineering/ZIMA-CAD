@@ -37,6 +37,7 @@
 #include <QScrollArea>
 #include <QThread>
 #include <iostream>
+#include <fstream>
 #include <numbers>
 
 namespace zima::app {
@@ -209,6 +210,29 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             }
             window.findChild<QAction*>("cancelSketchAction")->trigger();flush();if(window.properties_dialog_)window.properties_dialog_->reject();flush();
             check(session.document().serialized()==before&&kernel::body_calculation_count.load()==calculations,"Spring preview/Sketch Cancel changed native model");
+            if(session.document().flexibility.front().kind==mechanisms::FlexibilityKind::LeafSpring) {
+                const auto revision=session.revision();
+                for(const auto& feature:session.document().history) {
+                    check(feature.feature_kind==document::FeatureKind::Feature,"Teaching leaf contains a legacy extrusion");
+                    window.show_primitive_properties(feature.feature_kind,feature.id);flush();
+                    auto* properties=window.properties_dialog_;
+                    check(properties&&properties->objectName()=="featurePropertiesDialog"&&
+                        properties->findChild<QComboBox*>("featureSideMode0"),"Teaching leaf opened legacy Properties");
+                    check(window.grab().save(QString::fromStdWString((directory/"modern-leaf-properties.png").wstring())),"Modern leaf capture failed");
+                    properties->reject();flush();
+                    window.show_primitive_properties(feature.feature_kind,feature.id);flush();
+                    const auto before_ok_calls=kernel::body_calculation_count.load();
+                    window.properties_dialog_->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                    if(window.properties_dialog_||session.revision()!=revision||session.document().serialized()!=before||kernel::body_calculation_count.load()!=before_ok_calls) {
+                        std::cerr<<"Modern leaf unchanged OK: feature="<<feature.name<<" revision="<<revision<<" -> "<<session.revision()<<" calculations="<<before_ok_calls<<" -> "<<kernel::body_calculation_count.load()<<" dialog_open="<<bool(window.properties_dialog_)<<'\n';
+                        std::ofstream(directory/"modern-leaf-before.txt")<<before;
+                        std::ofstream(directory/"modern-leaf-after.txt")<<session.document().serialized();
+                    }
+                    check(!window.properties_dialog_&&session.revision()==revision&&
+                        session.document().serialized()==before&&kernel::body_calculation_count.load()==before_ok_calls,
+                        "Unchanged modern leaf Properties calculated or committed");
+                }
+            }
             session.mark_saved();window.close();check(preview_active,"Saved spring preview failed");return 0;
         }
         kernel::OcctKernel engine;auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Flexible body");
