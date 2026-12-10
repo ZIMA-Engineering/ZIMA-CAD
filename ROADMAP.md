@@ -15,6 +15,25 @@ remains separate. This update supersedes the older FEM planning entries below.
 
 ## Future work proposals
 
+### Next: large-Assembly Drawing responsiveness (agreed, 2026-12-10)
+
+After completing the optimized Windows release and its local staging cleanup,
+investigate the user's slow Drawing view insertion and slow zoom with large
+Assemblies. This is the next requested performance task, not a claim that the
+Drawing bottleneck is already fixed. Keep the accepted modeling optimizations
+and use `main` for completed changes.
+
+Measure complete view insertion, first useful placement feedback, confirmation,
+and repeated zoom on a representative large Assembly. Trace source loading,
+projection, hidden-line work, allocations, GPU uploads and repaint scheduling
+before changing the implementation. Follow the existing interactive Drawing
+contract: reuse calculated viewer geometry and prepared projections; ordinary
+placement and navigation must not wait for precise vector hidden-line output.
+Keep exact vector preparation for printing/export and preserve sections, details,
+breaks, cropping, dimensions, picking, occurrence/reference identities and native
+save/reopen. Verify equivalent output and the affected operations, not only a
+frame-rate counter. Do not silently reduce geometry or supported behavior.
+
 ### Shared guide organization (agreed, 2026-12-01)
 
 The user explicitly added this reorganization to the current work before commit
