@@ -80,6 +80,10 @@ QString locate_base_config_path() {
     if (QFileInfo::exists(installed)) return QFileInfo(installed).canonicalFilePath();
     const QString source_tree = executable.absoluteFilePath("../../config/config.ini");
     if (QFileInfo::exists(source_tree)) return QFileInfo(source_tree).canonicalFilePath();
+#ifdef Q_OS_MACOS
+    const QString bundle_source = executable.absoluteFilePath("../../../../../config/config.ini");
+    if (QFileInfo::exists(bundle_source)) return QFileInfo(bundle_source).canonicalFilePath();
+#endif
     return QDir::cleanPath(cwd_config);
 }
 

@@ -65,7 +65,9 @@ screenshots/
 /config/www/
 /config/windows/www/
 /config/linux/www/
+/config/macos/www/
 # Local File Manager column state is user-owned configuration.
 /config/file-manager-layout.ini
 /config/windows/file-manager-layout.ini
 /config/linux/file-manager-layout.ini
+/config/macos/file-manager-layout.ini

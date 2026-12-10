@@ -23,6 +23,9 @@
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#ifdef __APPLE__
+#include <format>
+#endif
 
 namespace zima::workspace {
 namespace {
@@ -543,7 +546,17 @@ void Workspace::refresh_source_geometry() {
                     cached=native_assembly_cache_.insert_or_assign(source_key,
                         NativeAssemblyCache{modified,generation,std::move(loaded)}).first;
                 }
-                source_stamp+=generation?"parent:"+std::to_string(*generation):"file:"+std::to_string(modified.time_since_epoch().count());
+                if (generation) {
+                    source_stamp += "parent:" + std::to_string(*generation);
+                } else {
+                    const auto ticks = modified.time_since_epoch().count();
+                    // Darwin's filesystem clock can have a 128-bit representation.
+#ifdef __APPLE__
+                    source_stamp += "file:" + std::format("{}", ticks);
+#else
+                    source_stamp += "file:" + std::to_string(ticks);
+#endif
+                }
                 nested=cached->second.document;
                 if(self(self,nested,file))cached->second.document=nested;
             }

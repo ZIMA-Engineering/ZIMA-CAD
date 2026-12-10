@@ -6,6 +6,10 @@
 #include <cstdio>
 #include <iostream>
 #include <stdexcept>
+#ifdef __APPLE__
+#include "../common/installation.hpp"
+#include <mach-o/dyld.h>
+#endif
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -101,6 +105,12 @@ int main(int argc,char** argv){
             if(!size)break;if(size<module.size()){module.resize(size);executable=module;break;}module.resize(module.size()*2);}
 #elif defined(__linux__)
         std::error_code error;const auto module=std::filesystem::read_symlink("/proc/self/exe",error);if(!error)executable=module;
+#elif defined(__APPLE__)
+        uint32_t size = 0;
+        _NSGetExecutablePath(nullptr, &size);
+        std::vector<char> module(size);
+        if (_NSGetExecutablePath(module.data(), &size) == 0) executable = module.data();
+        zima::distribution::configure_macos_occt_resources(executable);
 #endif
         QString installation_error;
         if (!registerZimaInstance(&installation_error, QString::fromStdU16String(executable.u16string())))

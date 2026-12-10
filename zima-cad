@@ -3,6 +3,16 @@ set -euo pipefail
 
 zima_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
+if [[ $(uname -s) == Darwin ]]; then
+    executable="$zima_root/build/cpp-macos-release/ZIMA-CAD.app/Contents/MacOS/ZIMA-CAD"
+    if [[ -x "$executable" ]]; then
+        cd "$zima_root"
+        exec "$executable" "$@"
+    fi
+    printf 'Build ZIMA-CAD with tools/build-macos.sh first.\n' >&2
+    exit 1
+fi
+
 for executable in \
     "$zima_root/build/cpp-native-release/zima-cad-cpp" \
     "$zima_root/build/cpp-debug/zima-cad-cpp" \

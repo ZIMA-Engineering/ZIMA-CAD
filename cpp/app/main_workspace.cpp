@@ -26,6 +26,9 @@
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/document_operations.hpp>
 #include <zima_build_info.hpp>
+#ifdef Q_OS_MACOS
+#include "../common/installation.hpp"
+#endif
 #include "installationclient.h"
 #include "updateservice.h"
 #include "updates_ui_verification.hpp"
@@ -12001,6 +12004,24 @@ int verify_startup_contract(
             const QImage rendered(path);
             if (rendered.isNull() || rendered.width() < 32 || rendered.height() < 32)
                 throw std::runtime_error("Portable GUI did not render a usable View");
+#ifdef Q_OS_MACOS
+            run(QStringLiteral("browser.open"));
+            auto* browser = window.findChild<QWebEngineView*>(QStringLiteral("browserView"));
+            if (!browser) throw std::runtime_error("Portable browser view is missing");
+            QEventLoop loading;
+            bool loaded = false;
+            QObject::connect(browser, &QWebEngineView::titleChanged, &loading, [&](const QString& title) {
+                if (title == QStringLiteral("ZIMA-CAD smoke")) {
+                    loaded = true;
+                    loading.quit();
+                }
+            });
+            QTimer::singleShot(15000, &loading, &QEventLoop::quit);
+            browser->setHtml(QStringLiteral("<html><title>ZIMA-CAD smoke</title><body>WebEngine</body></html>"));
+            if (!loaded) loading.exec();
+            if (!loaded) throw std::runtime_error("Portable WebEngine could not load its test page");
+            std::cout << "Portable GUI: WebEngine helper rendered a local page\n";
+#endif
             std::cout << "Portable GUI: factory template, Box calculation, native save and rendered View passed\n";
             return 0;
         } catch (const std::exception& error) {
@@ -16550,12 +16571,18 @@ int main(int argc, char* argv[]) {
     // OpenGL CAD views. Qt requires one graphics API for that widget hierarchy.
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QApplication application(argc, argv);
+#ifdef Q_OS_MACOS
+    zima::distribution::configure_macos_occt_resources(
+        std::filesystem::u8path(QCoreApplication::applicationFilePath().toStdString()));
+#endif
 
     application.setApplicationName("ZIMA-CAD");
     application.setDesktopFileName("zima-cad");
     zima::app::desktop::apply_process_identity();
     application.setWindowIcon(zima::app::system_application_icon());
+#ifndef Q_OS_MACOS
     if (const int result = zima::app::desktop::command_line(); result >= 0) return result;
+#endif
     const auto arguments = application.arguments();
     auto startup = zima::app::parse_startup_arguments(arguments);
     QString startup_directory = startup.working_directory;
@@ -16631,8 +16658,10 @@ int main(int argc, char* argv[]) {
         if (!window.open_document_path(document)) return 1;
     }
     zima::app::install_instance_verification(window, startup_directory);
+#ifndef Q_OS_MACOS
     UpdateService::get()->acknowledgeStartup();
     UpdateService::get()->scheduleStartupCheck();
+#endif
     window.offer_system_setup();
     const int result = application.exec();
     if (!window.restart_state()) return result;

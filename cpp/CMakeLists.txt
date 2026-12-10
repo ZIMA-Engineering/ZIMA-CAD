@@ -140,6 +140,8 @@ if(DEFINED ZIMA_SOURCE_COMMIT)
 endif()
 if(WIN32)
     set(ZIMA_BUILD_PLATFORM "windows-x64")
+elseif(APPLE)
+    set(ZIMA_BUILD_PLATFORM "macos-${CMAKE_SYSTEM_PROCESSOR}")
 else()
     set(ZIMA_BUILD_PLATFORM "linux-${CMAKE_SYSTEM_PROCESSOR}")
 endif()
@@ -698,6 +700,15 @@ if(WIN32)
     target_sources(zima-cad-cpp PRIVATE app/windows/zima-cad.rc)
     set_source_files_properties(app/windows/zima-cad.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/app/windows/app-icon.ico")
 endif()
+if(APPLE)
+    set_target_properties(zima-cad-cpp PROPERTIES
+        MACOSX_BUNDLE TRUE
+        OUTPUT_NAME ZIMA-CAD
+        MACOSX_BUNDLE_GUI_IDENTIFIER com.zima-engineering.zima-cad
+        MACOSX_BUNDLE_BUNDLE_NAME ZIMA-CAD
+        MACOSX_BUNDLE_BUNDLE_VERSION "${ZIMA_BUILD_ID}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${ZIMA_BUILD_ID}")
+endif()
 if(WIN32 AND TARGET Qt6::QWindowsIntegrationPlugin)
     add_custom_command(TARGET zima-cad-cpp POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory
@@ -721,7 +732,7 @@ if(WIN32)
     target_link_libraries(zima_desktop_integration PRIVATE shell32 ole32 propsys)
 endif()
 target_link_libraries(zima-cad-cpp PRIVATE zima_drawing_render zima_symbols zima_desktop_integration)
-install(TARGETS zima-cad-cpp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS zima-cad-cpp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} BUNDLE DESTINATION .)
 
 # A console-subsystem executable. Qt Gui runs offscreen for shared PDF painting; no Widgets are created.
 add_executable(zima-cad-cli cli/main.cpp cli/runner.cpp cli/settings.cpp)

@@ -135,6 +135,18 @@ Qt/OCCT dependencies on the supported Linux host before configuring. Follow the 
 on Linux to select compatible native Qt/OCCT dependencies and verify the build.
 Do not lower dependency version checks to fit an older installed kernel.
 
+On Apple Silicon with macOS 26 or later, install the Homebrew dependencies
+and build the app:
+
+```bash
+./tools/dependencies/install-macos.sh
+./tools/build-macos.sh
+./zima-cad -w Projects
+```
+
+See the [macOS build and release guide](doc/MACOS_BUILD_AND_RELEASE.md) for
+the OCCT bottle, portable app and GitHub Actions workflow.
+
 The root launchers `zima-cad` and `zima-cad.bat` start the C++ application.
 They prefer a Release build and fall back to the Debug build.
 On Windows, run `tools/create-windows-shortcut.ps1` after building to create

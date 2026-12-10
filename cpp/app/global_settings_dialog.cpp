@@ -393,13 +393,17 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         disconnect(connection);
         if (accepted) { if (rollback) service->rollback(); else service->restartPrepared(); }
     }, sections_);
+#ifndef Q_OS_MACOS
     sections_->addTab(updates_, tr("Aktualizace"));
+#endif
     ai_preferences_path_ = settings_.installation_root.isEmpty() ? settings_.base_config_path
         : settings_.installation_root + "/config/config.ini";
     ai_ = new AiSettingsPage(ai_preferences_path_, sections_);
     sections_->addTab(ai_, tr("AI"));
     desktop_ = desktop_context?desktop::settings_page(sections_,*desktop_context):desktop::settings_page(sections_);
+#ifndef Q_OS_MACOS
     sections_->addTab(desktop_, tr("Desktop integration"));
+#endif
     if(!system_setup_) {
         // Include the current language/style's complete tab strip in the
         // initial width; the shared subwindow helper bounds it to the owner.

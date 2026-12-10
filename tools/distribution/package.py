@@ -73,7 +73,7 @@ def prepare_factory_config(runtime):
             lines[index] = 'WorkingDirectory=~\n'
             working_directory_replaced += 1
         elif section == 'AI' and re.match(
-                r'^CodexExecutable(?:Windows|Linux)\s*=', text):
+                r'^CodexExecutable(?:Windows|Linux|MacOS)\s*=', text):
             # A development checkout may remember its local Codex executable.
             # A portable runtime must discover or receive its own executable;
             # never publish an absolute build-host account path as a default.
@@ -104,7 +104,7 @@ def safe_name(name):
         if part != 'config':
             continue
         tail = parts[index + 1:]
-        if tail[:1] == ['www'] or (tail[:1] in (['windows'], ['linux']) and tail[1:2] == ['www']):
+        if tail[:1] == ['www'] or (tail[:1] in (['windows'], ['linux'], ['macos']) and tail[1:2] == ['www']):
             raise ValueError('Private browser user data must not be published: ' + name)
     return name
 
