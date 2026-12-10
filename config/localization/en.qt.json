@@ -4207,7 +4207,6 @@
   "Maximum angle φ": "Maximum angle φ",
   "Minimum change ΔL": "Minimum change ΔL",
   "Maximum change ΔL": "Maximum change ΔL",
-  "φ = 0° is the original shape. Positive and negative angles bend to opposite sides of the selected plane. The diagram shows positive bending.": "φ = 0° is the original shape. Positive and negative angles bend to opposite sides of the selected plane. The diagram shows positive bending.",
   "ΔL = 0 is the original length L₀. Negative ΔL compresses; positive ΔL extends. For example, L₀ = 50 mm and ΔL = −10 mm gives a final length of 40 mm.": "ΔL = 0 is the original length L₀. Negative ΔL compresses; positive ΔL extends. For example, L₀ = 50 mm and ΔL = −10 mm gives a final length of 40 mm.",
   "Výchozí model": "Generic model",
   "Fixed region (rigid)": "Fixed region (rigid)",
@@ -4298,5 +4297,9 @@
   "Deleted: %1": "Deleted: %1",
   "Choose what to do with your changed library files.": "Choose what to do with your changed library files.",
   "The installer did not confirm readiness. The application remains open.": "The installer did not confirm readiness. The application remains open.",
-  "Library files changed after review. Review the update again.": "Library files changed after review. Review the update again."
+  "Library files changed after review. Review the update again.": "Library files changed after review. Review the update again.",
+  "Try": "Try",
+  "Try the pending flexibility without saving. Drag the purple control in View.": "Try the pending flexibility without saving. Drag the purple control in View.",
+  "Open the Part in its own tab to try flexibility.": "Open the Part in its own tab to try flexibility.",
+  "φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending.": "φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending."
 }

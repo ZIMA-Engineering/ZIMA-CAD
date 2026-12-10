@@ -4207,7 +4207,6 @@
   "Maximum angle φ": "Největší úhel φ",
   "Minimum change ΔL": "Nejmenší změna ΔL",
   "Maximum change ΔL": "Největší změna ΔL",
-  "φ = 0° is the original shape. Positive and negative angles bend to opposite sides of the selected plane. The diagram shows positive bending.": "φ = 0° je původní tvar. Kladné a záporné úhly ohýbají na opačné strany ve vybrané rovině. Schéma ukazuje kladný ohyb.",
   "ΔL = 0 is the original length L₀. Negative ΔL compresses; positive ΔL extends. For example, L₀ = 50 mm and ΔL = −10 mm gives a final length of 40 mm.": "ΔL = 0 je původní délka L₀. Záporné ΔL stlačuje, kladné ΔL natahuje. Například L₀ = 50 mm a ΔL = −10 mm znamená výslednou délku 40 mm.",
   "Výchozí model": "Výchozí model",
   "Fixed region (rigid)": "Pevná oblast – bez deformace",
@@ -4298,5 +4297,9 @@
   "Deleted: %1": "Smazáno: %1",
   "Choose what to do with your changed library files.": "Zvolte, co udělat s upravenými knihovními soubory.",
   "The installer did not confirm readiness. The application remains open.": "Instalátor nepotvrdil připravenost. Aplikace zůstává otevřená.",
-  "Library files changed after review. Review the update again.": "Knihovní soubory se po potvrzení změnily. Zkontrolujte aktualizaci znovu."
+  "Library files changed after review. Review the update again.": "Knihovní soubory se po potvrzení změnily. Zkontrolujte aktualizaci znovu.",
+  "Try": "Vyzkoušet",
+  "Try the pending flexibility without saving. Drag the purple control in View.": "Vyzkoušet rozpracovanou pružnost bez uložení. Táhněte za fialový ovladač ve View.",
+  "Open the Part in its own tab to try flexibility.": "Pro vyzkoušení pružnosti otevřete díl na samostatné kartě.",
+  "φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending.": "φ = 0° je původní tvar. List se ohýbá ve vybrané rovině; kladné a záporné úhly ohýbají opačným směrem. Schéma ukazuje kladný ohyb."
 }

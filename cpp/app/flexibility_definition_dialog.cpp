@@ -13,6 +13,8 @@
 #include <QToolButton>
 #include <QLabel>
 #include <QSignalBlocker>
+#include <QDialogButtonBox>
+#include <QPushButton>
 #include <algorithm>
 
 namespace zima::app {
@@ -29,12 +31,13 @@ FlexibilityDefinitionDialog::FlexibilityDefinitionDialog(document::PartDocument 
         std::function<void(document::BodyFlexibilityDefinition)> commit,QWidget* owner)
     :PropertiesSubWindow(tr("Flexibility properties"),owner),pending(std::move(value)),source_(std::move(source)),commit_(std::move(commit)) {
     setObjectName("flexibilityDefinitionDialog");setAttribute(Qt::WA_DeleteOnClose);
-    auto* form=new QFormLayout;content_layout()->addLayout(form);
+    auto* form=new QFormLayout;form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setFormAlignment(Qt::AlignTop|Qt::AlignLeft);content_layout()->addLayout(form);
     auto* variant=new QLabel(source_.family.row_id.empty()?tr("Výchozí model"):QString::fromStdString(source_.name),this);
     variant->setObjectName("flexibilityVariant");variant->setTextInteractionFlags(Qt::TextSelectableByMouse);
     form->addRow(tr("Varianta"),variant);
     auto* name=new QLineEdit(QString::fromStdString(pending.name),this);name->setObjectName("flexibilityName");form->addRow(tr("Název"),name);
-    connect(name,&QLineEdit::textChanged,this,[this](const auto& text){pending.name=text.toStdString();show_submission_error({});});
+    connect(name,&QLineEdit::textChanged,this,[this](const auto& text){pending.name=text.toStdString();notify();});
     body_=new QComboBox(this);body_->setObjectName("flexibilityBody");body_->addItem(tr("Vyberte…"),QString{});
     for(const auto& body:source_.body_history.bodies())if(body.kind()==document::BodyKind::Material&&!body.suppressed) {
         const auto existing=std::ranges::find(source_.flexibility,body.scope.id,&document::BodyFlexibilityDefinition::body_id);
@@ -63,8 +66,9 @@ FlexibilityDefinitionDialog::FlexibilityDefinitionDialog(document::PartDocument 
     lower_enabled_->setObjectName("flexibilityLowerEnabled");upper_enabled_->setObjectName("flexibilityUpperEnabled");
     lower_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);upper_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);
     lower_->setObjectName("flexibilityLower");upper_->setObjectName("flexibilityUpper");
-    for(auto* spin:{lower_,upper_})spin->setRange(-1e9,1e9);
+    for(auto* spin:{lower_,upper_}){spin->setRange(-1e9,1e9);spin->setMaximumWidth(160);spin->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);}
     limits->addWidget(lower_enabled_);limits->addWidget(lower_);limits->addWidget(upper_enabled_);limits->addWidget(upper_);
+    limits->addStretch();
     auto* limit_hint=new QLabel(tr("Limits are changes from the original shape. For a helical spring: negative compresses, positive extends. Zero at both limits prevents movement."),this);
     limit_hint->setObjectName("flexibilityLimitHint");
     limit_hint->setWordWrap(true);content_layout()->addWidget(limit_hint);
@@ -73,13 +77,31 @@ FlexibilityDefinitionDialog::FlexibilityDefinitionDialog(document::PartDocument 
         pending.lower=lower_enabled_->isChecked()?std::optional(lower_->value()):std::nullopt;
         pending.upper=upper_enabled_->isChecked()?std::optional(upper_->value()):std::nullopt;
         lower_->setEnabled(lower_enabled_->isChecked());upper_->setEnabled(upper_enabled_->isChecked());
+        notify();
     };
     connect(lower_enabled_,&QCheckBox::toggled,this,update_limits);connect(upper_enabled_,&QCheckBox::toggled,this,update_limits);
     connect(lower_,&QDoubleSpinBox::valueChanged,this,update_limits);connect(upper_,&QDoubleSpinBox::valueChanged,this,update_limits);
     auto* hint=new QLabel(tr("Select features in this Body. Assign fixed, deforming and moving regions."),this);hint->setWordWrap(true);content_layout()->addWidget(hint);
-    regions_=reference_table(this,"flexibilityRegions",5);regions_->setColumnWidth(4,170);regions_->setMinimumHeight(140);content_layout()->addWidget(regions_,1);
+    regions_=reference_table(this,"flexibilityRegions",5);regions_->setMinimumHeight(140);content_layout()->addWidget(regions_,1);
     connect(regions_,&QTableWidget::cellClicked,this,[this](int row,int col){if(col==2)arm(Input::Region,row);});
+    try_=new QPushButton(this);try_->setObjectName("tryFlexibilityButton");try_->setAutoDefault(false);try_->setCheckable(true);
+    buttons()->addButton(try_,QDialogButtonBox::ActionRole);set_preview_active(false);
+    connect(try_,&QPushButton::clicked,this,[this](bool on){
+        if(on)end_input();
+        if(try_requested)try_requested(on);
+    });
     refresh();set_initial_size({700,778});
+}
+void FlexibilityDefinitionDialog::set_preview_active(bool active) {
+    const QSignalBlocker block(try_);try_->setChecked(active);
+    try_->setText(active?tr("End preview"):tr("Try"));
+    try_->setIcon(resource_icon(active?"dialog-cancel":"mechanism"));
+    try_->setToolTip(try_->isEnabled()?tr("Try the pending flexibility without saving. Drag the purple control in View."):
+        tr("Open the Part in its own tab to try flexibility."));
+}
+void FlexibilityDefinitionDialog::set_preview_available(bool available) {
+    try_->setEnabled(available);
+    set_preview_active(try_->isChecked());
 }
 QString FlexibilityDefinitionDialog::reference_label(const std::string& owner,const std::string& semantic) const {
     if(owner.empty())return tr("Vyberte…");
@@ -140,7 +162,7 @@ void FlexibilityDefinitionDialog::refresh() {
     lower_enabled_->setText(leaf?tr("Minimum angle φ"):tr("Minimum change ΔL"));
     upper_enabled_->setText(leaf?tr("Maximum angle φ"):tr("Maximum change ΔL"));
     findChild<QLabel*>("flexibilityLimitHint")->setText(leaf?
-        tr("φ = 0° is the original shape. Positive and negative angles bend to opposite sides of the selected plane. The diagram shows positive bending."):
+        tr("φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending."):
         tr("ΔL = 0 is the original length L₀. Negative ΔL compresses; positive ΔL extends. For example, L₀ = 50 mm and ΔL = −10 mm gives a final length of 40 mm."));
     findChild<QLabel*>("flexibilityAxisHint")->setVisible(!leaf);
     const QSignalBlocker lo(lower_),hi(upper_),le(lower_enabled_),he(upper_enabled_);
@@ -166,6 +188,7 @@ void FlexibilityDefinitionDialog::refresh() {
     }
     regions_->setRowCount(0);regions_->setRowCount(static_cast<int>(pending.regions.size())+1);
     regions_->setHorizontalHeaderLabels({tr("Č."),QString{},tr("Region"),QString{},tr("Motion role")});
+    int role_width=regions_->horizontalHeader()->fontMetrics().horizontalAdvance(tr("Motion role"))+24;
     for(int row=0;row<regions_->rowCount();++row) {
         const bool filled=row<static_cast<int>(pending.regions.size());regions_->setItem(row,0,new QTableWidgetItem(QString::number(row+1)));
         auto* indicator=ui::build_reference_row_indicator([this,row,filled]{
@@ -179,10 +202,12 @@ void FlexibilityDefinitionDialog::refresh() {
         regions_->setCellWidget(row,3,ui::centered_cell_widget(ui::build_reference_inspection_button(filled,inspected_regions_.contains(row),[this,row](bool on){if(on)inspected_regions_.insert(row);else inspected_regions_.erase(row);refresh();notify();})));
         if(filled) {
             auto* role=new QComboBox(regions_);role->addItems({tr("Fixed region (rigid)"),tr("Deforming region"),tr("Moving region (rigid)")});role->setCurrentIndex(static_cast<int>(pending.regions[row].role));
+            role->setSizeAdjustPolicy(QComboBox::AdjustToContents);role->ensurePolished();role_width=std::max(role_width,role->sizeHint().width()+4);
             role->setToolTip(tr("Fixed: stays at the fixed attachment. Deforming: changes shape. Moving: follows the moving attachment without changing shape."));
             connect(role,&QComboBox::currentIndexChanged,this,[this,row](int index){pending.regions[row].role=static_cast<mechanisms::FlexibilityRole>(index);notify();});regions_->setCellWidget(row,4,role);
         }
     }
+    regions_->setColumnWidth(4,role_width);
 }
 bool FlexibilityDefinitionDialog::submit() {
     if((pending.lower&&*pending.lower>0)||(pending.upper&&*pending.upper<0)) {

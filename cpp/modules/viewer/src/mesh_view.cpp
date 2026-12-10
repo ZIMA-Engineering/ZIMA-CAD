@@ -800,6 +800,21 @@ struct MeshView::Impl {
             !point.reference.semantic_key.starts_with("point:from:")&&!active_sketch_geometry(point.reference);
     }
     bool helper_point_visible(const kernel::ViewerPoint& point,bool picking=false) const {
+        // Standalone datum Points (including spring attachments) are visible
+        // entities, but still belong to the Points display category. Their
+        // always_visible flag distinguishes them from dormant Axis/Plane
+        // helper markers; it does not override the user's category switch.
+        if(point.always_visible&&point.reference.semantic_key=="point") {
+            const EdgeKey key{point.reference.owner_id,point.reference.semantic_key,point.reference.instance_path};
+            const bool entry=std::ranges::any_of(allowed_kinds,[](auto kind){
+                return kind==CandidateKind::Vertex||kind==CandidateKind::SketchPoint;
+            });
+            return show_points||entry||constraint_reference_edges.contains(key)||assembly_reference_edges.contains(key)||
+                constraint_reference_owner_ids.contains(point.reference.owner_id)||
+                feature_preview_owner_ids.contains(point.reference.owner_id)||
+                (!point.display_owner_id.empty()&&feature_preview_owner_ids.contains(point.display_owner_id))||
+                point.reference.owner_id==selected_container_origin_id;
+        }
         if(active_sketch_geometry(point.reference)&&point.construction&&
             point.reference.semantic_key.starts_with("point:")&&
             !point.reference.semantic_key.starts_with("point:from:")) {
@@ -5114,7 +5129,7 @@ void MeshView::set_reference_visibility(
                 !impl_->origin_visible({impl_->confirmed_candidate->owner_id,
                     impl_->confirmed_candidate->semantic_key,impl_->confirmed_candidate->instance_path})) clear_selection();
             break;
-        case ReferenceVisibility::Points: impl_->show_points = visible; break;
+        case ReferenceVisibility::Points: impl_->show_points = visible; impl_->candidates.clear(); break;
         case ReferenceVisibility::AxisPoints: impl_->show_axis_points = visible; impl_->candidates.clear(); break;
         case ReferenceVisibility::Axes: impl_->show_axes = visible; impl_->candidates.clear(); break;
         case ReferenceVisibility::Planes: impl_->show_planes = visible; impl_->candidates.clear(); break;

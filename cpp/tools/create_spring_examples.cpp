@@ -124,7 +124,7 @@ document::PartDocument create(unsigned kind) {
         }
         def.fixed_point=attachment(part,{-50,0,0},"Fixed attachment");def.moving_point=attachment(part,{50,0,0},"Moving attachment");
         for(const auto& face:part.origin_viewer_mesh().original_references.triangle_references)
-            if(face.semantic_key=="origin:plane:xy"){def.bend_plane=face;break;}
+            if(face.semantic_key=="origin:plane:xz"){def.bend_plane=face;break;}
     }
     for(std::size_t i=0;i<part.sketches.size();++i)part.sketches[i].name="Profile "+std::to_string(i+1);
     part.flexibility={def};return part;
@@ -144,12 +144,15 @@ double validate(const document::DocumentSession& session) {
     require(session.document().user_parameters.contains("mass")&&std::stod(session.document().user_parameters.at("mass"))>0,"Regenerate did not publish mass");
     document::PreparedBodyFlexibility motion(session,session.document().flexibility.front());const auto original=motion.mesh().vertices;
     const auto& d=motion.definition();const bool coil=d.kind==mechanisms::FlexibilityKind::HelicalSpring;
+    if(!coil)require(session.document().flexibility.front().bend_plane->semantic_key=="origin:plane:xz","Teaching leaf must bend in XZ");
     if(coil&&!std::getenv("ZIMA_DISABLE_COIL_SECTION_PRESERVATION"))
         require(motion.preserves_coil_sections(),"Authored teaching coil did not enable section preservation");
     bool different_from_affine=false;
     const auto start=std::chrono::steady_clock::now();
     for(double value:{*d.lower,*d.upper,(*d.lower+*d.upper)/2,0.}) {
         require(motion.move_to(value).valid,"Spring motion failed");
+        if(!coil)for(std::size_t i=0;i<original.size();++i)
+            require(std::abs(motion.mesh().vertices[i].y-original[i].y)<1e-8,"XZ leaf bending moved across its width");
         // Every displayed triangle of each attached hook must translate rigidly,
         // including the oblique shared rim rather than just the outer end.
         if(coil)for(std::size_t t=0;t<motion.face_roles().size();++t) {
@@ -189,6 +192,26 @@ double validate(const document::DocumentSession& session) {
     return props.Mass();
 }
 int main(int argc,char** argv)try {
+    if(argc==4&&std::string_view(argv[1])=="--update-leaf-plane") {
+        std::vector<kernel::BodyResult> cached;const auto source=document::PartDocument::load(argv[2],&cached);
+        require(source.flexibility.size()==1&&source.flexibility.front().kind==mechanisms::FlexibilityKind::LeafSpring,"Expected one teaching leaf definition");
+        workspace::Workspace live;live.add_part(source,cached);auto next=source.flexibility.front();
+        for(const auto& face:source.origin_viewer_mesh().original_references.triangle_references)
+            if(face.semantic_key=="origin:plane:xz"){next.bend_plane=face;break;}
+        require(next.bend_plane&&next.bend_plane->semantic_key=="origin:plane:xz","Missing XZ origin plane");
+        static_cast<void>(workspace::commit_flexibility(live,source.document_id,next));
+        auto& session=live.open_part(source.document_id)->session;
+        auto unchanged=session.document();unchanged.flexibility=source.flexibility;
+        require(unchanged.serialized()==source.serialized(),"Plane repair changed other authored data");
+        const auto volume=validate(session);session.document().save(argv[3],session.calculated_boundaries());
+        const auto reopened=document::PartDocument::load(argv[3],&cached);
+        require(reopened.flexibility==session.document().flexibility,"XZ plane/frame changed on reopen");
+        require(std::abs(validate(document::DocumentSession(reopened,cached))-volume)<1e-6,"Plane repair changed saved material");
+        kernel::OcctKernel engine;workspace::Workspace cold;cold.add_part(reopened,{});
+        static_cast<void>(workspace::regenerate_part(cold,engine,reopened.document_id));
+        require(std::abs(validate(cold.open_part(reopened.document_id)->session)-volume)<1e-6,"XZ leaf regeneration changed material");
+        return 0;
+    }
     const fs::path directory=argc>1?fs::path(argv[1]):fs::path("build/verification/spring-examples-1209");fs::create_directories(directory);
     kernel::OcctKernel engine;
     for(unsigned kind=0;kind<3;++kind) {

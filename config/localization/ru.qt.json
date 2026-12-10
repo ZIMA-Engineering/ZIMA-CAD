@@ -4207,7 +4207,6 @@
   "Maximum angle φ": "Максимальный угол φ",
   "Minimum change ΔL": "Минимальное изменение ΔL",
   "Maximum change ΔL": "Максимальное изменение ΔL",
-  "φ = 0° is the original shape. Positive and negative angles bend to opposite sides of the selected plane. The diagram shows positive bending.": "φ = 0° соответствует исходной форме. Положительные и отрицательные углы задают изгиб в противоположных направлениях в выбранной плоскости. На схеме показан положительный изгиб.",
   "ΔL = 0 is the original length L₀. Negative ΔL compresses; positive ΔL extends. For example, L₀ = 50 mm and ΔL = −10 mm gives a final length of 40 mm.": "ΔL = 0 соответствует исходной длине L₀. Отрицательное ΔL сжимает, положительное растягивает. Например, L₀ = 50 mm и ΔL = −10 mm дают конечную длину 40 mm.",
   "Výchozí model": "Исходная модель",
   "Fixed region (rigid)": "Неподвижная область (жёсткая)",
@@ -4298,5 +4297,9 @@
   "Deleted: %1": "Удалено: %1",
   "Choose what to do with your changed library files.": "Выберите действие для изменённых файлов библиотеки.",
   "The installer did not confirm readiness. The application remains open.": "Установщик не подтвердил готовность. Приложение остаётся открытым.",
-  "Library files changed after review. Review the update again.": "Файлы библиотеки изменились после проверки. Проверьте обновление ещё раз."
+  "Library files changed after review. Review the update again.": "Файлы библиотеки изменились после проверки. Проверьте обновление ещё раз.",
+  "Try": "Проверить",
+  "Try the pending flexibility without saving. Drag the purple control in View.": "Проверить редактируемую гибкость без сохранения. Перетащите фиолетовый манипулятор в окне модели.",
+  "Open the Part in its own tab to try flexibility.": "Для проверки гибкости откройте деталь в отдельной вкладке.",
+  "φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending.": "φ = 0° соответствует исходной форме. Лист изгибается в выбранной плоскости; положительные и отрицательные углы задают противоположные направления. Схема показывает положительный изгиб."
 }
