@@ -36,6 +36,8 @@ int main(int argc, char **argv)
     parser.addOption({"root", "Managed installation root", "directory"});
     parser.addOption({"target", "Target version", "YYYYMMDDNN"});
     parser.addOption({"operation", "Installation operation ID", "id"});
+    parser.addOption({"library-policy", "Reviewed native library choice: keep or replace", "choice"});
+    parser.addOption({"review", "Digest of the reviewed native library changes", "sha256"});
     parser.addOption({"apply", "Activate a verified update or rollback"});
     parser.addOption({"version", "Print binary version"});
 #ifdef ZIMA_UPDATE_TESTING
@@ -63,9 +65,13 @@ int main(int argc, char **argv)
     try {
         const auto command = args[0];
         QJsonObject result;
-        const auto progress = [](const QJsonObject &data) { auto object = data; object["event"] = "progress"; print(object); };
+        const auto progress = [&](const QJsonObject &data) {
+            if (data["phase"] == "ready-to-exit") saveResult({{"status", "ready-to-exit"}});
+            auto object = data; object["event"] = "progress"; print(object);
+        };
         if (command == "check") result = CadUpdate::check(root);
         else if (command == "status") result = root.isEmpty() ? QJsonObject{{"status", "unmanaged"}} : CadUpdate::status(root);
+        else if (command == "review") result = CadUpdate::reviewLibraries(root, parser.value("target"));
         else if (command == "launch" || command == "recover") return CadUpdate::launch(root, command == "recover");
         else if (command == "download") {
             const auto offer = CadUpdate::check(root);
@@ -74,7 +80,8 @@ int main(int argc, char **argv)
             result = CadUpdate::download(root, offer, progress);
         } else if (command == "install") {
             if (!parser.isSet("apply")) result = {{"status", "confirmation-required"}, {"version", parser.value("target")}};
-            else result = CadUpdate::activate(root, parser.value("target"), progress);
+            else result = CadUpdate::activate(root, parser.value("target"), progress,
+                parser.value("library-policy"), parser.value("review"));
         } else if (command == "rollback") {
             if (!parser.isSet("apply")) result = {{"status", "confirmation-required"}};
             else result = CadUpdate::rollback(root, progress);

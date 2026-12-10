@@ -4290,5 +4290,13 @@
   "V-pulley references must precede the pulley in the active Body": "Reference řemenice musí v aktivním tělese předcházet řemenici",
   "V-pulley requires an editable Part Body": "Klínová řemenice vyžaduje upravitelné těleso dílu",
   "V-pulley definitions require Part format 83": "Definice klínových řemenic vyžadují formát dílu 83",
-  "Groove count must be an integer from 1 to 1000": "Počet drážek musí být celé číslo od 1 do 1000"
+  "Groove count must be an integer from 1 to 1000": "Počet drážek musí být celé číslo od 1 do 1000",
+  "These library files were changed. Use the new default files or keep your own changes? A backup will be saved in config/update-backups before continuing.": "Tyto knihovní soubory byly změněny. Použít nové výchozí soubory, nebo ponechat vlastní úpravy? Před pokračováním se uloží záloha do config/update-backups.",
+  "Keep my files": "Ponechat vlastní",
+  "Replace with backup": "Přepsat se zálohou",
+  "Cancel update": "Zrušit aktualizaci",
+  "Deleted: %1": "Smazáno: %1",
+  "Choose what to do with your changed library files.": "Zvolte, co udělat s upravenými knihovními soubory.",
+  "The installer did not confirm readiness. The application remains open.": "Instalátor nepotvrdil připravenost. Aplikace zůstává otevřená.",
+  "Library files changed after review. Review the update again.": "Knihovní soubory se po potvrzení změnily. Zkontrolujte aktualizaci znovu."
 }

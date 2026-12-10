@@ -883,6 +883,22 @@ available build, plain-text release notes, download size, progress and errors.
   downloading and immediately before restarting. A document edited during the
   download blocks restart and leaves the verified build ready for an explicit retry.
 - **Return to previous version** verifies the retained runtime and restarts it.
+- If authored native library files in the current version were changed, added
+  or deleted, Updates lists them before restart and requires **Keep my files**,
+  **Replace with backup**, or **Cancel update**. Both continuing choices save
+  modified/added bytes under installation-root `config/update-backups/`; deleted
+  files are recorded in the backup inventory. Keep carries these differences
+  into the new version, while Replace uses the new factory documents. The old
+  runtime remains unchanged. This exception is limited to native library
+  documents under `config/formats`, `templates`, `symbols`, `materials` and
+  `lib`; executable code, scripts, settings and other resources remain subject
+  to the original signed inventory checks.
+- After approval, the installer validates the imported candidate and finishes
+  backups while CAD remains open. Only its operation-specific readiness report
+  requests shutdown, with the unsaved-document guard checked again. Failures
+  before readiness reopen Updates and keep CAD open. Changes since review
+  require a fresh choice. Interrupted overlays can be retried with a revised
+  choice; signed factory bytes and every existing user backup are retained.
 - **Cancel download** stops only the owned download/preparation helper. Cancel
   in Settings discards pending preferences and cancels an active download.
   Closing Settings, including its ordinary OK action, revokes a pending automatic
@@ -936,6 +952,12 @@ rejected. The helper verifies the full archive but imports only this platform's
 new immutable runtime and its matching source directory. It never extracts a
 whole update over a live installation or shared user configuration.
 
+User paths, selected Drawing templates and other preferences retain their
+shared/platform configuration layers. A missing user override inherits the new
+factory default; an explicit override is not replaced. Cleanup also retains an
+older runtime explicitly referenced by shared Windows/Linux configuration, so a
+chosen title block or library inside that runtime remains available.
+
 Activation waits up to 30 seconds for GUI/CLI registrations to close normally.
 It never terminates another CAD instance. A one-use local socket/token and PID
 identify the candidate's startup acknowledgement after its main window opens.
@@ -956,6 +978,22 @@ introduced here; future migrations must follow the existing backup contract.
 Cancelled/interrupted preparation may leave disposable download/staging files;
 they never become an activation request on the next launch. Downloads restart
 from the beginning; byte-range resume is not implemented.
+
+Library overrides are local, data-only records in installed receipts. They do
+not alter or replace the publisher's signed inventory. Rollback validates the
+recorded native overrides; ordinary cleanup still requires an exact original
+signed runtime, so customized older versions are preserved. Factory native
+files displaced by an overlay are retained in `.updates/library-defaults/`
+and checked against their original signed hashes before a retry restores them.
+Shared configuration, projects and native document formats are unchanged.
+
+An already installed older updater cannot acquire this behavior before it has
+installed the fixed build. If that updater reports `Modified installed file`,
+back up the user's edited file outside its version directory and restore the
+exact original from that same signed release, then retry. Deleting the file
+also fails the old inventory check. Do not copy an original from a different
+version or put a renamed backup inside the verified runtime. The fixed build
+will ask about native library changes on subsequent updates.
 
 ## Discovery and authentication
 

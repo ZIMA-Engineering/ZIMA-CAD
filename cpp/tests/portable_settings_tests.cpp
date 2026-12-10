@@ -193,10 +193,23 @@ int main(int argc, char** argv) {
         require(!failing.save(&error), "invalid common target unexpectedly saved");
         require(read(failing.platform_config_path) == before_failure, "failed OK left a partial path edit");
         // Switching to another complete version must use its own inherited resources.
+        const auto personal_title = root + "/config/personal-formats/My-Title.tblz";
+        write(personal_title, "User title block must survive a version switch");
+        settings.configured_paths["Formats"] = "personal-formats";
+        require(settings.save(&error), "Custom formats path could not be saved");
+        const auto user_config_before_switch = read(root + "/config/config.ini");
+        const auto user_paths_before_switch = read(root + "/config/" + platform + "/config.ini");
         const auto newer = root + "/" + platform + "/2026091502";
         write(newer + "/version.json", "{}\n"); write(newer + executable_name, "fixture"); write(newer + "/config/config.ini", factory_bytes);
         auto switched = zima::app::ApplicationSettings::load(root + "/Projects", newer + executable_name);
         require(switched.language == "fr", "switch lost user language");
+        require(QDir::cleanPath(switched.resolved_paths["Formats"]) == root + "/config/personal-formats"
+            && read(switched.resolved_paths["Formats"] + "/My-Title.tblz") == "User title block must survive a version switch",
+            "Version switch lost the user's custom title-block path or bytes");
+        require(read(root + "/config/config.ini") == user_config_before_switch
+            && read(root + "/config/" + platform + "/config.ini") == user_paths_before_switch,
+            "Loading a new version rewrote user configuration");
+        require(switched.drawing_template == "custom-start.drwz", "Version switch replaced the user's drawing template");
         require(QDir::cleanPath(switched.resolved_paths["Localization"]) == newer + "/config/localization", "switch kept previous factory resource path");
         const auto form_path=QStringLiteral("/config/lib/01-SHEETMETAL/01-FORM/CornerGusset90.prtz");
         write(runtime+form_path,"old factory FORM");write(newer+form_path,"new native-format FORM");

@@ -52,8 +52,9 @@ struct UpdateInteraction {
             [this] { return state; },
             [this] { state.prepared.clear(); state.offer = {}; state.phase = "current"; },
             [this] { ++downloads; state.busy = true; state.error.clear(); state.prepared.clear(); state.phase = "downloading"; },
-            [this] { ++cancellations; state.busy = false; },
-            [](bool, QString*) { return true; }, [this] { return blocker; }
+            [this] { ++cancellations; state.busy = false; state.libraryPolicy.clear(); },
+            [](bool, QString*) { return true; }, [this] { return blocker; },
+            [this](const QString& policy) { state.libraryPolicy = policy; }
         }, parent);
     }
     QPushButton* button(const char* name) { return page->findChild<QPushButton*>(name); }
@@ -63,11 +64,23 @@ struct UpdateInteraction {
 };
 
 void verify_install_interactions(QApplication& app, QWidget& parent) {
+    for (const QString choice : {"keep", "replace", "cancel"}) {
+        UpdateInteraction test(&parent);
+        test.page->show(); test.button("installUpdate")->click();
+        test.state.libraryChanges = {{"config/formats/ZE-TITLE-BLOCK.tblz", QJsonObject{{"sha256", "fixture"}}}};
+        test.finish(); app.processEvents();
+        require(test.restarts == 0 && test.page->findChild<QWidget*>("updateLibraryReview")->isVisible(),
+            "Library changes must remain in Settings until explicitly reviewed");
+        test.button(choice == "keep" ? "keepUpdatedLibraries" : choice == "replace" ? "replaceUpdatedLibraries" : "cancelLibraryUpdate")->click();
+        app.processEvents();
+        require(test.restarts == (choice == "cancel" ? 0 : 1), "Library choice did not control restart");
+        require(test.state.libraryPolicy == (choice == "cancel" ? QString{} : choice), "Library choice lost in Settings");
+    }
     {
         UpdateInteraction test(&parent);
         app.processEvents();
         require(test.downloads == 0 && test.restarts == 0, "An available update must not authorize installation");
-        require(test.page->findChild<QPlainTextEdit*>()->toPlainText() == test.state.offer["notes"].toString(), "Release notes are missing");
+        require(test.page->findChild<QPlainTextEdit*>("updateReleaseNotes")->toPlainText() == test.state.offer["notes"].toString(), "Release notes are missing");
         test.button("installUpdate")->click();
         require(test.downloads == 1 && test.restarts == 0 && !test.button("installUpdate")->isEnabled(), "One click must start preparation without premature restart");
         test.state.received = 32; test.state.total = 64; test.page->refresh();

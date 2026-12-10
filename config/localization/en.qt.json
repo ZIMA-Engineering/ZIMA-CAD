@@ -4290,5 +4290,13 @@
   "V-pulley references must precede the pulley in the active Body": "V-pulley references must precede the pulley in the active Body",
   "V-pulley requires an editable Part Body": "V-pulley requires an editable Part Body",
   "V-pulley definitions require Part format 83": "V-pulley definitions require Part format 83",
-  "Groove count must be an integer from 1 to 1000": "Groove count must be an integer from 1 to 1000"
+  "Groove count must be an integer from 1 to 1000": "Groove count must be an integer from 1 to 1000",
+  "These library files were changed. Use the new default files or keep your own changes? A backup will be saved in config/update-backups before continuing.": "These library files were changed. Use the new default files or keep your own changes? A backup will be saved in config/update-backups before continuing.",
+  "Keep my files": "Keep my files",
+  "Replace with backup": "Replace with backup",
+  "Cancel update": "Cancel update",
+  "Deleted: %1": "Deleted: %1",
+  "Choose what to do with your changed library files.": "Choose what to do with your changed library files.",
+  "The installer did not confirm readiness. The application remains open.": "The installer did not confirm readiness. The application remains open.",
+  "Library files changed after review. Review the update again.": "Library files changed after review. Review the update again."
 }

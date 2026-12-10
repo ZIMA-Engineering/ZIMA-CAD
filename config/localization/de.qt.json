@@ -4290,5 +4290,13 @@
   "V-pulley references must precede the pulley in the active Body": "Referenzen müssen der Riemenscheibe im aktiven Körper vorausgehen",
   "V-pulley requires an editable Part Body": "Die Keilriemenscheibe erfordert einen bearbeitbaren Bauteilkörper",
   "V-pulley definitions require Part format 83": "Keilriemenscheibendefinitionen erfordern das Bauteilformat 83",
-  "Groove count must be an integer from 1 to 1000": "Die Rillenanzahl muss eine ganze Zahl von 1 bis 1000 sein"
+  "Groove count must be an integer from 1 to 1000": "Die Rillenanzahl muss eine ganze Zahl von 1 bis 1000 sein",
+  "These library files were changed. Use the new default files or keep your own changes? A backup will be saved in config/update-backups before continuing.": "Diese Bibliotheksdateien wurden geändert. Neue Standarddateien verwenden oder eigene Änderungen behalten? Vor dem Fortfahren wird eine Sicherung unter config/update-backups gespeichert.",
+  "Keep my files": "Eigene Dateien behalten",
+  "Replace with backup": "Mit Sicherung ersetzen",
+  "Cancel update": "Aktualisierung abbrechen",
+  "Deleted: %1": "Gelöscht: %1",
+  "Choose what to do with your changed library files.": "Wählen Sie, was mit den geänderten Bibliotheksdateien geschehen soll.",
+  "The installer did not confirm readiness. The application remains open.": "Das Installationsprogramm hat seine Bereitschaft nicht bestätigt. Die Anwendung bleibt geöffnet.",
+  "Library files changed after review. Review the update again.": "Bibliotheksdateien wurden nach der Prüfung geändert. Prüfen Sie die Aktualisierung erneut."
 }
