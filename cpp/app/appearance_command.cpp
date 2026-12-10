@@ -301,6 +301,13 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
     add(part_appearance(part->session.document()), {});
   else if (const auto* assembly = workspace_.open_assembly(displayed)) {
     const auto generation=assembly->session.data_generation();
+    // A parked tab already inventoried these exact source paths. Reuse that
+    // small inventory after source refresh, while reading current styles below.
+    // A changed generation or a closed/reopened source cannot qualify.
+    if(const auto saved=retained_assembly_scenes_.find(displayed);
+        saved!=retained_assembly_scenes_.end()&&saved->second.runtime_identity==assembly->runtime_identity&&
+        saved->second.generation==generation&&saved->second.appearance_paths)
+      appearance_preview_paths_=AppearancePreviewPaths{assembly->runtime_identity,generation,*saved->second.appearance_paths};
     if(appearance_preview_paths_&&appearance_preview_paths_->source==assembly->runtime_identity&&
             current_assembly_annotation_material(workspace_,*viewer_))
         appearance_preview_paths_->generation=generation;

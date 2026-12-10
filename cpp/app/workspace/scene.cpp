@@ -300,10 +300,11 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             !sketch_intersection_inputs_ || *sketch_intersection_inputs_!=sketch_intersection_inputs())) {
         sketch_intersection_choices_.clear();sketch_intersection_inputs_.reset();
     }
-    const auto mark_assembly_reference_scene=[&](const std::shared_ptr<const AssemblyReferenceSnapshot>& previous = {}) {
+    const auto mark_assembly_reference_scene=[&](const std::shared_ptr<const AssemblyReferenceSnapshot>& previous = {},
+            bool native_root_packet=false) {
         if(const auto* root=workspace_.open_assembly(workspace_.displayed_document_id());root &&
-                workspace_.active_document_id()==root->session.document().document_id &&
-                workspace_.active_occurrence_path().empty() && !properties_dialog_ && active_sketch_id_.empty() &&
+                (native_root_packet||(workspace_.active_document_id()==root->session.document().document_id &&
+                    workspace_.active_occurrence_path().empty())) && !properties_dialog_ && active_sketch_id_.empty() &&
                 !assembly_preview && !assembly_cut_rollback_ && !part_rollback_ && !derived_copy_assembly_preview_ &&
                 !construction_parameter_preview_ && !primitive_origin_preview_mesh_) {
             const auto& input=root->session.document();
@@ -343,7 +344,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             }
         }
     };
-    const auto publish_mesh=[&](zima::kernel::ViewerMesh mesh,bool fit=true) {
+    const auto publish_mesh=[&](zima::kernel::ViewerMesh mesh,bool fit=true,bool native_root_packet=false) {
         const auto previous=viewer_->property("preparedAssemblyReferences")
             .value<std::shared_ptr<const AssemblyReferenceSnapshot>>();
         viewer_->setProperty("assemblyReferenceSceneDocument",QVariant{});
@@ -425,7 +426,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         }
         localize_parameter_value_labels(mesh.dimensions,[this](const char* label){return tr(label);});
         viewer_->set_mesh(std::move(mesh),fit);
-        mark_assembly_reference_scene(previous);
+        mark_assembly_reference_scene(previous,native_root_packet);
         if(!properties_dialog_&&active_sketch_id_.empty()&&!assembly_preview&&!assembly_cut_rollback_&&
                 !part_rollback_&&!derived_copy_assembly_preview_&&!construction_parameter_preview_&&!primitive_origin_preview_mesh_)
             prepare_active_assembly_references(workspace_,*viewer_);
@@ -3039,6 +3040,35 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     };
     const auto* sketch_reference_geometry=sketch_external_reference_active_
         ? prepared_displayed_assembly_references(workspace_,*viewer_) : nullptr;
+    // With no private/editing presentation, a complete material Body already
+    // belongs to the refreshed native Assembly packet. Replacing that exact
+    // occurrence again duplicates the whole root and loses its reference stamp.
+    // Keep unsupported Body/Sketch/inspection contexts on the established path.
+    std::optional<kernel::ViewerMesh> published_part_origins;
+    if(active_part&&active_part_occurrence&&!active_part_occurrence->empty()&&
+            !qEnvironmentVariableIsSet("ZIMA_VERIFY_FORCE_PART_SCENE_OVERRIDE")&&
+            !properties_dialog_&&active_sketch_id_.empty()&&!assembly_preview&&!assembly_cut_rollback_&&!part_rollback_&&
+            !derived_copy_assembly_preview_&&!construction_parameter_preview_&&!primitive_origin_preview_mesh_&&
+            construction_dimension_object_id_.empty()&&visible_local_origin_ids_.empty()&&
+            !section_dialog_&&!active_cam_body()&&!active_render_body()&&!active_fem_body()&&
+            document.sketches.empty()&&document.sketch_containers.empty()&&document.constructions.empty()&&
+            document.cuts.empty()&&document.symbol_annotations.empty()&&
+            document.effective_history_cursor()==document.complete_history_order().size()) {
+        const auto& part=active_part->session.document();
+        const auto path=assembly::InstancePath::decode(*active_part_occurrence);
+        if(activation_uses_published_material(workspace_,path)&&part.symbol_annotations.empty()&&
+                std::ranges::none_of(part.sketches,[&](const auto& sketch){return sketch_visible_outside_sketcher(part,sketch);})) {
+            const auto& body=part.body_history.bodies().front();
+            if(body.kind()==document::BodyKind::Material&&!body.derived_copy&&!body.scale&&!body.link) {
+                auto origins=active_part_origins(part);
+                // Exact Origin geometry is already in the native source. This
+                // is the same visual-only carrier used by ordinary activation.
+                origins.original_references={};origins.annotation_frames.clear();
+                if(place_occurrence_annotations(workspace_,origins,path.encoded()))
+                    published_part_origins=std::move(origins);
+            }
+        }
+    }
     const bool part_sketch_input_layer=[&] {
         const bool editing_existing=editing_sketch&&sweep_profile_sketch_draft_&&
             editing_sketch->id==sketch_properties_preview_id_;
@@ -3269,6 +3299,11 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 publish_mesh(workspace::build_scene_with_assembly_override(workspace_,
                     document.document_id,path,active_assembly->session.document(), &display), fit_assembly_view);
             }
+        } else if (published_part_origins) {
+            publish_mesh(active_assembly_display(document),fit_assembly_view,true);
+            viewer_->set_document_origin_context(std::move(*published_part_origins));
+            viewer_->setProperty("activePartNativeMaterialPublicationCount",
+                viewer_->property("activePartNativeMaterialPublicationCount").toULongLong()+1);
         } else if (active_part_occurrence && !active_part_occurrence->empty()) {
             const auto path=zima::assembly::InstancePath::decode(*active_part_occurrence);
             const bool private_sketch_layer=part_sketch_input_layer&&editing_sketch&&

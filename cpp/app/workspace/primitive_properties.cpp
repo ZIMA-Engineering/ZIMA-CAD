@@ -185,12 +185,26 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             feature_kind==document::FeatureKind::Thread||feature_kind==document::FeatureKind::DrillPoint||
             feature_kind==document::FeatureKind::MechVPulley||feature_kind==document::FeatureKind::MechKeyway||feature_kind==document::FeatureKind::MechGroove||
             feature_kind==document::FeatureKind::MechSpline||feature_kind==document::FeatureKind::MechGear));
+    // Native Assembly placement dimensions are part of the unchanged source
+    // packet, including hidden rows from passive subassemblies. Their existing
+    // visibility filter owns inspection; they do not make a new profile's input
+    // an editing preview. Actual feature inspection still needs its normal scene.
+    const bool native_dimensions_only=construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_);
     if(container_id.empty() && retainable_profile_creation && complete_input &&
             active_sketch_id_.empty() && visible_local_origin_ids_.empty() &&
-            viewer_->mesh().dimensions.empty() && !assembly_cut_rollback_ && !part_rollback_ &&
+            native_dimensions_only && !assembly_cut_rollback_ && !part_rollback_ &&
             !construction_parameter_preview_) {
         retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
     }
+    if(profile_command)std::fprintf(stderr,
+        "Profile creation input retained=%d valid=%d new=%d supported=%d complete=%d sketch=%d origins=%zu dimensions=%zu rollback=%d construction_preview=%d active=%s\n",
+        bool(retain_creation_scene),retain_creation_scene&&retain_creation_scene(),container_id.empty(),
+        retainable_profile_creation,complete_input,!active_sketch_id_.empty(),visible_local_origin_ids_.size(),
+        viewer_->mesh().dimensions.size(),bool(assembly_cut_rollback_)||bool(part_rollback_),
+        bool(construction_parameter_preview_),workspace_.active_document_id().c_str());
+    if(profile_command)for(const auto& dimension:viewer_->mesh().dimensions)
+        std::fprintf(stderr,"Profile input dimension owner=%s key=%s path=%s\n",dimension.reference.owner_id.c_str(),
+            dimension.reference.semantic_key.c_str(),dimension.reference.instance_path.c_str());
     const auto reference_curve_preset=[&] {return feature_preset&&
         (*feature_preset==document::FeatureType::Projection||*feature_preset==document::FeatureType::Wrapping)&&
         !wrap_relief_preset&&!projection_relief_preset;};

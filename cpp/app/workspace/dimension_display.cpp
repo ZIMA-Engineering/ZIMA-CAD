@@ -169,7 +169,7 @@ void AssemblyWorkspaceWindow::show_parameter_dimensions(
             sketch_container=&feature->definition;
     if(component.empty()&&!properties_dialog_&&active_sketch_id_.empty()&&
             !part_rollback_&&!assembly_cut_rollback_&&!derived_copy_assembly_preview_&&
-            viewer_->mesh().dimensions.empty()&&sketch_container&&!sketch_container->suppressed&&
+            has_only_native_assembly_dimensions(*viewer_)&&sketch_container&&!sketch_container->suppressed&&
             (sketch_container->feature_kind==document::FeatureKind::Sketch||
                 (active_assembly&&sketch_container->feature_kind==document::FeatureKind::Feature&&
                     sketch_container->feature.type==document::FeatureType::Sketch)))

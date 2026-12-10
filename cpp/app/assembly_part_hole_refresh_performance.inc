@@ -1,5 +1,6 @@
-template<class RenderFrame> void verify_assembly_part_hole_refresh(QApplication& application,
-        AssemblyWorkspaceWindow& window,viewer::MeshView& view,const workspace::Workspace& live,const RenderFrame& render_frame) {
+template<class RenderFrame,class CommitProfile> void verify_assembly_part_hole_refresh(QApplication& application,
+        AssemblyWorkspaceWindow& window,viewer::MeshView& view,const workspace::Workspace& live,const RenderFrame& render_frame,
+        const CommitProfile& commit_profile) {
     const auto check=[](bool ok,const char* text){if(!ok)throw std::runtime_error(text);};
     const auto run=[&](const char* command,commands::Json arguments=commands::Json::object()) {
         const auto result=window.execute_console_command(QString::fromStdString(
@@ -28,16 +29,38 @@ template<class RenderFrame> void verify_assembly_part_hole_refresh(QApplication&
     for(const auto& occurrence:hierarchy.at("items"))if(occurrence.at("source_document")==source&&
             occurrence.at("effective_visible").get<bool>())
         expected_paths.insert(occurrence.at("instance_path").get<std::string>());
-    check(window.open_component_source(path),"Cannot open hole source Part");flush();
+    const bool active_edit=qEnvironmentVariableIsSet("ZIMA_VERIFY_HOLE_ACTIVE_PART");
+    const auto enter_source=[&] {
+        check(active_edit?window.activate_occurrence_for_test(path):window.open_component_source(path),
+            "Cannot enter hole source Part");flush();
+    };
+    const auto return_to_assembly=[&] {
+        const auto publication=view.base_mesh_revision(),references=view.reference_mesh_build_count();
+        const auto uploads=view.property("gpuMeshUploadCount").toULongLong();
+        if(active_edit&&qEnvironmentVariableIsSet("ZIMA_VERIFY_RETAINED_ACTIVE_PART_RETURN"))
+            check(prepared_displayed_assembly_references(live,view),"Edited Part has no current native Assembly references");
+        if(active_edit)window.deactivate_active_occurrence_for_test();
+        else for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==top){tabs->setCurrentIndex(i);break;}
+        flush();render_frame();
+        check(window.active_occurrence_path_for_test().empty(),"Return retained active Part ownership");
+        if(active_edit&&qEnvironmentVariableIsSet("ZIMA_VERIFY_RETAINED_ACTIVE_PART_RETURN"))
+            check(view.base_mesh_revision()==publication&&view.reference_mesh_build_count()==references&&
+                view.property("gpuMeshUploadCount").toULongLong()==uploads,
+                "Returning from the current edited Part rebuilt the native Assembly packet");
+    };
+    enter_source();
+    const auto* part=live.open_part(source.template get<std::string>());
+    check(part&&!part->session.calculated_boundaries().empty(),"Hole source has no calculated material");
     auto* tree=window.findChild<QTreeWidget*>("documentTree");check(tree,"Hole source Tree missing");
-    std::string body;
-    for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="part-body") {
+    std::string body=active_edit?part->session.document().body_history.active_body_id():std::string{};
+    for(QTreeWidgetItemIterator it(tree);body.empty()&&*it;++it)if((*it)->data(0,Qt::UserRole+3)=="part-body") {
         body=(*it)->data(0,Qt::UserRole).toString().toStdString();break;
     }
     check(!body.empty(),"Hole source Body missing");run("body.activate",{{"body",body}});flush();
     // A small free-positioned bore entirely inside the largest display facet.
     // This is a calculation fixture, not a persisted face/reference definition.
-    const auto& mesh=view.mesh();kernel::Vec3 center{},direction{};double radius=0.;
+    const auto& mesh=active_edit?part->session.calculated_boundaries().back().mesh:view.mesh();
+    kernel::Vec3 center{},direction{};double radius=0.;
     const auto minus=[](auto a,auto b){return kernel::Vec3{a.x-b.x,a.y-b.y,a.z-b.z};};
     const auto length=[](auto p){return std::hypot(p.x,p.y,p.z);};
     for(std::size_t i=0;i+2<mesh.triangles.size();i+=3) {
@@ -53,7 +76,12 @@ template<class RenderFrame> void verify_assembly_part_hole_refresh(QApplication&
     }
     check(radius>1e-3,"Hole refresh fixture has no suitable facet");
     const auto degrees=180./std::acos(-1.);
-    const auto hole=run("hole.create",{{"diameter_mm",2.*radius},{"bore_length_mm",2.*radius+.01},
+    document::Placement placement;
+    placement.x=center.x-.01*direction.x;placement.y=center.y-.01*direction.y;placement.z=center.z-.01*direction.z;
+    placement.rotation_y=degrees*std::acos(std::clamp(direction.z,-1.,1.));placement.rotation_z=degrees*std::atan2(direction.y,direction.x);
+    const auto hole=qEnvironmentVariableIsSet("ZIMA_VERIFY_CHANGED_PROFILE_OK")
+        ?commit_profile(placement,radius,2.*radius+.01)
+        :run("hole.create",{{"diameter_mm",2.*radius},{"bore_length_mm",2.*radius+.01},
         {"placement",{{"x",center.x-.01*direction.x},{"y",center.y-.01*direction.y},{"z",center.z-.01*direction.z},
             {"rotation_y",degrees*std::acos(std::clamp(direction.z,-1.,1.))},{"rotation_z",degrees*std::atan2(direction.y,direction.x)}}}})
         .at("container").get<std::string>();flush();
@@ -61,9 +89,8 @@ template<class RenderFrame> void verify_assembly_part_hole_refresh(QApplication&
         "Hole fixture did not produce visible authored material faces");
     const auto calculations=kernel::body_calculation_count.load();
     QElapsedTimer timer;timer.start();
-    for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==top){tabs->setCurrentIndex(i);break;}
-    flush();render_frame();
-    std::cout<<"Assembly return after unsaved Part hole ready ms="<<timer.nsecsElapsed()/1e6<<std::endl;
+    return_to_assembly();
+    std::cout<<"Assembly return after unsaved Part hole active="<<active_edit<<" ready ms="<<timer.nsecsElapsed()/1e6<<std::endl;
     check(view.mesh().vertices!=before_vertices||view.mesh().triangles!=before_triangles,"Assembly retained the old Part after the Hole");
     std::set<std::string> changed_paths;
     for(const auto& face:view.mesh().triangle_references)if(face.owner_id==hole)changed_paths.insert(face.instance_path.get());
@@ -87,10 +114,9 @@ template<class RenderFrame> void verify_assembly_part_hole_refresh(QApplication&
         check(kernel::body_calculation_count.load()==calculations,"Saving the Assembly regenerated material");
     };
     if(!save_copy.isEmpty()){save("changed-source save");save("unchanged save");}
-    check(window.open_component_source(path),"Cannot return to the changed source Part");flush();
+    enter_source();
     run("undo");flush();timer.restart();
-    for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==top){tabs->setCurrentIndex(i);break;}
-    flush();render_frame();
+    return_to_assembly();
     std::cout<<"Assembly return after Part Hole Undo ready ms="<<timer.nsecsElapsed()/1e6<<std::endl;
     check(view.mesh().vertices==before_vertices&&view.mesh().triangles==before_triangles,
         "Part Hole Undo did not restore the Assembly geometry exactly");
@@ -98,9 +124,8 @@ template<class RenderFrame> void verify_assembly_part_hole_refresh(QApplication&
     check(view.mesh().triangle_references==before_references,"Part Hole Undo changed stable face identities");
     verify_assembly_reference_packets(live,view);
     if(!save_copy.isEmpty())save("restored-source save");
-    check(window.open_component_source(path),"Cannot return to source for Redo");flush();run("redo");flush();timer.restart();
-    for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==top){tabs->setCurrentIndex(i);break;}
-    flush();render_frame();
+    enter_source();run("redo");flush();timer.restart();
+    return_to_assembly();
     std::cout<<"Assembly return after Part Hole Redo ready ms="<<timer.nsecsElapsed()/1e6<<std::endl;
     check(view.mesh().vertices==changed_vertices&&view.mesh().triangles==changed_triangles&&
         view.mesh().triangle_references==changed_references&&view.mesh().original_references.vertices==changed_refs_vertices,

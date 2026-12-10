@@ -312,7 +312,8 @@ bool AssemblyWorkspaceWindow::activate_occurrence_for_test(const std::string& se
         return false;
     }
     try {
-        auto retain=viewer_->mesh().dimensions.empty()&&visible_local_origin_ids_.empty()&&!construction_parameter_preview_
+        const bool native_dimensions_only=construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_);
+        auto retain=native_dimensions_only&&visible_local_origin_ids_.empty()&&!construction_parameter_preview_
             ?retain_activation_material(workspace_,*viewer_):std::function<bool()>{};
         const auto opened=zima::workspace::activate_component_source(workspace_,workspace_.displayed_document_id(),
             zima::assembly::InstancePath::decode(selected_path),[](auto task){run_background_task(std::move(task));});
@@ -352,7 +353,10 @@ bool AssemblyWorkspaceWindow::activate_occurrence_for_test(const std::string& se
 
 void AssemblyWorkspaceWindow::deactivate_active_occurrence_for_test() {
     if(properties_dialog_||!active_sketch_id_.empty())return;
-    auto retain=viewer_->mesh().dimensions.empty()&&visible_local_origin_ids_.empty()&&!construction_parameter_preview_
+    // Persisted placement rows from passive components remain in the ordinary
+    // packet. The shared visibility filter updates them without new geometry.
+    const bool native_dimensions_only=construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_);
+    auto retain=native_dimensions_only&&visible_local_origin_ids_.empty()&&!construction_parameter_preview_
         ?retain_activation_material(workspace_,*viewer_):std::function<bool()>{};
     if(!zima::workspace::deactivate_component_source(workspace_))return;
     active_sketch_id_.clear();selected_sketch_id_.clear();active_application_=ApplicationMode::Assembly;

@@ -1011,7 +1011,7 @@ void AssemblyWorkspaceWindow::finish_active_sketch() {
         !returning_part->session.document().find_container(return_container_id) &&
         (return_feature_kind==document::FeatureKind::Extrusion ||
             return_feature_kind==document::FeatureKind::Revolution) &&
-        visible_local_origin_ids_.empty() && viewer_->mesh().dimensions.empty() &&
+        visible_local_origin_ids_.empty() && has_only_native_assembly_dimensions(*viewer_) &&
         !part_rollback_ && !construction_parameter_preview_;
     if(!parent_publishes_input)refresh_scene({},true,std::move(retain_input));
     state_->setText(tr("Skica dokončena. Návrat do vlastností kontejneru."));
