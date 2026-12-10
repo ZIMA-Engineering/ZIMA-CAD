@@ -86,8 +86,14 @@ void verify_descendant_annotations() {
         root->session.update_source_geometry(next_top);
     };
     const auto verify=[&] {
+        verify_part_annotation_extraction(live.open_part(part.document_id)->session.document(),
+            live.open_assembly(leaf.document_id)->session.document().components.front().calculated_source);
         require(app::current_assembly_annotation_material(live,view),"Annotation edit rejected proven unchanged descendant material");
-        auto delta=app::descendant_annotation_delta(live,cached->descendants,root->session.document(),{});
+        app::DescendantAnnotationPass extraction;
+        auto delta=app::descendant_annotation_delta(live,cached->descendants,root->session.document(),{},extraction);
+        const bool has_sketch=!live.open_part(part.document_id)->session.document().sketches.empty();
+        require(extraction.parts.size()==(has_sketch?1u:0u)&&extraction.reused==(has_sketch?1u:0u),
+            "Repeated rotated occurrences extracted their shared Part annotations more than once");
         auto native=root->session.document().build_scene();
         auto reference=view.mesh().original_references;
         app::truncate_annotation_references(reference,*cached->material_reference_counts);
@@ -111,7 +117,7 @@ void verify_descendant_annotations() {
         }
         for(const auto& packet:*prepared->prepared->nested) {
             const auto& source=live.open_assembly(packet.document_id)->session.document();
-            same_references(packet.geometry,assembly::scene_reference_geometry(source,source.build_scene().original_references));
+            same_references(packet.references(),assembly::scene_reference_geometry(source,source.build_scene().original_references));
         }
     };
     auto sketch=sketcher::Sketch::create_default();auto owner=document::PartDocument::create_sketch_container();
@@ -207,7 +213,7 @@ void verify_descendant_annotations() {
             same_references(actual,assembly::scene_reference_geometry(root->session.document(),native.original_references));
             for(const auto& packet:*prepared->prepared->nested) {
                 const auto& source=live.open_assembly(packet.document_id)->session.document();
-                same_references(packet.geometry,assembly::scene_reference_geometry(source,source.build_scene().original_references));
+                same_references(packet.references(),assembly::scene_reference_geometry(source,source.build_scene().original_references));
             }
             const auto count=[&](const auto& mesh) {
                 return std::ranges::count_if(mesh.edges,[&](const auto& edge) {
@@ -259,7 +265,7 @@ void verify_descendant_annotations() {
             const auto previous=separated.property("preparedAssemblyReferences").value<Snapshot>();
             std::vector<nlohmann::json> retained;
             for(const auto& packet:*previous->prepared->nested)
-                retained.push_back(document::serialize_viewer_reference_geometry(packet.geometry));
+                retained.push_back(document::serialize_viewer_reference_geometry(packet.references()));
             auto nodes=app::capture_descendant_annotation_sources(live,root->session.document(),{},true);
             auto annotations=app::descendant_annotation_delta(live,nodes,root->session.document(),{});
             auto native=root->session.document().build_scene();auto material=native;
@@ -284,8 +290,8 @@ void verify_descendant_annotations() {
             for(std::size_t i=0;i<current->prepared->nested->size();++i) {
                 const auto& packet=(*current->prepared->nested)[i];
                 const auto& source=live.open_assembly(packet.document_id)->session.document();
-                same_references(packet.geometry,assembly::scene_reference_geometry(source,source.build_scene().original_references));
-                require(document::serialize_viewer_reference_geometry((*previous->prepared->nested)[i].geometry)==retained[i],
+                same_references(packet.references(),assembly::scene_reference_geometry(source,source.build_scene().original_references));
+                require(document::serialize_viewer_reference_geometry((*previous->prepared->nested)[i].references())==retained[i],
                     "Republished annotation separation mutated a retained reader");
             }
             const auto reused=republished.property("assemblyAnnotationScene").value<std::shared_ptr<const app::AssemblyAnnotationScene>>();
@@ -295,14 +301,18 @@ void verify_descendant_annotations() {
                 require(republished.set_scene_annotation_mesh(std::move(delta))&&app::prepare_assembly_annotation_references(live,republished),
                     "Annotation edit after republishing failed to update exact references");
                 const auto edited=republished.property("preparedAssemblyReferences").value<Snapshot>();
+                require(edited->prepared->geometry.triangle_references.indexed(),
+                    "Annotation edit expanded packed root material references");
                 auto root_refs=edited->prepared->geometry;
                 std::erase_if(root_refs.points,[](const auto& p){return p.reference.semantic_key.starts_with(kernel::edge_midpoint_prefix);});
                 same_references(root_refs,assembly::scene_reference_geometry(root->session.document(),root->session.document().build_scene().original_references));
                 for(std::size_t i=0;i<edited->prepared->nested->size();++i) {
                     const auto& packet=(*edited->prepared->nested)[i];
+                    require(packet.references().triangle_references.indexed(),
+                        "Annotation edit expanded packed nested material references");
                     const auto& source=live.open_assembly(packet.document_id)->session.document();
-                    same_references(packet.geometry,assembly::scene_reference_geometry(source,source.build_scene().original_references));
-                    require(document::serialize_viewer_reference_geometry((*previous->prepared->nested)[i].geometry)==retained[i],
+                    same_references(packet.references(),assembly::scene_reference_geometry(source,source.build_scene().original_references));
+                    require(document::serialize_viewer_reference_geometry((*previous->prepared->nested)[i].references())==retained[i],
                         "Later annotation edits mutated an earlier shared reference reader");
                 }
             };

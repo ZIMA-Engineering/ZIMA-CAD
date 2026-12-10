@@ -522,11 +522,16 @@ std::vector<std::string> edge_treatment_boundary_owners(const kernel::ViewerEdge
     std::set<std::string> owners(edge.edge_treatment_owner_ids.begin(),edge.edge_treatment_owner_ids.end());
     std::map<std::string,std::size_t> side_counts;
     for(const auto& side:edge.edge_treatment_side_references) {
-        auto owner=side.owner_id,key=side.semantic_key;
-        while(const auto parent=kernel::boolean_face_parent(key)) {
-            owner=parent->first;key=parent->second;
-        }
-        if(key.starts_with("fillet:face")||key.starts_with("chamfer:face"))++side_counts[owner];
+        // Most sides are ordinary authored faces. Decoding the optional
+        // ancestry first avoids copying two strings for every unrelated side.
+        if(auto parent=kernel::boolean_face_parent(side.semantic_key)) {
+            auto owner=std::move(parent->first),key=std::move(parent->second);
+            while(auto ancestor=kernel::boolean_face_parent(key)) {
+                owner=std::move(ancestor->first);key=std::move(ancestor->second);
+            }
+            if(key.starts_with("fillet:face")||key.starts_with("chamfer:face"))++side_counts[owner];
+        }else if(side.semantic_key.starts_with("fillet:face")||side.semantic_key.starts_with("chamfer:face"))
+            ++side_counts[side.owner_id];
     }
     for(const auto& [owner,count]:side_counts)if(count==1)owners.insert(owner);
     return {owners.begin(),owners.end()};

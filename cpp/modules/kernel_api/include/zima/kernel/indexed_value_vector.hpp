@@ -98,6 +98,22 @@ public:
     void reserve(size_type n){if(packed_)writable_packed().indices.reserve(n);else flat_.reserve(n);}
     void resize(size_type n){expand();flat_.resize(n);}
     void resize(size_type n,T value){expand();flat_.resize(n,value);}
+    // Removing an annotation suffix never edits the surviving records. Keep
+    // their packed representation; detach only the index/record table when a
+    // retained reader shares it. Ordinary mutable access still expands.
+    void truncate(size_type n) {
+        if(n>size())throw std::out_of_range("Reference index out of range");
+        if(n==size())return;
+        if(n==0){clear();return;}
+        if(packed_) {
+            auto& p=writable_packed();p.indices.resize(n);
+            // Compaction and every packed append preserve increasing record
+            // indices. Release the now-unreachable suffix as well, so repeated
+            // annotation replacement cannot retain old exact supports forever.
+            p.values.resize(static_cast<size_type>(p.indices.back())+1);
+        }
+        else flat_.resize(n);
+    }
     void push_back(T value){expand();flat_.push_back(std::move(value));}
     template<class... Args> T& emplace_back(Args&&... args){auto value=T(std::forward<Args>(args)...);expand();return flat_.emplace_back(std::move(value));}
     void pop_back(){expand();flat_.pop_back();}

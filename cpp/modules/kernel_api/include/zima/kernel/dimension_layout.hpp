@@ -6,6 +6,7 @@
 #include <iomanip>
 #include <sstream>
 #include <locale>
+#include <string_view>
 #include <zima/kernel/geometry_kernel.hpp>
 
 namespace zima::kernel {
@@ -95,21 +96,30 @@ inline ModelEnvelope model_envelope(const ViewerMesh &mesh) {
     return bounds;
 }
 inline std::map<ObjectEnvelopeKey, ModelEnvelope>
-object_envelopes(const ViewerMesh &mesh, std::map<ObjectEnvelopeKey, ModelEnvelope> result = {}) {
+object_envelopes(const ViewerMesh &mesh, std::map<ObjectEnvelopeKey, ModelEnvelope> result = {},
+                 const std::set<ObjectEnvelopeKey>* changed_frames = nullptr) {
+    // A caller may extend a completed result for this exact, unchanged mesh
+    // after changing only named frames (for example feature/container aliases).
+    // Reinclude those owners in their new frames, preserving the ordinary
+    // sample order and axis-only rule. This is operation-local evidence, not
+    // a cache that can survive a geometry edit.
+    if(changed_frames && changed_frames->empty())return result;
     for (const auto &[key, frame] : mesh.annotation_frames)
         result.try_emplace(key, frame);
-    if (!result.contains({}) || !result.at({}).valid)
+    if ((!changed_frames || changed_frames->contains({})) &&
+            (!result.contains({}) || !result.at({}).valid))
         result[{}] = model_envelope(mesh);
     // Consecutive samples usually belong to one occurrence. Map insertions
     // preserve these pointers; reuse only the lookup, never calculated bounds.
-    const ObjectEnvelopeKey *last_key = nullptr;
+    std::string_view last_owner,last_path;
+    bool have_last=false;
     ModelEnvelope *last_bounds = nullptr;
     const auto bounds_for = [&](const auto &ref) -> ModelEnvelope* {
         if (!ref.valid()) return nullptr;
-        if (!last_key || last_key->first != ref.owner_id || last_key->second != ref.instance_path) {
-            const auto entry = result.try_emplace(ObjectEnvelopeKey{ref.owner_id, ref.instance_path}).first;
-            last_key = &entry->first;
-            last_bounds = &entry->second;
+        if (!have_last || last_owner != ref.owner_id || last_path != ref.instance_path) {
+            last_owner=ref.owner_id;last_path=ref.instance_path;have_last=true;
+            const ObjectEnvelopeKey key{ref.owner_id,ref.instance_path};
+            last_bounds=changed_frames&&!changed_frames->contains(key)?nullptr:&result.try_emplace(key).first->second;
         }
         return last_bounds;
     };

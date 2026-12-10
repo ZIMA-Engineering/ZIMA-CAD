@@ -38,6 +38,8 @@ void scene_annotation_layer(QApplication& application) {
     for(auto& p:passive.points){p.reference.instance_path="other";p.position.x-=75;}
     for(auto& axis:passive.axes){axis.reference.instance_path="other";axis.point.x-=75;}
     passive.dimensions.clear();passive.constraint_markers.clear();append(base,passive);
+    base.original_references.triangle_references.compact();
+    const auto original_records=base.original_references.triangle_references.record_count();
     view.set_mesh(base);
     auto camera=view.camera_state();
     camera[0]=1;camera[1]=camera[2]=camera[3]=0;view.set_camera_state(camera);
@@ -109,6 +111,11 @@ void scene_annotation_layer(QApplication& application) {
             view.set_mesh(base,false);view.set_camera_state(camera);const auto background=frame();
             const auto publication=view.base_mesh_revision(),references=view.reference_mesh_build_count();
             require(view.set_scene_annotation_mesh(packet),"Native scene annotation rejected");
+            require(view.mesh().original_references.triangle_references.indexed(),
+                "Scene annotation expanded unchanged material face records");
+            require(base.original_references.triangle_references.indexed()&&
+                base.original_references.triangle_references.record_count()==original_records,
+                "Scene annotation changed its retained input storage");
             require(view.mesh().annotation_frames==whole.annotation_frames,"Scene annotation lost authored frames");
             const auto actual=frame();
             if(actual!=expected) {
@@ -148,6 +155,9 @@ void scene_annotation_layer(QApplication& application) {
             view.clear_editing_sketch_mesh();
             require(frame()==expected&&choices()==expected_choices,"Private editor retirement changed committed annotations");
             require(view.set_scene_annotation_mesh({}),"Scene annotation removal failed");
+            require(view.mesh().original_references.triangle_references.indexed()&&
+                view.mesh().original_references.triangle_references.record_count()==original_records,
+                "Scene annotation retirement changed packed material storage");
             require(view.mesh().annotation_frames==base.annotation_frames,"Annotation retirement lost material frames");
             require(frame()==background,"Scene annotation removal changed material/persistent context");
             require(view.mesh().vertices==base.vertices&&view.mesh().triangles==base.triangles&&

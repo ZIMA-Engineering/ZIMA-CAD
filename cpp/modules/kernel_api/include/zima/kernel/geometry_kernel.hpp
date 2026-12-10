@@ -355,6 +355,15 @@ template<class Transform> inline void transform_annotation(AnnotationStroke& a,T
     a.contact=transform(a.contact);a.grip=transform(a.grip);a.direction_tip=transform(a.direction_tip);
 }
 
+struct SameDirectionSamples {
+    bool operator()(const std::vector<Vec3>& a,const std::vector<Vec3>& b) const {
+        return a.size()==b.size()&&std::equal(a.begin(),a.end(),b.begin(),[](const auto& p,const auto& q) {
+            return std::bit_cast<std::uint64_t>(p.x)==std::bit_cast<std::uint64_t>(q.x)&&
+                std::bit_cast<std::uint64_t>(p.y)==std::bit_cast<std::uint64_t>(q.y)&&
+                std::bit_cast<std::uint64_t>(p.z)==std::bit_cast<std::uint64_t>(q.z);
+        });
+    }
+};
 struct ViewerEdge {
     std::vector<Vec3> points;
     EdgeReference reference;
@@ -384,11 +393,11 @@ struct ViewerEdge {
     // as points. Fillet/Chamfer previews consume this persisted viewer packet
     // directly; opening Properties or changing the size never asks OCCT to
     // recover face adjacency or material side.
-    std::vector<std::vector<Vec3>> edge_treatment_side_directions;
+    IndexedValueVector<std::vector<Vec3>,SameDirectionSamples> edge_treatment_side_directions;
     // Stable ZIMA owners of the two direction rows above.  The rows are
     // sorted by these references during explicit body calculation, so FLIP
     // selects a named side instead of depending on OCCT ancestor order.
-    std::vector<FaceReference> edge_treatment_side_references;
+    FaceReferenceArray edge_treatment_side_references;
     // Stable endpoint identities aligned with points.front()/points.back().
     // Variable-radius preview uses them to show the same R1/R2 direction as
     // the explicit OCCT calculation even when curve parameterization flips.

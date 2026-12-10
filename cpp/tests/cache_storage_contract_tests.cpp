@@ -125,8 +125,10 @@ void check_readers(const json& storage) {
 #include "cache_json_parser_contract.inc"
 #include "cache_deferred_source_contract.inc"
 #include "cache_geometry_reuse_contract.inc"
+#include "indexed_reference_truncate_contract.inc"
 int main() {
     try {
+        indexed_reference_truncate_contract::verify();
         cache_json_contract::verify();
         verify_deferred_geometry_equivalence();
         zima::kernel::BodyResult body;
@@ -164,6 +166,24 @@ int main() {
         const auto body_roundtrip=zima::document::load_body_result(body_packet);
         require(zima::document::serialize_body_result(body_roundtrip,false,false)==body_packet,
             "Viewer v2 changed exact topology identities, sheet sides, edge metadata or points");
+        auto indexed_edges=body;
+        indexed_edges.mesh.edges.front().edge_treatment_side_references.compact();
+        indexed_edges.mesh.edges.front().edge_treatment_side_directions.compact();
+        require(zima::document::serialize_body_result(indexed_edges,false,false)==body_packet,
+            "Shared edge-side storage changed the native viewer format or metadata");
+        auto indexed_copy=indexed_edges;
+        require(indexed_copy.mesh.edges.front().edge_treatment_side_references.storage_identity()==
+                indexed_edges.mesh.edges.front().edge_treatment_side_references.storage_identity()&&
+            indexed_copy.mesh.edges.front().edge_treatment_side_directions.storage_identity()==
+                indexed_edges.mesh.edges.front().edge_treatment_side_directions.storage_identity(),
+            "Body copy did not share immutable edge-side storage");
+        indexed_copy.mesh.edges.front().edge_treatment_side_references[1].sheet_role=zima::kernel::SheetFaceRole::SideB;
+        indexed_copy.mesh.edges.front().edge_treatment_side_directions[0][1]={-1.,3.,5.};
+        require(zima::document::serialize_body_result(indexed_edges,false,false)==body_packet,
+            "Changing copied edge sides modified the original native packet");
+        const auto edited_edge_packet=zima::document::serialize_body_result(indexed_copy,false,false);
+        require(zima::document::serialize_body_result(zima::document::load_body_result(edited_edge_packet),false,false)==edited_edge_packet,
+            "Changed edge-side storage failed native roundtrip");
         require(body_packet.at("face_references").front().at("instance_path").is_string()&&
                 body_packet.at("face_references").front().at("instance_path")=="/repeated-source/first-occurrence"&&
                 body_roundtrip.mesh.triangle_references.front().instance_path=="/repeated-source/first-occurrence",

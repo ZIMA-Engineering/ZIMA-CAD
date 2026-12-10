@@ -114,7 +114,7 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
     const bool transition=kind==zima::document::FeatureKind::SheetTransition;
     const bool general=kind==zima::document::FeatureKind::GeneralSurface;
     std::function<bool()> retain_creation_scene;
-    if(id.empty()&&!transition&&viewer_->mesh().dimensions.empty()&&!part_rollback_&&!assembly_cut_rollback_&&
+    if(id.empty()&&construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_)&&!part_rollback_&&!assembly_cut_rollback_&&
             !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
             part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
             std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))
@@ -585,7 +585,6 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
     });
     // The visible Sweep preview immediately publishes the complete rollback
     // scene, dimensions and origins. Do not build the same scene beforehand.
-    if(transition){preserve_view_on_refresh_=true;refresh_scene();}
     dialog->show();dialog->changed();
     if(id.empty())start_primitive_reference_selection(0,true);
 }
@@ -608,7 +607,7 @@ void AssemblyWorkspaceWindow::show_sweep3d_properties(
     const bool edit_mode = edited != nullptr;
     std::function<bool()> retain_curve_input;
     if(container_id.empty()&&active_sketch_id_.empty()&&
-            viewer_->mesh().dimensions.empty()&&!part_rollback_&&!assembly_cut_rollback_&&
+            construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_)&&!part_rollback_&&!assembly_cut_rollback_&&
             !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
             part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
             std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))

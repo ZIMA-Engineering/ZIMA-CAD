@@ -103,9 +103,15 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
                 check(edge!=geometry.edges.end(),"No eligible profile edge for Twisted Sheet GUI test.");
                 check(twist->set_reference(0,{edge->reference.instance_path,edge->reference.owner_id,edge->reference.semantic_key},"Profile edge"),"Twisted Sheet rejected its first edge.");flush();
                 check(!view->transient_edges().empty(),"Twisted Sheet did not appear after the first entity.");
+                const auto operation_axis=[&](const std::string& owner)->const kernel::ViewerAxis* {
+                    for(const auto* mesh:{&view->mesh(),&view->transient_context_mesh()})
+                        for(const auto& axis:mesh->axes)
+                            if(axis.reference.owner_id==owner&&axis.reference.semantic_key=="axis")return &axis;
+                    return nullptr;
+                };
                 const auto start=std::ranges::find_if(view->transient_edges(),[](const auto& e){return e.reference.semantic_key=="preview:twist:start";});
-                const auto axis=std::ranges::find_if(view->mesh().axes,[&](const auto& a){return a.reference.owner_id==twist->pending_value().feature_id&&a.reference.semantic_key=="axis";});
-                check(start!=view->transient_edges().end()&&axis!=view->mesh().axes.end(),"Twist preview has no operation axis.");
+                const auto* axis=operation_axis(twist->pending_value().feature_id);
+                check(start!=view->transient_edges().end()&&axis,"Twist preview has no operation axis.");
                 const auto a=start->points[0],b=start->points[2];
                 check(std::hypot(std::hypot(axis->point.x-(a.x+b.x)/2,axis->point.y-(a.y+b.y)/2),axis->point.z-(a.z+b.z)/2)<1e-7,
                     "Twist axis misses the centre of its starting section.");
@@ -113,8 +119,8 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
                     const auto& edges=view->transient_edges();
                     const auto first=std::ranges::find_if(edges,[](const auto& e){return e.reference.semantic_key=="preview:twist:start";});
                     const auto last=std::ranges::find_if(edges,[](const auto& e){return e.reference.semantic_key=="preview:twist:end";});
-                    const auto shown=std::ranges::find_if(view->mesh().axes,[&](const auto& item){return item.reference.owner_id==dialog->pending_value().feature_id&&item.reference.semantic_key=="axis";});
-                    check(first!=edges.end()&&last!=edges.end()&&shown!=view->mesh().axes.end(),"Twisted Sheet axis or section preview is missing.");
+                    const auto* shown=operation_axis(dialog->pending_value().feature_id);
+                    check(first!=edges.end()&&last!=edges.end()&&shown,"Twisted Sheet axis or section preview is missing.");
                     const auto center=[](const auto& edge) {const auto a=edge.points.at(0),b=edge.points.at(2);return kernel::Vec3{(a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2};};
                     const auto from=center(*first),to=center(*last);
                     const double length=std::hypot(to.x-from.x,to.y-from.y,to.z-from.z);
@@ -130,10 +136,13 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
                 const auto dimension_candidate=[&](const std::string& owner,const std::string& key) {
                     viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Dimension;
                     candidate.owner_id=owner;candidate.semantic_key="parameter:"+key;candidate.instance_path=active_path;
-                    const auto& dimensions=view->mesh().dimensions;
-                    const auto found=std::ranges::find_if(dimensions,[&](const auto& d){return d.reference.owner_id==candidate.owner_id&&d.reference.semantic_key==candidate.semantic_key;});
-                    check(found!=dimensions.end(),"Twisted Sheet View parameter is missing.");
-                    candidate.geometry_index=static_cast<std::size_t>(found-dimensions.begin());return candidate;
+                    for(std::size_t i=0;i<10000;++i) {
+                        candidate.geometry_index=i;
+                        const auto dimension=view->dimension_source(candidate);if(!dimension)break;
+                        if(dimension->reference.owner_id==candidate.owner_id&&dimension->reference.semantic_key==candidate.semantic_key)
+                            return candidate;
+                    }
+                    throw std::runtime_error("Twisted Sheet View parameter is missing.");
                 };
                 const auto open_view_parameter=[&](const viewer::ViewerCandidate& candidate) {
                     view->fit_all();flush();
@@ -153,7 +162,18 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
                 }
                 for(int index:{1,0,1,0}) {
                     open_view_parameter(dimension_candidate(twist->pending_value().id,"twist_direction"));
-                    auto* selector=view->findChild<QComboBox*>("inlineTwistDirectionEdit");check(selector,"Twisted Sheet L/R selector is missing.");
+                    auto* selector=view->findChild<QComboBox*>("inlineTwistDirectionEdit");
+                    if(!selector) {
+                        const auto candidate=dimension_candidate(twist->pending_value().id,"twist_direction");
+                        const auto at=view->candidate_dimension_label_position(candidate);
+                        std::cerr<<"Missing Twist selector context="<<context<<" expected owner="<<candidate.owner_id
+                            <<" path="<<candidate.instance_path<<" index="<<candidate.geometry_index<<std::endl;
+                        if(const auto source=view->dimension_source(candidate))std::cerr<<"Twist source path="<<source->reference.instance_path<<std::endl;
+                        if(at)for(const auto& hit:view->selection_candidates_at(QPointF(*at)))
+                            std::cerr<<"Twist label candidate kind="<<static_cast<int>(hit.kind)<<" owner="<<hit.owner_id
+                                <<" key="<<hit.semantic_key<<" path="<<hit.instance_path<<std::endl;
+                    }
+                    check(selector,"Twisted Sheet L/R selector is missing.");
                     selector->setCurrentIndex(index);QMetaObject::invokeMethod(selector,"activated",Qt::DirectConnection,Q_ARG(int,index));
                     selector->hidePopup();flush();
                     check(twist->pending_value().twisted_sheet.reverse==(index==1),"Twisted Sheet L/R selection did not update the draft.");

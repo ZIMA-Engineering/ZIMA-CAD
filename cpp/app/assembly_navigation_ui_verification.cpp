@@ -1,6 +1,7 @@
 #include "assembly_reference_packet_verification.hpp"
 #include "assembly_navigation_ui_verification.hpp"
 #include "assembly_workspace_window.hpp"
+#include "application_settings.hpp"
 #include "primitive_properties_dialog.hpp"
 #include "sketch_properties_dialog.hpp"
 #include "construction_properties_dialog.hpp"
@@ -39,6 +40,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QFileDialog>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QOpenGLContext>
@@ -66,6 +68,8 @@
 #include <QThreadPool>
 #include <QTreeWidget>
 #include <QTableWidget>
+#include <QSettings>
+#include <QTemporaryDir>
 #include <QAbstractItemDelegate>
 #include <QToolButton>
 #include <QComboBox>
@@ -807,8 +811,13 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                     "Changed profile fixture did not open new subtractive Extrusion Properties");
                 auto* ok=dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
                 check(ok&&ok->isEnabled(),"Changed profile fixture has no enabled OK");
-                QElapsedTimer timer;timer.start();ok->click();flush();render_frame();
-                std::cout<<"Assembly changed subtractive Extrusion OK ready ms="<<timer.nsecsElapsed()/1e6<<std::endl;
+                QElapsedTimer timer;timer.start();ok->click();
+                const auto clicked=timer.nsecsElapsed();flush();
+                const auto flushed=timer.nsecsElapsed();render_frame();
+                const auto presented=timer.nsecsElapsed();
+                std::cout<<"Assembly changed subtractive Extrusion OK ready ms="<<presented/1e6
+                    <<" click_ms="<<clicked/1e6<<" events_ms="<<(flushed-clicked)/1e6
+                    <<" presented_frame_ms="<<(presented-flushed)/1e6<<std::endl;
                 check(!window.properties_dialog_,"Changed Extrusion OK did not commit and close");
                 const auto* part=window.workspace_.open_part(source_id);
                 const auto* committed=part?part->session.document().find_container(feature.id):nullptr;
@@ -1218,7 +1227,9 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             if(command_group=="sheet")command_names={"sheetFromBodyAction","flatAction","bendAction","lineBendAction",
                 "sheetProfileAction","sheetRevolutionAction","twistedSheetAction","sheetFormAction",
                 "sheetTransitionAction","rectangularSheetTransitionAction","sheetCutAction","unbendAction","bendBackAction"};
-            if(owned_sketch)command_names={"extrusionAction","revolutionAction","sweep2dAction","helicalCurveAction","helicalSweepAction"};
+            if(owned_sketch)command_names=command_group=="sheet"
+                ? std::vector<const char*>{"flatAction","lineBendAction","sheetProfileAction"}
+                : std::vector<const char*>{"extrusionAction","revolutionAction","sweep2dAction","helicalCurveAction","helicalSweepAction"};
             if(all_commands&&!qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_COMMAND_ONLY").isEmpty()) {
                 const auto requested=qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_COMMAND_ONLY");
                 const auto found=std::ranges::find_if(command_names,[&](const auto* name){return requested==QLatin1String(name);});
@@ -1237,7 +1248,25 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                     ++disabled_commands;std::cout<<"Assembly command unavailable-in-context "<<command<<std::endl;continue;
                 }
                 check(action->isEnabled(),"Assembly command unavailable");
-                measure(command,[&]{action->trigger();});
+                if(std::string_view(command)=="sheetFormAction") {
+                    // The normal creation workflow starts with a native Part
+                    // picker. Supply a real factory definition rather than
+                    // timing an unattended modal dialog as an application stall.
+                    const auto form=qEnvironmentVariable("ZIMA_SHEET_FORM_SOURCE");
+                    check(!form.isEmpty()&&std::filesystem::is_regular_file(std::filesystem::path(form.toStdWString())),
+                        "Sheet inventory requires an existing native FORM source");
+                    bool selected=false;QTimer choose_form;choose_form.setInterval(30);
+                    QObject::connect(&choose_form,&QTimer::timeout,&window,[&] {
+                        for(auto* widget:QApplication::topLevelWidgets())
+                            if(auto* picker=qobject_cast<QFileDialog*>(widget);picker&&picker->isVisible()) {
+                                picker->selectFile(form);
+                                if(auto* field=picker->findChild<QLineEdit*>("fileNameEdit"))field->setText(form);
+                                selected=true;choose_form.stop();QMetaObject::invokeMethod(picker,"accept",Qt::DirectConnection);return;
+                            }
+                    });
+                    choose_form.start();measure(command,[&]{action->trigger();});choose_form.stop();
+                    check(selected,"Sheet FORM did not open its native Part picker");
+                }else measure(command,[&]{action->trigger();});
                 QDialog* dialog=nullptr;
                 for(auto* candidate:window.findChildren<QDialog*>())
                     if(candidate->isVisible()&&candidate->findChild<QDialogButtonBox*>())dialog=candidate;
@@ -1407,21 +1436,54 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 const std::set<std::string_view> material_previews{"extrusionAction","revolutionAction","sweep2dAction",
                     "sweep3DAction","helicalCurveAction","helicalSweepAction","loftAction","threadAction","holesAction","shaftThreadAction"};
                 std::function<void()> verify_command_scene;
-                if(all_commands&&(material_previews.contains(command)||command_group=="mechanical"||
-                        command_group=="assembly"||command_group=="modeling")) {
+                const bool construction_preview=std::string_view(command).starts_with("construction")||std::string_view(command)=="curve3DAction";
+                if(all_commands&&(construction_preview||material_previews.contains(command)||command_group=="mechanical"||
+                        command_group=="assembly"||command_group=="modeling"||command_group=="sheet")) {
                     auto* coordinate=dialog->findChild<QDoubleSpinBox*>("primitiveTranslation");
                     if(!coordinate)coordinate=dialog->findChild<QDoubleSpinBox*>("sweepTranslation0");
                     if(!coordinate)coordinate=dialog->findChild<QDoubleSpinBox*>("constructionX");
+                    if(!coordinate)coordinate=dialog->findChild<QDoubleSpinBox*>("containerPlacementX");
                     if(coordinate&&coordinate->isEnabled())for(double value:{17.,-11.,29.}) {
                         const auto previews=dialog->property("primitivePreviewCalculations");
                         measure("material-preview-coordinate-edit",[&]{coordinate->setValue(value);});
                         if(previews.isValid())check(dialog->property("primitivePreviewCalculations").toULongLong()==previews.toULongLong()+1,
                             "A numeric placement edit must evaluate its feature preview exactly once");
                     }
+                    if(std::string_view(command)=="sheetProfileAction"&&qEnvironmentVariableIsSet("ZIMA_VERIFY_COMMAND_LABEL_LANGUAGES")) {
+                        check(coordinate&&coordinate->isEnabled(),"Sheet Profile coordinate editor is unavailable");
+                        const auto original_settings=ApplicationSettings::load();
+                        const auto restore_language=qScopeGuard([&]{apply_application_translations(application,original_settings);});
+                        QTemporaryDir language_directory;check(language_directory.isValid(),"Missing private language configuration");
+                        const double original_value=coordinate->value();
+                        int edit=0;
+                        for(const QString language:{QString("cs"),QString("en"),QString("de"),QString("fr"),QString("ru")}) {
+                            QSettings config(language_directory.filePath("config.ini"),QSettings::IniFormat);
+                            config.setValue("Application/Language",language);
+                            config.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));config.sync();
+                            const auto settings=ApplicationSettings::load(language_directory.path());
+                            apply_application_translations(application,settings);
+                            coordinate->setValue(original_value+(++edit));flush();render_frame();
+                            bool found=false;
+                            for(std::size_t i=0;i<10000;++i) {
+                                viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Dimension;candidate.geometry_index=i;
+                                const auto value=view->dimension_source(candidate);if(!value)break;
+                                if(value->reference.semantic_key!="parameter:direction")continue;
+                                const auto expected=settings.qt_translations.value("Směr tažení").toStdString()+": "+(value->value>0?"+":"");
+                                check(!settings.qt_translations.value("Směr tažení").isEmpty()&&value->label_prefix==expected,
+                                    "Retained Sheet Profile direction label does not follow the UI language");
+                                found=true;
+                            }
+                            check(found,"Retained Sheet Profile direction label is missing");
+                            std::cout<<"Sheet Profile retained direction label language="<<language.toStdString()<<" passed"<<std::endl;
+                        }
+                        apply_application_translations(application,original_settings);
+                        coordinate->setValue(original_value);flush();render_frame();
+                    }
                     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMMAND_SCENE_ORACLE"))verify_command_scene=[&] {
                         auto* coordinate=dialog->findChild<QDoubleSpinBox*>("primitiveTranslation");
                         if(!coordinate)coordinate=dialog->findChild<QDoubleSpinBox*>("sweepTranslation0");
                         if(!coordinate)coordinate=dialog->findChild<QDoubleSpinBox*>("constructionX");
+                        if(!coordinate)coordinate=dialog->findChild<QDoubleSpinBox*>("containerPlacementX");
                         const auto dimensions=[&] {
                             std::vector<kernel::ViewerDimension> values;
                             for(std::size_t i=0;i<10000;++i) {
@@ -1486,10 +1548,11 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                                 <<document::serialize_body_result(expected).dump()<<std::endl;
                         }
                         check(same,"Retained command dimensions differ from the complete native scene");
-                        if(owned_sketch||command_group=="mechanical"||command_group=="assembly"||command_group=="modeling") {
+                        if(owned_sketch||command_group=="mechanical"||command_group=="assembly"||command_group=="modeling"||command_group=="sheet") {
                             kernel::BodyResult actual,expected;
                             actual.mesh.edges=retained_wire;expected.mesh.edges=view->transient_edges();
                             check(actual.mesh.edges.size()==expected.mesh.edges.size(),"Retained owned-profile preview lost edges");
+                            std::map<std::string,std::string> private_profile_owners,reverse_profile_owners;
                             for(std::size_t edge=0;edge<actual.mesh.edges.size();++edge) {
                                 auto& points=actual.mesh.edges[edge].points;const auto& reference=expected.mesh.edges[edge].points;
                                 check(points.size()==reference.size(),"Retained owned-profile preview changed tessellation");
@@ -1497,6 +1560,37 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                                     check(std::hypot(points[i].x-reference[i].x,points[i].y-reference[i].y,points[i].z-reference[i].z)<=1.e-9,
                                         "Retained owned-profile preview changed its frame or geometry");
                                 points=reference;
+                                if(owned_sketch&&std::string_view(command)=="sheetProfileAction") {
+                                    // The established Sheet Profile generator creates
+                                    // fresh private child containers on each preview.
+                                    // No child is persisted until OK. Preserve the
+                                    // complete owner grouping bijectively; all source
+                                    // identities, semantic keys and other state remain
+                                    // subject to the exact serialized comparison below.
+                                    auto& a=actual.mesh.edges[edge].reference;
+                                    const auto& b=expected.mesh.edges[edge].reference;
+                                    if(a.owner_id!=b.owner_id) {
+                                        const auto* part=window.workspace_.open_part(window.workspace_.active_document_id());
+                                        const auto private_owner=[&](const std::string& id) {
+                                            return part&&id.size()==32&&std::ranges::all_of(id,[](char c){return (c>='0'&&c<='9')||(c>='a'&&c<='f');})&&
+                                                std::ranges::none_of(part->session.document().history,[&](const auto& feature){return feature.id==id||feature.feature_id==id;});
+                                        };
+                                        check(a.semantic_key.starts_with("preview:")&&b.semantic_key.starts_with("preview:")&&
+                                            private_owner(a.owner_id)&&private_owner(b.owner_id),"Sheet Profile oracle attempted to remap a source identity");
+                                        const auto [forward,inserted]=private_profile_owners.emplace(a.owner_id,b.owner_id);
+                                        const auto [reverse,reverse_inserted]=reverse_profile_owners.emplace(b.owner_id,a.owner_id);
+                                        check(forward->second==b.owner_id&&reverse->second==a.owner_id,"Sheet Profile preview changed child ownership grouping");
+                                        a.owner_id=b.owner_id;
+                                    }
+                                }
+                            }
+                            if(document::serialize_body_result(actual)!=document::serialize_body_result(expected)) {
+                                for(std::size_t edge=0;edge<actual.mesh.edges.size();++edge) {
+                                    kernel::BodyResult a,b;a.mesh.edges={actual.mesh.edges[edge]};b.mesh.edges={expected.mesh.edges[edge]};
+                                    if(document::serialize_body_result(a)==document::serialize_body_result(b))continue;
+                                    std::cerr<<"Preview wire mismatch edge="<<edge<<" actual="<<document::serialize_body_result(a).dump()
+                                        <<" expected="<<document::serialize_body_result(b).dump()<<std::endl;break;
+                                }
                             }
                             check(document::serialize_body_result(actual)==document::serialize_body_result(expected),
                                 "Retained owned-profile wire changed reference identity or display properties");
@@ -1518,7 +1612,8 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                     std::optional<std::string> definition;
                     for(int repeat=0;repeat<2;++repeat) {
                         const auto button_name=std::string_view(command)=="sweep2dAction"?"sweep2dSketch0":
-                            std::string_view(command).starts_with("helical")?"helicalSketch0":"primitiveOwnSketchButton";
+                            std::string_view(command).starts_with("helical")?"helicalSketch0":
+                            command_group=="sheet"?"sketchOpenButton":"primitiveOwnSketchButton";
                         auto* button=dialog->findChild<QPushButton*>(button_name);
                         check(button&&button->isEnabled(),"Owned Sketch entry button is unavailable");
                         measure("owned-sketch-enter",[&]{button->click();});
@@ -1532,8 +1627,8 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                         for(auto* animation:view->findChildren<QVariantAnimation*>())animation->setCurrentTime(animation->duration());
                         flush();render_frame();
                         if(draw_profile&&repeat==0) {
-                            const bool path=std::string_view(command)=="sweep2dAction";
-                            const bool rectangle=std::string_view(command)=="extrusionAction"&&qEnvironmentVariableIsSet("ZIMA_VERIFY_OWNED_RECTANGLE");
+                            const bool path=std::string_view(command)=="sweep2dAction"||std::string_view(command)=="lineBendAction"||std::string_view(command)=="sheetProfileAction";
+                            const bool rectangle=(std::string_view(command)=="extrusionAction"||std::string_view(command)=="flatAction")&&qEnvironmentVariableIsSet("ZIMA_VERIFY_OWNED_RECTANGLE");
                             auto* tool=window.findChild<QAction*>(path?"sketchSegmentAction":rectangle?"sketchRectangleAction":"sketchCircleAction");
                             check(tool&&tool->isEnabled(),"Owned Sketch drawing tool unavailable");
                             measure("owned-sketch-draw-tool",[&]{tool->trigger();});
@@ -1776,7 +1871,12 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 measure("cancel-dirty-subassembly-close",[&]{answer(QMessageBox::Cancel);tabs->tabCloseRequested(tabs->currentIndex());});
                 check(tabs->tabData(tabs->currentIndex())==child&&window.workspace_.open_assembly(child.toString().toStdString()),
                     "Cancelled dirty close removed its source document");
+                const auto discard_uploads=view->property("gpuMeshUploadCount").toULongLong();
+                const auto discard_references=view->reference_mesh_build_count();
                 measure("discard-dirty-subassembly-close",[&]{answer(QMessageBox::Discard);tabs->tabCloseRequested(tabs->currentIndex());});
+                check(view->property("gpuMeshUploadCount").toULongLong()==discard_uploads&&
+                        view->reference_mesh_build_count()==discard_references,
+                    "Discarding source metadata rebuilt the unchanged parent material or reference index");
                 check(tabs->tabData(tabs->currentIndex())==top&&view->mesh().vertices==vertices&&
                     view->mesh().triangles==indices&&view->mesh().triangle_references==references,
                     "Discarded subassembly edit changed the original Assembly geometry");

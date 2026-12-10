@@ -30,10 +30,13 @@
 #include <zima/kernel/surface_results.hpp>
 #include <zima/viewer/embedded_image.hpp>
 #include <zima/viewer/picking.hpp>
+#include <zima/viewer/reference_face_packet.hpp>
 #include "command_reference_layer.hpp"
 #include <zima/viewer/feature_ownership.hpp>
 #include <zima/viewer/shading.hpp>
 #include <zima/viewer/shading_prefix.hpp>
+#include <zima/viewer/assembly_shading.hpp>
+#include <cstring>
 #include <zima/viewer/silhouette.hpp>
 
 #include <QMatrix4x4>
@@ -67,6 +70,8 @@
 #include <bit>
 #include <cmath>
 #include <iterator>
+#include <future>
+#include <thread>
 #include <limits>
 #include <map>
 #include <optional>
@@ -357,6 +362,7 @@ struct MeshView::Impl {
     std::vector<std::size_t> faceted_silhouette_indices;
     std::vector<float> silhouette_data;
     std::vector<SmoothSilhouetteTriangle> smooth_silhouette_triangles;
+    AssemblyShading assembly_shading;
     std::vector<SmoothSilhouetteBlock> smooth_silhouette_blocks;
     struct SilhouetteSource {
         std::size_t first_triangle{},second_triangle{},first_side{};
@@ -635,6 +641,9 @@ struct MeshView::Impl {
     std::map<std::string,std::unique_ptr<QOpenGLTexture>> surface_images;
     void prepare_surface_batches() {
         if (!surface_batches_dirty) return;
+        const bool profile=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
+        QElapsedTimer timer;if(profile)timer.start();
+        std::size_t style_lookups{};
         surface_batches.clear();
         const std::size_t triangle_count = mesh.triangles.size() / 3;
         const auto triangle_style = [&](std::size_t triangle) {
@@ -655,7 +664,18 @@ struct MeshView::Impl {
             if(r.surface_result)style={zima::kernel::surface_result_color,0.0,.55};
             return style;
         };
+        const kernel::FaceReference* previous{};
         for (std::size_t triangle = 0; triangle < triangle_count; ++triangle) {
+            const auto* current=triangle<mesh.triangle_references.size()
+                ?&std::as_const(mesh.triangle_references)[triangle]:nullptr;
+            // These are all inputs to triangle_style. Reuse its lookup only
+            // within this publication: source/style edits still rebuild it.
+            if(previous&&current&&(previous==current||
+                    (previous->owner_id==current->owner_id&&previous->semantic_key==current->semantic_key&&
+                     previous->instance_path==current->instance_path&&previous->surface_result==current->surface_result))) {
+                ++surface_batches.back().count;previous=current;continue;
+            }
+            previous=current;++style_lookups;
             const auto style = triangle_style(triangle);
             const bool thread = triangle < mesh.triangle_references.size() &&
                 std::as_const(mesh.triangle_references)[triangle].semantic_key.starts_with("thread:surface:");
@@ -668,7 +688,18 @@ struct MeshView::Impl {
                     style.texture?kernel::texture_uv_rows(*style.texture):std::array<std::array<double,4>,2>{}});
             }
         }
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SURFACE_BATCH_EQUIVALENCE")) {
+            for(const auto& batch:surface_batches)for(std::size_t triangle=batch.first;triangle<batch.first+batch.count;++triangle) {
+                const bool thread=triangle<mesh.triangle_references.size()&&
+                    std::as_const(mesh.triangle_references)[triangle].semantic_key.starts_with("thread:surface:");
+                if(triangle_style(triangle)!=batch.style||thread!=batch.technological_thread)
+                    throw std::runtime_error("Prepared surface batch differs from per-triangle style lookup");
+            }
+            std::fprintf(stderr,"Viewer surface batch equivalence passed: %zu triangles\n",triangle_count);
+        }
         surface_batches_dirty = false;
+        if(profile)std::fprintf(stderr,"Viewer surface batches: %.3f ms style_lookups=%zu triangles=%zu\n",
+            timer.nsecsElapsed()/1e6,style_lookups,triangle_count);
     }
     std::vector<ViewerCandidate> inspected_faces;
     std::map<std::string, QColor> body_surface_face_colors;
@@ -734,7 +765,12 @@ struct MeshView::Impl {
     struct SymbolDrag {std::string id;kernel::AnnotationStroke annotation;kernel::Vec3 right,up,normal,anchor;bool left;int index;};
     std::optional<SymbolDrag> symbol_drag;
     bool symbol_contact_drag{},symbol_contact_moved{};QPointF symbol_contact_drag_start;
-    std::function<std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope>(const kernel::ViewerMesh&)> object_frame_provider;
+    std::function<std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope>(const kernel::ViewerMesh&,bool)> object_frame_provider;
+    bool object_frame_provider_completed{};
+    std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope> object_envelopes(const kernel::ViewerMesh& packet,bool complete_native_frames=false) const {
+        auto frames=object_frame_provider?object_frame_provider(packet,complete_native_frames):std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope>{};
+        return object_frame_provider&&object_frame_provider_completed?std::move(frames):kernel::object_envelopes(packet,std::move(frames));
+    }
     kernel::ModelEnvelope dimension_bounds;
     std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope> object_bounds;
     bool show_dimension_frame{};
@@ -1307,38 +1343,13 @@ struct MeshView::Impl {
         // Keep persisted solid faces unchanged. Origin planes are screen-size
         // overlays; rebuild their pick triangles from the exact scaled border
         // which paintGL displays, so hover and click cannot be spatially offset.
-        const auto include_triangle=[&](std::size_t triangle) {
-            const auto& reference=std::as_const(mesh.original_references.triangle_references)[triangle];
-            return !(reference_has_local_display_faces && reference.instance_path.empty() && !offer_original_containers && !offer_original_faces) &&
-                !reference.semantic_key.starts_with("origin:plane:") &&
-                reference.semantic_key!="plane" && reference.semantic_key!="plane:end" &&
-                triangle*3+2<mesh.original_references.triangles.size();
-        };
-        std::size_t reference_triangle_count=0;
-        for(std::size_t triangle=0;triangle<source_face_count;++triangle)
-            reference_triangle_count+=include_triangle(triangle);
         const auto helper_face_count=static_cast<std::size_t>(std::ranges::count_if(
             presentation_plane_edges,[&](const auto index) {
                 const auto& edge=mesh.edges[index];
                 return is_screen_constant_plane(edge.reference.semantic_key)&&edge.points.size()>=4;
             }));
-        target.vertices.reserve(reference_triangle_count*3+helper_face_count*4);
-        target.triangles.reserve(reference_triangle_count*3+helper_face_count*6);
-        target.triangle_references.reserve(reference_triangle_count+helper_face_count*2);
-        for (std::size_t triangle = 0;
-             triangle < source_face_count;
-             ++triangle) {
-            const auto& reference =
-                std::as_const(mesh.original_references.triangle_references)[triangle];
-            if (!include_triangle(triangle)) continue;
-            const auto base = static_cast<std::uint32_t>(target.vertices.size());
-            for (std::size_t corner = 0; corner < 3; ++corner) {
-                target.vertices.push_back(mesh.original_references.vertices[
-                    mesh.original_references.triangles[triangle * 3 + corner]]);
-                target.triangles.push_back(base + static_cast<std::uint32_t>(corner));
-            }
-            target.triangle_references.push_back(reference);
-        }
+        prepare_reference_face_packet(target,mesh.original_references,source_face_count,
+            reference_has_local_display_faces&&!offer_original_containers&&!offer_original_faces,helper_face_count);
         const auto dynamic_triangle_begin=target.triangle_references.size();
         phase("solid triangles");
         for (const auto index:presentation_plane_edges) {
@@ -1371,8 +1382,7 @@ struct MeshView::Impl {
                 edge.reference.semantic_key == "border"
                     ? std::string("plane") : edge.reference.semantic_key,
                 edge.reference.instance_path};
-            target.triangle_references.push_back(reference);
-            target.triangle_references.push_back(reference);
+            target.triangle_references.append_repeated(2,reference);
         }
         phase("scaled faces");
         reference_picking_index.emplace(target,dynamic_edge_begin,dynamic_triangle_begin,previous_index);
@@ -1728,7 +1738,7 @@ void MeshView::discard_retained_scene(const std::string& key) {
 
 #include "mesh_view_translation_preview.inc"
 
-void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view) {
+void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view, bool complete_native_frames) {
     set_motion_control_callbacks({},{},{},{});
     end_rigid_motion();
     // The replacement owns fresh coordinates and indices; no outgoing upload.
@@ -1759,7 +1769,20 @@ void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view) {
     std::optional<zima::kernel::ViewerMesh> next_surface_source;
     if(zima::kernel::has_surface_results(mesh))
         next_surface_source=mesh;
-    if(!impl_->show_surfaces)zima::kernel::hide_surface_results(mesh);
+    if(!impl_->show_surfaces) {
+        if(next_surface_source)complete_native_frames=false;
+        zima::kernel::hide_surface_results(mesh);
+    }
+    const bool parallel_preparation=!qEnvironmentVariableIsSet("ZIMA_SERIAL_VIEWER_PREPARATION")&&
+        std::thread::hardware_concurrency()>=3&&
+        (mesh.original_references.edges.size()>=65536||qEnvironmentVariableIsSet("ZIMA_FORCE_VIEWER_PREPARATION_THREADS"));
+    // This task reads only exact source edges and existing point identities.
+    // The following frame/filter preparation does not change those arrays.
+    // Publish its privately owned tail only after joining, before indexing.
+    std::future<std::vector<kernel::ViewerPoint>> midpoints;
+    if(parallel_preparation)midpoints=std::async(std::launch::async,[&mesh] {
+        return kernel::prepared_edge_midpoints(std::as_const(mesh.original_references));
+    });
     impl_->container_inspection_wire.clear();
     impl_->inspected_container.reset();
     impl_->selected_source_key.reset();
@@ -1767,7 +1790,7 @@ void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view) {
     impl_->container_color_key.reset();
     const auto previous_confirmation = impl_->confirmed_candidate;
     impl_->dimension_bounds=kernel::model_envelope(mesh);
-    impl_->object_bounds=kernel::object_envelopes(mesh,impl_->object_frame_provider?impl_->object_frame_provider(mesh):std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope>{});
+    impl_->object_bounds=impl_->object_envelopes(mesh,complete_native_frames);
     phase("envelopes");
     impl_->layout_drag.reset();
     impl_->source_dimensions=mesh.dimensions;
@@ -1870,7 +1893,11 @@ void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view) {
         retired->sheet_index=std::move(impl_->sheet_container_picking_index);
     }
     phase("geometry filtering and retained upload");
-    kernel::append_edge_midpoints(mesh.original_references);
+    if(midpoints.valid()) {
+        auto tail=midpoints.get();
+        mesh.original_references.points.insert(mesh.original_references.points.end(),
+            std::make_move_iterator(tail.begin()),std::make_move_iterator(tail.end()));
+    } else kernel::append_edge_midpoints(mesh.original_references);
     phase("exact edge midpoints");
     impl_->mesh = std::move(mesh);
     impl_->surface_source_mesh=std::move(next_surface_source);
@@ -1927,10 +1954,19 @@ void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view) {
     }
     ++impl_->base_mesh_revision;
     phase("presentation");
-    impl_->display_picking_index.emplace(impl_->mesh,
-        std::numeric_limits<std::size_t>::max(),std::numeric_limits<std::size_t>::max(),
-        previous_display_index?&*previous_display_index:nullptr);
-    if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))
+    // Display and reference indices consume distinct completed geometry and
+    // own their data. No worker invokes Qt, changes the mesh or publishes an
+    // incomplete index; the View remains synchronous until both are ready.
+    std::future<PickingIndex> display_index;
+    const auto prepare_display_index=[&] {
+        return PickingIndex(std::as_const(impl_->mesh),
+            std::numeric_limits<std::size_t>::max(),std::numeric_limits<std::size_t>::max(),
+            previous_display_index?&*previous_display_index:nullptr);
+    };
+    if(parallel_preparation&&!fit_view)
+        display_index=std::async(std::launch::async,prepare_display_index);
+    else impl_->display_picking_index=prepare_display_index();
+    if(!display_index.valid()&&qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))
         std::fprintf(stderr,"Viewer display spatial trees built: %zu\n",impl_->display_picking_index->spatial_tree_build_count());
     impl_->picking_metadata.reset();
     impl_->rebuild_sheet_container_pick_mesh();
@@ -1954,6 +1990,12 @@ void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view) {
     if (fit_view) fit_all();
     impl_->rebuild_persisted_reference_mesh(previous_reference_index?&*previous_reference_index:nullptr);
     phase("reference mesh");
+    if(display_index.valid()) {
+        impl_->display_picking_index=display_index.get();
+        if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))
+            std::fprintf(stderr,"Viewer display spatial trees built: %zu\n",impl_->display_picking_index->spatial_tree_build_count());
+        phase("display index join");
+    }
     if (previous_confirmation &&
         (previous_confirmation->kind == CandidateKind::Dimension ||
          previous_confirmation->kind == CandidateKind::SketchConstraint ||
@@ -2020,8 +2062,7 @@ bool MeshView::set_editing_sketch_mesh(const std::string& owner,kernel::ViewerMe
     const auto extra_bounds=kernel::model_envelope(mesh);
     if(extra_bounds.valid)for(const auto& p:extra_bounds.corners())impl_->dimension_bounds.include(p);
     impl_->object_bounds=layer.object_bounds;
-    const auto frames=impl_->object_frame_provider?impl_->object_frame_provider(mesh):std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope>{};
-    for(auto& [key,bounds]:kernel::object_envelopes(mesh,frames))if(!key.first.empty())impl_->object_bounds[key]=std::move(bounds);
+    for(auto& [key,bounds]:impl_->object_envelopes(mesh))if(!key.first.empty())impl_->object_bounds[key]=std::move(bounds);
     impl_->source_dimensions.resize(layer.counts[3]);
     impl_->source_dimensions.insert(impl_->source_dimensions.end(),mesh.dimensions.begin(),mesh.dimensions.end());
     if(impl_->dimension_layout_resolver)for(auto& d:mesh.dimensions)
@@ -2179,8 +2220,7 @@ bool MeshView::set_scene_annotation_mesh(kernel::ViewerMesh mesh) {
     const auto extra_bounds=kernel::model_envelope(mesh);
     if(extra_bounds.valid)for(const auto& p:extra_bounds.corners())impl_->dimension_bounds.include(p);
     impl_->object_bounds=layer.display.object_bounds;
-    const auto frames=impl_->object_frame_provider?impl_->object_frame_provider(mesh):std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope>{};
-    for(auto& [key,bounds]:kernel::object_envelopes(mesh,frames))if(!key.first.empty())impl_->object_bounds[key]=std::move(bounds);
+    for(auto& [key,bounds]:impl_->object_envelopes(mesh))if(!key.first.empty())impl_->object_bounds[key]=std::move(bounds);
     phase("bounds");
     impl_->source_dimensions.resize(layer.display.counts[3]);
     impl_->source_dimensions.insert(impl_->source_dimensions.end(),mesh.dimensions.begin(),mesh.dimensions.end());
@@ -2315,7 +2355,7 @@ std::optional<QPointF> MeshView::symbol_handle_position(int index)const {
     if(std::abs(q.w())<1e-9)return {};q/=q.w();
     return QPointF((q.x()+1)*width()/2.,(1-q.y())*height()/2.);
 }
-void MeshView::set_object_frame_provider(std::function<std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope>(const kernel::ViewerMesh&)> provider){impl_->object_frame_provider=std::move(provider);}
+void MeshView::set_object_frame_provider(std::function<std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope>(const kernel::ViewerMesh&,bool)> provider,bool completed){impl_->object_frame_provider=std::move(provider);impl_->object_frame_provider_completed=completed;}
 void MeshView::set_dimension_layout_resolver(std::function<std::optional<kernel::DimensionLayout>(const kernel::EdgeReference&)> resolver){impl_->dimension_layout_resolver=std::move(resolver);}
 void MeshView::set_dimension_layout_commit(std::function<void(const kernel::EdgeReference&,kernel::DimensionLayout)> commit){impl_->dimension_layout_commit=std::move(commit);}
 std::optional<kernel::ViewerDimension> MeshView::dimension_source(const ViewerCandidate& c)const {
@@ -5350,7 +5390,18 @@ void MeshView::upload_mesh() {
             retained_scene_->mesh,retained_scene_->smooth_silhouette_triangles);
     if(retained_shading)setProperty("gpuShadingPrefixReuseCount",
         property("gpuShadingPrefixReuseCount").toULongLong()+1);
-    const auto vertex_data = retained_shading?std::move(*retained_shading):shaded_triangle_vertices(impl_->mesh);
+    auto packet_shading=retained_shading?std::optional<std::vector<float>>{}:impl_->assembly_shading.prepare(impl_->mesh);
+    if(packet_shading&&qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_SHADING_EQUIVALENCE")) {
+        const auto whole=shaded_triangle_vertices(impl_->mesh);
+        if(whole.size()!=packet_shading->size()||std::memcmp(whole.data(),packet_shading->data(),whole.size()*sizeof(float)))
+            throw std::runtime_error("Prepared Assembly shading differs from complete scene shading");
+        std::fprintf(stderr,"Viewer Assembly shading equivalence passed: %zu triangles\n",impl_->mesh.triangles.size()/3);
+    }
+    if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND")&&packet_shading)
+        std::fprintf(stderr,"Viewer Assembly shading reused_triangles=%zu built_triangles=%zu\n",
+            impl_->assembly_shading.reused_triangles(),impl_->assembly_shading.built_triangles());
+    const auto vertex_data = retained_shading?std::move(*retained_shading):
+        packet_shading?std::move(*packet_shading):shaded_triangle_vertices(impl_->mesh);
     impl_->smooth_silhouette_triangles=zima::viewer::smooth_silhouette_triangles(impl_->mesh,vertex_data);
     impl_->smooth_silhouette_blocks=zima::viewer::smooth_silhouette_blocks(impl_->smooth_silhouette_triangles);
     impl_->silhouette_color_key.reset();impl_->silhouette_highlight_ranges.clear();
@@ -5420,6 +5471,15 @@ void MeshView::upload_mesh() {
         // Their triangulation-side candidates are never drawn or picked.
         // Keep the complete previous calculation available as a GUI oracle.
         const bool faceted_only=!property("forceFullSilhouetteAdjacency").toBool();
+        const auto triangle_count=impl_->mesh.triangles.size()/3;
+        // The selective path never consumes triangulation adjacency for a
+        // native face. With no faceted candidate, coordinate classes and
+        // topological exclusions cannot contribute any output. Smooth native
+        // outlines still use their complete current vertices/normals above.
+        const bool has_adjacency_inputs=!faceted_only||std::any_of(
+            impl_->mesh.triangle_references.cbegin(),
+            impl_->mesh.triangle_references.cbegin()+std::min(triangle_count,impl_->mesh.triangle_references.size()),
+            [](const auto& reference){return !reference.valid();});
         QElapsedTimer adjacency_timer;
         if(profile_adjacency)adjacency_timer.start();
         const auto adjacency_phase=[&](const char* name) {
@@ -5464,8 +5524,10 @@ void MeshView::upload_mesh() {
         // addresses only avoid copying/hashing six doubles per incident edge.
         std::vector<RoundedPoint> rounded_points;
         std::unordered_map<RoundedPoint,std::size_t,PointHash> point_addresses;
-        rounded_points.reserve(impl_->mesh.vertices.size());
-        point_addresses.reserve(impl_->mesh.vertices.size());
+        if(has_adjacency_inputs) {
+            rounded_points.reserve(impl_->mesh.vertices.size());
+            point_addresses.reserve(impl_->mesh.vertices.size());
+        }
         const auto point_address=[&](const zima::kernel::Vec3& point) {
             const auto coordinates=rounded(point);
             const auto [found,inserted]=point_addresses.emplace(coordinates,rounded_points.size());
@@ -5473,14 +5535,16 @@ void MeshView::upload_mesh() {
             return found->second;
         };
         std::vector<std::size_t> vertex_addresses;
-        vertex_addresses.reserve(impl_->mesh.vertices.size());
-        for(const auto& vertex:impl_->mesh.vertices)vertex_addresses.push_back(point_address(vertex));
+        if(has_adjacency_inputs) {
+            vertex_addresses.reserve(impl_->mesh.vertices.size());
+            for(const auto& vertex:impl_->mesh.vertices)vertex_addresses.push_back(point_address(vertex));
+        }
         adjacency_phase("coordinate classes");
         const auto ordered_segment=[&](std::size_t first,std::size_t second) {
             if(rounded_points[second]<rounded_points[first])std::swap(first,second);
             return std::pair{first,second};
         };
-        for (const auto& edge : std::span(impl_->mesh.edges).first(material_edge_count)) {
+        if(has_adjacency_inputs)for (const auto& edge : std::span(impl_->mesh.edges).first(material_edge_count)) {
             if (edge.overlay || (faceted_only&&!edge.reference.owner_id.empty())) continue;
             for (std::size_t index = 0; index + 1 < edge.points.size(); ++index) {
                 topology_segments.insert(
@@ -5503,7 +5567,6 @@ void MeshView::upload_mesh() {
             owner->second.push_back(addresses);
         }
         for(auto& [owner,segments]:topology_signature)std::ranges::sort(segments);
-        const auto triangle_count=impl_->mesh.triangles.size()/3;
         std::vector<std::pair<std::size_t,std::string>> face_runs;
         std::string_view run_owner,run_semantic;
         bool have_run=false;
@@ -5766,7 +5829,10 @@ void MeshView::upload_mesh() {
         impl_->silhouette_vertex_count=previous_vertex_count;
     }
     upload_phase("adjacency");
-    if(qEnvironmentVariableIsSet("ZIMA_CPP_VERIFY_GPU_UPLOAD")||qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND")) {
+    // Hashing the complete upload is a correctness oracle, not profiling.
+    // Keep it explicit so measuring a publication does not add a full SHA-256
+    // pass over the scene to the user-visible operation being measured.
+    if(qEnvironmentVariableIsSet("ZIMA_CPP_VERIFY_GPU_UPLOAD")) {
         QCryptographicHash hash(QCryptographicHash::Sha256);
         hash.addData(QByteArrayView(reinterpret_cast<const char*>(vertex_data.data()),vertex_data.size()*sizeof(float)));
         hash.addData(QByteArrayView(reinterpret_cast<const char*>(line_data.data()),line_data.size()*sizeof(float)));
@@ -5783,6 +5849,7 @@ void MeshView::upload_mesh() {
             hash.addData(QByteArrayView(reinterpret_cast<const char*>(&edge.source_triangle),sizeof(edge.source_triangle)));
         }
         setProperty("gpuMeshUploadDigest",hash.result().toHex());
+        upload_phase("verification digest");
     }
     impl_->gpu_dirty = false;
 }

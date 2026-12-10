@@ -33,6 +33,13 @@ and editing.
   existing Body/occurrence frames and invalidate retained input on source or
   base-publication changes. Creation reuse does not authorize displaying the
   final body while editing an earlier history boundary.
+- Native Assembly packets may contain persisted placement dimensions from
+  passive subassemblies. Their presence does not make an otherwise unchanged
+  creation input an inspection preview. Use `has_only_native_assembly_dimensions`
+  with the active-inspection, complete-history, occurrence and source/publication
+  guards; do not require an entirely empty dimension array. Keep the existing
+  visibility filter and complete-scene fallback. A moving component-placement
+  preview has different inputs and must validate its own dimension semantics.
 - A synchronous callback may inspect geometry, choose a semantic route endpoint
   or initialize reference entry. Trace those effects before deferring or removing
   it. Similar-looking refreshes are not automatically redundant.

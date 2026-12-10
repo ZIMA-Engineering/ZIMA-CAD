@@ -23,6 +23,10 @@ public:
     [[nodiscard]] const AssemblyDocument& document() const;
     [[nodiscard]] std::uint64_t revision() const;
     [[nodiscard]] std::uint64_t data_generation() const { return data_generation_; }
+    // Source refreshes replace only dependency snapshots. A retained scene may
+    // validate those snapshots separately; every other session mutation still
+    // invalidates its authored definition, including Undo and camera metadata.
+    [[nodiscard]] std::uint64_t authored_generation() const { return data_generation_ - source_refreshes_; }
     // Appearance-only dependency publication changes data, but not the inputs
     // of a parent's geometry packet. All other publications invalidate it.
     [[nodiscard]] std::uint64_t source_geometry_generation() const {
@@ -69,6 +73,7 @@ private:
     bool step(States& from, States& to);
     std::uint64_t data_generation_{};
     std::uint64_t appearance_refreshes_{};
+    std::uint64_t source_refreshes_{};
     // Current state is always exclusive. Only inactive history may be shared
     // across session copies; step/rebase detach before making it writable.
     std::shared_ptr<State> current_;

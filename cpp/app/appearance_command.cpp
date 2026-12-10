@@ -305,8 +305,8 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
     // small inventory after source refresh, while reading current styles below.
     // A changed generation or a closed/reopened source cannot qualify.
     if(const auto saved=retained_assembly_scenes_.find(displayed);
-        saved!=retained_assembly_scenes_.end()&&saved->second.runtime_identity==assembly->runtime_identity&&
-        saved->second.generation==generation&&saved->second.appearance_paths)
+        saved!=retained_assembly_scenes_.end()&&retained_assembly_scene_current(saved->second,*assembly)&&
+        saved->second.appearance_paths)
       appearance_preview_paths_=AppearancePreviewPaths{assembly->runtime_identity,generation,*saved->second.appearance_paths};
     if(appearance_preview_paths_&&appearance_preview_paths_->source==assembly->runtime_identity&&
             current_assembly_annotation_material(workspace_,*viewer_))

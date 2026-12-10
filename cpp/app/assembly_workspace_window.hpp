@@ -918,7 +918,22 @@ private:
         std::shared_ptr<const AssemblyAnnotationScene> annotations;
         std::string active_occurrence;
         std::optional<std::set<std::string>> appearance_paths;
+        std::uint64_t authored_generation{},dimension_allocations{};
+        std::vector<zima::assembly::OccurrenceSnapshot> occurrences;
+        std::vector<zima::kernel::BodySnapshot> sources;
     };
+    [[nodiscard]] static bool retained_assembly_scene_current(const RetainedAssemblyScene& saved,
+            const zima::workspace::AssemblyState& current) {
+        if(saved.runtime_identity!=current.runtime_identity)return false;
+        if(saved.generation==current.session.data_generation())return true;
+        const auto& document=current.session.document();
+        if(saved.authored_generation!=current.session.authored_generation()||
+                saved.dimension_allocations!=document.dimension_identifiers.allocation_count()||
+                saved.occurrences!=document.occurrence_snapshot()||saved.sources.size()!=document.components.size())return false;
+        for(std::size_t i=0;i<saved.sources.size();++i)
+            if(!saved.sources[i].shares_with(document.components[i].calculated_source))return false;
+        return true;
+    }
     // At most the View's parked scene and the outgoing pending scene. The View
     // still owns one displaced GPU packet; this only keeps its matching stamp.
     std::map<std::string, RetainedAssemblyScene> retained_assembly_scenes_;

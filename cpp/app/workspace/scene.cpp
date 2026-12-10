@@ -425,7 +425,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             mesh.points.insert(mesh.points.end(),std::make_move_iterator(choices.points.begin()),std::make_move_iterator(choices.points.end()));
         }
         localize_parameter_value_labels(mesh.dimensions,[this](const char* label){return tr(label);});
-        viewer_->set_mesh(std::move(mesh),fit);
+        viewer_->set_mesh(std::move(mesh),fit,native_root_packet);
         mark_assembly_reference_scene(previous,native_root_packet);
         if(!properties_dialog_&&active_sketch_id_.empty()&&!assembly_preview&&!assembly_cut_rollback_&&
                 !part_rollback_&&!derived_copy_assembly_preview_&&!construction_parameter_preview_&&!primitive_origin_preview_mesh_)
@@ -3168,13 +3168,14 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         // An existing Pattern or Point Feature can retain its published rollback input
         // when its Origin is also transient. Its command owns that validation;
         // retaining an ordinary final scene does not satisfy its input stamp.
-        if(retain_parameter_dimensions&&active_part&&parameter_dimension_preview_) {
+        if(retain_parameter_dimensions&&active_part&&(parameter_dimension_preview_||construction_parameter_preview_)) {
             // Reuse the normal command annotation generator, including native
             // placement, operation dimensions and Body frames. Only the large
             // material publication is retained; dimensions are still current.
             const auto& source=active_part->session.document();
             std::optional<kernel::ViewerReferenceGeometry> dimension_input;
             const auto references=[&]() -> const kernel::ViewerReferenceGeometry& {
+                if(construction_parameter_preview_)return construction_reference_geometry_;
                 if(!dimension_input)dimension_input=part_construction_dimension_geometry(source,active_part->session.calculated_boundaries());
                 return *dimension_input;
             };
@@ -3186,6 +3187,11 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 annotations.dimensions.insert(annotations.dimensions.end(),origins.dimensions.begin(),origins.dimensions.end());
             }
             localize_parameter_value_labels(annotations.dimensions,[this](const char* label){return tr(label);});
+            // These annotations belong to the active Part's command, just as
+            // when the complete publisher embeds them in this occurrence.
+            // Coordinates alone are insufficient for parameter editing.
+            for(auto& dimension:annotations.dimensions)
+                dimension.reference.instance_path=workspace_.active_occurrence_path();
             viewer_->set_transient_dimensions(std::move(annotations.dimensions));
         }
         mark_assembly_reference_scene();

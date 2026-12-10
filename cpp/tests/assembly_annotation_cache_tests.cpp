@@ -25,6 +25,7 @@ void verify_activation_profile_visibility() {
     doc.history.front().suppressed=true;
     require(!app::activation_has_idle_sketch(doc),"Suppressed Sketch incorrectly requires an annotation");
 }
+#include "part_annotation_extraction_contract.inc"
 #include "assembly_descendant_annotation_tests.inc"
 #include "assembly_reference_publication_tests.inc"
 void verify_authored_annotation_frames() {
@@ -94,9 +95,15 @@ int main(int argc,char** argv) {
     QApplication application(argc,argv);
     try {
         verify_authored_annotation_frames();
+        verify_part_annotation_extraction_matrix();
         verify_activation_profile_visibility();
         verify_descendant_annotations();
+        qputenv("ZIMA_SERIAL_ASSEMBLY_REFERENCE_PREPARATION","1");
         verify_reference_publication_reuse();
+        qunsetenv("ZIMA_SERIAL_ASSEMBLY_REFERENCE_PREPARATION");
+        qputenv("ZIMA_FORCE_ASSEMBLY_REFERENCE_THREADS","1");
+        verify_reference_publication_reuse();
+        qunsetenv("ZIMA_FORCE_ASSEMBLY_REFERENCE_THREADS");
         verify_retained_feature_sketch_material();
         workspace::Workspace live;
         auto document=assembly::AssemblyDocument::create_default();

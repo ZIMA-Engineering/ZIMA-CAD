@@ -42,7 +42,7 @@ void AssemblyWorkspaceWindow::show_loft_properties(const std::string& id) {
         state_->setText(tr("Activate the owning Body before editing its history."));return;
     }
     std::function<bool()> retain_creation_scene;
-    if(!stored&&viewer_->mesh().dimensions.empty()&&!part_rollback_&&!assembly_cut_rollback_&&
+    if(!stored&&construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_)&&!part_rollback_&&!assembly_cut_rollback_&&
             !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
             source.effective_history_cursor()==source.history_order.size()&&
             std::ranges::all_of(source.body_history.bodies(),[](const auto& value){return value.visible&&!value.suppressed;}))

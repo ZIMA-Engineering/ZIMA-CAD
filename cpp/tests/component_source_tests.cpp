@@ -6,6 +6,7 @@
 #include <zima/workspace/sketch_properties.hpp>
 #include <zima/assembly/physical_properties.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/document/component_source.hpp>
 #include <chrono>
 #include <iostream>
 #include <cmath>
@@ -16,6 +17,25 @@ commands::Result run(command_host::Host& host,const char* name,Json args=Json::o
     auto result=host.execute({{"command",name},{"arguments",std::move(args)}});if(!result.ok)throw std::runtime_error(std::string(name)+": "+result.code+": "+result.message);return result;
 }
 void verify(const kernel::OcctKernel& kernel,fs::path dir) {
+    {
+        kernel::ViewerMesh material,suffix;
+        auto& original=material.original_references;
+        kernel::FaceReference face{"body","exact-face","nested/part"};
+        face.surface=std::make_shared<const kernel::SurfaceGeometry>();face.measured_area=12.;
+        original.vertices={{0,0,0},{6,0,0},{0,4,0}};
+        original.triangles={0,1,2};original.triangle_references.append_repeated(1,face);
+        const auto snapshot=original.triangle_references;
+        document::append_component_mesh(material,suffix);
+        require(original.triangle_references.indexed()&&original.triangle_references.storage_identity()==snapshot.storage_identity(),
+            "Empty annotations detached the material face records");
+        suffix.original_references=original;
+        suffix.original_references.triangle_references.transform_records([](auto& ref){ref.measured_area=17.;ref.surface_result=true;});
+        document::append_component_mesh(material,suffix);
+        require(original.triangle_references.indexed()&&original.triangles==std::vector<std::uint32_t>{0,1,2,3,4,5}&&
+            kernel::SameFaceReferenceRecord{}(std::as_const(original.triangle_references)[0],snapshot[0])&&
+            kernel::SameFaceReferenceRecord{}(std::as_const(original.triangle_references)[1],std::as_const(suffix.original_references.triangle_references)[0]),
+            "Component annotation append changed coordinates, exact supports or per-face metadata");
+    }
     workspace::Workspace live;command_host::Options options;options.settings=[] {return command_host::Settings{{fs::absolute("config/templates"),"START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Body"},{}};};
     command_host::Host host(live,kernel,dir,options);run(host,"new",{{"type","part"},{"name","source-part"}});const auto part_id=live.active_document_id();
     const auto box=zima::test::rectangular_commands([&](const char* n,commands::Json a){return run(host,n,std::move(a));},{{"length_mm","10"},{"width_mm","20"},{"height_mm","30"}}).data.at("container").get<std::string>();run(host,"save");
@@ -33,6 +53,7 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
         const auto middle_path=assembly::InstancePath{}.child(root);
         const auto original=cached.open_assembly(top)->session.document().components.front().calculated_source;
         const auto generation=cached.open_assembly(top)->session.data_generation();
+        const auto authored=cached.open_assembly(top)->session.authored_generation();
         cached.file_reservation=[](const auto&){throw std::runtime_error("test Assembly reservation refused");};
         bool rejected=false;
         try{static_cast<void>(workspace::open_component_source(cached,top,middle_path));}
@@ -72,6 +93,26 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
             "Promoted Assembly Undo retained an obsolete child placement");
         require(cached.remove(middle_id),"Cannot close edited Assembly");
         cached.refresh_source_geometry();
+        require(cached.open_assembly(top)->session.document().components.front().calculated_source.shares_with(original)&&
+                cached.open_assembly(top)->session.authored_generation()==authored,
+            "Discard lost the exact on-disk Assembly packet or changed the parent's authored definition");
+        static_cast<void>(workspace::open_component_source(cached,top,middle_path));
+        auto renamed=cached.open_assembly(middle_id)->session.document();
+        renamed.name="Private discarded name";
+        cached.open_assembly(middle_id)->session.commit(std::move(renamed));cached.refresh_source_geometry();
+        require(cached.open_assembly(top)->session.document().components.front().source_name=="Private discarded name",
+            "Retaining the disk checkpoint hid an unsaved source name");
+        require(cached.remove(middle_id),"Cannot discard renamed source");cached.refresh_source_geometry();
+        require(cached.open_assembly(top)->session.document().components.front().calculated_source.shares_with(original)&&
+                cached.open_assembly(top)->session.authored_generation()==authored,
+            "Discarded source metadata did not restore the validated original packet");
+        auto authored_copy=cached.open_assembly(top)->session;
+        const auto before_authored=authored_copy.authored_generation();
+        authored_copy.commit(authored_copy.document());
+        require(authored_copy.authored_generation()>before_authored,"Authored commit did not invalidate retained scene evidence");
+        const auto after_commit=authored_copy.authored_generation();
+        require(authored_copy.undo()&&authored_copy.authored_generation()>after_commit,
+            "Authored Undo did not invalidate retained scene evidence");
         const auto file=dir/"source-middle.asmz",backup=dir/"middle-cache-backup.asmz";
         const auto modified=fs::last_write_time(file);fs::copy_file(file,backup);
         auto disk=assembly::AssemblyDocument::load(file);disk.name="Newer native Assembly";disk.save(file);
@@ -82,6 +123,32 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
             "Changed Assembly file reused an obsolete hydrated definition");
         fs::copy_file(backup,file,fs::copy_options::overwrite_existing);fs::last_write_time(file,modified);
         require(kernel::body_calculation_count.load()==calculations,"Opening or editing reference placement calculated material");
+    }
+    {
+        // A closed ancestor must retain its pre-edit packet while a deeper
+        // source is open. Refreshing that ancestor must not overwrite the
+        // checkpoint with the temporary descendant publication.
+        auto deep=live;
+        auto outer=assembly::AssemblyDocument::create_default();const auto outer_id=outer.document_id;
+        auto inserted=assembly::AssemblyDocument::create_assembly_occurrence("Top",top,dir/"source-top.asmz",
+            deep.open_assembly(top)->session.document());
+        const auto middle_path=assembly::InstancePath{}.child(inserted.occurrence_id).child(root);
+        outer.components.push_back(std::move(inserted));
+        deep.add_assembly(std::move(outer),dir/"checkpoint-outer.asmz");
+        require(deep.remove(top),"Cannot close intermediate checkpoint source");deep.refresh_source_geometry();
+        const auto original=deep.open_assembly(outer_id)->session.document().components.front().calculated_source;
+        for(int repeat=0;repeat<2;++repeat) {
+            static_cast<void>(workspace::open_component_source(deep,outer_id,middle_path));
+            auto edited=deep.open_assembly(middle_id)->session.document();
+            edited.components.front().placement.x+=25+repeat;
+            deep.open_assembly(middle_id)->session.commit(std::move(edited));deep.refresh_source_geometry();
+            const auto changed=deep.open_assembly(outer_id)->session.document().components.front().calculated_source;
+            require(!changed.shares_with(original)&&changed->mesh.vertices!=original->mesh.vertices,
+                "Closed ancestor hid the current unsaved descendant placement");
+            require(deep.remove(middle_id),"Cannot discard deep source edit");deep.refresh_source_geometry();
+            require(deep.open_assembly(outer_id)->session.document().components.front().calculated_source.shares_with(original),
+                "Closed ancestor overwrote the original source checkpoint during a descendant edit");
+        }
     }
     live.file_reservation=[](const auto&){throw std::runtime_error("test reservation refused");};
     bool reservation_rejected=false;

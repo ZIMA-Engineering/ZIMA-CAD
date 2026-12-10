@@ -8,7 +8,9 @@
 #include <QElapsedTimer>
 #include <algorithm>
 #include <cstdio>
+#include <future>
 #include <stdexcept>
+#include <thread>
 
 namespace zima::app {
 // Persisted mate/placement dimensions belong to the unchanged native packet.
@@ -131,8 +133,6 @@ inline const kernel::ViewerReferenceGeometry& prepared_assembly_reference_geomet
     next->prepared=prepared;
     next->source_identity=source->runtime_identity;next->document_id=id;
     next->generation=source->session.data_generation();next->publication=view.base_mesh_revision();
-    prepared->geometry=assembly::scene_reference_geometry(source->session.document(),view.mesh().original_references);
-    phase("root frames");
     // Component snapshots already contain build_scene() in the source frame.
     // Prepare each distinct native Assembly once, while publishing/loading,
     // rather than rebuilding its material when a reference command opens.
@@ -168,6 +168,7 @@ inline const kernel::ViewerReferenceGeometry& prepared_assembly_reference_geomet
         reuse->prepared->nested&&std::ranges::equal(*nested,*reuse->prepared->nested,[](const auto& a,const auto& b) {
             return a.document_id==b.document_id&&a.source.shares_with(b.source)&&a.surface_frames==b.surface_frames;
         });
+    std::vector<std::size_t> changed_nested;
     if(same_nested) {
         prepared->nested=reuse->prepared->nested;
         view.setProperty("assemblyNestedReferenceReuseCount",view.property("assemblyNestedReferenceReuseCount").toULongLong()+1);
@@ -184,10 +185,32 @@ inline const kernel::ViewerReferenceGeometry& prepared_assembly_reference_geomet
                 continue;
             }
         }
-        item.writable_references()=assembly::scene_reference_geometry(*nested_documents[i],item.source->mesh.original_references);
-        view.setProperty("assemblyNestedPreparedPacketCount",view.property("assemblyNestedPreparedPacketCount").toULongLong()+1);
+        changed_nested.push_back(i);
     }
-    phase(same_nested?"nested frames reused":"nested frames prepared");
+    // Both preparations read immutable current native inputs and write private
+    // packets. Join before publishing any Qt state or exposing the new snapshot.
+    // Keep the same scalar geometry/transform order inside each packet.
+    const bool parallel=!changed_nested.empty()&&!qEnvironmentVariableIsSet("ZIMA_SERIAL_ASSEMBLY_REFERENCE_PREPARATION")&&
+        (qEnvironmentVariableIsSet("ZIMA_FORCE_ASSEMBLY_REFERENCE_THREADS")||
+         (view.mesh().original_references.triangle_references.size()>=65536&&std::thread::hardware_concurrency()>=3));
+    const auto root_references=[&] {
+        return assembly::scene_reference_geometry(source->session.document(),view.mesh().original_references);
+    };
+    std::future<kernel::ViewerReferenceGeometry> pending_root;
+    if(parallel)pending_root=std::async(std::launch::async,root_references);
+    else {
+        prepared->geometry=root_references();
+        phase("root frames");
+    }
+    for(const auto i:changed_nested) {
+        auto& item=(*nested)[i];
+        item.writable_references()=assembly::scene_reference_geometry(*nested_documents[i],item.source->mesh.original_references);
+    }
+    if(parallel)prepared->geometry=pending_root.get();
+    view.setProperty("assemblyNestedPreparedPacketCount",view.property("assemblyNestedPreparedPacketCount").toULongLong()+changed_nested.size());
+    if(parallel)view.setProperty("assemblyParallelReferencePreparationCount",
+        view.property("assemblyParallelReferencePreparationCount").toULongLong()+1);
+    phase(parallel?"root and nested frames parallel":same_nested?"nested frames reused":"nested frames prepared");
     view.setProperty("preparedAssemblyReferences",QVariant::fromValue(Snapshot{next}));
     view.setProperty("assemblyReferencePreparationCount",view.property("assemblyReferencePreparationCount").toULongLong()+1);
     return prepared->geometry;

@@ -130,7 +130,9 @@ inline bool prepare_assembly_annotation_references(const workspace::Workspace& l
     // root frame. Changed nested annotation packets are updated separately
     // below. No face support is inferred from display tessellation.
     auto& next=prepared->geometry;
-    next.vertices.resize(counts[0]);next.triangles.resize(counts[1]);next.triangle_references.resize(counts[2]);
+    next.vertices.resize(counts[0]);next.triangles.resize(counts[1]);
+    // Removing the annotation suffix preserves all packed material records.
+    next.triangle_references.truncate(counts[2]);
     next.edges.resize(counts[3]);next.points.resize(counts[4]);next.axes.resize(counts[5]);
     const auto& displayed=view.mesh().original_references;
     // Reserve only buffers that actually receive an annotation suffix. Empty

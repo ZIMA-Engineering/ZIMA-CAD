@@ -69,6 +69,7 @@ void command_reference_layer(QApplication& application) {
         for(auto& p:base.original_references.vertices)p.y-=70;
         for(auto& a:base.axes)a.point.y-=70;
         for(auto& a:base.original_references.axes)a.point.y-=70;
+        base.original_references.triangle_references.compact();
         for(const double scale:{100.,220.,60.}) {
             view.set_mesh(base,false);
             view.set_camera_frame({25,0,200},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,scale,45);
@@ -77,6 +78,8 @@ void command_reference_layer(QApplication& application) {
             const auto publication=view.base_mesh_revision(),builds=view.reference_mesh_build_count();
             const auto base_points=view.mesh().original_references.points.size();
             require(view.set_command_reference_mesh(packet,path),"Native Curve packet rejected by command layer");
+            require(view.mesh().original_references.triangle_references.indexed(),
+                "Command layer expanded unchanged face records");
             application.processEvents();
             const auto layered=sample();
             for(const auto& hits:layered)for(const auto& hit:hits)if(std::get<3>(hit)==path)offered.insert(std::get<0>(hit));
@@ -101,6 +104,8 @@ void command_reference_layer(QApplication& application) {
                 ++exact_curves;
             }
             view.set_transient_context_mesh({});
+            require(view.mesh().original_references.triangle_references.indexed(),
+                "Command reference retirement expanded material face records");
             require(view.mesh().original_references.vertices==base.original_references.vertices&&
                 view.mesh().original_references.triangles==base.original_references.triangles&&
                 view.mesh().original_references.edges.size()==base.original_references.edges.size()&&

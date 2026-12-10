@@ -1086,8 +1086,34 @@ void assembly_targets(const fs::path& directory) {
     f.run("component.set", {{"instance_path", second_path}, {"placement", {{"y_mm", 100}}}});
     const auto sketch = f.run("sketch.create", {{"plane", "XZ"}, {"name", "Assembly through profile"}}).at("sketch");
     f.run("sketch.rectangle.create", {{"sketch", sketch}, {"first", {-26, -25}}, {"second", {26, 4}}});
-    const auto cut = f.run("feature.create", {{"sketch", sketch}, {"targets", {first, second}}, {"parameters",zima::test::through_all_feature_parameters()}}).at("container");
     auto* state = f.live.open_assembly(assembly_id);
+    const auto revision=state->session.revision(),generation=state->session.data_generation();
+    const auto rejected=f.host.execute({{"command","feature.create"},{"arguments",
+        {{"sketch",sketch},{"targets",{first,second}},
+         {"parameters",zima::test::through_all_feature_parameters()}}}});
+    require(!rejected.ok&&rejected.code=="unsupported_document"&&
+            state->session.revision()==revision&&state->session.data_generation()==generation,
+        "Assembly material creation must be rejected without a transaction");
+    // Existing authored cuts remain supported. Seed that legacy definition,
+    // as in assembly_profile_test_support, without enabling new Assembly cuts.
+    auto next=f.live.prepare_assembly_calculation(assembly_id);
+    const auto sketch_id=sketch.get<std::string>();
+    auto definition=workspace::profile_from_sketch(next,sketch_id,document::FeatureKind::Feature);
+    const auto cut=definition.id;
+    for(auto& side:definition.feature.sides) {
+        side.operation=document::FeatureSideOperation::Extrusion;
+        side.extrusion_extent=document::EndCondition::ThroughAll;
+    }
+    definition.combine_mode=document::CombineMode::Subtract;
+    auto& owned_sketch=*std::ranges::find(next.sketches,sketch_id,&sketcher::Sketch::id);
+    owned_sketch.owner_container_id=cut;
+    workspace::normalize_owned_profile_front_references(definition);
+    std::erase_if(next.sketch_containers,[&](const auto& row){return row.id==cut;});
+    for(auto& row:next.history_order)if(row.id==cut)row.kind=assembly::AssemblyDocument::HistoryKind::Cut;
+    next.cuts.push_back({std::move(definition),{first,second}});
+    next.synchronize_history();next.validate_sketch_containers();
+    workspace::calculate_resolved_assembly_cuts(f.kernel,next,false,&f.live);
+    state->session.commit(std::move(next));
     const auto check = [&](const assembly::AssemblyDocument& doc) {
         require(doc.find_occurrence(first)&&doc.find_occurrence(second),"Assembly cut lost a target occurrence");
         require(doc.find_occurrence(first)->calculated_source.operator->()!=nullptr&&doc.find_occurrence(second)->calculated_source.operator->()!=nullptr,"Assembly cut lost calculated target geometry");

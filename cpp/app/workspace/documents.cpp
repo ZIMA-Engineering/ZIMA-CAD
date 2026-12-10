@@ -497,8 +497,18 @@ void AssemblyWorkspaceWindow::refresh_document_display() {
                 viewer_->setProperty("assemblyAnnotationScene",QVariant::fromValue(std::shared_ptr<const AssemblyAnnotationScene>{std::move(restored)}));
             }
         };
-        if(assembly&&assembly->runtime_identity==retained.runtime_identity&&
-                assembly->session.data_generation()==retained.generation) {
+        if(assembly&&qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND")) {
+            std::size_t changed_sources{};
+            const auto& document=assembly->session.document();
+            for(std::size_t i=0;i<document.components.size();++i)
+                if(i>=retained.sources.size()||!retained.sources[i].shares_with(document.components[i].calculated_source))++changed_sources;
+            std::fprintf(stderr,"Assembly retained validation generation=%llu/%llu authored=%llu/%llu dimensions=%llu/%llu hierarchy=%d changed_sources=%zu parked=%d\n",
+                static_cast<unsigned long long>(retained.generation),static_cast<unsigned long long>(assembly->session.data_generation()),
+                static_cast<unsigned long long>(retained.authored_generation),static_cast<unsigned long long>(assembly->session.authored_generation()),
+                static_cast<unsigned long long>(retained.dimension_allocations),static_cast<unsigned long long>(document.dimension_identifiers.allocation_count()),
+                retained.occurrences==document.occurrence_snapshot(),changed_sources,viewer_->has_retained_scene(id));
+        }
+        if(assembly&&retained_assembly_scene_current(retained,*assembly)) {
             // Closing a background tab never replaced this live Assembly.
             if(viewer_->base_mesh_revision()==retained.publication) {
                 viewer_->discard_retained_scene(id);restore_annotations();
@@ -516,7 +526,17 @@ void AssemblyWorkspaceWindow::refresh_document_display() {
             // The existing View operation swaps its one parked packet with
             // the outgoing upload, so repeated tab round trips reuse both.
             if(viewer_->restore_retained_scene(id,outgoing)) {
-                restore_assembly_reference_snapshot(workspace_,*viewer_,references,retained.publication);
+                auto restored_references=references;
+                if(references&&references->generation==retained.generation&&
+                        references->generation!=assembly->session.data_generation()) {
+                    // The authored generation, exact native source allocations
+                    // and complete hierarchy matched above. Only the source
+                    // refresh counter changed during the discarded edit.
+                    auto restored=std::make_shared<AssemblyReferenceSnapshot>(*references);
+                    restored->generation=assembly->session.data_generation();
+                    restored_references=std::move(restored);
+                }
+                restore_assembly_reference_snapshot(workspace_,*viewer_,restored_references,retained.publication);
                 restore_annotations();
                 // Returning to the root changes edit context. Recompose only
                 // its small annotation layer over the restored native material.
