@@ -12016,8 +12016,14 @@ int verify_startup_contract(
                     loading.quit();
                 }
             });
+            const auto identify_page = [browser] {
+                browser->page()->runJavaScript(QStringLiteral("document.title = 'ZIMA-CAD smoke'"));
+            };
+            QObject::connect(browser, &QWebEngineView::loadFinished, &loading, [identify_page](bool ok) {
+                if (ok) identify_page();
+            });
             QTimer::singleShot(15000, &loading, &QEventLoop::quit);
-            browser->setHtml(QStringLiteral("<html><title>ZIMA-CAD smoke</title><body>WebEngine</body></html>"));
+            identify_page();
             if (!loaded) loading.exec();
             if (!loaded) throw std::runtime_error("Portable WebEngine could not load its test page");
             std::cout << "Portable GUI: WebEngine helper rendered a local page\n";
