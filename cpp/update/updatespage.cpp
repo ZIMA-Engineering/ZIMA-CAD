@@ -23,6 +23,7 @@ UpdatesPage::Backend productionBackend() {
             state.phase = service->phase(); state.error = service->error();
             state.prepared = service->preparedVersion(); state.lastCheck = service->lastCheck();
             state.offer = service->offer(); state.received = service->receivedBytes(); state.total = service->totalBytes();
+            state.libraryChanges = service->libraryChanges(); state.libraryPolicy = service->libraryPolicy();
             const auto root = zimaInstallationRoot(); state.installed = !root.isEmpty();
 #ifdef Q_OS_WIN
             const QString platform = "windows-x64";
@@ -41,7 +42,8 @@ UpdatesPage::Backend productionBackend() {
         [service] { service->check(); }, [service] { service->install(); },
         [service] { service->cancel(); },
         [service](bool enabled, QString* error) { return service->saveAutomatic(enabled, error); },
-        [service] { return service->restartBlocker(); }
+        [service] { return service->restartBlocker(); },
+        [service](const QString& policy) { service->chooseLibraries(policy); }
     };
 }
 }
@@ -62,11 +64,28 @@ UpdatesPage::UpdatesPage(std::function<void(bool)> restart, Backend backend, QWi
     for (auto* label : {versions_, status_, detail_}) {
         label->setTextFormat(Qt::PlainText); label->setWordWrap(true);
     }
-    notes_ = new QPlainTextEdit(this); notes_->setReadOnly(true);
+    notes_ = new QPlainTextEdit(this); notes_->setObjectName("updateReleaseNotes"); notes_->setReadOnly(true);
     notes_->setPlaceholderText(tr("Změny v nové verzi se zobrazí zde."));
     notes_->setMaximumBlockCount(500);
     progress_ = new QProgressBar(this); progress_->setObjectName("updateProgress");
     layout->addWidget(automatic_); layout->addWidget(versions_); layout->addWidget(status_);
+    libraryReview_ = new QWidget(this); libraryReview_->setObjectName("updateLibraryReview");
+    auto* reviewLayout = new QVBoxLayout(libraryReview_); reviewLayout->setContentsMargins(0, 0, 0, 0);
+    libraryPrompt_ = new QLabel(tr("These library files were changed. Use the new default files or keep your own changes? A backup will be saved in config/update-backups before continuing."), libraryReview_);
+    libraryPrompt_->setTextFormat(Qt::PlainText); libraryPrompt_->setWordWrap(true);
+    libraryPrompt_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    libraryFiles_ = new QPlainTextEdit(libraryReview_); libraryFiles_->setObjectName("updateLibraryFiles");
+    libraryFiles_->setReadOnly(true); libraryFiles_->setMinimumHeight(100);
+    reviewLayout->addWidget(libraryPrompt_); reviewLayout->addWidget(libraryFiles_, 1);
+    auto* choices = new QHBoxLayout;
+    auto* keep = new QPushButton(tr("Keep my files"), libraryReview_); keep->setObjectName("keepUpdatedLibraries");
+    auto* replace = new QPushButton(tr("Replace with backup"), libraryReview_); replace->setObjectName("replaceUpdatedLibraries");
+    auto* stop = new QPushButton(tr("Cancel update"), libraryReview_); stop->setObjectName("cancelLibraryUpdate");
+    for (auto* button : {keep, replace, stop}) choices->addWidget(button);
+    reviewLayout->addLayout(choices); layout->addWidget(libraryReview_, 1);
+    connect(keep, &QPushButton::clicked, this, [this] { chooseLibraries("keep"); });
+    connect(replace, &QPushButton::clicked, this, [this] { chooseLibraries("replace"); });
+    connect(stop, &QPushButton::clicked, this, [this] { cancelPendingInstallation(); libraryReviewDismissed_ = true; refresh(); });
     layout->addWidget(progress_); layout->addWidget(notes_, 1); layout->addWidget(detail_);
     auto* row = new QHBoxLayout;
     check_ = new QPushButton(tr("Zkontrolovat"), this); check_->setObjectName("checkForUpdates");
@@ -94,9 +113,14 @@ bool UpdatesPage::save(QString* error) { return backend_.save(automatic_->isChec
 void UpdatesPage::install() {
     const auto state = backend_.state();
     if (state.busy || restartQueued_ || (state.prepared.isEmpty() && !state.offer["installable"].toBool())) return;
+    libraryReviewDismissed_ = false;
     localError_ = backend_.restartBlocker();
     if (!localError_.isEmpty()) { refresh(); return; }
-    if (!state.prepared.isEmpty()) { refresh(); restart_(false); return; }
+    if (!state.prepared.isEmpty()) {
+        if (!state.libraryChanges.isEmpty() && state.libraryPolicy.isEmpty()) { requested_ = state.prepared; refresh(); }
+        else { refresh(); restart_(false); }
+        return;
+    }
     requested_ = state.offer["availableVersion"].toString();
     if (requested_.isEmpty()) return;
     ++requestSerial_; restartQueued_ = false;
@@ -107,18 +131,27 @@ void UpdatesPage::cancel() {
     else cancelPendingInstallation();
     refresh();
 }
+void UpdatesPage::chooseLibraries(const QString& policy) {
+    const auto state = backend_.state();
+    if (state.busy || state.libraryChanges.isEmpty() || !backend_.chooseLibraries) return;
+    localError_ = backend_.restartBlocker();
+    if (!localError_.isEmpty()) { refresh(); return; }
+    requested_ = state.prepared;
+    backend_.chooseLibraries(policy); refresh();
+}
 void UpdatesPage::refresh() {
     const auto state = backend_.state();
     const auto& offer = state.offer;
     if (!requested_.isEmpty() && !state.busy && !restartQueued_) {
         if (!state.error.isEmpty() || state.prepared != requested_) requested_.clear();
-        else {
+        else if (state.libraryChanges.isEmpty() || !state.libraryPolicy.isEmpty()) {
             restartQueued_ = true;
             const auto serial = requestSerial_;
             QTimer::singleShot(0, this, [this, serial] {
                 if (serial != requestSerial_ || requested_.isEmpty()) return;
                 const auto latest = backend_.state();
-                const bool ready = !latest.busy && latest.error.isEmpty() && latest.prepared == requested_;
+                const bool ready = !latest.busy && latest.error.isEmpty() && latest.prepared == requested_
+                    && (latest.libraryChanges.isEmpty() || !latest.libraryPolicy.isEmpty());
                 requested_.clear(); restartQueued_ = false;
                 localError_ = backend_.restartBlocker();
                 refresh();
@@ -131,11 +164,20 @@ void UpdatesPage::refresh() {
         + tr("Dostupná verze: %1").arg(offer.isEmpty() ? tr("—") : offer["availableVersion"].toString()));
     QString status;
     const auto& phase = state.phase;
+    const bool reviewing = !state.busy && !state.libraryChanges.isEmpty() && state.libraryPolicy.isEmpty()
+        && !libraryReviewDismissed_ && (!requested_.isEmpty() || phase == "review-required");
+    libraryReview_->setVisible(reviewing); notes_->setVisible(!reviewing);
+    QStringList changed;
+    for (auto it = state.libraryChanges.begin(); it != state.libraryChanges.end(); ++it)
+        changed << (it.value().isNull() ? tr("Deleted: %1").arg(it.key()) : it.key());
+    const auto listing = changed.join('\n');
+    if (libraryFiles_->toPlainText() != listing) libraryFiles_->setPlainText(listing);
     if (!state.error.isEmpty() || !localError_.isEmpty()) status = tr("Kontrola nebo instalace se nezdařila. Podrobnosti jsou níže.");
     else if (phase == "checking") status = tr("Kontroluji nové verze…");
     else if (phase == "downloading") status = tr("Stahuji aktualizaci…");
     else if (phase == "verifying") status = tr("Ověřuji podpis a obsah balíku…");
     else if (phase == "waiting") status = tr("Čekám na ukončení aplikace…");
+    else if (reviewing) status = tr("Choose what to do with your changed library files.");
     else if (!state.prepared.isEmpty()) status = tr("Verze %1 je připravena. Instalaci dokončí restart.").arg(state.prepared);
     else if (!offer.isEmpty()) status = tr("Je dostupná nová verze.");
     else if (phase == "current") status = tr("Novější kompatibilní vydání není dostupné.");
@@ -154,11 +196,11 @@ void UpdatesPage::refresh() {
     if (!state.error.isEmpty()) detail += '\n' + state.error;
     if (!localError_.isEmpty()) detail += '\n' + localError_;
     detail_->setText(detail);
-    check_->setEnabled(!state.busy && !restartQueued_);
+    check_->setEnabled(!state.busy && !restartQueued_ && !reviewing);
     install_->setText(tr("Nainstalovat a restartovat"));
-    install_->setEnabled(!state.busy && !restartQueued_ && (!state.prepared.isEmpty() || offer["installable"].toBool()));
+    install_->setEnabled(!state.busy && !restartQueued_ && !reviewing && (!state.prepared.isEmpty() || offer["installable"].toBool()));
     install_->setToolTip(tr("Před restartem uložte dokumenty. Restart potvrdí také nastavení tohoto okna."));
-    rollback_->setEnabled(!state.busy && !restartQueued_ && !state.previous.isEmpty());
+    rollback_->setEnabled(!state.busy && !restartQueued_ && !reviewing && !state.previous.isEmpty());
     rollback_->setToolTip(tr("Potvrdí nastavení a restartuje aplikaci v předchozí ověřené verzi."));
     cancel_->setVisible((state.busy || restartQueued_) && phase != "waiting");
 }

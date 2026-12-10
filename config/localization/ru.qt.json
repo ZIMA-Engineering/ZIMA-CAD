@@ -4256,5 +4256,13 @@
   "Tisk byl zrušen.": "Печать отменена.",
   "Tisk PDF…": "Печать PDF…",
   "Tisk PDF": "Печать PDF",
-  "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje.": "Стрелка вверх уменьшает нижний предел; стрелка вниз увеличивает его."
+  "Šipka nahoru snižuje dolní mez; šipka dolů ji zvyšuje.": "Стрелка вверх уменьшает нижний предел; стрелка вниз увеличивает его.",
+  "These library files were changed. Use the new default files or keep your own changes? A backup will be saved in config/update-backups before continuing.": "Эти файлы библиотеки были изменены. Использовать новые файлы по умолчанию или сохранить свои изменения? Перед продолжением резервная копия будет сохранена в config/update-backups.",
+  "Keep my files": "Сохранить свои файлы",
+  "Replace with backup": "Заменить с резервной копией",
+  "Cancel update": "Отменить обновление",
+  "Deleted: %1": "Удалено: %1",
+  "Choose what to do with your changed library files.": "Выберите действие для изменённых файлов библиотеки.",
+  "The installer did not confirm readiness. The application remains open.": "Установщик не подтвердил готовность. Приложение остаётся открытым.",
+  "Library files changed after review. Review the update again.": "Файлы библиотеки изменились после проверки. Проверьте обновление ещё раз."
 }

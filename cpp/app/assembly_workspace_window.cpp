@@ -80,10 +80,12 @@ AssemblyWorkspaceWindow::AssemblyWorkspaceWindow(const QString& working_director
         const auto version = updates->offer()["availableVersion"].toString();
         command_guidance_->set_notice(version.isEmpty() ? QString{} : QStringLiteral("<a href=\"updates\">%1</a>").arg(tr("Nová verze %1").arg(version).toHtmlEscaped()));
     });
-    connect(update_notice, &QLabel::linkActivated, this, [this] {
+    const auto show_update_settings = [this] {
         show_global_settings();
         if (auto* settings = dynamic_cast<GlobalSettingsDialog*>(global_settings_dialog_)) settings->show_updates();
-    });
+    };
+    connect(update_notice, &QLabel::linkActivated, this, show_update_settings);
+    connect(updates, &UpdateService::showSettingsRequested, this, show_update_settings);
     refresh_tabs();
     refresh_scene();
     initialize_controllers();
